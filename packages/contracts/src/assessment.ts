@@ -1,0 +1,216 @@
+import { z } from "zod";
+
+import { IdSchema, IsoDateTimeSchema, UrlSchema } from "./primitives";
+import { FeedbackModeSchema, SubmissionStatusSchema } from "./enums";
+
+/**
+ * Quizzes, questions, attempts, assignments and submissions.
+ *
+ * Question is a discriminated union on `type`. A single shared `correctAnswer`
+ * field would have to be `unknown` and every grader would re-narrow it; this
+ * way each question type carries exactly the answer shape it can be graded
+ * against, and the quiz builder gets exhaustiveness for free.
+ */
+
+export const QuestionOptionSchema = z.object({
+  id: IdSchema,
+  text: z.string().min(1),
+});
+export type QuestionOption = z.infer<typeof QuestionOptionSchema>;
+
+const questionBase = {
+  id: IdSchema,
+  prompt: z.string().min(1),
+  /** Shown after answering when the quiz allows instant feedback. */
+  explanation: z.string().nullable(),
+  points: z.number().int().positive(),
+};
+
+export const SingleChoiceQuestionSchema = z.object({
+  ...questionBase,
+  type: z.literal("SINGLE"),
+  options: z.array(QuestionOptionSchema).min(2),
+  correctOptionId: IdSchema,
+});
+
+export const MultipleChoiceQuestionSchema = z.object({
+  ...questionBase,
+  type: z.literal("MULTIPLE"),
+  options: z.array(QuestionOptionSchema).min(2),
+  correctOptionIds: z.array(IdSchema).min(1),
+});
+
+export const TrueFalseQuestionSchema = z.object({
+  ...questionBase,
+  type: z.literal("TRUE_FALSE"),
+  correctAnswer: z.boolean(),
+});
+
+export const FillBlankQuestionSchema = z.object({
+  ...questionBase,
+  type: z.literal("FILL_BLANK"),
+  /** Any of these counts as correct; compared case-insensitively. */
+  acceptedAnswers: z.array(z.string().min(1)).min(1),
+});
+
+export const MatchingQuestionSchema = z.object({
+  ...questionBase,
+  type: z.literal("MATCHING"),
+  pairs: z
+    .array(z.object({ id: IdSchema, left: z.string().min(1), right: z.string().min(1) }))
+    .min(2),
+});
+
+export const OrderingQuestionSchema = z.object({
+  ...questionBase,
+  type: z.literal("ORDERING"),
+  /** Stored in the correct order; shuffled for the learner. */
+  items: z.array(z.object({ id: IdSchema, text: z.string().min(1) })).min(2),
+});
+
+export const FreeTextQuestionSchema = z.object({
+  ...questionBase,
+  type: z.literal("FREE_TEXT"),
+  /** Free text is graded by a person, so there is no key — only guidance. */
+  sampleAnswer: z.string().nullable(),
+});
+
+export const QuestionSchema = z.discriminatedUnion("type", [
+  SingleChoiceQuestionSchema,
+  MultipleChoiceQuestionSchema,
+  TrueFalseQuestionSchema,
+  FillBlankQuestionSchema,
+  MatchingQuestionSchema,
+  OrderingQuestionSchema,
+  FreeTextQuestionSchema,
+]);
+export type Question = z.infer<typeof QuestionSchema>;
+
+export const QuizSchema = z.object({
+  id: IdSchema,
+  unitId: IdSchema,
+  title: z.string().min(1),
+  /** Percentage needed to pass. */
+  passMark: z.number().int().min(1).max(100),
+  timeLimitSeconds: z.number().int().positive().nullable(),
+  /** Null means unlimited attempts. */
+  attemptsAllowed: z.number().int().positive().nullable(),
+  shuffleQuestions: z.boolean(),
+  feedbackMode: FeedbackModeSchema,
+  questions: z.array(QuestionSchema),
+});
+export type Quiz = z.infer<typeof QuizSchema>;
+
+/**
+ * What the learner is shown. The answer keys are stripped, because a quiz the
+ * browser can read the answers out of is not a quiz.
+ */
+export const QuizForLearnerSchema = QuizSchema.omit({ questions: true }).extend({
+  questionCount: z.number().int().nonnegative(),
+  totalPoints: z.number().int().nonnegative(),
+  questions: z.array(
+    z.discriminatedUnion("type", [
+      SingleChoiceQuestionSchema.omit({ correctOptionId: true, explanation: true }),
+      MultipleChoiceQuestionSchema.omit({ correctOptionIds: true, explanation: true }),
+      TrueFalseQuestionSchema.omit({ correctAnswer: true, explanation: true }),
+      FillBlankQuestionSchema.omit({ acceptedAnswers: true, explanation: true }),
+      MatchingQuestionSchema.omit({ explanation: true }),
+      OrderingQuestionSchema.omit({ explanation: true }),
+      FreeTextQuestionSchema.omit({ sampleAnswer: true, explanation: true }),
+    ]),
+  ),
+});
+export type QuizForLearner = z.infer<typeof QuizForLearnerSchema>;
+
+/** One learner answer, shaped by the question it answers. */
+export const QuizAnswerSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("SINGLE"),
+    questionId: IdSchema,
+    optionId: IdSchema.nullable(),
+  }),
+  z.object({
+    type: z.literal("MULTIPLE"),
+    questionId: IdSchema,
+    optionIds: z.array(IdSchema),
+  }),
+  z.object({
+    type: z.literal("TRUE_FALSE"),
+    questionId: IdSchema,
+    value: z.boolean().nullable(),
+  }),
+  z.object({ type: z.literal("FILL_BLANK"), questionId: IdSchema, text: z.string() }),
+  z.object({
+    type: z.literal("MATCHING"),
+    questionId: IdSchema,
+    matches: z.array(z.object({ leftId: IdSchema, rightId: IdSchema })),
+  }),
+  z.object({
+    type: z.literal("ORDERING"),
+    questionId: IdSchema,
+    itemIds: z.array(IdSchema),
+  }),
+  z.object({ type: z.literal("FREE_TEXT"), questionId: IdSchema, text: z.string() }),
+]);
+export type QuizAnswer = z.infer<typeof QuizAnswerSchema>;
+
+/** Per-question outcome, used by the results screen and "retry the ones I missed". */
+export const QuestionResultSchema = z.object({
+  questionId: IdSchema,
+  correct: z.boolean(),
+  pointsAwarded: z.number().int().nonnegative(),
+  explanation: z.string().nullable(),
+});
+export type QuestionResult = z.infer<typeof QuestionResultSchema>;
+
+export const QuizAttemptSchema = z.object({
+  id: IdSchema,
+  quizId: IdSchema,
+  userId: IdSchema,
+  attemptNumber: z.number().int().positive(),
+  answers: z.array(QuizAnswerSchema),
+  results: z.array(QuestionResultSchema),
+  /** Percentage. */
+  score: z.number().int().min(0).max(100),
+  passed: z.boolean(),
+  startedAt: IsoDateTimeSchema,
+  submittedAt: IsoDateTimeSchema.nullable(),
+});
+export type QuizAttempt = z.infer<typeof QuizAttemptSchema>;
+
+export const AssignmentSchema = z.object({
+  id: IdSchema,
+  unitId: IdSchema,
+  title: z.string().min(1),
+  instructions: z.string().min(1),
+  dueAt: IsoDateTimeSchema.nullable(),
+  allowFiles: z.boolean(),
+  allowText: z.boolean(),
+  acceptedFileTypes: z.array(z.string()),
+  maxFileSizeBytes: z.number().int().positive(),
+});
+export type Assignment = z.infer<typeof AssignmentSchema>;
+
+export const SubmissionFileSchema = z.object({
+  id: IdSchema,
+  fileName: z.string().min(1),
+  sizeBytes: z.number().int().nonnegative(),
+  url: UrlSchema,
+});
+export type SubmissionFile = z.infer<typeof SubmissionFileSchema>;
+
+export const SubmissionSchema = z.object({
+  id: IdSchema,
+  assignmentId: IdSchema,
+  userId: IdSchema,
+  files: z.array(SubmissionFileSchema),
+  text: z.string().nullable(),
+  status: SubmissionStatusSchema,
+  /** Percentage, once marked. */
+  grade: z.number().int().min(0).max(100).nullable(),
+  feedback: z.string().nullable(),
+  gradedById: IdSchema.nullable(),
+  submittedAt: IsoDateTimeSchema,
+  gradedAt: IsoDateTimeSchema.nullable(),
+});
+export type Submission = z.infer<typeof SubmissionSchema>;

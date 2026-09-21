@@ -9,14 +9,24 @@
   "scripts": {
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
+    "test": "vitest run",
     "clean": "rm -rf .turbo node_modules *.tsbuildinfo"
   },
   "dependencies": {
-    "@corelearn/contracts": "workspace:*"
+    "@corelearn/contracts": "workspace:*",
+    "@faker-js/faker": "catalog:",
+    "@tanstack/react-query": "catalog:",
+    "zod": "catalog:"
+  },
+  "peerDependencies": {
+    "react": "catalog:"
   },
   "devDependencies": {
     "@corelearn/config": "workspace:*",
+    "@types/react": "catalog:",
     "eslint": "catalog:",
-    "typescript": "catalog:"
+    "react": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   }
 }

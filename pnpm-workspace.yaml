@@ -73,6 +73,11 @@ catalog:
   # --- contracts ---
   zod: 4.6.5
 
+  # --- data ---
+  "@tanstack/react-query": 5.103.2
+  "@tanstack/react-query-devtools": 5.103.2
+  "@faker-js/faker": 10.6.0
+
   # --- testing ---
   vitest: 5.0.1
   jsdom: 30.1.0
@@ -83,3 +88,9 @@ catalog:
 
 allowBuilds:
   unrs-resolver: true
+
+minimumReleaseAgeExclude:
+  - '@tanstack/query-core@5.103.2'
+  - '@tanstack/react-query@5.103.2'
+  - '@tanstack/query-devtools@5.103.2'
+  - '@tanstack/react-query-devtools@5.103.2'

@@ -16,6 +16,7 @@
     "@corelearn/contracts": "workspace:*",
     "@corelearn/ui": "workspace:*",
     "@phosphor-icons/react": "catalog:",
+    "@tanstack/react-query": "catalog:",
     "next": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:"
@@ -29,6 +30,7 @@
     "eslint": "catalog:",
     "postcss": "catalog:",
     "tailwindcss": "catalog:",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "@tanstack/react-query-devtools": "catalog:"
   }
 }

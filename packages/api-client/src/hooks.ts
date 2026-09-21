@@ -1,0 +1,431 @@
+"use client";
+
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type UseMutationResult,
+  type UseQueryResult,
+} from "@tanstack/react-query";
+import type {
+  AdminDashboard,
+  CatalogParams,
+  Certificate,
+  CertificateVerification,
+  CourseDetail,
+  CourseListParams,
+  CourseOutline,
+  CourseSummary,
+  CreateNoteRequest,
+  EnrolledCourse,
+  Enrollment,
+  GamificationSummary,
+  GradeSubmissionRequest,
+  Group,
+  LeaderboardPeriod,
+  LeaderboardScope,
+  LearnerHome,
+  LearningPath,
+  MyLearningParams,
+  Note,
+  NoteWithContext,
+  Notification,
+  Paginated,
+  PathDetail,
+  PlayerUnit,
+  QuizAttempt,
+  QuizForLearner,
+  RecordProgressRequest,
+  ReportRange,
+  Session,
+  Submission,
+  UserListParams,
+} from "@corelearn/contracts";
+
+import { useApiClient } from "./provider";
+import { queryKeys } from "./query-keys";
+
+/**
+ * The hooks screens actually use.
+ *
+ * Components talk to these and never to a client directly, which is what keeps
+ * the swap to HttpApiClient invisible. Mutations invalidate the keys their
+ * change actually affects rather than blowing the whole cache away — a
+ * completed lesson changes home, my learning and that course, not the user
+ * list.
+ */
+
+/* ---- auth -------------------------------------------------------------- */
+
+export function useSession(): UseQueryResult<Session> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.auth.session(),
+    queryFn: () => api.auth.me(),
+    // The shell needs this everywhere; refetching it constantly is wasteful.
+    staleTime: 5 * 60_000,
+  });
+}
+
+/* ---- learner ----------------------------------------------------------- */
+
+export function useLearnerHome(): UseQueryResult<LearnerHome> {
+  const api = useApiClient();
+  return useQuery({ queryKey: queryKeys.me.home(), queryFn: () => api.me.home() });
+}
+
+export function useMyLearning(
+  params?: MyLearningParams,
+): UseQueryResult<Paginated<EnrolledCourse>> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.me.learning(params),
+    queryFn: () => api.me.learning(params),
+  });
+}
+
+export function useCatalog(
+  params?: CatalogParams,
+): UseQueryResult<Paginated<CourseSummary>> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.courses.catalog(params),
+    queryFn: () => api.courses.catalog(params),
+  });
+}
+
+export function useCourseCategories(): UseQueryResult<string[]> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.courses.categories(),
+    queryFn: () => api.courses.categories(),
+    staleTime: 10 * 60_000,
+  });
+}
+
+export function useCourse(slug: string): UseQueryResult<CourseDetail> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.courses.detail(slug),
+    queryFn: () => api.courses.bySlug(slug),
+    enabled: slug.length > 0,
+  });
+}
+
+export function useCourseOutline(courseId: string): UseQueryResult<CourseOutline> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.courses.outline(courseId),
+    queryFn: () => api.courses.outline(courseId),
+    enabled: courseId.length > 0,
+  });
+}
+
+export function useEnrollmentForCourse(
+  courseSlug: string,
+): UseQueryResult<EnrolledCourse | null> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.enrollments.forCourse(courseSlug),
+    queryFn: () => api.enrollments.forCourse(courseSlug),
+    enabled: courseSlug.length > 0,
+  });
+}
+
+export function usePlayerUnit(
+  courseSlug: string,
+  unitId: string,
+): UseQueryResult<PlayerUnit> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.progress.unit(courseSlug, unitId),
+    queryFn: () => api.progress.unit(courseSlug, unitId),
+    enabled: courseSlug.length > 0 && unitId.length > 0,
+  });
+}
+
+/* ---- learner mutations -------------------------------------------------- */
+
+/** Keys that any progress change can affect. */
+function progressKeys(courseSlug: string) {
+  return [
+    queryKeys.me.home(),
+    queryKeys.me.learning(),
+    queryKeys.enrollments.forCourse(courseSlug),
+    queryKeys.courses.detail(courseSlug),
+  ];
+}
+
+export function useRecordProgress(
+  courseSlug: string,
+): UseMutationResult<Enrollment, Error, RecordProgressRequest> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: RecordProgressRequest) => api.progress.record(input),
+    onSuccess: async () => {
+      await Promise.all(
+        progressKeys(courseSlug).map((queryKey) =>
+          queryClient.invalidateQueries({ queryKey }),
+        ),
+      );
+    },
+  });
+}
+
+export function useCompleteUnit(courseSlug: string) {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: RecordProgressRequest) => api.progress.completeUnit(input),
+    onSuccess: async () => {
+      await Promise.all(
+        [
+          ...progressKeys(courseSlug),
+          queryKeys.gamification.summary(),
+          queryKeys.certificates.mine(),
+        ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      );
+    },
+  });
+}
+
+export function useSelfEnrol(): UseMutationResult<EnrolledCourse, Error, string> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (courseId: string) => api.enrollments.selfEnrol(courseId),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.me.home() });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.me.learning() });
+    },
+  });
+}
+
+/* ---- assessment --------------------------------------------------------- */
+
+export function useQuiz(quizId: string): UseQueryResult<QuizForLearner> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.quizzes.forLearner(quizId),
+    queryFn: () => api.quizzes.forLearner(quizId),
+    enabled: quizId.length > 0,
+  });
+}
+
+export function useQuizAttempts(quizId: string): UseQueryResult<QuizAttempt[]> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.quizzes.attempts(quizId),
+    queryFn: () => api.quizzes.attempts(quizId),
+    enabled: quizId.length > 0,
+  });
+}
+
+export function useSubmitQuizAttempt(quizId: string) {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: Parameters<typeof api.quizzes.submit>) =>
+      api.quizzes.submit(input[0], input[1]),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.quizzes.attempts(quizId),
+      });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.me.home() });
+    },
+  });
+}
+
+export function useGradingQueue(): UseQueryResult<Paginated<Submission>> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.assignments.gradingQueue(),
+    queryFn: () => api.assignments.gradingQueue(),
+  });
+}
+
+export function useGradeSubmission(): UseMutationResult<
+  Submission,
+  Error,
+  GradeSubmissionRequest
+> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: GradeSubmissionRequest) => api.assignments.grade(input),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.assignments.gradingQueue(),
+      });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.reports.dashboard() });
+    },
+  });
+}
+
+/* ---- engagement --------------------------------------------------------- */
+
+export function usePaths(): UseQueryResult<LearningPath[]> {
+  const api = useApiClient();
+  return useQuery({ queryKey: queryKeys.paths.list(), queryFn: () => api.paths.list() });
+}
+
+export function usePath(slug: string): UseQueryResult<PathDetail> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.paths.detail(slug),
+    queryFn: () => api.paths.bySlug(slug),
+    enabled: slug.length > 0,
+  });
+}
+
+export function useMyCertificates(): UseQueryResult<Certificate[]> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.certificates.mine(),
+    queryFn: () => api.certificates.mine(),
+  });
+}
+
+export function useVerifyCertificate(
+  code: string,
+): UseQueryResult<CertificateVerification> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.certificates.verify(code),
+    queryFn: () => api.certificates.verify(code),
+    enabled: code.length > 0,
+    retry: false,
+  });
+}
+
+export function useGamification(): UseQueryResult<GamificationSummary> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.gamification.summary(),
+    queryFn: () => api.gamification.summary(),
+  });
+}
+
+export function useLeaderboard(scope: LeaderboardScope, period: LeaderboardPeriod) {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.gamification.leaderboard(scope, period),
+    queryFn: () => api.gamification.leaderboard(scope, period),
+  });
+}
+
+export function useNotes(): UseQueryResult<NoteWithContext[]> {
+  const api = useApiClient();
+  return useQuery({ queryKey: queryKeys.notes.list(), queryFn: () => api.notes.list() });
+}
+
+export function useUnitNotes(unitId: string): UseQueryResult<Note[]> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.notes.forUnit(unitId),
+    queryFn: () => api.notes.forUnit(unitId),
+    enabled: unitId.length > 0,
+  });
+}
+
+export function useCreateNote(): UseMutationResult<Note, Error, CreateNoteRequest> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: CreateNoteRequest) => api.notes.create(input),
+    onSuccess: async (note) => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.notes.list() });
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.notes.forUnit(note.unitId),
+      });
+    },
+  });
+}
+
+export function useNotifications(): UseQueryResult<Notification[]> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.notifications.list(),
+    queryFn: () => api.notifications.list(),
+  });
+}
+
+export function useUnreadNotificationCount(): UseQueryResult<number> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.notifications.unreadCount(),
+    queryFn: () => api.notifications.unreadCount(),
+  });
+}
+
+export function useMarkAllNotificationsRead() {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () => api.notifications.markAllRead(),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.notifications.list() });
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.notifications.unreadCount(),
+      });
+    },
+  });
+}
+
+/* ---- admin -------------------------------------------------------------- */
+
+export function useAdminCourses(params?: CourseListParams) {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.courses.list(params),
+    queryFn: () => api.courses.list(params),
+  });
+}
+
+export function useUsers(params?: UserListParams) {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.users.list(params),
+    queryFn: () => api.users.list(params),
+  });
+}
+
+export function useGroups(): UseQueryResult<Group[]> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.groups.list(),
+    queryFn: () => api.groups.list(),
+  });
+}
+
+export function useAdminDashboard(): UseQueryResult<AdminDashboard> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.reports.dashboard(),
+    queryFn: () => api.reports.dashboard(),
+  });
+}
+
+export function useCourseCompletionReport(range: ReportRange) {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.reports.courseCompletion(range),
+    queryFn: () => api.reports.courseCompletion(range),
+  });
+}
+
+export function useLearnerProgressReport(range: ReportRange) {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.reports.learnerProgress(range),
+    queryFn: () => api.reports.learnerProgress(range),
+  });
+}

@@ -388,3 +388,94 @@ is worth more than portability CoreLearn will never use.
 treatment. That is the cost of the rule; if it turns out to be too heavy in the real
 forms that arrive in M3, the alternative is a filled field background carrying the
 boundary instead — but that is a bigger change than a token swap.
+
+---
+
+## 024 — The mock parses every response through its contract
+
+**Context.** A mock that hands back plain fixtures drifts from the contracts the
+moment either changes, and the drift only shows up as a runtime bug in a screen.
+
+**Decision.** `MockApiClient` runs every response through its schema on the way out
+and throws `MOCK_CONTRACT_VIOLATION` if it does not match. The seed does the same on
+construction, and `seed.test.ts` re-parses every collection as belt and braces.
+
+**Consequence.** "The mock data cannot drift from the contracts" is enforced rather
+than asserted. The cost is that a schema change surfaces as a loud mock failure — which
+is the point.
+
+---
+
+## 025 — Mock mutations are real, and persist for the tab
+
+**Context.** A mock where completing a lesson does nothing makes flows impossible to
+review: you cannot check that finishing a course produces a certificate if finishing it
+changes nothing.
+
+**Decision.** Mutations mutate the in-memory store and mirror it to `sessionStorage`.
+Every derived number — progress percent, minutes remaining, units remaining, status,
+resume point — is recomputed in one place (`#recalculate`) from per-unit progress, so
+they cannot contradict each other. sessionStorage rather than localStorage: closing the
+tab gives the pristine seed back.
+
+**Consequence.** Completing units, passing quizzes, self-enrolling and grading all work
+end to end today. Quiz grading is genuinely implemented per question type, including the
+ordering and matching cases.
+
+---
+
+## 026 — Seed dates are relative to today, not a pinned date
+
+**Context.** The first seed pinned everything to 2026-03-11 so screenshots would be
+identical. Opening the app six months later showed "Overdue by 193 days" on every row.
+
+**Decision.** The dataset is built relative to the current date, anchored to 09:00 so
+the time of day does not shift "due today". The faker seed stays fixed, so the same
+forty people and the same courses appear every time.
+
+**Consequence.** Due states are always meaningful. Determinism that matters — who and
+what exists — is kept; determinism that did not — absolute dates — is dropped. A
+regression test asserts that due dates straddle today and stay within a sensible range.
+
+---
+
+## 027 — A forced failure is not retried
+
+**Context.** The dev toolbar's "Fail next request" did nothing visible. The query client
+retries 5xx errors twice, and the flag clears after one use, so the retry succeeded and
+the error state never appeared.
+
+**Decision.** The injected error carries code `FORCED_FAILURE`, and the retry predicate
+refuses to retry it.
+
+**Consequence.** The switch does what it says. Found by clicking it rather than by
+reading the code, which is the argument for checking the running app.
+
+---
+
+## 028 — Toolbar settings persist for the session
+
+**Context.** Persona and latency lived in React state, so a reload reset them. Since
+skeletons only render on a fresh mount (TanStack keeps previous data through a
+refetch), "slow" could never actually be observed — the one thing it exists for.
+
+**Decision.** Persona, latency and empty mode persist to `sessionStorage`.
+`failNextRequest` deliberately does not: a one-shot failure surviving a reload would be
+a trap.
+
+**Consequence.** Set slow, reload, and watch the skeletons on first paint — verified
+across all eight probe panels.
+
+---
+
+## 029 — Quizzes never send the answer key to the browser
+
+**Context.** `Quiz` carries `correctOptionId`, `acceptedAnswers` and explanations.
+
+**Decision.** `QuizForLearnerSchema` is a separate contract with those fields omitted
+per question type, and `quizzes.forLearner` strips them. Grading happens behind the
+client; explanations come back with the results, not with the questions.
+
+**Consequence.** The phase 2 API has an explicit contract to implement rather than a
+convention to remember. `FREE_TEXT` is never auto-marked correct — it is graded by a
+person, and the mock reflects that.

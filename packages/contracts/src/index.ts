@@ -2,9 +2,20 @@
  * @corelearn/contracts — the single source of truth for every entity and
  * every request/response shape.
  *
- * Milestone 0 defines the primitives and enums. The full entity schemas from
- * the domain model land in M2 alongside MockApiClient, and the same schemas
- * are reused by NestJS (via nestjs-zod) in phase 2.
+ * Types are always inferred with `z.infer`; there are no hand-written
+ * duplicates anywhere in the monorepo, so changing a schema is a type error at
+ * every call site. The same schemas are reused by NestJS via nestjs-zod in
+ * phase 2, and MockApiClient parses every response through them today — which
+ * is what stops the mock data from drifting away from the contracts.
  */
 export * from "./primitives";
 export * from "./enums";
+export * from "./org";
+export * from "./course";
+export * from "./assessment";
+export * from "./enrollment";
+export * from "./engagement";
+export * from "./auth";
+export * from "./reports";
+export * from "./requests";
+export * from "./views";

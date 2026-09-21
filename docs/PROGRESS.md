@@ -5,9 +5,9 @@ Updated at the end of every milestone.
 | #   | Milestone                  | Status                        |
 | --- | -------------------------- | ----------------------------- |
 | M0  | Foundation                 | ✅ Complete                   |
-| M1  | Design system              | ✅ Complete — awaiting review |
-| M2  | Contracts and mock layer   | Next                          |
-| M3  | Shells and auth            | Not started                   |
+| M1  | Design system              | ✅ Complete                   |
+| M2  | Contracts and mock layer   | ✅ Complete — awaiting review |
+| M3  | Shells and auth            | Next                          |
 | M4  | Learner core               | Not started                   |
 | M5  | Assessment and completion  | Not started                   |
 | M6  | Learner engagement         | Not started                   |
@@ -15,6 +15,92 @@ Updated at the end of every milestone.
 | M8  | Admin people and reporting | Not started                   |
 | M9  | Marketing site             | Not started                   |
 | M10 | Polish and QA              | Not started                   |
+
+---
+
+## M2 — Contracts and mock layer ✅
+
+### Exit criteria
+
+| Criterion                                     | Result                                                                       |
+| --------------------------------------------- | ---------------------------------------------------------------------------- |
+| All schemas                                   | ✅ every entity in §7, plus request/response and composite view shapes       |
+| `ApiClient`                                   | ✅ all 16 resources                                                          |
+| `MockApiClient`                               | ✅ seeded, persistent, latency/error/empty injectable                        |
+| Seed content                                  | ✅ matches §10.2, asserted by 38 tests                                       |
+| Hooks                                         | ✅ query-key factory + TanStack Query hooks                                  |
+| Dev toolbar                                   | ✅ persona, latency, forced errors, empty mode — all verified in the browser |
+| Every seeded entity parses through its schema | ✅ enforced on construction _and_ re-asserted in tests                       |
+| `pnpm lint` / `typecheck` / `test` / `build`  | ✅ all green, 136 tests                                                      |
+
+### What exists
+
+**`packages/contracts`** — every entity from the domain model. Three places use a real
+discriminated union rather than a bag of optional fields, because the code has to branch
+on them anyway: unit content by type, completion criteria by kind, and questions by type.
+A `SINGLE` question carries `correctOptionId`; a `FILL_BLANK` carries `acceptedAnswers`;
+neither can be built wrong. `QuizForLearner` is a separate contract with the answer key
+omitted.
+
+**`packages/api-client`** — the `ApiClient` interface across all 16 resources,
+`MockApiClient`, the query-key factory, and the hooks. The mock is not a fixture pile:
+
+- Every response is parsed through its schema on the way out.
+- Mutations are real and persist to `sessionStorage` for the tab. Completing a unit
+  recomputes progress, can complete the course, issue a certificate and award points.
+- Quiz grading is implemented per question type, including ordering and matching.
+  `FREE_TEXT` is never auto-marked — it is graded by a person.
+- Latency, one-shot failures and empty mode are injectable.
+
+**Seed content** — Northwind Group, 40 people (2 admins, 3 instructors, 33 learners,
+2 invited), 5 groups, 12 courses across 6 categories with hand-written lesson text,
+12 quizzes, 3 paths, enrolments in every status, passed and failed attempts, submissions
+waiting to be graded, earned and locked badges, a certificate expiring inside 30 days,
+and read and unread notifications. People come from faker with a fixed seed; courses are
+written by hand, because generated lesson text reads as noise the moment anyone looks at
+a screen.
+
+**Dev toolbar** — bottom-left, development only. Persona (including "Brand-new learner",
+who has no enrolments), latency, fail-next-request, empty mode. Settings persist for the
+tab.
+
+### Routes to review
+
+| Route                                  | What it shows                                                                                              |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| http://localhost:3001/dev/data         | Eight independent queries through the real hooks. Drive the toolbar and watch each panel react on its own. |
+| http://localhost:3001/dev/kitchen-sink | Unchanged from M1                                                                                          |
+| http://localhost:3001/dev/type         | Unchanged from M1                                                                                          |
+
+### Verified in the browser, not assumed
+
+- All eight panels render live data through the hooks.
+- Persona switch → `ADMIN`, 16 permissions, "can view as learner".
+- Empty mode → all four empty states, no seed rows left.
+- Fail next request → exactly one panel errors, the rest keep working.
+- Slow latency → all eight panels show skeletons on first paint, then settle.
+- Due dates read "Due Thursday", "Overdue by 3 days", "Due in 6 days".
+
+### Two bugs this milestone found by running it
+
+1. **Seed dates were pinned to a fixed day**, so every row read "Overdue by 193 days".
+   Now relative to today, with a regression test.
+2. **"Fail next request" did nothing visible** — the query client retried the 5xx away.
+   Injected failures are no longer retried.
+
+### Known gaps
+
+- **No screens yet.** `/dev/data` is a probe, not a product surface. Shells and auth are M3.
+- **The `ApiClient` interface will grow.** It covers what M3–M8 need today; adding a
+  method later is normal and does not break the "no screen changes" guarantee, since
+  `HttpApiClient` implements whatever the interface says at that point.
+- **Pagination is single-page.** `nextCursor` is always null in the mock; infinite
+  scrolling arrives with the screens that need it.
+- **`sessionStorage` holds the whole store as JSON.** Fine at this size; if the seed
+  grows a lot it will want trimming.
+- **Audio units point at a path with no bundled file** (`/media/sample-lesson.mp3`).
+  The PDF is real and bundled; audio arrives with the player in M4.
+- **No HttpApiClient.** Phase 2.
 
 ---
 

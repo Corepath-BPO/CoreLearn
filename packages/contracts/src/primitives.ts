@@ -27,6 +27,21 @@ export type IsoDateTime = z.infer<typeof IsoDateTimeSchema>;
 export const UrlSchema = z.url();
 export type Url = z.infer<typeof UrlSchema>;
 
+/**
+ * An absolute URL *or* an app-relative path. Bundled assets (the sample PDF,
+ * local media) are served from the app itself and have no origin, so they
+ * cannot be validated as URLs.
+ */
+export const AssetPathSchema = z
+  .string()
+  .min(1)
+  // Deliberately not URL.canParse: contracts run in the browser, in Node and
+  // inside NestJS, and the package targets ES2023 with no DOM lib.
+  .refine((value) => value.startsWith("/") || /^https?:\/\/\S+$/i.test(value), {
+    message: "Must be an absolute URL or a path starting with /",
+  });
+export type AssetPath = z.infer<typeof AssetPathSchema>;
+
 /** Cursor-paginated list. Every list endpoint in the API returns this shape. */
 export function paginated<TItem extends z.ZodTypeAny>(item: TItem) {
   return z.object({

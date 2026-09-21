@@ -1,0 +1,190 @@
+import type {
+  AcceptInviteRequest,
+  AdminDashboard,
+  Assignment,
+  CatalogParams,
+  Certificate,
+  CertificateVerification,
+  Course,
+  CourseCompletion,
+  CourseCompletionRow,
+  CourseDetail,
+  CourseListParams,
+  CourseOutline,
+  CourseSummary,
+  CreateCourseRequest,
+  CreateNoteRequest,
+  EnrolPreview,
+  EnrolRequest,
+  EnrolledCourse,
+  Enrollment,
+  EnrollmentListParams,
+  ForgotPasswordRequest,
+  GamificationSummary,
+  GradeSubmissionRequest,
+  GradingQueueParams,
+  Group,
+  InvitePreview,
+  InviteUsersRequest,
+  Leaderboard,
+  LeaderboardPeriod,
+  LeaderboardScope,
+  LearnerHome,
+  LearnerProgressRow,
+  LearningPath,
+  LoginRequest,
+  MyLearningParams,
+  Note,
+  NoteWithContext,
+  Notification,
+  Paginated,
+  PathDetail,
+  PlayerUnit,
+  PublishCheck,
+  QuizAnswer,
+  QuizAttempt,
+  QuizForLearner,
+  RecordProgressRequest,
+  ReportRange,
+  ResetPasswordRequest,
+  Session,
+  Submission,
+  SubmitAssignmentRequest,
+  Tenant,
+  UpdateCourseRequest,
+  User,
+  UserDetail,
+  UserListParams,
+  UserPreferences,
+} from "@corelearn/contracts";
+
+/**
+ * The seam between screens and data.
+ *
+ * Screens never import a client directly — they call the TanStack Query hooks,
+ * which call whichever client the ApiClientProvider supplied. Phase 1 supplies
+ * MockApiClient; phase 2 supplies HttpApiClient against the NestJS API at
+ * `/api/v1`. Both implement this interface, which is what makes "no screen
+ * changes when the real API lands" a structural guarantee rather than a hope.
+ *
+ * Methods are grouped by resource, matching the API modules in phase 2.
+ */
+export interface ApiClient {
+  readonly auth: {
+    login(input: LoginRequest): Promise<Session>;
+    logout(): Promise<void>;
+    /** Throws UNAUTHENTICATED when there is no session. */
+    me(): Promise<Session>;
+    forgotPassword(input: ForgotPasswordRequest): Promise<void>;
+    resetPassword(input: ResetPasswordRequest): Promise<void>;
+    invitePreview(token: string): Promise<InvitePreview>;
+    acceptInvite(input: AcceptInviteRequest): Promise<Session>;
+  };
+
+  readonly me: {
+    home(): Promise<LearnerHome>;
+    learning(params?: MyLearningParams): Promise<Paginated<EnrolledCourse>>;
+    updatePreferences(preferences: UserPreferences): Promise<User>;
+  };
+
+  readonly courses: {
+    list(params?: CourseListParams): Promise<Paginated<CourseSummary>>;
+    catalog(params?: CatalogParams): Promise<Paginated<CourseSummary>>;
+    categories(): Promise<string[]>;
+    bySlug(slug: string): Promise<CourseDetail>;
+    outline(courseId: string): Promise<CourseOutline>;
+    create(input: CreateCourseRequest): Promise<Course>;
+    update(courseId: string, input: UpdateCourseRequest): Promise<Course>;
+    publishCheck(courseId: string): Promise<PublishCheck>;
+    publish(courseId: string): Promise<Course>;
+    archive(courseId: string): Promise<Course>;
+  };
+
+  readonly enrollments: {
+    list(params?: EnrollmentListParams): Promise<Paginated<Enrollment>>;
+    forCourse(courseSlug: string): Promise<EnrolledCourse | null>;
+    selfEnrol(courseId: string): Promise<EnrolledCourse>;
+    preview(input: EnrolRequest): Promise<EnrolPreview>;
+    create(input: EnrolRequest): Promise<{ created: number }>;
+    resetProgress(enrollmentId: string): Promise<Enrollment>;
+  };
+
+  readonly progress: {
+    unit(courseSlug: string, unitId: string): Promise<PlayerUnit>;
+    record(input: RecordProgressRequest): Promise<Enrollment>;
+    /** Returns the celebration payload when this completed the course. */
+    completeUnit(input: RecordProgressRequest): Promise<{
+      enrollment: Enrollment;
+      completion: CourseCompletion | null;
+    }>;
+  };
+
+  readonly quizzes: {
+    forLearner(quizId: string): Promise<QuizForLearner>;
+    attempts(quizId: string): Promise<QuizAttempt[]>;
+    start(quizId: string): Promise<QuizAttempt>;
+    submit(attemptId: string, answers: QuizAnswer[]): Promise<QuizAttempt>;
+  };
+
+  readonly assignments: {
+    get(assignmentId: string): Promise<Assignment>;
+    mySubmission(assignmentId: string): Promise<Submission | null>;
+    submit(input: SubmitAssignmentRequest): Promise<Submission>;
+    gradingQueue(params?: GradingQueueParams): Promise<Paginated<Submission>>;
+    grade(input: GradeSubmissionRequest): Promise<Submission>;
+  };
+
+  readonly paths: {
+    list(): Promise<LearningPath[]>;
+    bySlug(slug: string): Promise<PathDetail>;
+  };
+
+  readonly certificates: {
+    mine(): Promise<Certificate[]>;
+    get(certificateId: string): Promise<Certificate>;
+    verify(code: string): Promise<CertificateVerification>;
+  };
+
+  readonly gamification: {
+    summary(): Promise<GamificationSummary>;
+    leaderboard(scope: LeaderboardScope, period: LeaderboardPeriod): Promise<Leaderboard>;
+  };
+
+  readonly notes: {
+    list(): Promise<NoteWithContext[]>;
+    forUnit(unitId: string): Promise<Note[]>;
+    create(input: CreateNoteRequest): Promise<Note>;
+    update(noteId: string, body: string): Promise<Note>;
+    remove(noteId: string): Promise<void>;
+  };
+
+  readonly notifications: {
+    list(): Promise<Notification[]>;
+    unreadCount(): Promise<number>;
+    markRead(notificationId: string): Promise<Notification>;
+    markAllRead(): Promise<void>;
+  };
+
+  readonly users: {
+    list(params?: UserListParams): Promise<Paginated<User>>;
+    get(userId: string): Promise<UserDetail>;
+    invite(input: InviteUsersRequest): Promise<{ invited: number }>;
+    deactivate(userId: string): Promise<User>;
+    reactivate(userId: string): Promise<User>;
+  };
+
+  readonly groups: {
+    list(): Promise<Group[]>;
+    get(groupId: string): Promise<Group>;
+  };
+
+  readonly reports: {
+    dashboard(): Promise<AdminDashboard>;
+    courseCompletion(range: ReportRange): Promise<CourseCompletionRow[]>;
+    learnerProgress(range: ReportRange): Promise<LearnerProgressRow[]>;
+  };
+
+  readonly settings: {
+    tenant(): Promise<Tenant>;
+  };
+}
