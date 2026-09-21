@@ -479,3 +479,128 @@ client; explanations come back with the results, not with the questions.
 **Consequence.** The phase 2 API has an explicit contract to implement rather than a
 convention to remember. `FREE_TEXT` is never auto-marked correct — it is graded by a
 person, and the mock reflects that.
+
+---
+
+## 030 — The shadcn `form` component is hand-written
+
+**Context.** `pnpm ui:add form` pulls in `button` as a dependency, and the CLI prompts to
+overwrite the existing file. The CoreLearn Button is heavily customised (44px default,
+`rounded-control`, the `reward` variant, `--primary-strong` links), so overwriting it
+would undo decision 007.
+
+**Decision.** `packages/ui/src/components/form.tsx` is written by hand.
+
+**Consequence.** Two improvements on the registry version came for free:
+`FormMessage` is a live region, so a validation error is announced rather than only
+appearing, and the error id joins the description in `aria-describedby` so a screen
+reader reads both. The general rule: a registry component whose dependencies are already
+customised gets written by hand. `ui:add` still handles everything else.
+
+---
+
+## 031 — Navigation hrefs are typed against the route manifest
+
+**Context.** `typedRoutes` is on, and a nav definition holding `href: string` defeats it.
+
+**Decision.** `NavItem.href` is Next's `Route` type, so a link to a route that does not
+exist is a build error. Hrefs that arrive at runtime — a notification's `href` — go
+through `toInternalHref`, the one place a cast is allowed, and it refuses anything that
+is not an app-relative path first.
+
+**Consequence.** Dead nav links cannot ship. The runtime guard also closes an
+open-redirect shape: a notification href of `https://elsewhere.example` becomes the
+fallback rather than an off-site link.
+
+---
+
+## 032 — Navigation is filtered by permissions, not by role
+
+**Context.** It is tempting to branch on `role === "ADMIN"`. That makes the UI a second,
+drifting copy of the authorization rules.
+
+**Decision.** Every nav item optionally declares `requires: Permission`, and the shells
+filter against the permission list `/auth/me` returns. The command palette filters the
+same way, so it can never offer a shortcut to something the sidebar hides.
+
+**Consequence.** Verified: an admin sees 11 sidebar items across 5 groups; an instructor
+sees 4 across 3; a learner has no route into the admin area at all. The UI remains a
+mirror of the permissions and is still not the security boundary — the API enforces.
+
+---
+
+## 033 — Phase 1 has no route guard, on purpose
+
+**Context.** The brief has the webapp protecting routes in `proxy.ts`. That needs an
+httpOnly session cookie, which needs the real API.
+
+**Decision.** The auth screens are fully built and work against the mock — signing in
+sets the persona and redirects — but there is no route guard. The admin area is gated on
+the permission list, which is a real check against real data. A `ShellError` handles the
+`UNAUTHENTICATED` case, so the path exists before there is anything to trigger it.
+
+**Consequence.** No fake auth gate pretending to be security. Phase 2 adds `proxy.ts`
+for the optimistic redirect only, with enforcement in CASL and in each Server Function,
+per decision 012.
+
+---
+
+## 034 — Unbuilt destinations say which milestone builds them
+
+**Context.** Navigation needs somewhere to go before the screens exist, and the brief
+says not to build placeholder features.
+
+**Decision.** `PlannedScreen` renders the real `PageHeader` plus an empty state naming
+the milestone: "My learning arrives in M4". It is never a half-built version of the real
+screen, and it is replaced wholesale.
+
+**Consequence.** A review can tell "not built yet" from "built and broken" at a glance,
+and the shells can be exercised across all 34 routes today.
+
+---
+
+## 035 — Validation copy is written, and a test enforces it
+
+**Context.** Zod's defaults — "Invalid email address", "Too small: expected string to
+have >=1 characters" — are exactly the vague, technical wording the voice rules exclude,
+and validation messages are the copy people hit most often.
+
+**Decision.** Every user-facing request schema carries written messages, set on the
+schema rather than per form so every form says the same useful thing. A contracts test
+fails on any message matching a zod default pattern.
+
+**Consequence.** The test immediately caught two fields I had missed (`confirmPassword`
+and the link tokens). `EmailSchema` now says "Enter a valid email address, like
+you@company.com" everywhere it is used.
+
+---
+
+## 036 — Persisted UI flags read through useSyncExternalStore
+
+**Context.** The admin sidebar's collapsed state persists. Reading storage in an effect
+and calling setState is a cascading render (the react-hooks rule flags it); reading it in
+a `useState` initialiser is a hydration mismatch, because the server has no storage.
+
+**Decision.** `useStoredFlag` reads through `useSyncExternalStore` with the default as
+the server snapshot, and also listens to `storage` events so another tab's change moves
+this one.
+
+**Consequence.** Same pattern as the reduced-motion hook and the token readout. Any
+future persisted preference uses it rather than inventing a third approach.
+
+---
+
+## 037 — The brand mark keeps literal hex
+
+**Context.** The brand kit landed with a real mark (direction C, "Learning Path"), and
+`BrandMark` inlines it as SVG circles in leaf green and reward gold. That trips the
+ESLint rule banning hex literals in components.
+
+**Decision.** The rule is disabled for those two constants only, with the reason in the
+file: these are fixed brand identity rather than theme values. A logo that changed colour
+with the theme would stop being the logo — it has to look the same on a dark surface, in
+an email and on a printed certificate, none of which read CoreLearn's CSS variables.
+
+**Consequence.** The rule keeps its value everywhere else. `BrandMark` also encodes the
+brand kit's own rule that the mark drops from six dots to four below 40px, so callers do
+not have to remember it.
