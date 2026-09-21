@@ -74,6 +74,14 @@ export const AssignmentContentSchema = z.object({
   assignmentId: IdSchema,
 });
 
+export type VideoContent = z.infer<typeof VideoContentSchema>;
+export type TextContent = z.infer<typeof TextContentSchema>;
+export type PdfContent = z.infer<typeof PdfContentSchema>;
+export type EmbedContent = z.infer<typeof EmbedContentSchema>;
+export type AudioContent = z.infer<typeof AudioContentSchema>;
+export type QuizContent = z.infer<typeof QuizContentSchema>;
+export type AssignmentContent = z.infer<typeof AssignmentContentSchema>;
+
 export const UnitContentSchema = z.discriminatedUnion("type", [
   VideoContentSchema,
   TextContentSchema,

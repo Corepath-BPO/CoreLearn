@@ -7,14 +7,89 @@ Updated at the end of every milestone.
 | M0  | Foundation                 | ✅ Complete                   |
 | M1  | Design system              | ✅ Complete                   |
 | M2  | Contracts and mock layer   | ✅ Complete                   |
-| M3  | Shells and auth            | ✅ Complete — awaiting review |
-| M4  | Learner core               | Next                          |
-| M5  | Assessment and completion  | Not started                   |
+| M3  | Shells and auth            | ✅ Complete                   |
+| M4  | Learner core               | ✅ Complete — awaiting review |
+| M5  | Assessment and completion  | Next                          |
 | M6  | Learner engagement         | Not started                   |
 | M7  | Admin core                 | Not started                   |
 | M8  | Admin people and reporting | Not started                   |
 | M9  | Marketing site             | Not started                   |
 | M10 | Polish and QA              | Not started                   |
+
+---
+
+## M4 — Learner core ✅
+
+### Exit criteria
+
+| Criterion                                                               | Result                                                                                   |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Home                                                                    | ✅ Continue card, weekly goal, streak, due soon, in progress, recommended, welcome state |
+| My learning                                                             | ✅ tabs with counts, category filter, sort, list and grid                                |
+| Course overview                                                         | ✅ facts, outline accordion, state-dependent primary action                              |
+| Lesson player, every unit type                                          | ✅ video, text, PDF, embed, audio                                                        |
+| Notes drawer                                                            | ✅ timestamped on video and audio                                                        |
+| Shortcuts                                                               | ✅ J K Space N F ?                                                                       |
+| A learner can resume, complete units and see progress update everywhere | ✅ verified end to end                                                                   |
+| `pnpm lint` / `typecheck` / `test` / `build`                            | ✅ all green, 141 tests                                                                  |
+
+### What exists
+
+**Home** answers one question. The Continue card is the only loud thing on the page and
+names the exact next lesson with the time left; everything below it is deliberately
+quieter. A brand-new learner gets one suggested course instead of a grid — offering
+twelve first steps is the same as offering none.
+
+**Player.** Outline rail, content, notes. Focus mode hides the rail and the transcript;
+the outline becomes a drawer below `lg` and notes below `xl`. Controls stay sticky at
+the bottom. Video resumes to the exact second and remembers playback speed as a
+preference rather than a per-lesson decision. The transcript is click-to-seek, each cue
+a real button. Text units complete on an `IntersectionObserver`. Audio uses the native
+element, because the browser's own player is keyboard-operable and labelled for free.
+Embeds are sandboxed without `allow-same-origin`.
+
+**Shortcuts** stay out of the way while typing — otherwise writing "n" in a note would
+open another note.
+
+### Routes to review
+
+| Route                                                                                       | What it shows                |
+| ------------------------------------------------------------------------------------------- | ---------------------------- |
+| http://localhost:3001/                                                                      | Home                         |
+| http://localhost:3001/learning                                                              | My learning                  |
+| http://localhost:3001/courses/workplace-safety-essentials                                   | Course overview              |
+| http://localhost:3001/learn/workplace-safety-essentials/unt_workplace-safety-essentials_1_2 | Video lesson with transcript |
+
+### Verified in the browser
+
+- Home before: "Next up: Reporting an incident · 22 min left". Complete it →
+  player shows Completed and 67% → home after: "Next up: An engineer talks through a
+  near miss · 17 min left".
+- HLS test stream loads: `readyState` 4, 635 seconds, all nine Media Chrome controls.
+- Transcript cue seeks to exactly 95s.
+- `N` opens notes **and** focuses the field, labelled "at 1:35".
+- Typing "f" in the note field does not toggle focus mode. `?` opens the sheet, `F`
+  hides the outline rail.
+- Resume: left at 247s, returned at 247s.
+
+### Two bugs this milestone found by using it
+
+1. **Completing a unit updated the store and not the screen.** `useCompleteUnit` never
+   invalidated the player's own query or the outline. A working mutation with a frozen
+   UI looks exactly like a broken mutation — only reading the store told them apart.
+2. **Position reports invalidated home every few seconds** during playback. They now
+   invalidate nothing; a position changes no derived value.
+
+### Known gaps
+
+- **Quiz and assignment units show an M5 marker** in the player. Every other type is done.
+- **Catalog, paths, achievements, leaderboard, notes page and settings** are still
+  planned screens — M6.
+- **Auto-advance and prefetching the next unit** are not wired yet; both belong with the
+  completion flow in M5.
+- **Notes cannot be edited or deleted from the drawer** — the client supports both; the
+  Notes page in M6 is where that UI belongs.
+- **No player tests.** Verified in the browser; Playwright coverage is M10.
 
 ---
 

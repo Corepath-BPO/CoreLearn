@@ -604,3 +604,86 @@ an email and on a printed certificate, none of which read CoreLearn's CSS variab
 **Consequence.** The rule keeps its value everywhere else. `BrandMark` also encodes the
 brand kit's own rule that the mark drops from six dots to four below 40px, so callers do
 not have to remember it.
+
+---
+
+## 038 — Media Chrome over Vidstack for the video player
+
+**Context.** Section 16 left the player open: "Evaluate Media Chrome and Vidstack, record
+the choice." The deciding factor turned out to be release hygiene rather than features.
+
+**Decision.** Media Chrome (`media-chrome` 4.19.2) with `hls-video-element` for HLS.
+
+`@vidstack/react` publishes **0.6.15** on `latest` and only ships 1.x under the `next`
+tag. Installing it normally gets a version two majors behind the line the project
+actually develops, and a core product surface should not sit on a pre-release tag.
+Media Chrome is on a stable, recently published line, ships a typed `media-chrome/react`
+entry, and is accessible by default. Composing it with `hls-video-element` keeps the
+player and the streaming concern separable, which matters because the hosting provider
+(Mux or Cloudflare Stream) is still open.
+
+**Consequence.** Verified against the real HLS test stream: the stream loads
+(`readyState` 4, 635s), all nine controls render, and resume lands on the exact second.
+The `VideoProvider` interface for signed playback is still phase 2 and unaffected by
+this choice.
+
+---
+
+## 039 — Completing a unit invalidates the screen you are looking at
+
+**Context.** Finishing a lesson wrote to the store correctly — the enrolment moved to
+67% — and the player carried on showing 50% and a "Mark complete" button. The bug was
+in `useCompleteUnit`: it invalidated home, my learning, the enrolment and the course
+detail, but not the player's own `progress.unit` query or the outline.
+
+**Decision.** `completionKeys` includes `[QUERY_KEY_ROOT, "progress"]` and
+`[QUERY_KEY_ROOT, "courses", "outline"]`, matched by prefix so any unit and any course
+are covered without threading ids through the hook.
+
+**Consequence.** Verified end to end: home said "Next up: Reporting an incident · 22 min
+left" before, and "An engineer talks through a near miss · 17 min left" after. Worth
+noting the failure mode — a mutation that works and a UI that does not move looks
+exactly like a broken mutation, and only reading the store told them apart.
+
+---
+
+## 040 — Position reports invalidate nothing
+
+**Context.** `useRecordProgress` fires every few seconds while a video plays, and it was
+invalidating home, my learning and the course detail each time.
+
+**Decision.** It invalidates nothing. A position report changes no derived value —
+not progress percent, not minutes remaining, not status — so there is nothing to
+refetch.
+
+**Consequence.** Watching a video no longer refetches the whole home page on a timer,
+and the player is not fighting a refetch for the position it just reported. Found while
+fixing 039; the two are the same mistake in opposite directions — one invalidated too
+little, the other too much.
+
+---
+
+## 041 — `toId` is where strings become ids
+
+**Context.** The branded `Id` type kept rejecting route params and props, which are
+plain strings.
+
+**Decision.** `toId(value)` validates and brands, and is called where a string enters a
+request — not scattered through the call stack.
+
+**Consequence.** This is what the brand is for: an unvalidated string cannot reach the
+API by accident, and the conversion has one obvious home. The friction was the type
+system doing its job rather than getting in the way.
+
+---
+
+## 042 — Reading units complete on an observer, not a scroll handler
+
+**Context.** "Reached the end" is the completion rule for a text unit.
+
+**Decision.** An `IntersectionObserver` on a sentinel after the last paragraph.
+
+**Consequence.** A short lesson that fits on screen completes immediately, which is
+correct and which a scroll listener gets wrong by waiting for a scroll that never
+happens. Most of the seeded reading units are short, so this is the common case rather
+than the edge one.

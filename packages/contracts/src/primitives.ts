@@ -11,6 +11,19 @@ import { z } from "zod";
 export const IdSchema = z.string().min(1).brand<"Id">();
 export type Id = z.infer<typeof IdSchema>;
 
+/**
+ * Brands a string as an Id, validating it first.
+ *
+ * This is the point of the brand: values that arrive as plain strings — route
+ * params, form fields, anything off the wire — have to pass through here
+ * before they can be put in a request, so an unvalidated string cannot reach
+ * the API by accident. Throws on an empty value, which for a route param is
+ * the right shape of failure.
+ */
+export function toId(value: string): Id {
+  return IdSchema.parse(value);
+}
+
 export const SlugSchema = z
   .string()
   .min(1)

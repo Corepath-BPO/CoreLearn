@@ -48,7 +48,7 @@ import type {
 } from "@corelearn/contracts";
 
 import { useApiClient } from "./provider";
-import { queryKeys } from "./query-keys";
+import { QUERY_KEY_ROOT, queryKeys } from "./query-keys";
 
 /**
  * The hooks screens actually use.
@@ -222,31 +222,42 @@ export function usePlayerUnit(
 
 /* ---- learner mutations -------------------------------------------------- */
 
-/** Keys that any progress change can affect. */
-function progressKeys(courseSlug: string) {
+/**
+ * Everything a *completion* changes.
+ *
+ * The player's own query and the outline are in here deliberately: without
+ * them, finishing a lesson updates the store and leaves the screen you are
+ * looking at showing the old state. Both are matched by key prefix, so the
+ * outline for any course and the player for any unit are covered without
+ * threading ids through.
+ */
+function completionKeys(courseSlug: string) {
   return [
     queryKeys.me.home(),
     queryKeys.me.learning(),
     queryKeys.enrollments.forCourse(courseSlug),
     queryKeys.courses.detail(courseSlug),
+    [QUERY_KEY_ROOT, "courses", "outline"],
+    [QUERY_KEY_ROOT, "progress"],
   ];
 }
 
+/**
+ * Reports a playback position.
+ *
+ * Deliberately invalidates nothing. A position report changes no derived
+ * value — not progress percent, not minutes remaining, not status — and this
+ * fires every few seconds while a video plays, so invalidating here would
+ * refetch the whole home page on a timer and fight the player for the
+ * position it just reported.
+ */
 export function useRecordProgress(
-  courseSlug: string,
+  _courseSlug: string,
 ): UseMutationResult<Enrollment, Error, RecordProgressRequest> {
   const api = useApiClient();
-  const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: (input: RecordProgressRequest) => api.progress.record(input),
-    onSuccess: async () => {
-      await Promise.all(
-        progressKeys(courseSlug).map((queryKey) =>
-          queryClient.invalidateQueries({ queryKey }),
-        ),
-      );
-    },
   });
 }
 
@@ -259,7 +270,7 @@ export function useCompleteUnit(courseSlug: string) {
     onSuccess: async () => {
       await Promise.all(
         [
-          ...progressKeys(courseSlug),
+          ...completionKeys(courseSlug),
           queryKeys.gamification.summary(),
           queryKeys.certificates.mine(),
         ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
