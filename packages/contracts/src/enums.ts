@@ -1,0 +1,64 @@
+import { z } from "zod";
+
+/** A user has exactly one role per organization. */
+export const RoleSchema = z.enum(["SUPER_ADMIN", "ADMIN", "INSTRUCTOR", "LEARNER"]);
+export type Role = z.infer<typeof RoleSchema>;
+
+export const UserStatusSchema = z.enum(["ACTIVE", "INVITED", "DEACTIVATED"]);
+export type UserStatus = z.infer<typeof UserStatusSchema>;
+
+export const CourseStatusSchema = z.enum(["DRAFT", "PUBLISHED", "ARCHIVED"]);
+export type CourseStatus = z.infer<typeof CourseStatusSchema>;
+
+export const CourseVisibilitySchema = z.enum(["CATALOG", "ASSIGNED_ONLY"]);
+export type CourseVisibility = z.infer<typeof CourseVisibilitySchema>;
+
+export const CompletionRuleSchema = z.enum(["ALL_UNITS", "ALL_UNITS_AND_PASS_QUIZZES"]);
+export type CompletionRule = z.infer<typeof CompletionRuleSchema>;
+
+/** SCORM is reserved for a later phase and is intentionally not built yet. */
+export const UnitTypeSchema = z.enum([
+  "VIDEO",
+  "TEXT",
+  "PDF",
+  "EMBED",
+  "AUDIO",
+  "QUIZ",
+  "ASSIGNMENT",
+]);
+export type UnitType = z.infer<typeof UnitTypeSchema>;
+
+export const QuestionTypeSchema = z.enum([
+  "SINGLE",
+  "MULTIPLE",
+  "TRUE_FALSE",
+  "FILL_BLANK",
+  "MATCHING",
+  "ORDERING",
+  "FREE_TEXT",
+]);
+export type QuestionType = z.infer<typeof QuestionTypeSchema>;
+
+export const FeedbackModeSchema = z.enum(["INSTANT", "AFTER_SUBMIT"]);
+export type FeedbackMode = z.infer<typeof FeedbackModeSchema>;
+
+export const EnrollmentSourceSchema = z.enum(["MANUAL", "GROUP", "SELF", "PATH", "RULE"]);
+export type EnrollmentSource = z.infer<typeof EnrollmentSourceSchema>;
+
+export const EnrollmentStatusSchema = z.enum([
+  "NOT_STARTED",
+  "IN_PROGRESS",
+  "COMPLETED",
+  "OVERDUE",
+]);
+export type EnrollmentStatus = z.infer<typeof EnrollmentStatusSchema>;
+
+export const SubmissionStatusSchema = z.enum(["SUBMITTED", "GRADED", "NEEDS_REVISION"]);
+export type SubmissionStatus = z.infer<typeof SubmissionStatusSchema>;
+
+export const UnitProgressStatusSchema = z.enum([
+  "NOT_STARTED",
+  "IN_PROGRESS",
+  "COMPLETED",
+]);
+export type UnitProgressStatus = z.infer<typeof UnitProgressStatusSchema>;

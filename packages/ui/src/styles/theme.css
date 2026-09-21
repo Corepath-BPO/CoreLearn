@@ -1,0 +1,217 @@
+/*
+ * CoreLearn design tokens.
+ *
+ * Phase 1 ships the light theme only. Every value that could ever differ
+ * between themes lives in `:root` as a raw token; `@theme inline` maps those
+ * raw tokens into Tailwind's namespaces. A dark theme is added later by
+ * redeclaring the same `:root` block under `[data-theme="dark"]` — nothing in
+ * `@theme` has to change.
+ *
+ * Rules of the road:
+ *   - Green (`--primary`) means progress and "go".
+ *   - Gold (`--reward`) means "you earned something". Never mix the two.
+ *   - White text on `--primary` fails AA (~2.2:1). Green buttons use
+ *     `--primary-foreground` (dark). Green *text* uses `--primary-strong`.
+ */
+
+:root {
+  /* ---- Surfaces -------------------------------------------------------- */
+  --background: #f8f9f5; /* off-white, faint green tint — never pure white */
+  --foreground: #1a2014;
+  --card: #fcfdfa;
+  --card-foreground: #1a2014;
+  --popover: #fcfdfa;
+  --popover-foreground: #1a2014;
+  --muted: #f1f3ec; /* sunken areas, table headers, skeletons */
+  --muted-foreground: #5b6452; /* ~5.9:1 on --background */
+
+  /* ---- Lines and fields ------------------------------------------------ */
+  --border: #e2e7da;
+  --input: #d6dccc;
+  --ring: #7bc043;
+
+  /* ---- Brand ----------------------------------------------------------- */
+  --primary: #7bc043;
+  --primary-foreground: #14200b; /* ~7.5:1 on --primary */
+  --primary-strong: #4a7a25; /* ~4.8:1 on --background — links, green text */
+  --primary-soft: #eaf5e0; /* selected rows, tinted highlights */
+  --primary-soft-foreground: #2f4f17;
+
+  /* shadcn expects these two; they map onto the CoreLearn neutrals. */
+  --secondary: #f1f3ec;
+  --secondary-foreground: #1a2014;
+  --accent: #eaf5e0;
+  --accent-foreground: #2f4f17;
+
+  /* ---- Reward ---------------------------------------------------------- */
+  --reward: #f2b33d; /* points, badges, streaks. Fills only, dark text. */
+  --reward-foreground: #3d2a05;
+
+  /* ---- Status ---------------------------------------------------------- */
+  --warning-soft: #fcefd9; /* due soon */
+  --warning-foreground: #8a4b06;
+  --destructive: #d2443a; /* destructive actions and overdue */
+  --destructive-foreground: #fcfdfa; /* ~4.6:1 */
+  --info-soft: #e4f0f9;
+  --info-foreground: #1d5a87;
+
+  /* ---- Charts ---------------------------------------------------------- */
+  --chart-1: #7bc043;
+  --chart-2: #2f7fb8;
+  --chart-3: #f2b33d;
+  --chart-4: #8c6bc8;
+  --chart-5: #3aa6a0;
+
+  /* ---- Depth ----------------------------------------------------------- */
+  /* Two levels only, tinted with the foreground rather than neutral grey.
+     Most surfaces should use a border instead of either of these. */
+  --elevation-raised: 0 1px 2px 0 rgb(26 32 20 / 0.05), 0 1px 3px 0 rgb(26 32 20 / 0.04);
+  --elevation-overlay:
+    0 8px 24px -6px rgb(26 32 20 / 0.12), 0 2px 6px -2px rgb(26 32 20 / 0.06);
+}
+
+@theme inline {
+  /* ---- Colour namespace ------------------------------------------------ */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-strong: var(--primary-strong);
+  --color-primary-soft: var(--primary-soft);
+  --color-primary-soft-foreground: var(--primary-soft-foreground);
+
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+
+  --color-reward: var(--reward);
+  --color-reward-foreground: var(--reward-foreground);
+
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-info-soft: var(--info-soft);
+  --color-info-foreground: var(--info-foreground);
+
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+
+  /* ---- Depth namespace ------------------------------------------------- */
+  --shadow-raised: var(--elevation-raised);
+  --shadow-overlay: var(--elevation-overlay);
+
+  /* ---- Type ------------------------------------------------------------ */
+  /* Set on <html> by next/font in each app. */
+  --font-sans: var(--font-figtree), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-bricolage), ui-sans-serif, system-ui, sans-serif;
+}
+
+@theme {
+  /* ---- Radius hierarchy ------------------------------------------------ */
+  /* Radius follows hierarchy, not one value everywhere. */
+  --radius-control: 0.375rem; /* 6px  — buttons, inputs, chips, checkboxes */
+  --radius-card: 0.625rem; /* 10px — cards, table containers, panels */
+  --radius-hero: 1rem; /* 16px — hero surfaces, dialogs, drawers */
+
+  /* ---- Reading measure ------------------------------------------------- */
+  --container-reading: 70ch;
+  --text-reading: 1.125rem; /* 18px lesson body */
+  --text-reading--line-height: 1.65;
+
+  /* The scale stops at 60px. Clearing the rest means an off-scale size
+     generates no rule at all, so the mistake is visible rather than quiet. */
+  --text-7xl: initial;
+  --text-8xl: initial;
+  --text-9xl: initial;
+
+  /* Only the two tinted elevations above are allowed. */
+  --shadow-2xs: initial;
+  --shadow-xs: initial;
+  --shadow-sm: initial;
+  --shadow-md: initial;
+  --shadow-lg: initial;
+  --shadow-xl: initial;
+  --shadow-2xl: initial;
+}
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    border-color: var(--color-border);
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Display face carries page titles, big numbers and celebration moments. */
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    letter-spacing: -0.015em;
+  }
+
+  /* WCAG 2.2 AA: focus must always be visible, on every interactive thing. */
+  :focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+
+  /* Stats, tables and timers line up. */
+  th,
+  td,
+  time,
+  output {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/*
+ * Motion is opt-out in two ways: the OS setting and the in-app
+ * "Reduce motion" preference, which sets data-reduce-motion on <html>.
+ * Both collapse transitions rather than removing them, so state still reads.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+[data-reduce-motion="true"] *,
+[data-reduce-motion="true"] *::before,
+[data-reduce-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}

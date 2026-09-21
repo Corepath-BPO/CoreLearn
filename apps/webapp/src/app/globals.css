@@ -1,0 +1,8 @@
+@import "tailwindcss";
+@import "@corelearn/ui/styles/theme.css";
+
+/*
+ * Workspace packages are symlinked into node_modules, which Tailwind does not
+ * scan by default, so the UI package's classes are registered explicitly.
+ */
+@source "../../../../packages/ui/src";

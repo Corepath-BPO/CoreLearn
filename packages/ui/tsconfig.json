@@ -1,0 +1,10 @@
+{
+  "extends": "@corelearn/config/typescript/react-library.json",
+  "compilerOptions": {
+    "paths": {
+      "@corelearn/ui/*": ["./src/*"]
+    }
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx", "*.mjs"],
+  "exclude": ["node_modules", "dist"]
+}
