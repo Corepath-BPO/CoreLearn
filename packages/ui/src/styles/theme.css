@@ -28,7 +28,10 @@
   /* ---- Lines and fields ------------------------------------------------ */
   --border: #e2e7da;
   --input: #d6dccc;
-  --ring: #7bc043;
+  /* Not --primary: #7bc043 against --background is only 2.10:1, which fails
+     WCAG 2.2 SC 1.4.11 (focus indicators need 3:1). --primary-strong gives
+     4.84:1 and keeps the ring unmistakably green. */
+  --ring: #4a7a25;
 
   /* ---- Brand ----------------------------------------------------------- */
   --primary: #7bc043;
@@ -50,8 +53,11 @@
   /* ---- Status ---------------------------------------------------------- */
   --warning-soft: #fcefd9; /* due soon */
   --warning-foreground: #8a4b06;
-  --destructive: #d2443a; /* destructive actions and overdue */
-  --destructive-foreground: #fcfdfa; /* ~4.6:1 */
+  /* The brief specifies #d2443a at "about 4.6:1"; measured against
+     --destructive-foreground it is 4.44:1, just under AA. Darkened by 1% to
+     reach 4.53:1 — visually identical, and now actually passing. */
+  --destructive: #d04339; /* destructive actions and overdue */
+  --destructive-foreground: #fcfdfa; /* 4.53:1 */
   --info-soft: #e4f0f9;
   --info-foreground: #1d5a87;
 

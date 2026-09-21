@@ -109,3 +109,8 @@ Deliberately left for later milestones:
 1. **Font pairing** — approve Bricolage Grotesque + Figtree, or compare the alternative.
 2. **Phosphor icon weight** — one standard weight; the kitchen sink shows regular, bold,
    fill and duotone side by side. Current default in components is `bold`.
+3. **Input border contrast** — `--input` `#d6dccc` is 1.33:1 against the background.
+   WCAG 2.2 SC 1.4.11 wants 3:1 for a form field boundary, which needs roughly
+   `#8d9187` — a visibly heavier border than the rest of the surface treatment.
+   Either darken it, or keep the light border and identify fields by a filled
+   background plus the focus ring. Live at M1, when Input lands.

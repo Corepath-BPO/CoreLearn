@@ -187,3 +187,31 @@ plus a check in every Server Function.
 
 **Consequence.** No change to phase 1. Flagged so the phase 2 auth work does not treat
 Proxy as a security boundary.
+
+---
+
+## 013 — Two palette values corrected to actually meet AA
+
+**Context.** Every token pair in section 8.2 of the brief was measured during M0
+verification. Three did not meet WCAG 2.2 AA:
+
+| Pair                                                    | Measured | Required                         |
+| ------------------------------------------------------- | -------- | -------------------------------- |
+| `--ring` `#7bc043` on `--background`                    | 2.10:1   | 3:1 (SC 1.4.11, focus indicator) |
+| `--destructive-foreground` on `--destructive` `#d2443a` | 4.44:1   | 4.5:1 (normal text)              |
+| `--input` `#d6dccc` on `--background`                   | 1.33:1   | 3:1 (SC 1.4.11, field boundary)  |
+
+**Decision.** Fixed the first two, since both were cheap and both missed the brief's own
+stated intent rather than expressing a design preference:
+
+- `--ring` is now `#4a7a25` (the existing `--primary-strong`). 4.84:1 on background,
+  5.01:1 on card, 4.58:1 on muted. Still unmistakably green.
+- `--destructive` is now `#d04339`, a 1% darkening that reaches 4.53:1. The brief said
+  "about 4.6:1"; the hex it specified did not deliver that.
+
+The third is **not** changed. Reaching 3:1 needs roughly `#8d9187`, a visibly heavier
+border than the calm surface treatment the brief asks for, and that is a design call
+rather than a defect fix. No Input component exists yet, so it is live at M1.
+
+**Consequence.** The focus ring is dark green rather than brand green. The M1 contrast
+test will assert all of these automatically so the palette cannot regress.
