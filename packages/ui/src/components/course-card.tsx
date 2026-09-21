@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { PlayCircle } from "@phosphor-icons/react/dist/ssr";
 
 import { cn } from "@corelearn/ui/lib/utils";
+import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { formatDuration, formatTimeLeft } from "@corelearn/ui/lib/format";
 import { DueBadge } from "@corelearn/ui/components/due-badge";
 import { ProgressBar } from "@corelearn/ui/components/progress-bar";
@@ -220,7 +221,7 @@ export function CourseCard({
           <DueBadge due={due} completed={completed} {...(now ? { now } : {})} />
           {action ?? (
             <span className="inline-flex items-center gap-1 text-sm font-medium text-primary-strong">
-              <PlayCircle size={16} weight="bold" aria-hidden />
+              <PlayCircle size={16} weight={ICON_WEIGHT} aria-hidden />
               {progressPercent > 0 ? "Continue" : "Start"}
             </span>
           )}

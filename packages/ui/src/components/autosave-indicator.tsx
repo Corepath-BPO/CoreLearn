@@ -6,7 +6,7 @@ import {
 } from "@phosphor-icons/react/dist/ssr";
 
 import { cn } from "@corelearn/ui/lib/utils";
-import type { PhosphorIcon } from "@corelearn/ui/lib/icon";
+import { ICON_WEIGHT, type PhosphorIcon } from "@corelearn/ui/lib/icon";
 
 export type AutosaveState = "idle" | "saving" | "saved" | "offline" | "error";
 
@@ -69,7 +69,7 @@ export function AutosaveIndicator({ state, detail, className }: AutosaveIndicato
       {Icon ? (
         <Icon
           size={14}
-          weight="bold"
+          weight={ICON_WEIGHT}
           className={cn(config.spin === true && "animate-spin")}
           aria-hidden
         />

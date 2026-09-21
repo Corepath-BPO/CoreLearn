@@ -1,7 +1,11 @@
 import { Lock, Medal } from "@phosphor-icons/react/dist/ssr";
 
 import { cn } from "@corelearn/ui/lib/utils";
-import type { PhosphorIcon } from "@corelearn/ui/lib/icon";
+import {
+  ICON_WEIGHT,
+  ICON_WEIGHT_ACTIVE,
+  type PhosphorIcon,
+} from "@corelearn/ui/lib/icon";
 
 export type BadgeMedalProps = {
   name: string;
@@ -47,12 +51,12 @@ export function BadgeMedal({
       >
         <MedalIcon
           size={size === "sm" ? 22 : 30}
-          weight={earned ? "fill" : "bold"}
+          weight={earned ? ICON_WEIGHT_ACTIVE : ICON_WEIGHT}
           aria-hidden
         />
         {!earned ? (
           <span className="absolute -right-0.5 -bottom-0.5 flex size-5 items-center justify-center rounded-full border border-border bg-card">
-            <Lock size={11} weight="bold" aria-hidden />
+            <Lock size={11} weight={ICON_WEIGHT} aria-hidden />
           </span>
         ) : null}
       </div>

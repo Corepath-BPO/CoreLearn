@@ -4,6 +4,7 @@ import { useId, useRef, useState } from "react";
 import { FileArrowUp, X } from "@phosphor-icons/react/dist/ssr";
 
 import { cn } from "@corelearn/ui/lib/utils";
+import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 
 export type FileDropzoneProps = {
   onFilesSelected: (files: File[]) => void;
@@ -83,7 +84,7 @@ export function FileDropzone({
       >
         <FileArrowUp
           size={28}
-          weight="bold"
+          weight={ICON_WEIGHT}
           aria-hidden
           className="text-muted-foreground"
         />
@@ -147,7 +148,7 @@ export function FileDropzone({
                   aria-label={`Remove ${file.name}`}
                   className="shrink-0 rounded-control p-1 text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground"
                 >
-                  <X size={14} weight="bold" aria-hidden />
+                  <X size={14} weight={ICON_WEIGHT} aria-hidden />
                 </button>
               ) : null}
             </li>

@@ -7,7 +7,7 @@ import {
 
 import { cn } from "@corelearn/ui/lib/utils";
 import { describeDueDate, type DueTone } from "@corelearn/ui/lib/format";
-import type { PhosphorIcon } from "@corelearn/ui/lib/icon";
+import { ICON_WEIGHT, type PhosphorIcon } from "@corelearn/ui/lib/icon";
 
 export type DueBadgeProps = {
   due: Date | null;
@@ -58,7 +58,7 @@ export function DueBadge({ due, now, completed = false, className }: DueBadgePro
         className,
       )}
     >
-      <Icon size={14} weight="bold" aria-hidden />
+      <Icon size={14} weight={ICON_WEIGHT} aria-hidden />
       {label}
     </span>
   );

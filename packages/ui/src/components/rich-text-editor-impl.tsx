@@ -14,7 +14,7 @@ import {
 } from "@phosphor-icons/react/dist/ssr";
 
 import { cn } from "@corelearn/ui/lib/utils";
-import type { PhosphorIcon } from "@corelearn/ui/lib/icon";
+import { ICON_WEIGHT, type PhosphorIcon } from "@corelearn/ui/lib/icon";
 import type { RichTextEditorProps } from "@corelearn/ui/components/rich-text-editor";
 
 type ToolbarAction = {
@@ -141,7 +141,7 @@ export default function RichTextEditorImpl({
                     : "text-muted-foreground hover:bg-muted hover:text-foreground",
                 )}
               >
-                <Icon size={16} weight="bold" aria-hidden />
+                <Icon size={16} weight={ICON_WEIGHT} aria-hidden />
               </button>
             );
           })}

@@ -22,6 +22,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { DotsSixVertical } from "@phosphor-icons/react/dist/ssr";
 
 import { cn } from "@corelearn/ui/lib/utils";
+import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 
 export type SortableItem = { readonly id: string };
 
@@ -64,7 +65,7 @@ function Row({
         {...attributes}
         {...listeners}
       >
-        <DotsSixVertical size={18} weight="bold" aria-hidden />
+        <DotsSixVertical size={18} weight={ICON_WEIGHT} aria-hidden />
       </button>
       <div className="min-w-0 flex-1 py-2 pr-3">{children}</div>
     </li>

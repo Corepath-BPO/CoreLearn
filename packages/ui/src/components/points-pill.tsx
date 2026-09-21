@@ -1,6 +1,7 @@
 import { Sparkle } from "@phosphor-icons/react/dist/ssr";
 
 import { cn } from "@corelearn/ui/lib/utils";
+import { ICON_WEIGHT_ACTIVE } from "@corelearn/ui/lib/icon";
 import { formatCount } from "@corelearn/ui/lib/format";
 
 export type PointsPillProps = {
@@ -33,7 +34,7 @@ export function PointsPill({
         className,
       )}
     >
-      <Sparkle size={size === "sm" ? 12 : 14} weight="fill" aria-hidden />
+      <Sparkle size={size === "sm" ? 12 : 14} weight={ICON_WEIGHT_ACTIVE} aria-hidden />
       {text}
       <span className="sr-only"> points</span>
     </span>

@@ -34,6 +34,7 @@ import {
 } from "@phosphor-icons/react/dist/ssr";
 
 import { cn } from "@corelearn/ui/lib/utils";
+import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { Button } from "@corelearn/ui/components/button";
 import { Checkbox } from "@corelearn/ui/components/checkbox";
 import {
@@ -198,7 +199,7 @@ export function DataTable<TData extends RowData>({
               <div className="relative min-w-52 flex-1 sm:max-w-xs">
                 <MagnifyingGlass
                   size={16}
-                  weight="bold"
+                  weight={ICON_WEIGHT}
                   aria-hidden
                   className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"
                 />
@@ -296,7 +297,7 @@ export function DataTable<TData extends RowData>({
                             header.column.columnDef.header,
                             header.getContext(),
                           )}
-                          <SortIcon size={13} weight="bold" aria-hidden />
+                          <SortIcon size={13} weight={ICON_WEIGHT} aria-hidden />
                         </button>
                       ) : (
                         flexRender(header.column.columnDef.header, header.getContext())

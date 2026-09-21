@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { PencilSimple } from "@phosphor-icons/react/dist/ssr";
 
 import { cn } from "@corelearn/ui/lib/utils";
+import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 
 export type InlineEditableTextProps = {
   value: string;
@@ -102,7 +103,7 @@ export function InlineEditableText({
       </span>
       <PencilSimple
         size={16}
-        weight="bold"
+        weight={ICON_WEIGHT}
         aria-hidden
         className="shrink-0 text-muted-foreground opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100"
       />

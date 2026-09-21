@@ -1,6 +1,7 @@
 import { Fire, Snowflake } from "@phosphor-icons/react/dist/ssr";
 
 import { cn } from "@corelearn/ui/lib/utils";
+import { ICON_WEIGHT, ICON_WEIGHT_ACTIVE } from "@corelearn/ui/lib/icon";
 
 export type StreakChipProps = {
   /** Consecutive *weeks*, not days — see the note below. */
@@ -34,7 +35,7 @@ export function StreakChip({
           className,
         )}
       >
-        <Fire size={size === "sm" ? 12 : 14} weight="bold" aria-hidden />
+        <Fire size={size === "sm" ? 12 : 14} weight={ICON_WEIGHT} aria-hidden />
         Start a streak
       </span>
     );
@@ -48,13 +49,13 @@ export function StreakChip({
         className,
       )}
     >
-      <Fire size={size === "sm" ? 12 : 14} weight="fill" aria-hidden />
+      <Fire size={size === "sm" ? 12 : 14} weight={ICON_WEIGHT_ACTIVE} aria-hidden />
       <span className="tabular-nums">{weeks}</span>
       <span>{weeks === 1 ? "week" : "weeks"}</span>
       {freezeAvailable ? (
         <Snowflake
           size={size === "sm" ? 12 : 14}
-          weight="fill"
+          weight={ICON_WEIGHT_ACTIVE}
           aria-label="Streak freeze available"
         />
       ) : null}

@@ -1,6 +1,7 @@
 import { Clock } from "@phosphor-icons/react/dist/ssr";
 
 import { cn } from "@corelearn/ui/lib/utils";
+import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { formatLessonsToCertificate, formatTimeLeft } from "@corelearn/ui/lib/format";
 
 export type TimeLeftProps = {
@@ -34,7 +35,7 @@ export function TimeLeft({
         )}
       >
         {showIcon ? (
-          <Clock size={size === "sm" ? 14 : 16} weight="bold" aria-hidden />
+          <Clock size={size === "sm" ? 14 : 16} weight={ICON_WEIGHT} aria-hidden />
         ) : null}
         <time>{formatTimeLeft(minutes)}</time>
       </span>

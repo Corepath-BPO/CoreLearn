@@ -12,7 +12,11 @@ import {
 import type { UnitType } from "@corelearn/contracts";
 
 import { cn } from "@corelearn/ui/lib/utils";
-import type { PhosphorIcon } from "@corelearn/ui/lib/icon";
+import {
+  ICON_WEIGHT,
+  ICON_WEIGHT_ACTIVE,
+  type PhosphorIcon,
+} from "@corelearn/ui/lib/icon";
 
 export type UnitState = "not-started" | "in-progress" | "completed" | "locked";
 
@@ -83,7 +87,7 @@ export function UnitStatusIcon({
     >
       <Icon
         size={size}
-        weight={state === "completed" ? "fill" : "bold"}
+        weight={state === "completed" ? ICON_WEIGHT_ACTIVE : ICON_WEIGHT}
         aria-label={`${TYPE_LABELS[type]}, ${STATE_LABELS[state]}`}
       />
     </span>

@@ -72,8 +72,11 @@ const PAIRS = [
   ["info-foreground", "info-soft", AA.normalText, "informational notices"],
   ["card-foreground", "card", AA.normalText, "card body text"],
   ["popover-foreground", "popover", AA.normalText, "popover text"],
-  // SC 1.4.11 — the focus indicator has to be visible against every surface it
-  // can land on, not just the page background.
+  // SC 1.4.11 — a field's border is the only thing identifying it as a
+  // control, and the focus indicator has to be visible against every surface
+  // it can land on, not just the page background.
+  ["input", "background", AA.nonText, "form field boundary on the page"],
+  ["input", "card", AA.nonText, "form field boundary on cards"],
   ["ring", "background", AA.nonText, "focus ring on the page"],
   ["ring", "card", AA.nonText, "focus ring on cards"],
   ["ring", "muted", AA.nonText, "focus ring on sunken areas"],

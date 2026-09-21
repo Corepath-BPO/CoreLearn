@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import { cn } from "@corelearn/ui/lib/utils";
 import { formatCount } from "@corelearn/ui/lib/format";
-import type { PhosphorIcon } from "@corelearn/ui/lib/icon";
+import { ICON_WEIGHT, type PhosphorIcon } from "@corelearn/ui/lib/icon";
 
 export type ActionCardTone = "neutral" | "attention" | "urgent";
 
@@ -62,7 +62,7 @@ export function ActionCard({
               styles.badge,
             )}
           >
-            <Icon size={18} weight="bold" aria-hidden />
+            <Icon size={18} weight={ICON_WEIGHT} aria-hidden />
           </span>
         ) : null}
 

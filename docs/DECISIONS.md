@@ -363,3 +363,28 @@ until it has an icon — but only if the UI package can see `UnitType`.
 **Consequence.** The design system is coupled to the domain, which is the right trade
 for a product design system rather than a general-purpose one: the exhaustiveness check
 is worth more than portability CoreLearn will never use.
+
+---
+
+## 023 — M1 review decisions closed
+
+**Context.** The three questions M1 ended on.
+
+**Decisions.**
+
+1. **Font pairing: Bricolage Grotesque + Figtree**, as proposed. `/dev/type` keeps the
+   comparison as a record, but the alternative pairing now loads from a nested layout on
+   that route only, so no other page pays for two extra families.
+2. **Icon weight: `bold`**, with `fill` reserved for done and earned states. Fourteen
+   components were hardcoding the strings, which made the "one-line change" claim in
+   decision 020 untrue; they now all read `ICON_WEIGHT` / `ICON_WEIGHT_ACTIVE`.
+3. **`--input` darkened from `#d6dccc` to `#8a9182`** — 3.08:1 on `--background`,
+   3.19:1 on `--card`. A field's border is the only thing identifying it as a control,
+   so SC 1.4.11 applies and the brief's value measured 1.33:1. This is the lightest
+   value in the palette's green-grey family that clears the bar, and the contrast test
+   now asserts it against both surfaces so it cannot drift back.
+
+**Consequence.** Inputs read as noticeably more defined than the rest of the surface
+treatment. That is the cost of the rule; if it turns out to be too heavy in the real
+forms that arrive in M3, the alternative is a filled field background carrying the
+boundary instead — but that is a bigger change than a token swap.

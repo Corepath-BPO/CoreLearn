@@ -12,7 +12,7 @@ import {
   CommandSeparator,
   CommandShortcut,
 } from "@corelearn/ui/components/command";
-import type { PhosphorIcon } from "@corelearn/ui/lib/icon";
+import { ICON_WEIGHT, type PhosphorIcon } from "@corelearn/ui/lib/icon";
 
 export type CommandMenuItem = {
   readonly id: string;
@@ -102,7 +102,7 @@ export function CommandMenu({
                       item.onSelect();
                     }}
                   >
-                    {Icon ? <Icon size={16} weight="bold" aria-hidden /> : null}
+                    {Icon ? <Icon size={16} weight={ICON_WEIGHT} aria-hidden /> : null}
                     <span>{item.label}</span>
                     {item.shortcut ? (
                       <CommandShortcut>{item.shortcut}</CommandShortcut>
