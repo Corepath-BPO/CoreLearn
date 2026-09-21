@@ -180,9 +180,49 @@ describe("the seed matches the content spec", () => {
     expect(store.quizAttempts.some((a) => !a.passed)).toBe(true);
   });
 
-  it("has submissions waiting to be graded and submissions already graded", () => {
+  it("has a live, an expiring and an expired certificate", () => {
+    const now = Date.now();
+    const expiry = store.certificates
+      .filter((c) => c.expiresAt !== null)
+      .map((c) => (new Date(c.expiresAt ?? "").getTime() - now) / 86_400_000);
+
+    expect(expiry.some((days) => days < 0), "an expired certificate").toBe(true);
+    expect(expiry.some((days) => days > 0 && days < 30), "one expiring soon").toBe(true);
+    expect(expiry.some((days) => days > 90), "one with plenty of life left").toBe(true);
+  });
+
+  it("gives every certificate a unique id and verification code", () => {
+    const ids = new Set(store.certificates.map((c) => c.id));
+    const codes = new Set(store.certificates.map((c) => c.verificationCode));
+    expect(ids.size).toBe(store.certificates.length);
+    expect(codes.size).toBe(store.certificates.length);
+  });
+
+  it("has a submission in every state, including one sent back", () => {
     expect(store.submissions.some((s) => s.status === "SUBMITTED")).toBe(true);
     expect(store.submissions.some((s) => s.status === "GRADED")).toBe(true);
+    expect(store.submissions.some((s) => s.status === "NEEDS_REVISION")).toBe(true);
+  });
+
+  it("gives every submission a history that starts with a submission", () => {
+    for (const submission of store.submissions) {
+      expect(submission.history.length, submission.id).toBeGreaterThan(0);
+      expect(submission.history[0]?.kind, submission.id).toBe("SUBMITTED");
+    }
+  });
+
+  // Every state the assignment screen designs for has to be reachable as the
+  // learner we actually review the app as, not only by switching accounts.
+  it("gives the signed-in learner both an untouched and a returned assignment", () => {
+    const returned = store.submissions.find((s) => s.status === "NEEDS_REVISION");
+    expect(returned, "a returned submission").toBeDefined();
+
+    const mine = store.submissions.filter((s) => s.userId === returned?.userId);
+    const mineIds = new Set(mine.map((s) => s.assignmentId));
+    expect(
+      store.assignments.some((assignment) => !mineIds.has(assignment.id)),
+      "an assignment they have not submitted",
+    ).toBe(true);
   });
 
   it("has both earned and unearned badges", () => {

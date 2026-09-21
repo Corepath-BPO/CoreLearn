@@ -444,7 +444,11 @@ export function buildSeed(): MockStore {
               timeLimitSeconds: seedUnit.timeLimitSeconds,
               attemptsAllowed: seedUnit.attempts,
               shuffleQuestions: false,
-              feedbackMode: "AFTER_SUBMIT",
+              // One quiz teaches as you go and one holds feedback to the end,
+              // so both paths are reviewable. Instant suits a short knowledge
+              // check; a timed assessment reads as a test and should not
+              // interrupt.
+              feedbackMode: seedUnit.timeLimitSeconds === null ? "INSTANT" : "AFTER_SUBMIT",
               questions: seedUnit.questions.map((question, qIdx) =>
                 buildQuestion(question, `${quizId}_q${String(qIdx + 1)}`),
               ),
@@ -459,7 +463,10 @@ export function buildSeed(): MockStore {
               unitId,
               title: seedUnit.title,
               instructions: seedUnit.instructions,
-              dueAt: null,
+              dueAt:
+                seedUnit.dueInDays === undefined
+                  ? null
+                  : iso(daysFrom(SEED_NOW, seedUnit.dueInDays)),
               allowFiles: true,
               allowText: true,
               acceptedFileTypes: [".pdf", ".docx", ".txt"],
@@ -747,8 +754,15 @@ export function buildSeed(): MockStore {
     a.id.includes("handling-difficult-conversations"),
   )!;
 
+  const instructorName = `${instructors[0]!.firstName} ${instructors[0]!.lastName}`;
+
   learners.slice(6, 11).forEach((user, index) => {
     const graded = index < 2;
+    const submittedAt = iso(daysFrom(SEED_NOW, -(index + 2)));
+    const gradedAt = iso(daysFrom(SEED_NOW, -1));
+    const feedback =
+      "Clear outcome sentence, and you named the behaviour rather than the person. Try opening with the deadline next time.";
+
     submissions.push(
       SubmissionSchema.parse({
         id: `sub_${String(index + 1).padStart(3, "0")}`,
@@ -758,15 +772,83 @@ export function buildSeed(): MockStore {
         text: "I have been putting off telling a supplier their delivery slots no longer work for us. A good outcome is that we agree new slots this week, not that they accept it was their fault.",
         status: graded ? "GRADED" : "SUBMITTED",
         grade: graded ? 80 + index * 5 : null,
-        feedback: graded
-          ? "Clear outcome sentence, and you named the behaviour rather than the person. Try opening with the deadline next time."
-          : null,
+        feedback: graded ? feedback : null,
         gradedById: graded ? instructors[0]!.id : null,
-        submittedAt: iso(daysFrom(SEED_NOW, -(index + 2))),
-        gradedAt: graded ? iso(daysFrom(SEED_NOW, -1)) : null,
+        submittedAt,
+        gradedAt: graded ? gradedAt : null,
+        history: [
+          {
+            id: `sev_${String(index + 1)}_1`,
+            kind: "SUBMITTED",
+            at: submittedAt,
+            actorName: `${user.firstName} ${user.lastName}`,
+            grade: null,
+            note: null,
+          },
+          ...(graded
+            ? [
+                {
+                  id: `sev_${String(index + 1)}_2`,
+                  kind: "GRADED" as const,
+                  at: gradedAt,
+                  actorName: instructorName,
+                  grade: 80 + index * 5,
+                  note: feedback,
+                },
+              ]
+            : []),
+        ],
       }),
     );
   });
+
+  // The primary learner's own submission, so the states after submitting —
+  // waiting, marked, sent back — are reachable without switching accounts.
+  const NEAR_MISS_FEEDBACK =
+    "Good spot, and the timing detail is exactly right. The prevention step is missing though — say who should have moved it and when, and send it back to me.";
+  const nearMissAssignment = assignments.find((a) =>
+    a.id.includes("workplace-safety-essentials"),
+  )!;
+  submissions.push(
+    SubmissionSchema.parse({
+      id: "sub_near_miss_primary",
+      assignmentId: nearMissAssignment.id,
+      userId: primaryLearner.id,
+      files: [
+        {
+          id: "sfl_near_miss_1",
+          fileName: "near-miss-loading-bay.pdf",
+          sizeBytes: 148_320,
+          url: "/media/sample-guide.pdf",
+        },
+      ],
+      text: "A pallet truck was left across the fire door at the Leeds depot overnight. Nobody was hurt. If the alarm had gone at 6am the door would not have opened.",
+      status: "NEEDS_REVISION",
+      grade: null,
+      feedback: NEAR_MISS_FEEDBACK,
+      gradedById: instructors[0]!.id,
+      submittedAt: iso(daysFrom(SEED_NOW, -3)),
+      gradedAt: iso(daysFrom(SEED_NOW, -2)),
+      history: [
+        {
+          id: "sev_near_miss_1",
+          kind: "SUBMITTED",
+          at: iso(daysFrom(SEED_NOW, -3)),
+          actorName: `${primaryLearner.firstName} ${primaryLearner.lastName}`,
+          grade: null,
+          note: null,
+        },
+        {
+          id: "sev_near_miss_2",
+          kind: "RETURNED",
+          at: iso(daysFrom(SEED_NOW, -2)),
+          actorName: instructorName,
+          grade: null,
+          note: NEAR_MISS_FEEDBACK,
+        },
+      ],
+    }),
+  );
 
   /* ---- Gamification --------------------------------------------------- */
 
@@ -875,9 +957,24 @@ export function buildSeed(): MockStore {
       issuedAt: iso(daysFrom(SEED_NOW, -344)),
       expiresAt: iso(daysFrom(SEED_NOW, 21)),
     }),
+    // Already lapsed, so /verify has an expired code to show and the
+    // certificates list has a renewal to nag about.
+    CertificateSchema.parse({
+      id: "cer_0003",
+      tenantId,
+      userId: primaryLearner.id,
+      courseId: bySlug("data-privacy-basics").id,
+      pathId: null,
+      templateId: "tpl_standard",
+      title: "Data Privacy Basics",
+      learnerName: `${primaryLearner.firstName} ${primaryLearner.lastName}`,
+      verificationCode: "NW-5HD1-9R6T",
+      issuedAt: iso(daysFrom(SEED_NOW, -400)),
+      expiresAt: iso(daysFrom(SEED_NOW, -35)),
+    }),
     ...learners.slice(2, 16).map((user, index) =>
       CertificateSchema.parse({
-        id: `cer_${String(index + 3).padStart(4, "0")}`,
+        id: `cer_${String(index + 4).padStart(4, "0")}`,
         tenantId,
         userId: user.id,
         courseId: publishedCourses[index % publishedCourses.length]!.id,

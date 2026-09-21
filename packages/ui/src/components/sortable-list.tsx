@@ -87,6 +87,37 @@ export function SortableList<TItem extends SortableItem>({
   label,
   className,
 }: SortableListProps<TItem>) {
+  // dnd-kit's default announcements read the raw item id out loud — "Draggable
+  // item unt_workplace-safety_2_4_q4_i1 was moved over droppable area
+  // unt_workplace-safety_2_4_q4_i0" — which is useless to the one person who
+  // depends on hearing it. Positions are what a reorder is actually about.
+  const positionOf = (id: string | number) =>
+    items.findIndex((item) => item.id === id) + 1;
+  const total = String(items.length);
+
+  const announcements = {
+    onDragStart: ({ active }: { active: { id: string | number } }) =>
+      `Picked up item ${String(positionOf(active.id))} of ${total}. Use the up and down arrows to move it, then press space to drop it.`,
+    // dnd-kit fires a drag-over against the item itself the instant it is
+    // picked up, and announcing that would talk straight over "Picked up".
+    onDragOver: ({
+      active,
+      over,
+    }: {
+      active: { id: string | number };
+      over: { id: string | number } | null;
+    }) =>
+      over && over.id !== active.id
+        ? `Now in position ${String(positionOf(over.id))} of ${total}.`
+        : undefined,
+    onDragEnd: ({ over }: { over: { id: string | number } | null }) =>
+      over
+        ? `Dropped in position ${String(positionOf(over.id))} of ${total}.`
+        : "Dropped back where it started.",
+    onDragCancel: ({ active }: { active: { id: string | number } }) =>
+      `Cancelled. Item ${String(positionOf(active.id))} of ${total} is back where it was.`,
+  };
+
   // dnd-kit derives the handles' `aria-describedby` from a module-level
   // counter, which the server process never resets — so SSR emits a different
   // number than the freshly loaded client bundle and hydration mismatches.
@@ -114,6 +145,12 @@ export function SortableList<TItem extends SortableItem>({
   return (
     <DndContext
       id={dndId}
+      accessibility={{
+        announcements,
+        screenReaderInstructions: {
+          draggable: `${label}. Press space on a reorder handle to pick an item up, the up and down arrows to move it, and space again to drop it. Press escape to cancel.`,
+        },
+      }}
       sensors={sensors}
       collisionDetection={closestCenter}
       modifiers={[restrictToVerticalAxis, restrictToParentElement]}

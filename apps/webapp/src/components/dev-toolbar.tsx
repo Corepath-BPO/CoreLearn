@@ -62,6 +62,7 @@ export function DevToolbar() {
         onClick={() => {
           setOpen(true);
         }}
+        data-slot="dev-toolbar"
         className="fixed bottom-20 left-4 z-50 flex items-center gap-2 rounded-full border border-border bg-card px-3 py-2 text-xs font-medium shadow-overlay transition-colors duration-150 hover:bg-muted md:bottom-4"
         aria-label="Open the mock data toolbar"
       >
@@ -82,7 +83,10 @@ export function DevToolbar() {
   }
 
   return (
-    <div className="fixed inset-x-4 bottom-20 z-50 rounded-card border border-border bg-card shadow-overlay sm:inset-x-auto sm:left-4 sm:w-80 md:bottom-4">
+    <div
+      data-slot="dev-toolbar"
+      className="fixed inset-x-4 bottom-20 z-50 rounded-card border border-border bg-card shadow-overlay sm:inset-x-auto sm:left-4 sm:w-80 md:bottom-4"
+    >
       <div className="flex items-center justify-between border-b border-border px-3 py-2">
         <p className="flex items-center gap-2 text-sm font-medium">
           <Flask size={16} weight="bold" aria-hidden />

@@ -13,8 +13,13 @@ import {
   TextColumns,
   X,
 } from "@phosphor-icons/react/dist/ssr";
-import { useCompleteUnit, useCourseOutline, usePlayerUnit } from "@corelearn/api-client";
-import { toId } from "@corelearn/contracts";
+import {
+  useCompleteUnit,
+  useCourseOutline,
+  usePlayerUnit,
+  usePrefetchPlayerUnit,
+} from "@corelearn/api-client";
+import { toId, type CourseCompletion } from "@corelearn/contracts";
 
 import { Button } from "@corelearn/ui/components/button";
 import { EmptyState } from "@corelearn/ui/components/empty-state";
@@ -25,6 +30,8 @@ import { ErrorIllustration } from "@corelearn/ui/components/illustrations";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { cn } from "@corelearn/ui/lib/utils";
 
+import { AssignmentUnit } from "@/features/assignment/assignment-unit";
+import { CourseCompleteDialog } from "@/features/player/course-complete-dialog";
 import { NotesDrawer } from "@/features/player/notes-drawer";
 import { PlayerOutline } from "@/features/player/player-outline";
 import { UnitAudio } from "@/features/player/unit-audio";
@@ -33,6 +40,7 @@ import { UnitPdf } from "@/features/player/unit-pdf";
 import { UnitText } from "@/features/player/unit-text";
 import { UnitVideo } from "@/features/player/unit-video";
 import { useUnitProgressReporter } from "@/features/player/use-unit-progress";
+import { QuizUnit } from "@/features/quiz/quiz-unit";
 import { usePlayerShortcuts } from "@/features/player/use-player-shortcuts";
 import { useStoredFlag } from "@/lib/use-stored-flag";
 
@@ -70,6 +78,7 @@ export function LessonPlayer({
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [noteFocusSignal, setNoteFocusSignal] = useState(0);
   const [position, setPosition] = useState(0);
+  const [completion, setCompletion] = useState<CourseCompletion | null>(null);
 
   const enrollmentId = player.data?.enrollment.id ?? "";
   const { reportPosition } = useUnitProgressReporter({
@@ -89,11 +98,23 @@ export function LessonPlayer({
   const { mutate: complete } = completeUnit;
   const onComplete = useCallback(() => {
     if (!enrollmentId) return;
-    complete({ enrollmentId: toId(enrollmentId), unitId: toId(unitId), completed: true });
+    complete(
+      { enrollmentId: toId(enrollmentId), unitId: toId(unitId), completed: true },
+      {
+        onSuccess: (result) => {
+          // Non-null only when this unit was the last one left in the course.
+          if (result.completion) setCompletion(result.completion);
+        },
+      },
+    );
   }, [complete, enrollmentId, unitId]);
 
   const previousId = player.data?.previousUnitId ?? null;
   const nextId = player.data?.nextUnitId ?? null;
+
+  // The next lesson is nearly always where someone goes, and the player is a
+  // full route change, so fetching it now turns that into an instant one.
+  usePrefetchPlayerUnit(courseSlug, nextId);
 
   const goTo = useCallback(
     (target: string | null) => {
@@ -103,8 +124,14 @@ export function LessonPlayer({
   );
 
   const togglePlay = useCallback(() => {
-    const media = document.querySelector<HTMLMediaElement>("video, audio");
-    if (!media) return;
+    // `hls-video` is a custom element that keeps its <video> in shadow DOM, so
+    // a plain "video" selector walks straight past it and the space bar did
+    // nothing on the one unit type it was written for. The custom element
+    // proxies play/pause/paused, which is all this needs — hence the cast:
+    // it is not an HTMLMediaElement, it just behaves like one.
+    const node = document.querySelector("video, audio, hls-video");
+    if (!node || !("paused" in node)) return;
+    const media = node as unknown as HTMLMediaElement;
     if (media.paused) void media.play();
     else media.pause();
   }, []);
@@ -158,6 +185,9 @@ export function LessonPlayer({
   const { unit, enrollment, progress, courseTitle, sectionTitle, index, totalUnits } =
     player.data;
   const isComplete = progress.status === "COMPLETED";
+  const earnsCompletion =
+    unit.completionCriteria.kind === "PASSED_QUIZ" ||
+    unit.completionCriteria.kind === "SUBMITTED";
   const hasTimeline = unit.content.type === "VIDEO" || unit.content.type === "AUDIO";
 
   const watchPercent =
@@ -232,23 +262,24 @@ export function LessonPlayer({
           />
         );
       case "QUIZ":
+        return (
+          <QuizUnit
+            quizId={unit.content.quizId}
+            unitComplete={isComplete}
+            onPassed={onComplete}
+            hasNext={nextId !== null}
+            onContinue={() => {
+              if (nextId) goTo(nextId);
+              else router.push(`/courses/${courseSlug}` as never);
+            }}
+          />
+        );
       case "ASSIGNMENT":
         return (
-          <EmptyState
-            illustration={<ErrorIllustration />}
-            title={`${unit.content.type === "QUIZ" ? "Quizzes" : "Assignments"} arrive in M5`}
-            body="The player handles every other unit type today. Skip ahead with Next unit."
-            action={
-              nextId ? (
-                <Button
-                  onClick={() => {
-                    goTo(nextId);
-                  }}
-                >
-                  Next unit
-                </Button>
-              ) : undefined
-            }
+          <AssignmentUnit
+            assignmentId={unit.content.assignmentId}
+            unitComplete={isComplete}
+            onSubmitted={onComplete}
           />
         );
     }
@@ -382,6 +413,14 @@ export function LessonPlayer({
               <CheckCircle size={18} weight="fill" aria-hidden />
               Completed
             </span>
+          ) : earnsCompletion ? (
+            // Passing the quiz or handing the work in is what finishes these,
+            // so a button claiming otherwise would be a lie you could click.
+            <span className="hidden text-sm text-muted-foreground sm:inline">
+              {unit.completionCriteria.kind === "PASSED_QUIZ"
+                ? "Pass the quiz to finish this lesson"
+                : "Hand your work in to finish this lesson"}
+            </span>
           ) : (
             <Button
               variant="secondary"
@@ -485,6 +524,16 @@ export function LessonPlayer({
         onOpenChange={setShortcutsOpen}
         groups={PLAYER_SHORTCUTS}
       />
+
+      {completion ? (
+        <CourseCompleteDialog
+          completion={completion}
+          open
+          onOpenChange={(next) => {
+            if (!next) setCompletion(null);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

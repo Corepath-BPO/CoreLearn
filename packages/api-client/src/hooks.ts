@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import {
   useMutation,
   useQuery,
@@ -10,6 +11,7 @@ import {
 import type {
   AcceptInviteRequest,
   AdminDashboard,
+  Assignment,
   CatalogParams,
   Certificate,
   CertificateVerification,
@@ -37,6 +39,8 @@ import type {
   Paginated,
   PathDetail,
   PlayerUnit,
+  QuestionResult,
+  QuizAnswer,
   QuizAttempt,
   QuizForLearner,
   RecordProgressRequest,
@@ -44,6 +48,8 @@ import type {
   ResetPasswordRequest,
   Session,
   Submission,
+  SubmitAssignmentRequest,
+  Tenant,
   UserListParams,
 } from "@corelearn/contracts";
 
@@ -220,6 +226,27 @@ export function usePlayerUnit(
   });
 }
 
+/**
+ * Warms the cache for the lesson after this one.
+ *
+ * Next is where almost everyone goes next, and moving between lessons is a
+ * full route change, so paying for that fetch while the learner is still
+ * reading turns the transition from a skeleton into nothing at all. Passing
+ * `null` — on the last unit of a course — fetches nothing.
+ */
+export function usePrefetchPlayerUnit(courseSlug: string, unitId: string | null): void {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  useEffect(() => {
+    if (!courseSlug || !unitId) return;
+    void queryClient.prefetchQuery({
+      queryKey: queryKeys.progress.unit(courseSlug, unitId),
+      queryFn: () => api.progress.unit(courseSlug, unitId),
+    });
+  }, [api, courseSlug, queryClient, unitId]);
+}
+
 /* ---- learner mutations -------------------------------------------------- */
 
 /**
@@ -312,19 +339,97 @@ export function useQuizAttempts(quizId: string): UseQueryResult<QuizAttempt[]> {
   });
 }
 
-export function useSubmitQuizAttempt(quizId: string) {
+export function useStartQuizAttempt(quizId: string): UseMutationResult<
+  QuizAttempt,
+  Error,
+  void
+> {
   const api = useApiClient();
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (input: Parameters<typeof api.quizzes.submit>) =>
-      api.quizzes.submit(input[0], input[1]),
+    mutationFn: () => api.quizzes.start(quizId),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.quizzes.attempts(quizId),
+      });
+    },
+  });
+}
+
+/** One answer, graded server-side. Only used when feedbackMode is INSTANT. */
+export function useCheckAnswer(quizId: string): UseMutationResult<
+  QuestionResult,
+  Error,
+  QuizAnswer
+> {
+  const api = useApiClient();
+  return useMutation({
+    mutationFn: (answer: QuizAnswer) => api.quizzes.checkAnswer(quizId, answer),
+  });
+}
+
+export function useSubmitQuizAttempt(
+  quizId: string,
+): UseMutationResult<QuizAttempt, Error, { attemptId: string; answers: QuizAnswer[] }> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ attemptId, answers }) => api.quizzes.submit(attemptId, answers),
     onSuccess: async () => {
       await queryClient.invalidateQueries({
         queryKey: queryKeys.quizzes.attempts(quizId),
       });
       await queryClient.invalidateQueries({ queryKey: queryKeys.me.home() });
     },
+  });
+}
+
+/* ---- assignments -------------------------------------------------------- */
+
+export function useAssignment(assignmentId: string): UseQueryResult<Assignment> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.assignments.detail(assignmentId),
+    queryFn: () => api.assignments.get(assignmentId),
+    enabled: assignmentId.length > 0,
+  });
+}
+
+export function useMySubmission(
+  assignmentId: string,
+): UseQueryResult<Submission | null> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.assignments.mySubmission(assignmentId),
+    queryFn: () => api.assignments.mySubmission(assignmentId),
+    enabled: assignmentId.length > 0,
+  });
+}
+
+export function useSubmitAssignment(
+  assignmentId: string,
+): UseMutationResult<Submission, Error, SubmitAssignmentRequest> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: SubmitAssignmentRequest) => api.assignments.submit(input),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.assignments.mySubmission(assignmentId),
+      });
+    },
+  });
+}
+
+export function useCertificate(certificateId: string): UseQueryResult<Certificate> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.certificates.detail(certificateId),
+    queryFn: () => api.certificates.get(certificateId),
+    enabled: certificateId.length > 0,
   });
 }
 
@@ -514,5 +619,16 @@ export function useLearnerProgressReport(range: ReportRange) {
   return useQuery({
     queryKey: queryKeys.reports.learnerProgress(range),
     queryFn: () => api.reports.learnerProgress(range),
+  });
+}
+
+export function useTenant(): UseQueryResult<Tenant> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.settings.tenant(),
+    // The organisation's name and brand change about once a year, so this one
+    // is allowed to sit in the cache for the whole session.
+    staleTime: Infinity,
+    queryFn: () => api.settings.tenant(),
   });
 }

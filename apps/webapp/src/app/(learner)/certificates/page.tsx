@@ -1,18 +1,12 @@
 import type { Metadata } from "next";
 
-import { PlannedScreen } from "@/components/planned-screen";
+import { MyCertificates } from "@/features/certificates/my-certificates";
 
 export const metadata: Metadata = {
   title: "Certificates",
   description: "Everything you have earned, and what is expiring.",
 };
 
-export default function Page() {
-  return (
-    <PlannedScreen
-      title="Certificates"
-      description="Everything you have earned, and what is expiring."
-      milestone="M5"
-    />
-  );
+export default function CertificatesPage() {
+  return <MyCertificates />;
 }

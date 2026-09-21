@@ -687,3 +687,172 @@ system doing its job rather than getting in the way.
 correct and which a scroll listener gets wrong by waiting for a scroll that never
 happens. Most of the seeded reading units are short, so this is the common case rather
 than the edge one.
+
+---
+
+## 043 — Questions a person marks are out of the denominator
+
+**Context.** `gradeAnswer` returns false for `FREE_TEXT`, because nobody has marked it
+yet. That zero was counted against the total, which made "Check your thinking" — pass
+mark 70, one free-text question in three — impossible to pass however well you did.
+
+**Decision.** The score is earned points over *auto-markable* points. A written answer
+is recorded, shown on the results screen as "With your trainer", and named in the score
+panel as not counted.
+
+**Consequence.** A provisional score that can move when a person marks the rest. That is
+the honest reading — the alternative is telling a learner they scored 67% on work that
+nobody has looked at. A quiz whose questions are *all* free text scores 0 out of 0 and
+does not pass, which is right: there is nothing to pass yet.
+
+---
+
+## 044 — Ordering questions are shuffled, and the order on screen is the answer
+
+**Context.** `ORDERING` items are stored in the correct order — the contract says so —
+and `stripAnswerKey` handed them over untouched, so the answer arrived pre-filled.
+
+**Decision.** Two halves. The mock shuffles deterministically from the question id, so
+the order is stable across refetches and identical on the server and the client. And an
+untouched ordering question counts as answered with the order displayed, via
+`effectiveAnswer`.
+
+**Consequence.** The question is a question, and a learner who agrees with the order
+they were shown can press Next instead of having to drag something and drag it back. A
+real API would shuffle per attempt; per question is the version that survives a
+refetch mid-quiz.
+
+---
+
+## 045 — A submission is a thread, not a row
+
+**Context.** M5 needed a submission timeline, and `Submission` only held the current
+state. Worse, `assignments.submit` pushed a second row on a resubmit while
+`mySubmission` returns the first match — so a resubmission was written and then never
+seen again.
+
+**Decision.** `SubmissionSchema` gains `history: SubmissionEvent[]` (submitted / graded
+/ returned, with actor, date and note). Submitting replaces the row in place and appends
+an event; grading appends one.
+
+**Consequence.** The learner can still read the feedback that sent the work back after
+they have replaced the work, which is the whole point of a resubmission. This is an
+additive contract change rather than a new table, so it costs nothing to reverse. The
+alternative — keeping only `feedback` — meant the note vanished the moment it was acted
+on.
+
+---
+
+## 046 — `SubmissionFile.url` is an AssetPath, not a URL
+
+**Context.** The field was `UrlSchema`, and the mock returns `/media/sample-guide.pdf`
+for an attached file. Every submission with a file threw on parse.
+
+**Decision.** `AssetPathSchema`, which already exists for exactly this — bundled assets
+have no origin. Phase 2 returns signed absolute URLs, which it also accepts.
+
+**Consequence.** Found by a test rather than by a reviewer, which is the argument for
+having written the test.
+
+---
+
+## 047 — Instant feedback costs a round trip
+
+**Context.** The learner's copy of a quiz has the answer key stripped, so the browser
+cannot mark its own work.
+
+**Decision.** `quizzes.checkAnswer(quizId, answer)` grades one answer server-side.
+Untimed quizzes use `INSTANT`; timed ones hold feedback to the end, so both paths are
+reviewable.
+
+**Consequence.** A request per question instead of none, which is the price of not
+shipping the answers to the browser. Timed assessments read as tests and should not be
+interrupted anyway, so the two settings line up with how the quizzes are meant to feel.
+
+---
+
+## 048 — The phase to show is derived from the attempt, not stored
+
+**Context.** A timed attempt must not be resettable by reloading the page. The first
+version resumed an open attempt from an effect, which the React Compiler lint rules
+correctly flagged as derived state.
+
+**Decision.** The attempt lives on the server from `start`. `phase` is null until the
+learner does something, and `phase ?? (activeAttempt ? "question" : "intro")` decides
+what renders. Resuming needs no effect and cannot race the query.
+
+**Consequence.** Reloading a timed quiz drops you back into it with the clock where it
+should be. Answers are still local, so a reload loses them — the honest fix is a
+per-answer endpoint, and until then the clock, not the answers, is the thing worth
+protecting.
+
+---
+
+## 049 — The player stops claiming Space
+
+**Context.** `usePlayerShortcuts` bound Space to play/pause on `document` and called
+`preventDefault`. Space activates a focused button, ticks a checkbox and picks up a
+dnd-kit drag handle — so with the player mounted, none of that worked. The quiz's
+drag-to-reorder question was unusable by keyboard, and so was every button on every
+lesson page.
+
+**Decision.** Space is only play/pause when focus is not already on something that
+responds to it.
+
+**Consequence.** A defect the player shipped with in M4 and that only surfaced once a
+lesson contained a control worth pressing Space on. Worth noting what it cost to find:
+nothing in the code looked wrong, and the automation tool's key events are keyless, so
+the proof came from dispatching a properly-formed KeyboardEvent by hand.
+
+*Still open:* WCAG 2.2 SC 2.1.4 wants single-character shortcuts to be switchable off,
+remappable, or focus-scoped. `j`/`k`/`n`/`f`/`?` are none of those. A toggle in the
+shortcut sheet is the cheap fix and belongs with the next player work.
+
+---
+
+## 050 — Celebration hides what it is not celebrating
+
+**Context.** The quiz results panel was wrapped in `<Celebration active={passed}>`.
+Celebration keeps its children at `opacity-0` until it fires, so a learner who had just
+failed saw an empty space where their score should have been.
+
+**Decision.** A local `Reveal` that only wraps in `Celebration` when there is something
+to celebrate, and renders the panel plainly otherwise.
+
+**Consequence.** Left `Celebration` alone — the reveal is deliberate for a badge
+unlock, and the dev showcase depends on it. The lesson is that a component which
+renders its children invisible by default is a trap for the next caller, and the comment
+on it now says so.
+
+---
+
+## 051 — The certificate is one layout, drawn in container units
+
+**Context.** `CertificateTemplate` carries positioned fields, but no learner-facing
+endpoint returns a template, and the designer that would drive it is M8.
+
+**Decision.** A fixed landscape-A4 box sized in `cqw` against a container query, so the
+same component is a thumbnail in the list and a document on the detail page. Marked
+`aria-hidden` in the list, where the caption beside it already says everything.
+
+**Consequence.** One layout until the designer exists, and no screen reader reading
+every certificate twice. "Download" is `window.print()` with a print stylesheet, because
+that genuinely produces a PDF and a button labelled Download that produced nothing would
+not.
+
+---
+
+## 052 — Play/pause has to know what a video element is
+
+**Context.** The player's space-bar handler did
+`document.querySelector<HTMLMediaElement>("video, audio")`. Video units render
+`<hls-video>`, a custom element that keeps its `<video>` in shadow DOM, so the selector
+matched nothing and the shortcut had never worked on the unit type it exists for.
+
+**Decision.** Query `hls-video` too and use the media API it proxies.
+
+**Consequence.** Two bugs in one handler — 049 was it firing when it should not, this is
+it not working when it should — and neither was visible without pressing the key on a
+real page. Reaching into the document from the orchestrator is what made both possible;
+when the player next gets attention, the unit components should own their own media and
+hand the player a callback.

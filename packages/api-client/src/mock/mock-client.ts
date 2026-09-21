@@ -24,6 +24,7 @@ import {
   PathDetailSchema,
   PlayerUnitSchema,
   PublishCheckSchema,
+  QuestionResultSchema,
   QuizAttemptSchema,
   QuizForLearnerSchema,
   SessionSchema,
@@ -969,6 +970,23 @@ export class MockApiClient implements ApiClient {
         .map((a) => QuizAttemptSchema.parse(a));
     },
 
+    checkAnswer: async (quizId, answer) => {
+      await this.#settle();
+      const quiz = this.#store.quizzes.find((q) => q.id === quizId);
+      if (!quiz) throw notFound("That quiz");
+
+      const question = quiz.questions.find((q) => q.id === answer.questionId);
+      if (!question) throw notFound("That question");
+
+      const correct = gradeAnswer(question, answer);
+      return this.#respond(QuestionResultSchema, {
+        questionId: question.id,
+        correct,
+        pointsAwarded: correct ? question.points : 0,
+        explanation: question.explanation,
+      });
+    },
+
     start: async (quizId) => {
       await this.#settle();
       const user = this.#currentUser();
@@ -1012,7 +1030,12 @@ export class MockApiClient implements ApiClient {
         };
       });
 
-      const totalPoints = quiz.questions.reduce((sum, q) => sum + q.points, 0);
+      // Manually-graded questions are left out of the denominator rather than
+      // counted as zero. Counting them as wrong marks a learner down for work
+      // nobody has looked at yet, and on a quiz whose pass mark is 80 with one
+      // free-text question in five, it makes the quiz impossible to pass.
+      const autoGraded = quiz.questions.filter((q) => q.type !== "FREE_TEXT");
+      const totalPoints = autoGraded.reduce((sum, q) => sum + q.points, 0);
       const earned = results.reduce((sum, r) => sum + r.pointsAwarded, 0);
       const score = totalPoints === 0 ? 0 : Math.round((earned / totalPoints) * 100);
 
@@ -1053,12 +1076,23 @@ export class MockApiClient implements ApiClient {
     submit: async (input) => {
       await this.#settle();
       const user = this.#currentUser();
+      const now = new Date().toISOString();
+
+      // A resubmission replaces the work in place rather than adding a second
+      // row: `mySubmission` finds one submission per learner per assignment,
+      // so a pushed duplicate would never be the one anybody saw. The thread
+      // is kept in `history`, which is the part the learner needs back.
+      const index = this.#store.submissions.findIndex(
+        (s) => s.assignmentId === input.assignmentId && s.userId === user.id,
+      );
+      const existing = index === -1 ? null : this.#store.submissions[index];
+
       const submission = SubmissionSchema.parse({
-        id: `sub_${String(Date.now())}`,
+        id: existing?.id ?? `sub_${String(Date.now())}`,
         assignmentId: input.assignmentId,
         userId: user.id,
-        files: input.fileNames.map((fileName, index) => ({
-          id: `file_${String(index)}`,
+        files: input.fileNames.map((fileName, fileIndex) => ({
+          id: `file_${String(Date.now())}_${String(fileIndex)}`,
           fileName,
           sizeBytes: 240_000,
           url: "/media/sample-guide.pdf",
@@ -1068,10 +1102,23 @@ export class MockApiClient implements ApiClient {
         grade: null,
         feedback: null,
         gradedById: null,
-        submittedAt: new Date().toISOString(),
+        submittedAt: now,
         gradedAt: null,
+        history: [
+          ...(existing?.history ?? []),
+          {
+            id: `sev_${String(Date.now())}`,
+            kind: "SUBMITTED",
+            at: now,
+            actorName: `${user.firstName} ${user.lastName}`,
+            grade: null,
+            note: null,
+          },
+        ],
       });
-      this.#store.submissions.push(submission);
+
+      if (existing) this.#store.submissions[index] = submission;
+      else this.#store.submissions.push(submission);
       this.#commit();
       return submission;
     },
@@ -1091,13 +1138,26 @@ export class MockApiClient implements ApiClient {
       const existing = this.#store.submissions[index];
       if (index === -1 || !existing) throw notFound("That submission");
 
+      const grader = this.#currentUser();
+      const now = new Date().toISOString();
       const updated = SubmissionSchema.parse({
         ...existing,
         status: input.requestRevision ? "NEEDS_REVISION" : "GRADED",
         grade: input.grade,
         feedback: input.feedback,
-        gradedById: this.#currentUser().id,
-        gradedAt: new Date().toISOString(),
+        gradedById: grader.id,
+        gradedAt: now,
+        history: [
+          ...existing.history,
+          {
+            id: `sev_${String(Date.now())}`,
+            kind: input.requestRevision ? "RETURNED" : "GRADED",
+            at: now,
+            actorName: `${grader.firstName} ${grader.lastName}`,
+            grade: input.grade,
+            note: input.feedback,
+          },
+        ],
       });
       this.#store.submissions[index] = updated;
       this.#commit();
@@ -1688,13 +1748,57 @@ function stripAnswerKey(question: Quiz["questions"][number]) {
     }
     case "ORDERING": {
       const { explanation: _e, ...rest } = question;
-      return rest;
+      return { ...rest, items: shuffleBySeed(question.items, question.id) };
     }
     case "FREE_TEXT": {
       const { sampleAnswer: _s, explanation: _e, ...rest } = question;
       return rest;
     }
   }
+}
+
+/**
+ * Deterministic shuffle, seeded from a string.
+ *
+ * Ordering questions are stored in the correct order, so handing them over
+ * untouched would mean the answer is already filled in. A real API would
+ * shuffle per attempt; seeding from the question id keeps the order stable
+ * across refetches and identical on the server and the client, which matters
+ * while the same mock renders both.
+ */
+function shuffleBySeed<T>(items: readonly T[], seed: string): T[] {
+  let state = 2166136261;
+  for (let index = 0; index < seed.length; index += 1) {
+    state = Math.imul(state ^ seed.charCodeAt(index), 16777619) >>> 0;
+  }
+
+  const next = () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 0x100000000;
+  };
+
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(next() * (i + 1));
+    const a = out[i];
+    const b = out[j];
+    if (a === undefined || b === undefined) continue;
+    out[i] = b;
+    out[j] = a;
+  }
+
+  // A shuffle is allowed to land on the original order, and for four items it
+  // does one time in twenty-four. Nudging it keeps the question a question.
+  const first = out[0];
+  const second = out[1];
+  if (out.length > 1 && first !== undefined && second !== undefined) {
+    if (out.every((item, index) => item === items[index])) {
+      out[0] = second;
+      out[1] = first;
+    }
+  }
+
+  return out;
 }
 
 /** Grades one answer against its question. Free text is always manual. */

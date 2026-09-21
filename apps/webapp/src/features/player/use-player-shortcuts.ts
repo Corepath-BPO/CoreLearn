@@ -27,6 +27,23 @@ function isTyping(target: EventTarget | null): boolean {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 }
 
+/**
+ * Anything the browser already does something with when you press Space.
+ *
+ * Space activates a focused button, ticks a checkbox, and picks up a dnd-kit
+ * drag handle. Claiming it at the document level took all of that away: with
+ * the player mounted, Space on a focused button did nothing at all, which made
+ * the quiz's drag-to-reorder question unusable by keyboard. Play/pause only
+ * wins when the focus is not already somewhere that wants the key.
+ */
+const ACTIVATES_ON_SPACE =
+  'a[href], button, input, select, textarea, summary, [contenteditable], [role="button"], [role="checkbox"], [role="radio"], [role="switch"], [role="menuitem"], [role="option"], [role="tab"]';
+
+function ownsSpace(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return target.closest(ACTIVATES_ON_SPACE) !== null;
+}
+
 export function usePlayerShortcuts(handlers: PlayerShortcutHandlers, enabled = true) {
   const { onPrevious, onNext, onTogglePlay, onNewNote, onToggleFocus, onShowShortcuts } =
     handlers;
@@ -50,6 +67,7 @@ export function usePlayerShortcuts(handlers: PlayerShortcutHandlers, enabled = t
           onNext();
           break;
         case " ":
+          if (ownsSpace(event.target)) return;
           event.preventDefault();
           onTogglePlay();
           break;
