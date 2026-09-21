@@ -16,8 +16,14 @@ import { Button } from "@corelearn/ui/components/button";
 import { cn } from "@corelearn/ui/lib/utils";
 
 import { Section } from "@/features/dev/section";
+import { PrimaryScale } from "@/features/dev/primary-scale";
 import { Swatch } from "@/features/dev/swatch";
 import { TOKEN_GROUPS, TYPE_SCALE } from "@/features/dev/tokens";
+import { ShowcaseContent } from "@/features/dev/showcase-content";
+import { ShowcaseControls } from "@/features/dev/showcase-controls";
+import { ShowcaseData } from "@/features/dev/showcase-data";
+import { ShowcaseGamification } from "@/features/dev/showcase-gamification";
+import { ShowcaseProgress } from "@/features/dev/showcase-progress";
 
 export const metadata: Metadata = {
   title: "Kitchen sink",
@@ -63,6 +69,18 @@ const BUTTON_VARIANTS = [
 
 const ICON_WEIGHTS = ["regular", "bold", "fill", "duotone"] as const;
 
+const JUMP_LINKS = [
+  { href: "#colour", label: "Colour" },
+  { href: "#scale", label: "Primary scale" },
+  { href: "#type", label: "Type" },
+  { href: "#foundations", label: "Radius and depth" },
+  { href: "#progress", label: "Progress" },
+  { href: "#rewards", label: "Rewards" },
+  { href: "#content", label: "Content" },
+  { href: "#controls", label: "Controls" },
+  { href: "#data", label: "Data" },
+] as const;
+
 const SAMPLE_ICONS = [
   { Icon: GraduationCap, label: "Course" },
   { Icon: PlayCircle, label: "Resume" },
@@ -78,14 +96,27 @@ export default function KitchenSinkPage() {
   return (
     <main className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8">
       <header className="pb-6">
-        <p className="text-sm font-medium text-primary-strong">Milestone 0</p>
+        <p className="text-sm font-medium text-primary-strong">Milestone 1</p>
         <h1 className="mt-1 font-display text-4xl">Kitchen sink</h1>
         <p className="mt-3 max-w-reading text-base text-muted-foreground">
-          Every token resolved from the live stylesheet. The value under each swatch is
-          read off the document at runtime, so this page cannot drift from theme.css.
+          Every token and every component, in every state. Token values are read off the
+          document at runtime, so this page cannot drift from theme.css.
         </p>
+
+        <nav aria-label="Sections" className="mt-6 flex flex-wrap gap-2">
+          {JUMP_LINKS.map((link) => (
+            <a
+              key={link.href}
+              href={link.href}
+              className="rounded-full border border-border bg-card px-3 py-1 text-xs font-medium transition-colors duration-150 hover:bg-muted"
+            >
+              {link.label}
+            </a>
+          ))}
+        </nav>
       </header>
 
+      <div id="colour" />
       {TOKEN_GROUPS.map((group) => (
         <Section key={group.title} title={group.title} note={group.note}>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -96,6 +127,15 @@ export default function KitchenSinkPage() {
         </Section>
       ))}
 
+      <div id="scale" />
+      <Section
+        title="Primary scale"
+        note="Generated in OKLCH so the lightness steps are perceptually even. 500 and 700 round-trip exactly to the two brand greens; lightness decreases monotonically and chroma peaks at 500. The contrast test asserts all three."
+      >
+        <PrimaryScale />
+      </Section>
+
+      <div id="type" />
       <Section
         title="Type scale"
         note="Bricolage Grotesque for display, Figtree for UI and body. The scale stops at 60px. Larger steps are cleared from the theme, so an off-scale size generates no rule at all and shows up immediately."
@@ -286,6 +326,21 @@ export default function KitchenSinkPage() {
           </div>
         </dl>
       </Section>
+
+      <div id="progress" />
+      <ShowcaseProgress />
+
+      <div id="rewards" />
+      <ShowcaseGamification />
+
+      <div id="content" />
+      <ShowcaseContent />
+
+      <div id="controls" />
+      <ShowcaseControls />
+
+      <div id="data" />
+      <ShowcaseData />
     </main>
   );
 }

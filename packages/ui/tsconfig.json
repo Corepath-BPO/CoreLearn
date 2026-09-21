@@ -5,6 +5,6 @@
       "@corelearn/ui/*": ["./src/*"]
     }
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "*.mjs"],
+  "include": ["src/**/*.ts", "src/**/*.tsx", "*.mjs", "*.ts"],
   "exclude": ["node_modules", "dist"]
 }

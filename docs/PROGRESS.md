@@ -4,9 +4,9 @@ Updated at the end of every milestone.
 
 | #   | Milestone                  | Status                        |
 | --- | -------------------------- | ----------------------------- |
-| M0  | Foundation                 | ✅ Complete — awaiting review |
-| M1  | Design system              | Next                          |
-| M2  | Contracts and mock layer   | Not started                   |
+| M0  | Foundation                 | ✅ Complete                   |
+| M1  | Design system              | ✅ Complete — awaiting review |
+| M2  | Contracts and mock layer   | Next                          |
 | M3  | Shells and auth            | Not started                   |
 | M4  | Learner core               | Not started                   |
 | M5  | Assessment and completion  | Not started                   |
@@ -15,6 +15,90 @@ Updated at the end of every milestone.
 | M8  | Admin people and reporting | Not started                   |
 | M9  | Marketing site             | Not started                   |
 | M10 | Polish and QA              | Not started                   |
+
+---
+
+## M1 — Design system ✅
+
+### Exit criteria
+
+| Criterion                                    | Result                                                       |
+| -------------------------------------------- | ------------------------------------------------------------ |
+| Complete tokens                              | ✅ named tokens + OKLCH 50–950 primary scale + motion easing |
+| OKLCH scale                                  | ✅ anchored on both brand greens, both round-trip exactly    |
+| Contrast test                                | ✅ 32 assertions, parses `theme.css` itself, fails below AA  |
+| Type specimen with one alternative           | ✅ `/dev/type` shows both pairings on the same content       |
+| Custom components (§10.5) in all states      | ✅ 27 components on the kitchen sink                         |
+| `pnpm lint` / `typecheck` / `test` / `build` | ✅ all green, 96 tests                                       |
+
+### What exists
+
+**Palette.** The 50–950 primary scale is generated in OKLCH with hue interpolated
+between the two brand hues. Lightness decreases monotonically, chroma peaks at 500, and
+500/700 round-trip to `#7bc043` and `#4a7a25` exactly. Measured on `--background`:
+**700 and darker carry body text**, **600 is large-text and non-text only**, lighter
+steps are fills.
+
+**The contrast test is the real deliverable here.** It reads `theme.css` rather than a
+copy, checks 20 foreground/background pairs plus the focus ring against all three
+surfaces it can land on, and asserts the scale's shape. It would have caught all three
+of the AA failures found at the end of M0.
+
+**27 components**, on 23 shadcn primitives:
+
+| Group           | Components                                                                              |
+| --------------- | --------------------------------------------------------------------------------------- |
+| Progress        | ProgressRing, ProgressBar, GoalRing, LevelProgress                                      |
+| Time and status | TimeLeft, DueBadge, UnitStatusIcon, AutosaveIndicator                                   |
+| Rewards         | PointsPill, StreakChip, WeeklyStreak, BadgeMedal, Celebration                           |
+| Content         | CourseCard (hero/grid/row), ActionCard, EmptyState, PageHeader, AvatarGroup             |
+| Controls        | SegmentedControl, InlineEditableText, FileDropzone, KbdHint, ShortcutSheet, CommandMenu |
+| Heavy           | DataTable, SortableList, RichTextEditor                                                 |
+| Illustration    | Seven spot illustrations, one family                                                    |
+
+**`pnpm ui:add` now does three things**: runs the shadcn CLI, rewrites lucide imports to
+Phosphor (failing loudly on an unmapped icon), and normalises radius and shadow classes
+onto the CoreLearn scale. The manual tuning step Decision 006 predicted is retired.
+
+### Routes to review
+
+| Route                                  | What it shows                                                                  |
+| -------------------------------------- | ------------------------------------------------------------------------------ |
+| http://localhost:3001/dev/kitchen-sink | Tokens, OKLCH scale, type, radius, depth, and all 27 components in every state |
+| http://localhost:3001/dev/type         | Both font pairings on the same content, with the case against each             |
+
+### Verified, not assumed
+
+- All 11 scale utilities generate; lightness runs 97.2 → 19.6 in Lab, monotonically.
+- 33 section headings, 20 progress bars, 3 radiogroups, 151 icons render on the kitchen
+  sink; Tiptap loads through its lazy boundary.
+- No horizontal overflow at 375px or 1280px.
+- 96 tests: 23 contract, 32 theme/contrast, 41 formatting and component behaviour.
+
+### Known gaps
+
+- **DataTable, SortableList and RichTextEditor have thin APIs on purpose.** They were
+  built against no real data; their surfaces will firm up at first real use in M7/M8.
+- **No Playwright or axe** — M10. Component tests cover roles, names and keyboard
+  behaviour, but nothing has been run through a real accessibility engine yet.
+- **The alternative font pairing loads on every page** while the comparison is open. It
+  is removed once the pairing is chosen.
+- **`--input` contrast is still unresolved** — see the decision below.
+- **No dark theme.** Tokens are structured for it; phase 1 ships light only.
+- **MockApiClient, hooks and the dev toolbar** — M2. Everything on the kitchen sink is
+  hand-written sample data.
+
+### Decisions needed to close M1
+
+1. **Font pairing** — Bricolage Grotesque + Figtree (current), or Instrument Serif +
+   Inter. `/dev/type` shows both, with the case against each.
+2. **Icon weight** — regular, bold, fill or duotone. Currently `bold`, set in one
+   constant (`ICON_WEIGHT`), so changing it is a one-line edit.
+3. **Input border contrast** — `--input` `#d6dccc` is 1.33:1 against the background.
+   SC 1.4.11 wants 3:1 for a form field boundary, which needs roughly `#8d9187` — a
+   visibly heavier border than the rest of the surface treatment. Either darken it, or
+   keep the light border and identify fields by a filled background plus the focus ring.
+   Input now exists, so this is live.
 
 ---
 

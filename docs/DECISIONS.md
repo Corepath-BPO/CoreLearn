@@ -215,3 +215,151 @@ rather than a defect fix. No Input component exists yet, so it is live at M1.
 
 **Consequence.** The focus ring is dark green rather than brand green. The M1 contrast
 test will assert all of these automatically so the palette cannot regress.
+
+---
+
+## 014 — The OKLCH primary scale is generated, then asserted
+
+**Context.** The brief asks for a 50–950 scale in OKLCH anchored on `#7BC043` (500)
+and `#4A7A25` (~700). Hand-picking eleven steps produces uneven jumps; a naive
+interpolation produced a scale whose chroma dipped at 600 and rose again at 700.
+
+**Decision.** Lightness and chroma are set from explicit per-step anchors, with hue
+interpolated between the two brand hues (133.67° → 134.20°). 500 and 700 are pinned to
+the measured OKLCH of the brand greens, so both round-trip to their exact hex. The
+generator was a one-off; the committed artefact is the CSS, and `theme.test.ts` asserts
+the properties that matter — both anchors round-trip, lightness strictly decreases, and
+chroma peaks at 500 and tapers to both ends.
+
+**Consequence.** No build step and no drift. Measured against `--background`: 700 and
+darker carry body text (4.84:1), 600 is large-text and non-text only (3.14:1), and
+everything lighter is fills only. That is documented on the kitchen sink.
+
+---
+
+## 015 — The contrast test parses theme.css rather than a copy of it
+
+**Context.** A palette test that hardcodes the values it checks cannot fail for the one
+reason you wrote it: someone changing a token.
+
+**Decision.** `theme.test.ts` reads `theme.css`, parses the `:root` block, and asserts
+20 foreground/background pairs plus the focus ring against all three surfaces it can
+land on. It also checks that every `--color-*` in `@theme inline` points at a token that
+exists, that the type scale is still capped, and that both reduced-motion paths survive.
+
+**Consequence.** It immediately earned its keep twice. It caught that a CSS comment
+ending in `--background:` made the declaration regex swallow the next real declaration
+(comments are now stripped before parsing), and it caught an assertion of mine that was
+simply wrong: chart fills do not owe 3:1 under SC 1.4.11 when the chart carries a legend,
+and demanding it would have meant dropping the brand green as series 1. That assertion
+was replaced with what actually matters — no series invisible, and every pair separated
+by at least 0.1 in OKLab.
+
+---
+
+## 016 — `ui:add` normalises shadcn output onto the CoreLearn scale
+
+**Context.** Decision 006 predicted that each added shadcn component would need its
+radius and shadow classes mapped by hand. Twenty-three components in, that was already
+a chore — and because the stock shadow scale is cleared from the theme, a missed
+`shadow-sm` renders _nothing_, which is easy to miss in review.
+
+**Decision.** `scripts/ui-add.mjs` now rewrites radius and shadow classes as well as
+icons: `shadow-xs|sm` → `shadow-raised`, `shadow-md|lg|xl` → `shadow-overlay`,
+`rounded-sm` → `rounded-control`, `rounded-lg` → `rounded-card`, `rounded-xl` →
+`rounded-hero`, and `rounded-md` → `rounded-card` on overlay surfaces or
+`rounded-control` elsewhere. Directional variants (`rounded-t-lg`) are preserved.
+
+**Consequence.** A freshly added component lands on-system. Two related fixes went in
+at the same time: the icon rewrite is now atomic per file (a partial mapping used to
+leave a file importing names Phosphor does not export), and `--fix-only` re-runs the
+rewrite after extending `ICON_MAP` without touching the CLI. Decision 006's manual step
+is retired.
+
+---
+
+## 017 — DataTable re-exports its column type
+
+**Context.** TanStack Table v9 threads the feature set through `ColumnDef`'s first type
+parameter. `DataTable` owns that set, so an app writing columns could not name the type
+without installing `@tanstack/react-table` itself — and the first attempt at the kitchen
+sink reached for `any` to get around it.
+
+**Decision.** `packages/ui` exports `DataTableColumn<TData>`.
+
+**Consequence.** Apps get fully typed `row.original` with no direct TanStack dependency,
+and the `any` is gone. Other v9 notes for M8: `useReactTable` → `useTable`, row models
+move into `tableFeatures()`, `table.getState()` → `table.state`, `flexRender` still
+works as a function.
+
+---
+
+## 018 — date-fns `isToday`/`isThisWeek` ignore an injected clock
+
+**Context.** `describeDueDate(due, now)` documents `now` as injectable. It was not:
+`isToday`, `isTomorrow` and `isThisWeek` compare against the system clock and silently
+ignored the argument. In production the default made it look correct; any caller passing
+an explicit "as of" date would have got wrong labels.
+
+**Decision.** Those calls are replaced with `differenceInCalendarDays` against `now`,
+and `isSameWeek(due, now, { weekStartsOn: 1 })`.
+
+**Consequence.** `now` is genuinely injectable, the kitchen sink renders identically on
+every review, and reports can label dates relative to a chosen date later. Found by the
+tests, which is the argument for writing them.
+
+---
+
+## 019 — Testing Library cleanup is wired up explicitly
+
+**Context.** Vitest runs with `globals: false`. Testing Library's automatic unmount
+hooks into a global `afterEach`, so it never registered — three tests failed by matching
+leftover DOM from the previous test rather than anything real.
+
+**Decision.** `vitest.setup.ts` calls `afterEach(cleanup)` explicitly.
+
+**Consequence.** Tests are isolated. Keeping `globals: false` means test helpers stay
+imported rather than ambient, which is worth the one line.
+
+---
+
+## 020 — The icon weight lives in one constant
+
+**Context.** The brief allows one icon weight, and the choice is still open pending the
+M1 review.
+
+**Decision.** `ICON_WEIGHT` in `packages/ui/src/lib/icon.ts`, currently `"bold"`, with
+`ICON_WEIGHT_ACTIVE` (`"fill"`) reserved for done/earned states. `PhosphorIcon` is
+derived as `typeof Check` rather than deep-imported from Phosphor's internal type
+module, so it survives the package moving its types.
+
+**Consequence.** The M1 decision is a one-line change. The kitchen sink renders all four
+candidate weights side by side.
+
+---
+
+## 021 — Tiptap is loaded on demand
+
+**Context.** ProseMirror is large and only the course builder needs it.
+
+**Decision.** `RichTextEditor` is a thin wrapper around `React.lazy(() =>
+import("./rich-text-editor-impl"))`, with a fallback shaped like the editor rather than
+a spinner.
+
+**Consequence.** A learner reading a lesson never downloads the editor, and the layout
+does not jump when it arrives. `immediatelyRender: false` is set, which Tiptap 3
+requires under SSR.
+
+---
+
+## 022 — packages/ui depends on packages/contracts
+
+**Context.** `UnitStatusIcon` maps every unit type to an icon. Declaring that map as
+`Record<UnitType, PhosphorIcon>` makes adding a unit type to the domain a compile error
+until it has an icon — but only if the UI package can see `UnitType`.
+
+**Decision.** `@corelearn/ui` depends on `@corelearn/contracts`.
+
+**Consequence.** The design system is coupled to the domain, which is the right trade
+for a product design system rather than a general-purpose one: the exhaustiveness check
+is worth more than portability CoreLearn will never use.

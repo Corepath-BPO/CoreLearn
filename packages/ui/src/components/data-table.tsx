@@ -1,0 +1,420 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import {
+  columnFilteringFeature,
+  columnVisibilityFeature,
+  createFilteredRowModel,
+  createPaginatedRowModel,
+  createSortedRowModel,
+  filterFn_includesString,
+  flexRender,
+  globalFilteringFeature,
+  rowPaginationFeature,
+  rowSelectionFeature,
+  rowSortingFeature,
+  sortFn_alphanumeric,
+  sortFn_basic,
+  sortFn_datetime,
+  sortFn_text,
+  tableFeatures,
+  useTable,
+  type ColumnDef,
+  type RowData,
+} from "@tanstack/react-table";
+import {
+  CaretDown,
+  CaretLeft,
+  CaretRight,
+  CaretUp,
+  CaretUpDown,
+  MagnifyingGlass,
+  SlidersHorizontal,
+  X,
+} from "@phosphor-icons/react/dist/ssr";
+
+import { cn } from "@corelearn/ui/lib/utils";
+import { Button } from "@corelearn/ui/components/button";
+import { Checkbox } from "@corelearn/ui/components/checkbox";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@corelearn/ui/components/dropdown-menu";
+import { Input } from "@corelearn/ui/components/input";
+import { Skeleton } from "@corelearn/ui/components/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@corelearn/ui/components/table";
+
+/**
+ * The feature set every CoreLearn table gets. Built once, outside the
+ * component, as TanStack v9 recommends — it is static configuration, not
+ * state, and rebuilding it per render would throw away memoisation.
+ */
+const FEATURES = tableFeatures({
+  columnFilteringFeature,
+  columnVisibilityFeature,
+  globalFilteringFeature,
+  rowPaginationFeature,
+  rowSelectionFeature,
+  rowSortingFeature,
+  filteredRowModel: createFilteredRowModel(),
+  sortedRowModel: createSortedRowModel(),
+  paginatedRowModel: createPaginatedRowModel(),
+  filterFns: { includesString: filterFn_includesString },
+  sortFns: {
+    alphanumeric: sortFn_alphanumeric,
+    basic: sortFn_basic,
+    datetime: sortFn_datetime,
+    text: sortFn_text,
+  },
+});
+
+/**
+ * A column definition for DataTable.
+ *
+ * Re-exported so callers do not need a direct @tanstack/react-table
+ * dependency: v9 threads the feature set through ColumnDef's first type
+ * parameter, and that set is owned here. Without this, every consuming app
+ * would have to install the library purely to spell the type.
+ */
+export type DataTableColumn<TData extends RowData> = ColumnDef<
+  typeof FEATURES,
+  TData,
+  unknown
+>;
+
+export type DataTableProps<TData extends RowData> = {
+  columns: DataTableColumn<TData>[];
+  data: readonly TData[];
+  /** Stable row identity — required for selection to survive re-sorting. */
+  getRowId: (row: TData, index: number) => string;
+
+  /** Search box. Omit to hide it. */
+  searchPlaceholder?: string;
+  /** Filter controls that sit next to the search box. */
+  toolbar?: ReactNode;
+  /** Rendered in place of the toolbar while rows are selected. */
+  bulkActions?: (selectedIds: string[], clearSelection: () => void) => ReactNode;
+
+  /** The four states, per the non-negotiables. */
+  loading?: boolean;
+  error?: { readonly message: string; readonly retry?: () => void };
+  emptyState?: ReactNode;
+  /** Shown when a search or filter removed everything, which is not "empty". */
+  noResultsState?: ReactNode;
+
+  pageSize?: number;
+  /** 44px rows for learner-facing tables, 36px for dense admin ones. */
+  density?: "comfortable" | "compact";
+  className?: string;
+};
+
+/**
+ * The shared data table: toolbar, search, column visibility, selection with a
+ * bulk-action bar, and pagination.
+ *
+ * "No rows at all" and "no rows matched your filter" are different states with
+ * different next actions, so they are different props — collapsing them into
+ * one message is a small thing that makes a table feel careless.
+ */
+export function DataTable<TData extends RowData>({
+  columns,
+  data,
+  getRowId,
+  searchPlaceholder,
+  toolbar,
+  bulkActions,
+  loading = false,
+  error,
+  emptyState,
+  noResultsState,
+  pageSize = 10,
+  density = "comfortable",
+  className,
+}: DataTableProps<TData>) {
+  const [globalFilter, setGlobalFilter] = useState("");
+
+  const table = useTable({
+    features: FEATURES,
+    columns,
+    data,
+    getRowId,
+    state: { globalFilter },
+    onGlobalFilterChange: setGlobalFilter,
+    initialState: { pagination: { pageIndex: 0, pageSize } },
+    enableRowSelection: bulkActions !== undefined,
+  });
+
+  const rows = table.getPaginatedRowModel().rows;
+  const selectedRows = table.getSelectedRowModel().rows;
+  const selectedIds = selectedRows.map((row) => row.id);
+  const hasSelection = selectedIds.length > 0;
+  const filtered = globalFilter.trim().length > 0;
+  const rowHeight = density === "compact" ? "h-9" : "h-11";
+
+  return (
+    <div className={cn("w-full", className)}>
+      {/* Toolbar, or the bulk-action bar once rows are selected. */}
+      <div className="flex flex-wrap items-center gap-2 pb-3">
+        {hasSelection && bulkActions ? (
+          <div
+            className="flex w-full flex-wrap items-center gap-2 rounded-card border border-primary/40 bg-primary-soft px-3 py-2"
+            role="status"
+            aria-live="polite"
+          >
+            <span className="text-sm font-medium text-primary-soft-foreground tabular-nums">
+              {selectedIds.length} selected
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {bulkActions(selectedIds, () => {
+                table.resetRowSelection();
+              })}
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="ml-auto"
+              onClick={() => {
+                table.resetRowSelection();
+              }}
+            >
+              <X />
+              Clear
+            </Button>
+          </div>
+        ) : (
+          <>
+            {searchPlaceholder ? (
+              <div className="relative min-w-52 flex-1 sm:max-w-xs">
+                <MagnifyingGlass
+                  size={16}
+                  weight="bold"
+                  aria-hidden
+                  className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"
+                />
+                <Input
+                  value={globalFilter}
+                  onChange={(event) => {
+                    setGlobalFilter(event.target.value);
+                  }}
+                  placeholder={searchPlaceholder}
+                  aria-label={searchPlaceholder}
+                  className="pl-9"
+                />
+              </div>
+            ) : null}
+
+            {toolbar}
+
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="sm" className="ml-auto">
+                  <SlidersHorizontal />
+                  Columns
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuLabel>Show columns</DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                {table
+                  .getAllColumns()
+                  .filter((column) => column.getCanHide())
+                  .map((column) => (
+                    <DropdownMenuCheckboxItem
+                      key={column.id}
+                      checked={column.getIsVisible()}
+                      onCheckedChange={(value) => {
+                        column.toggleVisibility(value);
+                      }}
+                    >
+                      {column.id}
+                    </DropdownMenuCheckboxItem>
+                  ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>
+        )}
+      </div>
+
+      <div className="overflow-hidden rounded-card border border-border">
+        <Table>
+          <TableHeader className="bg-muted">
+            {table.getHeaderGroups().map((headerGroup) => (
+              <TableRow key={headerGroup.id} className="hover:bg-transparent">
+                {bulkActions ? (
+                  <TableHead className="w-10">
+                    <Checkbox
+                      checked={table.getIsAllPageRowsSelected()}
+                      onCheckedChange={(value) => {
+                        table.toggleAllPageRowsSelected(Boolean(value));
+                      }}
+                      aria-label="Select all rows on this page"
+                    />
+                  </TableHead>
+                ) : null}
+
+                {headerGroup.headers.map((header) => {
+                  const sortable = header.column.getCanSort();
+                  const sorted = header.column.getIsSorted();
+                  const SortIcon =
+                    sorted === "asc"
+                      ? CaretUp
+                      : sorted === "desc"
+                        ? CaretDown
+                        : CaretUpDown;
+
+                  return (
+                    <TableHead
+                      key={header.id}
+                      aria-sort={
+                        sorted === "asc"
+                          ? "ascending"
+                          : sorted === "desc"
+                            ? "descending"
+                            : sortable
+                              ? "none"
+                              : undefined
+                      }
+                    >
+                      {header.isPlaceholder ? null : sortable ? (
+                        <button
+                          type="button"
+                          onClick={header.column.getToggleSortingHandler()}
+                          className="-mx-2 inline-flex items-center gap-1.5 rounded-control px-2 py-1 font-medium transition-colors duration-150 hover:bg-background"
+                        >
+                          {flexRender(
+                            header.column.columnDef.header,
+                            header.getContext(),
+                          )}
+                          <SortIcon size={13} weight="bold" aria-hidden />
+                        </button>
+                      ) : (
+                        flexRender(header.column.columnDef.header, header.getContext())
+                      )}
+                    </TableHead>
+                  );
+                })}
+              </TableRow>
+            ))}
+          </TableHeader>
+
+          <TableBody>
+            {loading ? (
+              Array.from({ length: Math.min(pageSize, 5) }, (_, index) => (
+                <TableRow key={`skeleton-${String(index)}`} className={rowHeight}>
+                  {bulkActions ? (
+                    <TableCell>
+                      <Skeleton className="size-4 rounded-control" />
+                    </TableCell>
+                  ) : null}
+                  {columns.map((_column, columnIndex) => (
+                    <TableCell key={`skeleton-cell-${String(columnIndex)}`}>
+                      <Skeleton className="h-4 w-full max-w-40" />
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))
+            ) : error ? (
+              <TableRow>
+                <TableCell
+                  colSpan={columns.length + (bulkActions ? 1 : 0)}
+                  className="py-12 text-center"
+                >
+                  <p className="text-sm font-medium">{error.message}</p>
+                  {error.retry ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="mt-3"
+                      onClick={error.retry}
+                    >
+                      Try again
+                    </Button>
+                  ) : null}
+                </TableCell>
+              </TableRow>
+            ) : rows.length === 0 ? (
+              <TableRow>
+                <TableCell
+                  colSpan={columns.length + (bulkActions ? 1 : 0)}
+                  className="p-0"
+                >
+                  {filtered ? (noResultsState ?? emptyState) : emptyState}
+                </TableCell>
+              </TableRow>
+            ) : (
+              rows.map((row) => (
+                <TableRow
+                  key={row.id}
+                  className={cn(rowHeight, row.getIsSelected() && "bg-primary-soft")}
+                  data-state={row.getIsSelected() ? "selected" : undefined}
+                >
+                  {bulkActions ? (
+                    <TableCell>
+                      <Checkbox
+                        checked={row.getIsSelected()}
+                        onCheckedChange={(value) => {
+                          row.toggleSelected(Boolean(value));
+                        }}
+                        aria-label="Select row"
+                      />
+                    </TableCell>
+                  ) : null}
+
+                  {row.getVisibleCells().map((cell) => (
+                    <TableCell key={cell.id}>
+                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </div>
+
+      {!loading && !error && rows.length > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-3">
+          <p className="text-sm text-muted-foreground tabular-nums">
+            Page {table.state.pagination.pageIndex + 1} of{" "}
+            {Math.max(1, table.getPageCount())}
+          </p>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                table.previousPage();
+              }}
+              disabled={!table.getCanPreviousPage()}
+            >
+              <CaretLeft />
+              Previous
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                table.nextPage();
+              }}
+              disabled={!table.getCanNextPage()}
+            >
+              Next
+              <CaretRight />
+            </Button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}

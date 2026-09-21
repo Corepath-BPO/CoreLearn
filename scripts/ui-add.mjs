@@ -28,6 +28,7 @@ const PHOSPHOR_MODULE = "@phosphor-icons/react/dist/ssr";
 const ICON_MAP = {
   AlertCircle: "WarningCircle",
   AlertTriangle: "Warning",
+  ArrowUpDown: "ArrowsDownUp",
   ArrowDown: "ArrowDown",
   ArrowLeft: "ArrowLeft",
   ArrowRight: "ArrowRight",
@@ -36,6 +37,8 @@ const ICON_MAP = {
   Calendar: "CalendarBlank",
   Check: "Check",
   CheckCircle: "CheckCircle",
+  CircleCheck: "CheckCircle",
+  CircleX: "XCircle",
   CheckCircle2: "CheckCircle",
   ChevronDown: "CaretDown",
   ChevronLeft: "CaretLeft",
@@ -60,6 +63,7 @@ const ICON_MAP = {
   Minus: "Minus",
   MoreHorizontal: "DotsThree",
   MoreVertical: "DotsThreeVertical",
+  OctagonX: "XCircle",
   PanelLeft: "SidebarSimple",
   Pause: "Pause",
   Play: "Play",
@@ -69,6 +73,7 @@ const ICON_MAP = {
   Star: "Star",
   Trash: "Trash",
   Trash2: "Trash",
+  TriangleAlert: "Warning",
   Upload: "UploadSimple",
   User: "User",
   Users: "Users",
@@ -77,6 +82,62 @@ const ICON_MAP = {
 };
 
 const LUCIDE_IMPORT = /import\s*\{([^}]*)\}\s*from\s*["']lucide-react["'];?/g;
+
+/**
+ * shadcn emits Tailwind's stock radius and shadow scale. CoreLearn replaces
+ * both: radius follows a three-step hierarchy, and only two tinted elevations
+ * exist — the rest are cleared from the theme, so a stock `shadow-sm` renders
+ * nothing at all. Normalising here means a freshly added component lands
+ * on-system instead of needing to be hand-tuned afterwards.
+ */
+const OVERLAY_SURFACES = new Set([
+  "alert-dialog.tsx",
+  "command.tsx",
+  "context-menu.tsx",
+  "dialog.tsx",
+  "drawer.tsx",
+  "dropdown-menu.tsx",
+  "hover-card.tsx",
+  "menubar.tsx",
+  "popover.tsx",
+  "select.tsx",
+  "sheet.tsx",
+  "tooltip.tsx",
+]);
+
+const SHADOW_MAP = {
+  "2xs": "raised",
+  xs: "raised",
+  sm: "raised",
+  md: "overlay",
+  lg: "overlay",
+  xl: "overlay",
+  "2xl": "overlay",
+};
+
+const RADIUS_PATTERN =
+  /\brounded(-(?:t|b|l|r|s|e|tl|tr|bl|br|ss|se|es|ee))?-(sm|md|lg|xl)\b/g;
+const SHADOW_PATTERN = /\bshadow-(2xs|xs|sm|md|lg|xl|2xl)\b/g;
+
+function normalizeScale(file, source) {
+  const isOverlay = OVERLAY_SURFACES.has(file.split(/[\\/]/).pop() ?? "");
+
+  return source
+    .replace(RADIUS_PATTERN, (_match, side, step) => {
+      const target =
+        step === "sm"
+          ? "control"
+          : step === "md"
+            ? isOverlay
+              ? "card"
+              : "control"
+            : step === "lg"
+              ? "card"
+              : "hero";
+      return `rounded${side ?? ""}-${target}`;
+    })
+    .replace(SHADOW_PATTERN, (_match, step) => `shadow-${SHADOW_MAP[step]}`);
+}
 
 function listTsxFiles(dir) {
   const out = [];
@@ -93,43 +154,65 @@ function rewrite(file) {
   const before = readFileSync(file, "utf8");
   const unmapped = [];
 
-  const after = before.replace(LUCIDE_IMPORT, (_full, names) => {
-    const specifiers = names
+  const withIcons = before.replace(LUCIDE_IMPORT, (full, names) => {
+    const parsed = names
       .split(",")
       .map((part) => part.trim())
       .filter(Boolean)
       .map((specifier) => {
         const [imported, local] = specifier.split(/\s+as\s+/).map((s) => s.trim());
         const localName = local ?? imported;
-        const base = imported.replace(/Icon$/, "");
-        const phosphor = ICON_MAP[base];
-        if (!phosphor) {
-          unmapped.push(imported);
-          return specifier;
-        }
-        return phosphor === localName ? phosphor : `${phosphor} as ${localName}`;
+        const phosphor = ICON_MAP[imported.replace(/Icon$/, "")];
+        return { imported, localName, phosphor };
       });
 
+    const missing = parsed.filter((p) => !p.phosphor);
+    if (missing.length > 0) {
+      // Rewriting only the icons we know would point the rest at a Phosphor
+      // module that does not export them. Leave the import working and report.
+      unmapped.push(...missing.map((p) => p.imported));
+      return full;
+    }
+
+    const specifiers = parsed.map(({ phosphor, localName }) =>
+      phosphor === localName ? phosphor : `${phosphor} as ${localName}`,
+    );
     return `import { ${specifiers.join(", ")} } from "${PHOSPHOR_MODULE}";`;
   });
 
+  const after = normalizeScale(file, withIcons);
   if (after !== before) writeFileSync(file, after, "utf8");
   return { changed: after !== before, unmapped };
 }
 
-const components = process.argv.slice(2);
-if (components.length === 0) {
+const args = process.argv.slice(2);
+const fixOnly = args.includes("--fix-only");
+const components = args.filter((a) => !a.startsWith("--"));
+
+if (!fixOnly && components.length === 0) {
   console.error("Usage: pnpm ui:add <component> [...components]");
+  console.error(
+    "       pnpm ui:add --fix-only   (re-run the rewrite after editing ICON_MAP)",
+  );
   process.exit(1);
 }
 
-const add = spawnSync(
-  process.platform === "win32" ? "pnpm.cmd" : "pnpm",
-  ["dlx", "shadcn@latest", "add", "--yes", ...components],
-  { cwd: UI_PACKAGE, stdio: "inherit" },
-);
+const invalid = components.filter((name) => !/^[a-z0-9-]+$/.test(name));
+if (invalid.length > 0) {
+  console.error(`Not valid component names: ${invalid.join(", ")}`);
+  process.exit(1);
+}
 
-if (add.status !== 0) process.exit(add.status ?? 1);
+if (!fixOnly) {
+  // The CLI prompts before overwriting an existing file, and that prompt is
+  // load-bearing: components get hand-tuned onto the CoreLearn radius and
+  // shadow scale after they are added, and answering yes discards that.
+  const command = ["pnpm", "dlx", "shadcn@latest", "add", "--yes", ...components].join(
+    " ",
+  );
+  const add = spawnSync(command, { cwd: UI_PACKAGE, stdio: "inherit", shell: true });
+  if (add.status !== 0) process.exit(add.status ?? 1);
+}
 
 const problems = [];
 let rewritten = 0;

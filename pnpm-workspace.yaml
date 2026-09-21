@@ -37,6 +37,21 @@ catalog:
 
   # --- icons / motion ---
   "@phosphor-icons/react": 2.1.10
+  motion: 13.4.0
+  canvas-confetti: 1.9.4
+  "@types/canvas-confetti": 1.9.0
+
+  # --- interaction ---
+  "@tanstack/react-table": 9.2.4
+  "@dnd-kit/core": 6.3.1
+  "@dnd-kit/sortable": 10.0.0
+  "@dnd-kit/modifiers": 9.0.0
+  "@dnd-kit/utilities": 3.2.2
+  "@tiptap/react": 3.31.3
+  "@tiptap/starter-kit": 3.31.3
+  "@tiptap/pm": 3.31.3
+  "@tiptap/extension-placeholder": 3.31.3
+  date-fns: 4.4.0
 
   # --- tooling ---
   typescript: 6.0.3
@@ -60,6 +75,11 @@ catalog:
 
   # --- testing ---
   vitest: 5.0.1
+  jsdom: 30.1.0
+  "@vitejs/plugin-react": 6.1.1
+  "@testing-library/react": 16.3.3
+  "@testing-library/jest-dom": 7.0.1
+  "@testing-library/user-event": 14.6.7
 
 allowBuilds:
   unrs-resolver: true
