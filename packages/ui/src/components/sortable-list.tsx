@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import {
   DndContext,
   KeyboardSensor,
@@ -87,6 +87,13 @@ export function SortableList<TItem extends SortableItem>({
   label,
   className,
 }: SortableListProps<TItem>) {
+  // dnd-kit derives the handles' `aria-describedby` from a module-level
+  // counter, which the server process never resets — so SSR emits a different
+  // number than the freshly loaded client bundle and hydration mismatches.
+  // Passing an explicit id short-circuits that counter; React's useId is stable
+  // across both renders.
+  const dndId = useId();
+
   const sensors = useSensors(
     // A small distance threshold so a click on the handle is still a click.
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -106,6 +113,7 @@ export function SortableList<TItem extends SortableItem>({
 
   return (
     <DndContext
+      id={dndId}
       sensors={sensors}
       collisionDetection={closestCenter}
       modifiers={[restrictToVerticalAxis, restrictToParentElement]}
