@@ -51,6 +51,8 @@ import type {
   SubmitAssignmentRequest,
   Tenant,
   UserListParams,
+  User,
+  UserPreferences,
 } from "@corelearn/contracts";
 
 import { useApiClient } from "./provider";
@@ -541,6 +543,46 @@ export function useCreateNote(): UseMutationResult<Note, Error, CreateNoteReques
   });
 }
 
+export function useUpdateNote(): UseMutationResult<
+  Note,
+  Error,
+  { noteId: string; body: string }
+> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ noteId, body }) => api.notes.update(noteId, body),
+    onSuccess: async (note) => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.notes.list() });
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.notes.forUnit(note.unitId),
+      });
+    },
+  });
+}
+
+/**
+ * Deleting takes the whole note, not just its id.
+ *
+ * The unit key can only be invalidated if we know which unit the note belonged
+ * to, and after the delete there is nothing left to ask.
+ */
+export function useDeleteNote(): UseMutationResult<void, Error, Note> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (note: Note) => api.notes.remove(note.id),
+    onSuccess: async (_result, note) => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.notes.list() });
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.notes.forUnit(note.unitId),
+      });
+    },
+  });
+}
+
 export function useNotifications(): UseQueryResult<Notification[]> {
   const api = useApiClient();
   return useQuery({
@@ -557,6 +599,21 @@ export function useUnreadNotificationCount(): UseQueryResult<number> {
   });
 }
 
+export function useMarkNotificationRead(): UseMutationResult<Notification, Error, string> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (notificationId: string) => api.notifications.markRead(notificationId),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.notifications.list() });
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.notifications.unreadCount(),
+      });
+    },
+  });
+}
+
 export function useMarkAllNotificationsRead() {
   const api = useApiClient();
   const queryClient = useQueryClient();
@@ -568,6 +625,30 @@ export function useMarkAllNotificationsRead() {
       await queryClient.invalidateQueries({
         queryKey: queryKeys.notifications.unreadCount(),
       });
+    },
+  });
+}
+
+/**
+ * Saves preferences and refreshes the session they came from.
+ *
+ * `/auth/me` is what every screen reads the current user out of, so a
+ * preference saved without invalidating it is a preference that reverts on the
+ * next render. The leaderboard is invalidated too, because opting in or out
+ * changes who is on it.
+ */
+export function useUpdatePreferences(): UseMutationResult<User, Error, UserPreferences> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (preferences: UserPreferences) => api.me.updatePreferences(preferences),
+    onSuccess: async () => {
+      await Promise.all(
+        [queryKeys.auth.session(), [QUERY_KEY_ROOT, "gamification"]].map((queryKey) =>
+          queryClient.invalidateQueries({ queryKey }),
+        ),
+      );
     },
   });
 }

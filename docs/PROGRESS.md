@@ -8,13 +8,131 @@ Updated at the end of every milestone.
 | M1  | Design system              | ✅ Complete                   |
 | M2  | Contracts and mock layer   | ✅ Complete                   |
 | M3  | Shells and auth            | ✅ Complete                   |
-| M4  | Learner core               | ✅ Complete — awaiting review |
-| M5  | Assessment and completion  | Next                          |
-| M6  | Learner engagement         | Not started                   |
-| M7  | Admin core                 | Not started                   |
+| M4  | Learner core               | ✅ Complete                   |
+| M5  | Assessment and completion  | ✅ Complete                   |
+| M6  | Learner engagement         | ✅ Complete — awaiting review |
+| M7  | Admin core                 | Next                          |
 | M8  | Admin people and reporting | Not started                   |
 | M9  | Marketing site             | Not started                   |
 | M10 | Polish and QA              | Not started                   |
+
+---
+
+## M6 — Learner engagement ✅
+
+### Exit criteria
+
+| Criterion                                    | Result                                                            |
+| -------------------------------------------- | ----------------------------------------------------------------- |
+| Catalog                                      | ✅ search, category, length and certificate filters, self-enrol   |
+| Paths list and detail                        | ✅ step journey with complete, current, available and locked      |
+| Achievements                                 | ✅ level, points, weekly streak, badge grid, points history       |
+| Leaderboard                                  | ✅ scope and period both filter, viewer pinned, opted-out state   |
+| Notes                                        | ✅ grouped by course, edit and delete, deep-link to the timestamp |
+| Notifications                                | ✅ unread state, mark read on follow, mark all read               |
+| Settings                                     | ✅ reduce motion, leaderboard opt-in, six notification toggles    |
+| No `PlannedScreen` markers left for M6       | ✅ all eight replaced                                             |
+| `pnpm lint` / `typecheck` / `test` / `build` | ✅ all green, 159 tests, 41 routes                                |
+
+### What exists
+
+**Catalog.** Search is deferred rather than debounced, and every filter is a query
+param rather than client-side work, so the screen does not need rewriting when the real
+API starts paging. Enrolling succeeds into "Open it" — the useful next move after
+adding a course is opening it.
+
+**Paths.** The detail view is the journey: a marker per step, a line that goes green
+behind you, and the order stated in words ("Step 2 of 3") as well as drawn, because a
+path made of dots and a line is one a screen reader cannot walk. Paths that do not
+enforce order say so rather than implying a rule that is not there.
+
+**Achievements.** Level and points, the weekly streak with its freeze state, badges
+with earned first and locked ones still legible as goals, and where the last points came
+from. `iconKey` maps to a Phosphor component in exactly one place, so the API never
+names a component.
+
+**Leaderboard.** Scope and period now filter — see DECISIONS 053. Someone who has not
+opted in sees the whole board with a panel explaining that their points still count and
+offering to join; the switch is here as well as in settings, where the consequence is
+visible.
+
+**Notes.** Grouped by course, editing in place, deleting behind an inline confirm. A
+note taken at 1:35 of a video links to 1:35.
+
+**Settings.** Toggles save on the spot with a live-region confirmation; profile fields
+are read-only and say why. "Reduce motion" now does something — see DECISIONS 054.
+
+### Fixed along the way
+
+1. **The leaderboard's two controls did nothing.** Both arguments were accepted and
+   ignored.
+2. **"Reduce motion" had never been wired.** The CSS honoured it, the hook read it,
+   nothing set it.
+3. **The note timestamp was captured and discarded.** The player now honours `?t=`.
+4. **The viewer's leaderboard row identified itself by colour alone on a phone**, where
+   the name truncated away the "you" marker.
+5. **Four client methods had no hooks** — `notes.update`, `notes.remove`,
+   `notifications.markRead` and `me.updatePreferences` were unreachable from the UI.
+
+### Known gaps
+
+- **Search in the command palette is still a destination list, not search.** Now that
+  there are screens with content to search, it is worth doing — M7 or M10.
+- **Abandoned quiz attempts** still accumulate in the mock store (carried from M5).
+- **WCAG 2.2 SC 2.1.4** — the player's single-key shortcuts are still not switchable
+  off (carried from M5, DECISIONS 049).
+- **No component tests for the new screens.** Verified in the browser; the mock
+  behaviours behind them are covered by 56 api-client tests. Playwright is M10.
+
+---
+
+## M5 — Assessment and completion ✅
+
+### Exit criteria
+
+| Criterion                                    | Result                                                              |
+| -------------------------------------------- | ------------------------------------------------------------------- |
+| Quiz, all seven question types               | ✅ single, multiple, true/false, fill, matching, ordering, free text |
+| Quiz flow                                    | ✅ intro, one question per screen, review, results                  |
+| Timer                                        | ✅ derived from `startedAt`, survives a reload, auto-submits        |
+| Instant and held-back feedback               | ✅ both, chosen per quiz                                            |
+| Retry what you missed                        | ✅ carries the correct answers into a new attempt                   |
+| Assignment                                   | ✅ brief, dropzone, timeline, feedback, resubmit                    |
+| Course completion celebration                | ✅ time, points, badge, certificate, next course                    |
+| Certificates list and detail                 | ✅ print-to-PDF, copy the check link                                |
+| Public `/verify/[code]`                      | ✅ valid, expired and not-found                                     |
+| `pnpm lint` / `typecheck` / `test` / `build` | ✅ all green, 152 tests                                             |
+
+### What exists
+
+**Quiz.** The attempt lives on the server from the moment it starts, so a timed quiz
+cannot be reset by reloading — an unfinished attempt is resumed, clock included. Which
+phase to show is derived from whether such an attempt exists, so nothing races the
+query. Answers are held locally until submit, which is the one thing a reload loses.
+
+**Assignment.** A submission is a thread rather than a row: `history` keeps the note
+that sent work back, so it is still readable after the work has been replaced.
+
+**Certificates.** One fixed landscape-A4 layout drawn in container units, so the same
+component is a thumbnail in the list and a document on the detail page. "Download" is
+`window.print()`, because that genuinely produces a PDF.
+
+### Fixed along the way
+
+1. **Ordering questions arrived in the correct order** — already answered.
+2. **Free text scored zero against the total**, making one quiz impossible to pass.
+3. **`assignments.submit` pushed a row `mySubmission` never returned.**
+4. **`SubmissionFile.url` rejected the mock's own download** and threw.
+5. **`Celebration` hid the score panel** from anyone who had just failed.
+6. **The player claimed Space document-wide**, breaking every focused button.
+7. **Play/pause queried `"video"`**, which never matches `hls-video`'s shadow DOM.
+
+### Known gaps
+
+- Quiz answers are local until submit.
+- Abandoned attempts accumulate and do not count against the attempt limit.
+- The certificate designer (`CertificateTemplate` fields) is M8.
+- Free-text answers are never marked — the grading queue is M7.
 
 ---
 

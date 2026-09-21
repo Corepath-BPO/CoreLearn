@@ -856,3 +856,92 @@ it not working when it should — and neither was visible without pressing the k
 real page. Reaching into the document from the orchestrator is what made both possible;
 when the player next gets attention, the unit components should own their own media and
 hand the player a callback.
+
+---
+
+## 053 — The leaderboard's controls have to change something
+
+**Context.** `gamification.leaderboard(scope, period)` took both arguments and used
+neither: it always ranked every opted-in learner by lifetime points. Two segmented
+controls sat above a list that never moved.
+
+**Decision.** Scope narrows to the groups the viewer is in; period sums only the points
+events inside it. Anyone on zero for the period is left off rather than padding the
+board with ties at the bottom.
+
+**Consequence.** "My team" and "This week" now answer different questions, which is the
+only reason to offer them. A control that does nothing is worse than no control — it
+teaches people the app is lying to them, and they stop trusting the ones that work.
+
+---
+
+## 054 — Reduce motion was a setting that did nothing
+
+**Context.** `theme.css` honours `data-reduce-motion="true"`, `useReducedMotion` reads
+it, and `UserPreferences.reduceMotion` has been in the contract since M2. Nothing ever
+set the attribute.
+
+**Decision.** `MotionPreference` mounts inside the providers, watches the session and
+mirrors the preference onto `<html>`. It only ever sets the attribute — a false
+preference deletes it rather than writing `"false"`, so the OS-level
+`prefers-reduced-motion` media query keeps working on its own.
+
+**Consequence.** Three correct pieces that had never been connected. Worth remembering
+that "the contract has a field for it" and "the app does it" are different claims, and
+only one of them is visible on screen.
+
+---
+
+## 055 — Opting out hides you from the board, not the board from you
+
+**Context.** The leaderboard needed a state for someone who has not opted in.
+
+**Decision.** The board renders in full; a panel above it explains that their points
+still count towards level and badges, and offers to join. Opting in or out is available
+from the leaderboard itself as well as from settings.
+
+**Consequence.** The setting is about being ranked in front of colleagues, which is a
+real thing to be uneasy about — it is not a request to be denied a page. Putting the
+switch where the consequence is visible means nobody has to go hunting in settings to
+undo a decision they just regretted.
+
+---
+
+## 056 — A timestamped note links to its second
+
+**Context.** Notes store `positionSeconds`, and the Notes page wanted to link back to
+the moment. The player only ever resumed from saved progress.
+
+**Decision.** The note links to `?t=<seconds>`, and the player prefers that over the
+saved position.
+
+**Consequence.** The timestamp was being captured and thrown away, which made the
+capture pointless. Someone who followed a link asking for 1:35 gets 1:35, not wherever
+they happened to stop last time.
+
+---
+
+## 057 — Settings save on the spot, and the profile does not pretend
+
+**Context.** A page of toggles needs a save model.
+
+**Decision.** Each toggle saves immediately; the header announces "Saving…" then
+"Saved" in a live region. Name, email and organisation are read-only, with a line
+saying they come from the organisation.
+
+**Consequence.** No Save button means no way to lose work by navigating away. The
+read-only profile is the honest version — those fields come from the identity provider
+in phase 2, and an input that cannot save is worse than a value that says why.
+
+---
+
+## 058 — Earned badges lead, locked badges follow
+
+**Context.** The first build put locked badges first, on the theory that a goal is more
+actionable than a souvenir.
+
+**Decision.** Reversed after looking at it. Earned first.
+
+**Consequence.** Achievements is the page you open to see what you have done; opening it
+to a wall of locks answers a question nobody came with. The locked ones stay fully
+legible below, with their criteria visible, which is what the brief actually asked for.

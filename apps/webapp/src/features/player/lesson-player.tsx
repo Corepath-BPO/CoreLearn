@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useMemo, useState } from "react";
 import {
   ArrowLeft,
@@ -67,6 +67,7 @@ export function LessonPlayer({
   unitId: string;
 }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const player = usePlayerUnit(courseSlug, unitId);
   const courseId = player.data?.courseId ?? "";
   const outline = useCourseOutline(courseId);
@@ -195,6 +196,13 @@ export function LessonPlayer({
       ? unit.completionCriteria.percent
       : 90;
 
+  // `?t=` is how a timestamped note links back to its moment. It wins over the
+  // saved position, because someone who followed that link asked for that
+  // second specifically.
+  const seekTo = Number(searchParams.get("t"));
+  const resumeAt =
+    Number.isFinite(seekTo) && seekTo > 0 ? seekTo : progress.positionSeconds;
+
   function renderUnit() {
     if (unit.isLocked) {
       return (
@@ -216,7 +224,7 @@ export function LessonPlayer({
         return (
           <UnitVideo
             content={unit.content}
-            resumeAt={progress.positionSeconds}
+            resumeAt={resumeAt}
             completeAtPercent={watchPercent}
             onPosition={onPosition}
             onComplete={onComplete}
@@ -254,7 +262,7 @@ export function LessonPlayer({
           <UnitAudio
             content={unit.content}
             title={unit.title}
-            resumeAt={progress.positionSeconds}
+            resumeAt={resumeAt}
             completeAtPercent={watchPercent}
             onPosition={onPosition}
             onComplete={onComplete}

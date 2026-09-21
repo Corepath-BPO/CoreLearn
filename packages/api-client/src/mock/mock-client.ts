@@ -249,9 +249,13 @@ export class MockApiClient implements ApiClient {
     return updated;
   }
 
-  #pointsFor(userId: string): number {
+  #pointsFor(userId: string, since: Date | null = null): number {
     return this.#store.pointsEvents
-      .filter((event) => event.userId === userId)
+      .filter(
+        (event) =>
+          event.userId === userId &&
+          (since === null || new Date(event.createdAt) >= since),
+      )
       .reduce((sum, event) => sum + event.amount, 0);
   }
 
@@ -1291,13 +1295,39 @@ export class MockApiClient implements ApiClient {
       await this.#settle();
       const user = this.#currentUser();
 
+      // Both controls have to change something, or they are decoration. Scope
+      // narrows to the groups the viewer is actually in; period narrows to the
+      // points earned inside it.
+      const myGroupIds = this.#store.groups
+        .filter((group) => group.memberIds.includes(user.id))
+        .map((group) => group.id);
+      const inMyGroups = new Set(
+        this.#store.groups
+          .filter((group) => myGroupIds.includes(group.id))
+          .flatMap((group) => group.memberIds),
+      );
+
+      const since =
+        period === "ALL_TIME"
+          ? null
+          : period === "WEEK"
+            ? new Date(Date.now() - 7 * 86_400_000)
+            : new Date(Date.now() - 30 * 86_400_000);
+
       const candidates = this.#store.users.filter(
         (u) =>
-          u.role === "LEARNER" && u.status === "ACTIVE" && u.preferences.leaderboardOptIn,
+          u.role === "LEARNER" &&
+          u.status === "ACTIVE" &&
+          u.preferences.leaderboardOptIn &&
+          (scope === "ORGANIZATION" || inMyGroups.has(u.id)),
       );
 
       const entries = candidates
-        .map((candidate) => ({ user: candidate, points: this.#pointsFor(candidate.id) }))
+        .map((candidate) => ({
+          user: candidate,
+          points: this.#pointsFor(candidate.id, since),
+        }))
+        .filter((row) => row.points > 0)
         .sort((a, b) => b.points - a.points)
         .slice(0, 20)
         .map((row, index) => ({
