@@ -17,7 +17,12 @@ export const SlugSchema = z
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Must be a lowercase, hyphenated slug");
 export type Slug = z.infer<typeof SlugSchema>;
 
-export const EmailSchema = z.email();
+/**
+ * The message is set here rather than per form: zod's default ("Invalid email
+ * address") is the kind of vague, technical wording the voice rules rule out,
+ * and every form that takes an email should say the same useful thing.
+ */
+export const EmailSchema = z.email("Enter a valid email address, like you@company.com");
 export type Email = z.infer<typeof EmailSchema>;
 
 /** ISO-8601 instant, always UTC, always serialised as a string. */

@@ -8,6 +8,7 @@ import {
   type UseQueryResult,
 } from "@tanstack/react-query";
 import type {
+  AcceptInviteRequest,
   AdminDashboard,
   CatalogParams,
   Certificate,
@@ -19,13 +20,16 @@ import type {
   CreateNoteRequest,
   EnrolledCourse,
   Enrollment,
+  ForgotPasswordRequest,
   GamificationSummary,
   GradeSubmissionRequest,
   Group,
+  InvitePreview,
   LeaderboardPeriod,
   LeaderboardScope,
   LearnerHome,
   LearningPath,
+  LoginRequest,
   MyLearningParams,
   Note,
   NoteWithContext,
@@ -37,6 +41,7 @@ import type {
   QuizForLearner,
   RecordProgressRequest,
   ReportRange,
+  ResetPasswordRequest,
   Session,
   Submission,
   UserListParams,
@@ -64,6 +69,77 @@ export function useSession(): UseQueryResult<Session> {
     queryFn: () => api.auth.me(),
     // The shell needs this everywhere; refetching it constantly is wasteful.
     staleTime: 5 * 60_000,
+  });
+}
+
+export function useInvitePreview(token: string): UseQueryResult<InvitePreview> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.auth.invitePreview(token),
+    queryFn: () => api.auth.invitePreview(token),
+    enabled: token.length > 0,
+    retry: false,
+  });
+}
+
+/**
+ * Signing in replaces the whole session, so the cache is cleared rather than
+ * invalidated: anything fetched as the previous person is not stale, it is
+ * somebody else's data.
+ */
+export function useLogin(): UseMutationResult<Session, Error, LoginRequest> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: LoginRequest) => api.auth.login(input),
+    onSuccess: (session) => {
+      queryClient.clear();
+      queryClient.setQueryData(queryKeys.auth.session(), session);
+    },
+  });
+}
+
+export function useLogout(): UseMutationResult<void, Error, void> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () => api.auth.logout(),
+    onSuccess: () => {
+      queryClient.clear();
+    },
+  });
+}
+
+export function useForgotPassword(): UseMutationResult<
+  void,
+  Error,
+  ForgotPasswordRequest
+> {
+  const api = useApiClient();
+  return useMutation({ mutationFn: (input) => api.auth.forgotPassword(input) });
+}
+
+export function useResetPassword(): UseMutationResult<void, Error, ResetPasswordRequest> {
+  const api = useApiClient();
+  return useMutation({ mutationFn: (input) => api.auth.resetPassword(input) });
+}
+
+export function useAcceptInvite(): UseMutationResult<
+  Session,
+  Error,
+  AcceptInviteRequest
+> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: AcceptInviteRequest) => api.auth.acceptInvite(input),
+    onSuccess: (session) => {
+      queryClient.clear();
+      queryClient.setQueryData(queryKeys.auth.session(), session);
+    },
   });
 }
 
