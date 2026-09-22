@@ -1,6 +1,8 @@
 import {
   AdminDashboardSchema,
   AssignmentSchema,
+  BadgeSchema,
+  CertificateRowSchema,
   CertificateSchema,
   CertificateVerificationSchema,
   CourseCompletionSchema,
@@ -15,6 +17,7 @@ import {
   GroupSchema,
   InvitePreviewSchema,
   LeaderboardSchema,
+  LevelSchema,
   LearnerHomeSchema,
   LearningPathSchema,
   NoteSchema,
@@ -40,6 +43,7 @@ import {
   type Course,
   type CourseDetail,
   type Enrollment,
+  type Group,
   type Paginated,
   type Permission,
   type Quiz,
@@ -389,7 +393,84 @@ export class MockApiClient implements ApiClient {
     }
   }
 
+  /**
+   * Creates one enrolment and the per-unit progress rows behind it.
+   *
+   * Shared by self-enrolment, the admin enrolment wizard and a group's
+   * auto-enrol list. Returns null when the person is already on the course,
+   * so callers can count what they actually created rather than what they
+   * asked for.
+   */
+  #enrol(
+    userId: string,
+    courseId: string,
+    source: Enrollment["source"],
+    dueAt: string | null,
+  ): Enrollment | null {
+    const already = this.#store.enrollments.some(
+      (e) => e.userId === userId && e.courseId === courseId,
+    );
+    if (already) return null;
+
+    const course = this.#store.courses.find((c) => c.id === courseId);
+    if (!course) return null;
+
+    const id = `enr_${String(Date.now())}_${String(this.#store.enrollments.length)}`;
+    const units = this.#unitsFor(courseId);
+
+    const enrollment = EnrollmentSchema.parse({
+      id,
+      tenantId: this.#store.tenant.id,
+      userId,
+      courseId,
+      source,
+      status: "NOT_STARTED",
+      progressPercent: 0,
+      minutesRemaining: units.reduce((sum, u) => sum + u.estimatedMinutes, 0),
+      unitsRemaining: units.length,
+      dueAt:
+        dueAt ??
+        (course.dueInDays === null
+          ? null
+          : new Date(Date.now() + course.dueInDays * 86_400_000).toISOString()),
+      enrolledAt: new Date().toISOString(),
+      completedAt: null,
+      lastUnitId: units[0]?.id ?? null,
+      lastPositionSeconds: 0,
+    });
+
+    this.#store.enrollments.push(enrollment);
+    for (const unit of units) {
+      this.#store.unitProgress.push(
+        UnitProgressSchema.parse({
+          enrollmentId: id,
+          unitId: unit.id,
+          status: "NOT_STARTED",
+          positionSeconds: 0,
+          completedAt: null,
+        }),
+      );
+    }
+    return enrollment;
+  }
+
+  /** Puts the named people on everything the group enrols its members on. */
+  #applyAutoEnrolment(group: Group, userIds: readonly string[]): void {
+    const courseIds = new Set(group.autoEnrollCourseIds);
+    for (const pathId of group.autoEnrollPathIds) {
+      const path = this.#store.paths.find((p) => p.id === pathId);
+      for (const courseId of path?.courseIds ?? []) courseIds.add(courseId);
+    }
+
+    for (const userId of userIds) {
+      for (const courseId of courseIds) {
+        this.#enrol(userId, courseId, "GROUP", null);
+      }
+    }
+  }
+
   #courseById(courseId: string): Course {
+
     const course = this.#store.courses.find((c) => c.id === courseId);
     if (!course) throw notFound("That course");
     return course;
@@ -1107,40 +1188,9 @@ export class MockApiClient implements ApiClient {
         return this.#respond(EnrolledCourseSchema, this.#enrolledCourse(existing));
       }
 
-      const id = `enr_${String(Date.now())}`;
-      const units = this.#unitsFor(courseId);
-      const enrollment = EnrollmentSchema.parse({
-        id,
-        tenantId: this.#store.tenant.id,
-        userId: user.id,
-        courseId,
-        source: "SELF",
-        status: "NOT_STARTED",
-        progressPercent: 0,
-        minutesRemaining: units.reduce((sum, u) => sum + u.estimatedMinutes, 0),
-        unitsRemaining: units.length,
-        dueAt:
-          course.dueInDays === null
-            ? null
-            : new Date(Date.now() + course.dueInDays * 86_400_000).toISOString(),
-        enrolledAt: new Date().toISOString(),
-        completedAt: null,
-        lastUnitId: units[0]?.id ?? null,
-        lastPositionSeconds: 0,
-      });
+      const enrollment = this.#enrol(user.id, course.id, "SELF", null);
+      if (!enrollment) throw notFound("That course");
 
-      this.#store.enrollments.push(enrollment);
-      for (const unit of units) {
-        this.#store.unitProgress.push(
-          UnitProgressSchema.parse({
-            enrollmentId: id,
-            unitId: unit.id,
-            status: "NOT_STARTED",
-            positionSeconds: 0,
-            completedAt: null,
-          }),
-        );
-      }
       this.#commit();
       return this.#respond(EnrolledCourseSchema, this.#enrolledCourse(enrollment));
     },
@@ -1184,8 +1234,38 @@ export class MockApiClient implements ApiClient {
 
     create: async (input) => {
       await this.#settle();
-      const preview = await this.enrollments.preview(input);
-      return { created: preview.newEnrollmentCount };
+
+      // This used to return the preview's count without creating anything, so
+      // the wizard reported "42 enrolled" and nobody was.
+      const userIds = new Set(input.userIds);
+      for (const groupId of input.groupIds) {
+        const group = this.#store.groups.find((g) => g.id === groupId);
+        for (const memberId of group?.memberIds ?? []) userIds.add(memberId);
+      }
+
+      const courseIds = new Set(input.courseIds);
+      for (const pathId of input.pathIds) {
+        const path = this.#store.paths.find((p) => p.id === pathId);
+        for (const courseId of path?.courseIds ?? []) courseIds.add(courseId);
+      }
+
+      let created = 0;
+      for (const userId of userIds) {
+        for (const courseId of courseIds) {
+          // A path enrolment says PATH, a group one says GROUP, and an
+          // individual pick is MANUAL — it is what the source field is for.
+          const source =
+            input.groupIds.length > 0
+              ? "GROUP"
+              : input.pathIds.length > 0
+                ? "PATH"
+                : "MANUAL";
+          if (this.#enrol(userId, courseId, source, input.dueAt)) created += 1;
+        }
+      }
+
+      this.#commit();
+      return { created };
     },
 
     resetProgress: async (enrollmentId) => {
@@ -1591,6 +1671,62 @@ export class MockApiClient implements ApiClient {
       return this.#store.paths.map((p) => LearningPathSchema.parse(p));
     },
 
+    byId: async (pathId) => {
+      await this.#settle();
+      const path = this.#store.paths.find((p) => p.id === pathId);
+      if (!path) throw notFound("That learning path");
+      return this.paths.bySlug(path.slug);
+    },
+
+    save: async (input) => {
+      await this.#settle();
+
+      if (input.pathId === null) {
+        const created = LearningPathSchema.parse({
+          id: `pth_${String(Date.now())}`,
+          tenantId: this.#store.tenant.id,
+          title: input.title,
+          slug: slugify(input.title),
+          description: input.description,
+          coverImageUrl: null,
+          courseIds: input.courseIds,
+          enforceOrder: input.enforceOrder,
+          certificateTemplateId: input.certificateTemplateId,
+          createdAt: new Date().toISOString(),
+        });
+        this.#store.paths.push(created);
+        this.#commit();
+        return created;
+      }
+
+      const index = this.#store.paths.findIndex((p) => p.id === input.pathId);
+      const existing = this.#store.paths[index];
+      if (index === -1 || !existing) throw notFound("That learning path");
+
+      // The slug is deliberately not recomputed on rename: it is in links
+      // people have already sent each other.
+      const updated = LearningPathSchema.parse({
+        ...existing,
+        title: input.title,
+        description: input.description,
+        courseIds: input.courseIds,
+        enforceOrder: input.enforceOrder,
+        certificateTemplateId: input.certificateTemplateId,
+      });
+      this.#store.paths[index] = updated;
+      this.#commit();
+      return updated;
+    },
+
+    remove: async (pathId) => {
+      await this.#settle();
+      this.#store.paths = this.#store.paths.filter((p) => p.id !== pathId);
+      // Enrolments made through the path are on courses, and stay: somebody
+      // part-way through a course does not lose it because the route to it
+      // was retired.
+      this.#commit();
+    },
+
     bySlug: async (slug) => {
       await this.#settle();
       const path = this.#store.paths.find((p) => p.slug === slug);
@@ -1650,6 +1786,62 @@ export class MockApiClient implements ApiClient {
       return CertificateSchema.parse(certificate);
     },
 
+    list: async (params) => {
+      await this.#settle();
+      if (this.#emptyMode) return { items: [], nextCursor: null, total: 0 };
+
+      const window = this.#store.tenant.settings.certificateExpiryRemindersDays;
+      const now = Date.now();
+
+      let rows = this.#store.certificates.map((certificate) => {
+        const user = this.#store.users.find((u) => u.id === certificate.userId);
+        return { certificate, user };
+      });
+
+      if (params?.courseId) {
+        rows = rows.filter((row) => row.certificate.courseId === params.courseId);
+      }
+      if (params?.search) {
+        const needle = params.search.toLowerCase();
+        rows = rows.filter(
+          (row) =>
+            row.certificate.learnerName.toLowerCase().includes(needle) ||
+            row.certificate.title.toLowerCase().includes(needle) ||
+            row.certificate.verificationCode.toLowerCase().includes(needle),
+        );
+      }
+      if (params?.state) {
+        rows = rows.filter((row) => {
+          const expiresAt = row.certificate.expiresAt;
+          if (expiresAt === null) return params.state === "valid";
+          const days = (new Date(expiresAt).getTime() - now) / 86_400_000;
+          if (params.state === "expired") return days < 0;
+          if (params.state === "expiring") return days >= 0 && days <= window;
+          return days > window;
+        });
+      }
+
+      const page = this.#page(rows, params?.limit ?? 50);
+      return {
+        ...page,
+        items: page.items.map((row) =>
+          CertificateRowSchema.parse({
+            certificate: row.certificate,
+            user: row.user,
+            courseTitle: row.certificate.title,
+          }),
+        ),
+      };
+    },
+
+    revoke: async (certificateId) => {
+      await this.#settle();
+      this.#store.certificates = this.#store.certificates.filter(
+        (c) => c.id !== certificateId,
+      );
+      this.#commit();
+    },
+
     verify: async (code) => {
       await this.#settle();
       const certificate = this.#store.certificates.find(
@@ -1702,6 +1894,54 @@ export class MockApiClient implements ApiClient {
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
           .slice(0, 8),
       });
+    },
+
+    badges: async () => {
+      await this.#settle();
+      return this.#store.badges.map((badge) => BadgeSchema.parse(badge));
+    },
+
+    saveBadge: async (input) => {
+      await this.#settle();
+
+      if (input.badgeId === null) {
+        const created = BadgeSchema.parse({
+          id: `bdg_${String(Date.now())}`,
+          tenantId: this.#store.tenant.id,
+          name: input.name,
+          description: input.description,
+          iconKey: input.iconKey,
+          criteria: input.criteria,
+        });
+        this.#store.badges.push(created);
+        this.#commit();
+        return created;
+      }
+
+      const index = this.#store.badges.findIndex((b) => b.id === input.badgeId);
+      const existing = this.#store.badges[index];
+      if (index === -1 || !existing) throw notFound("That badge");
+
+      const updated = BadgeSchema.parse({ ...existing, ...input, id: existing.id });
+      this.#store.badges[index] = updated;
+      this.#commit();
+      return updated;
+    },
+
+    removeBadge: async (badgeId) => {
+      await this.#settle();
+      this.#store.badges = this.#store.badges.filter((b) => b.id !== badgeId);
+      // Somebody's earned copy of a badge that no longer exists would render
+      // as a blank medal, so those go too.
+      this.#store.earnedBadges = this.#store.earnedBadges.filter(
+        (earned) => earned.badgeId !== badgeId,
+      );
+      this.#commit();
+    },
+
+    levels: async () => {
+      await this.#settle();
+      return SEED_LEVELS.map((level) => LevelSchema.parse(level));
     },
 
     leaderboard: async (scope, period) => {
@@ -1923,6 +2163,7 @@ export class MockApiClient implements ApiClient {
       if (!user) throw notFound("That person");
 
       return this.#respond(UserDetailSchema, {
+        status: user.status,
         user: {
           id: user.id,
           firstName: user.firstName,
@@ -1977,6 +2218,69 @@ export class MockApiClient implements ApiClient {
       await this.#settle();
       if (this.#emptyMode) return [];
       return this.#store.groups.map((g) => GroupSchema.parse(g));
+    },
+
+    save: async (input) => {
+      await this.#settle();
+
+      if (input.groupId === null) {
+        const created = GroupSchema.parse({
+          id: `grp_${String(Date.now())}`,
+          tenantId: this.#store.tenant.id,
+          name: input.name,
+          description: input.description,
+          memberIds: [],
+          autoEnrollCourseIds: input.autoEnrollCourseIds,
+          autoEnrollPathIds: input.autoEnrollPathIds,
+          createdAt: new Date().toISOString(),
+        });
+        this.#store.groups.push(created);
+        this.#commit();
+        return created;
+      }
+
+      const index = this.#store.groups.findIndex((g) => g.id === input.groupId);
+      const existing = this.#store.groups[index];
+      if (index === -1 || !existing) throw notFound("That group");
+
+      const updated = GroupSchema.parse({
+        ...existing,
+        name: input.name,
+        description: input.description,
+        autoEnrollCourseIds: input.autoEnrollCourseIds,
+        autoEnrollPathIds: input.autoEnrollPathIds,
+      });
+      this.#store.groups[index] = updated;
+
+      // Changing what a group auto-enrols on applies to the people already in
+      // it. Otherwise "everyone in Field Engineers takes Safety" would only be
+      // true for whoever joined after the setting was saved.
+      this.#applyAutoEnrolment(updated, updated.memberIds);
+      this.#commit();
+      return updated;
+    },
+
+    setMembers: async (input) => {
+      await this.#settle();
+      const index = this.#store.groups.findIndex((g) => g.id === input.groupId);
+      const existing = this.#store.groups[index];
+      if (index === -1 || !existing) throw notFound("That group");
+
+      const joining = input.userIds.filter((id) => !existing.memberIds.includes(id));
+      const updated = GroupSchema.parse({ ...existing, memberIds: input.userIds });
+      this.#store.groups[index] = updated;
+
+      // Leaving a group does not unenrol anyone: people keep the courses they
+      // were given, and their progress with them.
+      this.#applyAutoEnrolment(updated, joining);
+      this.#commit();
+      return updated;
+    },
+
+    remove: async (groupId) => {
+      await this.#settle();
+      this.#store.groups = this.#store.groups.filter((g) => g.id !== groupId);
+      this.#commit();
     },
 
     get: async (groupId) => {
@@ -2155,6 +2459,19 @@ export class MockApiClient implements ApiClient {
   };
 
   readonly settings: ApiClient["settings"] = {
+    updateTenant: async (input) => {
+      await this.#settle();
+      const updated = TenantSchema.parse({
+        ...this.#store.tenant,
+        ...(input.name === undefined ? {} : { name: input.name }),
+        ...(input.brandColor === undefined ? {} : { brandColor: input.brandColor }),
+        ...(input.settings === undefined ? {} : { settings: input.settings }),
+      });
+      this.#store.tenant = updated;
+      this.#commit();
+      return updated;
+    },
+
     tenant: async () => {
       await this.#settle();
       return TenantSchema.parse(this.#store.tenant);
@@ -2274,6 +2591,20 @@ function shuffleBySeed<T>(items: readonly T[], seed: string): T[] {
   }
 
   return out;
+}
+
+/**
+ * A URL-safe slug.
+ *
+ * Only used for paths created in the builder. Existing slugs are never
+ * recomputed on rename — they are in links people have already shared.
+ */
+function slugify(title: string): string {
+  const base = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return base.length > 0 ? base : `path-${String(Date.now())}`;
 }
 
 /** Grades one answer against its question. Free text is always manual. */

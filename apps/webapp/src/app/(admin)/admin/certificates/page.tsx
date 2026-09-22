@@ -1,18 +1,12 @@
 import type { Metadata } from "next";
 
-import { PlannedScreen } from "@/components/planned-screen";
+import { AdminCertificates } from "@/features/admin/delivery/admin-certificates";
 
 export const metadata: Metadata = {
   title: "Certificates",
-  description: "Templates, and everything issued.",
+  description: "Everything the organisation has issued, and what is lapsing.",
 };
 
-export default function Page() {
-  return (
-    <PlannedScreen
-      title="Certificates"
-      description="Templates, and everything issued."
-      milestone="M8"
-    />
-  );
+export default function AdminCertificatesPage() {
+  return <AdminCertificates />;
 }

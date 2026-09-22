@@ -1,18 +1,17 @@
 import type { Metadata } from "next";
 
-import { PlannedScreen } from "@/components/planned-screen";
+import { GroupDetailView } from "@/features/admin/people/group-detail";
 
 export const metadata: Metadata = {
   title: "Group",
-  description: "Members, assigned courses and auto-enrolment.",
+  description: "Who is in it, and what that puts them on.",
 };
 
-export default function Page() {
-  return (
-    <PlannedScreen
-      title="Group"
-      description="Members, assigned courses and auto-enrolment."
-      milestone="M8"
-    />
-  );
+export default async function AdminGroupPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+  return <GroupDetailView groupId={id} />;
 }

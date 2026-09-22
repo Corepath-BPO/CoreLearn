@@ -5,6 +5,7 @@ import { CourseSummarySchema, UnitSchema } from "./course";
 import { EnrolledCourseSchema, EnrollmentSchema, UnitProgressSchema } from "./enrollment";
 import { StreakSchema } from "./engagement";
 import { UserSummarySchema } from "./org";
+import { UserStatusSchema } from "./enums";
 
 /**
  * Composite view models.
@@ -92,6 +93,12 @@ export type CourseCompletion = z.infer<typeof CourseCompletionSchema>;
 /** The user detail screen in admin. */
 export const UserDetailSchema = z.object({
   user: UserSummarySchema,
+  /**
+   * Not on UserSummary, which is shared with learner-facing screens that have
+   * no business knowing. The admin screen needs it to offer Deactivate or
+   * Reactivate rather than guessing.
+   */
+  status: UserStatusSchema,
   groupNames: z.array(z.string()),
   enrollments: z.array(EnrolledCourseSchema),
   certificateCount: z.number().int().nonnegative(),

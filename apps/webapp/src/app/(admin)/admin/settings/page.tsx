@@ -1,18 +1,12 @@
 import type { Metadata } from "next";
 
-import { PlannedScreen } from "@/components/planned-screen";
+import { AdminSettings } from "@/features/admin/config/admin-settings";
 
 export const metadata: Metadata = {
   title: "Settings",
-  description: "Organization profile, branding and notifications.",
+  description: "How CoreLearn works for everyone in this organisation.",
 };
 
-export default function Page() {
-  return (
-    <PlannedScreen
-      title="Settings"
-      description="Organization profile, branding and notifications."
-      milestone="M8"
-    />
-  );
+export default function AdminSettingsPage() {
+  return <AdminSettings />;
 }

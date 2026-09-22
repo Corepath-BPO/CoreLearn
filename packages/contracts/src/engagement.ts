@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { IdSchema, IsoDateTimeSchema } from "./primitives";
 import { UserSummarySchema } from "./org";
+import { BadgeIconKeySchema } from "./enums";
 
 /** Gamification, notes, notifications and the activity feed. */
 
@@ -11,16 +12,7 @@ export const BadgeSchema = z.object({
   name: z.string().min(1),
   description: z.string().min(1),
   /** Maps to a Phosphor icon in the UI; the API never names a component. */
-  iconKey: z.enum([
-    "rocket",
-    "medal",
-    "fire",
-    "certificate",
-    "target",
-    "lightning",
-    "crown",
-    "handshake",
-  ]),
+  iconKey: BadgeIconKeySchema,
   /** Written for the learner, and shown on locked badges as the goal. */
   criteria: z.string().min(1),
 });

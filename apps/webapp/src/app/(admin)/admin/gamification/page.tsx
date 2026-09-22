@@ -1,18 +1,12 @@
 import type { Metadata } from "next";
 
-import { PlannedScreen } from "@/components/planned-screen";
+import { AdminGamification } from "@/features/admin/config/admin-gamification";
 
 export const metadata: Metadata = {
   title: "Gamification",
-  description: "Points, badges and leaderboard settings.",
+  description: "Points, levels and badges — and whether any of it is shown.",
 };
 
-export default function Page() {
-  return (
-    <PlannedScreen
-      title="Gamification"
-      description="Points, badges and leaderboard settings."
-      milestone="M8"
-    />
-  );
+export default function AdminGamificationPage() {
+  return <AdminGamification />;
 }

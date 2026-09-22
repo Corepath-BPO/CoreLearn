@@ -1,5 +1,6 @@
 import type {
   CatalogParams,
+  CertificateListParams,
   CourseListParams,
   EnrollmentListParams,
   GradingQueueParams,
@@ -85,18 +86,23 @@ export const queryKeys = {
   paths: {
     list: () => [QUERY_KEY_ROOT, "paths", "list"] as const,
     detail: (slug: string) => [QUERY_KEY_ROOT, "paths", "detail", slug] as const,
+    byId: (pathId: string) => [QUERY_KEY_ROOT, "paths", "by-id", pathId] as const,
   },
 
   certificates: {
     mine: () => [QUERY_KEY_ROOT, "certificates", "mine"] as const,
     detail: (id: string) => [QUERY_KEY_ROOT, "certificates", id] as const,
     verify: (code: string) => [QUERY_KEY_ROOT, "certificates", "verify", code] as const,
+    list: (params?: CertificateListParams) =>
+      [QUERY_KEY_ROOT, "certificates", "list", params ?? {}] as const,
   },
 
   gamification: {
     summary: () => [QUERY_KEY_ROOT, "gamification", "summary"] as const,
     leaderboard: (scope: LeaderboardScope, period: LeaderboardPeriod) =>
       [QUERY_KEY_ROOT, "gamification", "leaderboard", scope, period] as const,
+    badges: () => [QUERY_KEY_ROOT, "gamification", "badges"] as const,
+    levels: () => [QUERY_KEY_ROOT, "gamification", "levels"] as const,
   },
 
   notes: {

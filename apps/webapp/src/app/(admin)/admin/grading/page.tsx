@@ -1,18 +1,12 @@
 import type { Metadata } from "next";
 
-import { PlannedScreen } from "@/components/planned-screen";
+import { AdminGrading } from "@/features/admin/delivery/admin-grading";
 
 export const metadata: Metadata = {
   title: "Grading",
-  description: "Submissions waiting on you.",
+  description: "Work waiting for a person to read it.",
 };
 
-export default function Page() {
-  return (
-    <PlannedScreen
-      title="Grading"
-      description="Submissions waiting on you."
-      milestone="M8"
-    />
-  );
+export default function AdminGradingPage() {
+  return <AdminGrading />;
 }

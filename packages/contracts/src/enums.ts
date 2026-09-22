@@ -28,6 +28,24 @@ export const UnitTypeSchema = z.enum([
 ]);
 export type UnitType = z.infer<typeof UnitTypeSchema>;
 
+/**
+ * The icon set a badge can pick from.
+ *
+ * A key rather than a component name: the API never names a React component,
+ * which is what lets the icon set change without a migration.
+ */
+export const BadgeIconKeySchema = z.enum([
+  "rocket",
+  "medal",
+  "fire",
+  "certificate",
+  "target",
+  "lightning",
+  "crown",
+  "handshake",
+]);
+export type BadgeIconKey = z.infer<typeof BadgeIconKeySchema>;
+
 export const QuestionTypeSchema = z.enum([
   "SINGLE",
   "MULTIPLE",

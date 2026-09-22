@@ -1,9 +1,12 @@
 import type {
   AcceptInviteRequest,
   AdminDashboard,
+  Badge,
   Assignment,
   CatalogParams,
   Certificate,
+  CertificateListParams,
+  CertificateRow,
   CertificateVerification,
   Course,
   CourseCompletion,
@@ -31,6 +34,7 @@ import type {
   Leaderboard,
   LeaderboardPeriod,
   LeaderboardScope,
+  Level,
   LearnerHome,
   LearnerProgressRow,
   LearningPath,
@@ -53,12 +57,17 @@ import type {
   SaveQuizRequest,
   RecordProgressRequest,
   ReportRange,
+  SaveBadgeRequest,
+  SaveGroupRequest,
+  SavePathRequest,
+  SetGroupMembersRequest,
   ResetPasswordRequest,
   Session,
   Submission,
   SubmitAssignmentRequest,
   Tenant,
   UpdateCourseRequest,
+  UpdateTenantRequest,
   UpdateUnitRequest,
   User,
   UserDetail,
@@ -182,17 +191,31 @@ export interface ApiClient {
   readonly paths: {
     list(): Promise<LearningPath[]>;
     bySlug(slug: string): Promise<PathDetail>;
+    byId(pathId: string): Promise<PathDetail>;
+    save(input: SavePathRequest): Promise<LearningPath>;
+    remove(pathId: string): Promise<void>;
   };
 
   readonly certificates: {
     mine(): Promise<Certificate[]>;
     get(certificateId: string): Promise<Certificate>;
     verify(code: string): Promise<CertificateVerification>;
+    /** Every certificate the organisation has issued, for admins. */
+    list(params?: CertificateListParams): Promise<Paginated<CertificateRow>>;
+    /**
+     * Withdraws one. There is no undo: a revoked certificate stops verifying,
+     * which is the whole point of revoking it.
+     */
+    revoke(certificateId: string): Promise<void>;
   };
 
   readonly gamification: {
     summary(): Promise<GamificationSummary>;
     leaderboard(scope: LeaderboardScope, period: LeaderboardPeriod): Promise<Leaderboard>;
+    badges(): Promise<Badge[]>;
+    saveBadge(input: SaveBadgeRequest): Promise<Badge>;
+    removeBadge(badgeId: string): Promise<void>;
+    levels(): Promise<Level[]>;
   };
 
   readonly notes: {
@@ -221,6 +244,10 @@ export interface ApiClient {
   readonly groups: {
     list(): Promise<Group[]>;
     get(groupId: string): Promise<Group>;
+    save(input: SaveGroupRequest): Promise<Group>;
+    /** Sets the whole membership rather than adding to it. */
+    setMembers(input: SetGroupMembersRequest): Promise<Group>;
+    remove(groupId: string): Promise<void>;
   };
 
   readonly reports: {
@@ -231,5 +258,6 @@ export interface ApiClient {
 
   readonly settings: {
     tenant(): Promise<Tenant>;
+    updateTenant(input: UpdateTenantRequest): Promise<Tenant>;
   };
 }

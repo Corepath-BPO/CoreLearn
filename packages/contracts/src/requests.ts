@@ -7,10 +7,13 @@ import {
   FeedbackModeSchema,
   RoleSchema,
   SubmissionStatusSchema,
+  BadgeIconKeySchema,
   UnitTypeSchema,
   UserStatusSchema,
 } from "./enums";
 import { CompletionCriteriaSchema, UnitContentSchema } from "./course";
+import { CertificateSchema } from "./enrollment";
+import { TenantSettingsSchema, UserSummarySchema } from "./org";
 import { QuestionSchema } from "./assessment";
 
 /**
@@ -211,6 +214,77 @@ export const EnrolPreviewSchema = z.object({
   newEnrollmentCount: z.number().int().nonnegative(),
 });
 export type EnrolPreview = z.infer<typeof EnrolPreviewSchema>;
+
+/* ---- People and delivery administration --------------------------------- */
+
+export const SaveGroupRequestSchema = z.object({
+  /** Null creates; an id renames the group it names. */
+  groupId: IdSchema.nullable(),
+  name: z.string().min(1, "Give the group a name"),
+  description: z.string(),
+  autoEnrollCourseIds: z.array(IdSchema),
+  autoEnrollPathIds: z.array(IdSchema),
+});
+export type SaveGroupRequest = z.infer<typeof SaveGroupRequestSchema>;
+
+/**
+ * Membership is set, not added to.
+ *
+ * The same reasoning as reordering a section's units: sending the list the
+ * group holds afterwards makes "add three and remove one" a single edit
+ * instead of four calls that can half-fail.
+ */
+export const SetGroupMembersRequestSchema = z.object({
+  groupId: IdSchema,
+  userIds: z.array(IdSchema),
+});
+export type SetGroupMembersRequest = z.infer<typeof SetGroupMembersRequestSchema>;
+
+export const SavePathRequestSchema = z.object({
+  pathId: IdSchema.nullable(),
+  title: z.string().min(1, "Give the path a title"),
+  description: z.string(),
+  /** Ordered. Position in this array is the step number. */
+  courseIds: z.array(IdSchema),
+  enforceOrder: z.boolean(),
+  certificateTemplateId: IdSchema.nullable(),
+});
+export type SavePathRequest = z.infer<typeof SavePathRequestSchema>;
+
+export const CertificateListParamsSchema = CursorParamsSchema.extend({
+  search: z.string().optional(),
+  courseId: IdSchema.optional(),
+  /** "expiring" is within the tenant's reminder window; "expired" has lapsed. */
+  state: z.enum(["valid", "expiring", "expired"]).optional(),
+});
+export type CertificateListParams = z.infer<typeof CertificateListParamsSchema>;
+
+/** A certificate with the person attached, for the admin list. */
+export const CertificateRowSchema = z.object({
+  certificate: CertificateSchema,
+  user: UserSummarySchema,
+  courseTitle: z.string().min(1),
+});
+export type CertificateRow = z.infer<typeof CertificateRowSchema>;
+
+export const SaveBadgeRequestSchema = z.object({
+  badgeId: IdSchema.nullable(),
+  name: z.string().min(1, "Give the badge a name"),
+  description: z.string().min(1, "Say what it is for"),
+  iconKey: BadgeIconKeySchema,
+  criteria: z.string().min(1, "Say what earns it"),
+});
+export type SaveBadgeRequest = z.infer<typeof SaveBadgeRequestSchema>;
+
+export const UpdateTenantRequestSchema = z.object({
+  name: z.string().min(1, "The organisation needs a name").optional(),
+  brandColor: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/, "A six-digit hex colour, like #4a7a25")
+    .optional(),
+  settings: TenantSettingsSchema.optional(),
+});
+export type UpdateTenantRequest = z.infer<typeof UpdateTenantRequestSchema>;
 
 export const GradeSubmissionRequestSchema = z.object({
   submissionId: IdSchema,
