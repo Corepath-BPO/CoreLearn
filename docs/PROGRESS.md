@@ -33,9 +33,9 @@ end-to-end tests at all.
 | Unsaved work is not discarded silently | ✅ sheets ask; page forms warn before the tab closes      |
 | Rich text where HTML was being typed   | ✅ Tiptap on lesson text and the course description       |
 | Written quiz answers can be marked     | ✅ one queue, both kinds; the attempt is rescored         |
-| End-to-end tests                       | ✅ Playwright, 41 tests across both apps                  |
+| End-to-end tests                       | ✅ Playwright, 42 tests across both apps                  |
 | Accessibility sweep                    | ✅ axe on 18 screens plus 375-wide checks, all clean      |
-| `pnpm lint` / `typecheck` / `test`     | ✅ all green, 365 unit tests                              |
+| `pnpm lint` / `typecheck` / `test`     | ✅ all green, 367 unit tests                              |
 
 ### What changed
 
@@ -127,8 +127,14 @@ certificate check deliberately keeps our mark (093).
 
 The organisation's name is now the product name everywhere one is shown: the header,
 the welcome screen, notifications, the sign-in screen and the browser tab
-(DECISIONS 095). There is no separate product-name field — an "Academy"-style name is
-a second field nobody has asked for, and adding it later changes one hook.
+(DECISIONS 095) — unless the organisation has named its platform, in which case that
+name is used instead (100). `Tenant.productName` is nullable and falls back to the
+organisation's own name.
+
+The two are deliberately not interchangeable. `name` is the legal entity and stays on
+certificates and the public verification page, where an auditor has to be able to match
+it against the company; `productName` is what somebody signs in to. The settings screen
+explains which is which rather than leaving it to be discovered on a certificate (101).
 
 Not every mention became a name. Where the product is a place you are in, the name goes
 in; where it is a system that behaves, it comes out and nothing replaces it (096).

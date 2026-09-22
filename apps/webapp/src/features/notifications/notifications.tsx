@@ -27,7 +27,7 @@ import { formatRelativeDay } from "@corelearn/ui/lib/format";
 import { cn } from "@corelearn/ui/lib/utils";
 
 import { HomeError } from "@/features/home/home-error";
-import { useOrgName } from "@/lib/use-org-name";
+import { useProductName } from "@/lib/use-product-name";
 
 const ICONS: Record<NotificationType, PhosphorIcon> = {
   COURSE_ASSIGNED: CalendarBlank,
@@ -119,7 +119,7 @@ function Row({ notification }: { notification: Notification }) {
 }
 
 export function Notifications() {
-  const orgName = useOrgName();
+  const productName = useProductName();
   const notifications = useNotifications();
   const markAll = useMarkAllNotificationsRead();
 
@@ -128,7 +128,7 @@ export function Notifications() {
       <>
         <PageHeader
           title="Notifications"
-          description={`Everything ${orgName} has told you.`}
+          description={`Everything ${productName} has told you.`}
         />
         <NotificationsSkeleton />
       </>
@@ -155,7 +155,7 @@ export function Notifications() {
     <>
       <PageHeader
         title="Notifications"
-        description={`Everything ${orgName} has told you.`}
+        description={`Everything ${productName} has told you.`}
         actions={
           unreadCount > 0 ? (
             <Button

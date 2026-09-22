@@ -6,7 +6,7 @@ import { BrandMark } from "@corelearn/ui/components/brand";
 import { OrgInitials } from "@corelearn/ui/components/org-initials";
 import { cn } from "@corelearn/ui/lib/utils";
 
-import { useOrgName } from "@/lib/use-org-name";
+import { useProductName } from "@/lib/use-product-name";
 
 /**
  * The organisation's logo, wherever the product's mark otherwise goes.
@@ -100,7 +100,7 @@ export function TenantWordmark({
 }) {
   const tenant = useTenant();
   const hasLogo = tenant.data?.logoUrl != null;
-  const name = useOrgName();
+  const name = useProductName();
 
   // Named rather than decorative: in a header the logo is the only thing that
   // says whose product this is, so it carries the name for anyone who cannot

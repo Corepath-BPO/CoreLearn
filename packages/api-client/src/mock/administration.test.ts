@@ -181,8 +181,9 @@ describe("groups", () => {
       autoEnrollPathIds: [],
     });
     await api.groups.setMembers({ groupId: group.id, userIds: [toId(learner.id)] });
-    const enrolled = (await api.enrollments.list({ userId: toId(learner.id), limit: 200 }))
-      .total;
+    const enrolled = (
+      await api.enrollments.list({ userId: toId(learner.id), limit: 200 })
+    ).total;
 
     await api.groups.setMembers({ groupId: group.id, userIds: [] });
     const after = (await api.enrollments.list({ userId: toId(learner.id), limit: 200 }))
@@ -294,9 +295,7 @@ describe("paths", () => {
     expect(created.slug).toBe("shift-lead-basics");
 
     const detail = await api.paths.byId(created.id);
-    expect(detail.steps.map((step) => step.course.id)).toEqual(
-      courses.map((c) => c.id),
-    );
+    expect(detail.steps.map((step) => step.course.id)).toEqual(courses.map((c) => c.id));
   });
 });
 
@@ -323,17 +322,17 @@ describe("settings and gamification", () => {
   it("tells a cleared logo apart from an unmentioned one", async () => {
     const { api } = client();
     const before = await api.settings.tenant();
-    expect(before.logoUrl, "the seed ships one, so there is something to clear")
-      .not.toBeNull();
+    expect(
+      before.logoUrl,
+      "the seed ships one, so there is something to clear",
+    ).not.toBeNull();
 
     const renamed = await api.settings.updateTenant({ name: "Northwind Holdings" });
     expect(renamed.logoUrl, "left out means unchanged").toBe(before.logoUrl);
 
     const cleared = await api.settings.updateTenant({ logoUrl: null });
     expect(cleared.logoUrl, "null means take it down").toBeNull();
-    expect(cleared.name, "and does not disturb anything else").toBe(
-      "Northwind Holdings",
-    );
+    expect(cleared.name, "and does not disturb anything else").toBe("Northwind Holdings");
 
     const restored = await api.settings.updateTenant({
       logoUrl: "https://northwind.example.com/logo.svg",
@@ -342,6 +341,50 @@ describe("settings and gamification", () => {
     expect((await api.settings.tenant()).logoUrl).toBe(
       "https://northwind.example.com/logo.svg",
     );
+  });
+
+  /**
+   * The organisation and the thing it calls its platform are two names for
+   * two jobs, and a certificate wants the first one.
+   */
+  it("keeps the product name apart from the organisation's", async () => {
+    const { api } = client();
+    const before = await api.settings.tenant();
+    expect(before.name).not.toBe(before.productName);
+
+    const renamed = await api.settings.updateTenant({ name: "Northwind Holdings" });
+    expect(renamed.productName, "renaming the company does not rename the app").toBe(
+      before.productName,
+    );
+
+    const cleared = await api.settings.updateTenant({ productName: null });
+    expect(cleared.productName, "null falls back to the organisation").toBeNull();
+    expect(cleared.name).toBe("Northwind Holdings");
+
+    const named = await api.settings.updateTenant({ productName: "Holdings Academy" });
+    expect(named.productName).toBe("Holdings Academy");
+    expect((await api.settings.tenant()).productName).toBe("Holdings Academy");
+  });
+
+  it("puts the organisation, not the product, on a certificate", async () => {
+    const { api, as } = client();
+    const tenant = await api.settings.tenant();
+    expect(tenant.productName, "the seed names the platform separately").not.toBeNull();
+
+    const certificate = (await as("LEARNER").certificates.mine())[0];
+    expect(certificate, "a seeded certificate").toBeDefined();
+    if (!certificate) return;
+
+    const checked = await api.certificates.verify(certificate.verificationCode);
+    // A code that does not resolve carries no organisation at all, so the
+    // union has to be narrowed before the interesting assertion can be made.
+    expect(checked.result).not.toBe("NOT_FOUND");
+    if (checked.result === "NOT_FOUND") return;
+
+    expect(
+      checked.organizationName,
+      "an auditor checks the company, not what it calls its LMS",
+    ).toBe(tenant.name);
   });
 
   it("takes an earned badge away with the badge itself", async () => {

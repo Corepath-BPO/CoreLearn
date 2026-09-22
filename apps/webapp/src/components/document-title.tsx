@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { usePathname } from "next/navigation";
 
-import { useOrgName } from "@/lib/use-org-name";
+import { useProductName } from "@/lib/use-product-name";
 
 /**
  * Puts the organisation's name in the browser tab.
@@ -34,18 +34,18 @@ const VENDOR = "CoreLearn";
 
 export function DocumentTitle() {
   const pathname = usePathname();
-  const orgName = useOrgName();
+  const productName = useProductName();
 
   useEffect(() => {
-    if (orgName === VENDOR) return;
+    if (productName === VENDOR) return;
 
     const suffix = ` · ${VENDOR}`;
 
     function rebrand() {
       const current = document.title;
-      if (current === VENDOR) document.title = orgName;
+      if (current === VENDOR) document.title = productName;
       else if (current.endsWith(suffix)) {
-        document.title = current.slice(0, -VENDOR.length) + orgName;
+        document.title = current.slice(0, -VENDOR.length) + productName;
       }
     }
 
@@ -63,7 +63,7 @@ export function DocumentTitle() {
     return () => {
       observer.disconnect();
     };
-  }, [pathname, orgName]);
+  }, [pathname, productName]);
 
   return null;
 }

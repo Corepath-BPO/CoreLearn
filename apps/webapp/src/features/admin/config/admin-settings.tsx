@@ -36,6 +36,7 @@ export function AdminSettings() {
 
   const [draft, setDraft] = useState<{
     name: string;
+    productName: string;
     brandColor: string;
     logoUrl: string;
   } | null>(null);
@@ -70,6 +71,7 @@ export function AdminSettings() {
   const settings = data.settings;
   const current = draft ?? {
     name: data.name,
+    productName: data.productName ?? "",
     brandColor: data.brandColor,
     logoUrl: data.logoUrl ?? "",
   };
@@ -81,6 +83,7 @@ export function AdminSettings() {
   const dirty =
     draft !== null &&
     (draft.name !== data.name ||
+      draft.productName !== (data.productName ?? "") ||
       draft.brandColor !== data.brandColor ||
       draft.logoUrl !== (data.logoUrl ?? ""));
 
@@ -122,6 +125,12 @@ export function AdminSettings() {
             updateTenant.mutate(
               {
                 name: current.name.trim(),
+                // Blank means "call it what the organisation is called", so it
+                // is sent as null rather than as an empty product name.
+                productName:
+                  current.productName.trim().length === 0
+                    ? null
+                    : current.productName.trim(),
                 brandColor: current.brandColor,
                 logoUrl: logo.length === 0 ? null : logo,
               },
@@ -148,7 +157,33 @@ export function AdminSettings() {
               }}
             />
             <p className="pt-1.5 text-sm text-muted-foreground">
-              Shown on certificates and on the public verification page.
+              The organisation itself. Shown on certificates and on the public
+              verification page, where it has to match who you actually are.
+            </p>
+          </div>
+
+          <div>
+            <Label htmlFor="tenant-product">What people call it</Label>
+            <Input
+              id="tenant-product"
+              value={current.productName}
+              className="mt-2"
+              placeholder={current.name.trim().length > 0 ? current.name : "Your name"}
+              onChange={(event) => {
+                setDraft({ ...current, productName: event.target.value });
+                setSaved(false);
+              }}
+            />
+            <p className="max-w-reading pt-1.5 text-sm text-pretty text-muted-foreground">
+              {/*
+                The two fields exist because they are used for different
+                things, and the help text is where that gets explained — an
+                administrator should not have to discover it by putting
+                "Northwind Academy" on a certificate.
+              */}
+              The name in the header, on the sign-in screen and in the browser tab —
+              &ldquo;Northwind Academy&rdquo; rather than &ldquo;Northwind Group&rdquo;.
+              Leave it blank to use the organisation&rsquo;s name.
             </p>
           </div>
 

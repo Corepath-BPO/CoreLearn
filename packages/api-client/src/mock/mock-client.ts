@@ -2602,6 +2602,7 @@ export class MockApiClient implements ApiClient {
         ...(input.name === undefined ? {} : { name: input.name }),
         ...(input.brandColor === undefined ? {} : { brandColor: input.brandColor }),
         ...(input.logoUrl === undefined ? {} : { logoUrl: input.logoUrl }),
+        ...(input.productName === undefined ? {} : { productName: input.productName }),
         ...(input.settings === undefined ? {} : { settings: input.settings }),
       });
       this.#store.tenant = updated;

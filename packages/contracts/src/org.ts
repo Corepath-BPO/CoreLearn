@@ -28,6 +28,17 @@ export const TenantSchema = z.object({
   name: z.string().min(1),
   slug: SlugSchema,
   /**
+   * What the organisation calls its learning platform — "Northwind Academy"
+   * rather than "Northwind Group". Null means it has not renamed it, and the
+   * organisation's own name is used.
+   *
+   * Separate from `name` because they are used for different things: this is
+   * the product somebody signs in to, `name` is the legal entity that issues
+   * a certificate. Merging them would put "Northwind Academy" on a document
+   * an auditor checks against Companies House.
+   */
+  productName: z.string().min(1).nullable(),
+  /**
    * The organisation's own logo, shown wherever the product's mark otherwise
    * would be. An AssetPath rather than a URL: phase 1 has no file storage, so
    * a logo is either something the organisation already hosts or a bundled

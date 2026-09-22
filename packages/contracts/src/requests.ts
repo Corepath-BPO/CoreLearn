@@ -282,6 +282,8 @@ export const UpdateTenantRequestSchema = z.object({
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/, "A six-digit hex colour, like #4a7a25")
     .optional(),
+  /** Null goes back to the organisation's own name. */
+  productName: z.string().min(1).nullable().optional(),
   /**
    * Null clears it, which is why this is nullable rather than only optional:
    * leaving a field out means "unchanged", and an organisation has to be able

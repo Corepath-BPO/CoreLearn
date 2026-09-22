@@ -1616,3 +1616,41 @@ tenanted at all.
 
 **Consequence.** Each one is a place where saying the organisation's name would be
 untrue rather than polite.
+
+---
+
+## 100 — The platform's name and the organisation's are two fields
+
+**Context.** 095 used `tenant.name` as the product name and said a separate field was a
+decision nobody had asked for. Asked for.
+
+**Decision.** `Tenant.productName`, nullable, falling back to `name`.
+`useProductName()` replaces `useOrgName()` and is what every surface that names the
+_product_ now reads: the header, the sign-in screen, the browser tab, the welcome
+screen, notifications, the failed shell.
+
+**Consequence.** The two are not interchangeable, which is the reason they are separate
+rather than an argument against it. `name` is the legal entity and stays on the
+certificate and the public verification page — an auditor checking an award against
+Companies House will not find "Northwind Academy" there, and a test now says so. A
+learner who has only ever been told to go to "the Academy" sees the Academy.
+
+Null rather than a copy of the name, so an organisation that renames itself does not
+find its platform still called the old thing. The settings field sends null when it is
+blank, and shows the organisation's name as its placeholder, so what "blank" means is
+visible without reading the help text.
+
+---
+
+## 101 — The two fields explain themselves on the screen
+
+**Context.** Two name fields next to each other is a question waiting to be asked
+wrongly, and the wrong answer ends up printed on a certificate.
+
+**Decision.** "Name" is described as "the organisation itself — shown on certificates
+and on the public verification page, where it has to match who you actually are".
+"What people call it" is described as "the name in the header, on the sign-in screen
+and in the browser tab", with both example names in the sentence.
+
+**Consequence.** An administrator should not have to discover the difference by putting
+"Northwind Academy" on a document somebody audits.

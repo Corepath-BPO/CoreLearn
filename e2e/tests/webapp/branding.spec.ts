@@ -143,7 +143,7 @@ test("clearing the logo gives the product mark back", async ({ page }) => {
   // anything in a product somebody else's staff signs in to. The monogram
   // itself is decorative — components.test.tsx has the letters.
   const header = page.getByRole("banner");
-  await expect(header.getByRole("link", { name: "Northwind Group" })).toBeVisible();
+  await expect(header.getByRole("link", { name: "Northwind Academy" })).toBeVisible();
   await expect(header.getByText("CoreLearn")).toHaveCount(0);
 });
 
@@ -154,13 +154,28 @@ test("clearing the logo gives the product mark back", async ({ page }) => {
  */
 test("the browser tab carries the organisation, not the vendor", async ({ page }) => {
   await page.goto("/learning");
-  await expect(page).toHaveTitle("My learning · Northwind Group");
+  await expect(page).toHaveTitle("My learning · Northwind Academy");
 
   await page.getByRole("link", { name: "Catalog" }).first().click();
-  await expect(page).toHaveTitle("Catalog · Northwind Group");
+  await expect(page).toHaveTitle("Catalog · Northwind Academy");
 
   await page.goBack();
-  await expect(page).toHaveTitle("My learning · Northwind Group");
+  await expect(page).toHaveTitle("My learning · Northwind Academy");
+});
+
+/**
+ * The organisation and the name it gives its platform are two different
+ * things, and the certificate is where mixing them up would actually cost
+ * somebody something: an auditor checks a company, not an LMS.
+ */
+test("a certificate carries the organisation, not the product name", async ({ page }) => {
+  await signInAs(page, "LEARNER");
+  await page.goto("/certificates");
+  await expect(page.locator("[aria-busy]")).toHaveCount(0, { timeout: 15_000 });
+
+  // The tab is the product; the document is the company.
+  await expect(page).toHaveTitle("Certificates · Northwind Academy");
+  await expect(page.getByText("Northwind Group").first()).toBeVisible();
 });
 
 /**
