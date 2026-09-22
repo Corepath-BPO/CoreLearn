@@ -1442,3 +1442,84 @@ closest shade of it that stays readable, at 4.5:1 against the page."
 hex until the _text_ looks right and the buttons come out wrong. The measured ratio is
 computed against the same surface constant the derivation used, so the number shown is
 the number that was guaranteed rather than a second opinion about it.
+
+---
+
+## 090 — A logo replaces the product's mark rather than sitting beside it
+
+**Context.** `Tenant.logoUrl` had been in the contract since M2 with nothing rendering
+it, so every screen wore the CoreLearn mark whoever was using it.
+
+**Decision.** `TenantLogo` renders the organisation's logo wherever the product mark
+would otherwise go, falling back to the mark when there is no logo or it fails to load.
+In a shell header the logo stands alone; without one, nothing changes.
+
+**Consequence.** A logo almost always contains the organisation's name, and setting the
+two side by side reads as a mistake. The fallback is silent on purpose: a logo that
+404s would otherwise leave a broken-image icon in the header of every screen, and the
+settings screen — the only place it can be fixed — says so instead.
+
+The product name in the header is a different question and is left alone: an
+organisation with a logo still sees "CoreLearn" nowhere in the shell, but one without
+sees it exactly as before. Renaming the product for a tenant is white-labelling, which
+is a decision rather than an implication of a logo slot.
+
+---
+
+## 091 — The logo is a plain `<img>`, and an address rather than an upload
+
+**Context.** `next/image` is the default for images in this app, and `logoUrl` was
+typed as an absolute URL.
+
+**Decision.** A plain `<img>`, with the lint rule disabled and the reason written down.
+`logoUrl` widened to `AssetPathSchema`, the same precedent as `SubmissionFile.url` in
+M5. The settings field takes an address and says plainly that uploading one needs file
+storage, which arrives with the API.
+
+**Consequence.** `next/image` would either refuse a remote host that is not listed in
+`remotePatterns` — and an administrator's logo is by definition not listed — or proxy
+it through our own server, which means fetching an arbitrary address on their behalf.
+Neither is worth it for one small image that is already the size it needs to be. The
+widened type is what lets the seed ship a bundled stand-in logo, so the slot has
+something in it without a reviewer having to find a URL.
+
+---
+
+## 092 — The logo is decorative wherever words already name the organisation
+
+**Context.** An `<img>` with alt text next to a heading saying the same thing is a
+stutter for anyone listening rather than looking.
+
+**Decision.** `TenantLogo` takes `decorative`. The sign-in screen and the certificate
+pass it, because both name the organisation in text beside the logo. The shell header
+does not, because there the logo is the only thing that says whose product this is —
+and the link around it takes that as its own name, which is why the hardcoded
+`aria-label` came off.
+
+**Consequence.** Every surface names the organisation exactly once.
+
+---
+
+## 093 — The verification page keeps CoreLearn's mark
+
+**Context.** Everywhere else the organisation's logo replaces ours. The public
+certificate check is the exception.
+
+**Decision.** It keeps the CoreLearn mark. The issuer is named in the result.
+
+**Consequence.** An auditor on that page is checking a claim the organisation made, and
+a verification page wearing the organisation's own logo is the organisation vouching
+for itself. The whole value of the page is that it is not them.
+
+---
+
+## 094 — `next typegen` belongs in the scripts, not only in the pipeline
+
+**Context.** 084 made `lint` and `typecheck` depend on a turbo `typegen` task. Running
+`pnpm --filter @corelearn/webapp lint` directly skips turbo, and so skips typegen, and
+so reports four `as never` route assertions as unnecessary — which they are not.
+
+**Decision.** `next typegen &&` moved into the apps' own lint and typecheck scripts.
+
+**Consequence.** The guarantee no longer depends on which command somebody typed. The
+turbo task stays for anyone who wants the types without the check.

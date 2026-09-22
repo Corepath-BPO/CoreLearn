@@ -108,6 +108,56 @@ test("a themed page still passes axe, even on a colour that cannot be text", asy
   await expectNoAxeViolations(page);
 });
 
+/**
+ * The logo slot, which is the other half of looking like your own product.
+ *
+ * The seed ships a stand-in customer logo, so the interesting paths are the
+ * ones after that: taking it down, and what happens when the address is wrong.
+ */
+test("the organisation's logo stands in for ours", async ({ page }) => {
+  await page.goto("/learning");
+  await expect(page.locator("[aria-busy]")).toHaveCount(0, { timeout: 15_000 });
+
+  const header = page.getByRole("banner");
+  await expect(header.getByRole("img", { name: "Northwind Group" })).toBeVisible();
+  await expect(
+    header.getByText("CoreLearn"),
+    "a logo carries its own name, so ours does not sit beside it",
+  ).toHaveCount(0);
+});
+
+test("clearing the logo gives the product mark back", async ({ page }) => {
+  await page.goto("/admin/settings");
+  const field = page.getByLabel("Logo");
+  await expect(field).toHaveValue(/\S/, { timeout: 15_000 });
+
+  await field.fill("");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText(/^Saved$/)).toBeVisible();
+
+  await page.goto("/learning");
+  await expect(page.locator("[aria-busy]")).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.getByRole("banner").getByText("CoreLearn")).toBeVisible();
+});
+
+test("an address that loads nothing is called out before it is saved", async ({
+  page,
+}) => {
+  await page.goto("/admin/settings");
+  const field = page.getByLabel("Logo");
+  await expect(field).toHaveValue(/\S/, { timeout: 15_000 });
+
+  // A shape the contract accepts, pointing at nothing. The header would fall
+  // back silently, so this screen is the only place it can be noticed.
+  await field.fill("/media/there-is-no-logo-here.svg");
+  await expect(page.getByText(/Nothing loaded from that address/)).toBeVisible();
+
+  // A shape it does not accept is refused outright.
+  await field.fill("northwind logo");
+  await expect(page.getByText(/A web address, or blank for none/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save changes" })).toBeDisabled();
+});
+
 test("the settings screen says what it will do with the colour", async ({ page }) => {
   await page.goto("/admin/settings");
   await expect(page.locator("[aria-busy]")).toHaveCount(0, { timeout: 15_000 });

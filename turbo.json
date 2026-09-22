@@ -13,10 +13,10 @@
       "persistent": true
     },
     "lint": {
-      "dependsOn": ["^topo", "typegen"]
+      "dependsOn": ["^topo"]
     },
     "typecheck": {
-      "dependsOn": ["^topo", "typegen"],
+      "dependsOn": ["^topo"],
       "outputs": ["*.tsbuildinfo"]
     },
     "typegen": {

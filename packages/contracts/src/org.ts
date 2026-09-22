@@ -5,6 +5,7 @@ import {
   IdSchema,
   IsoDateTimeSchema,
   SlugSchema,
+  AssetPathSchema,
   UrlSchema,
 } from "./primitives";
 import { RoleSchema, UserStatusSchema } from "./enums";
@@ -26,7 +27,13 @@ export const TenantSchema = z.object({
   id: IdSchema,
   name: z.string().min(1),
   slug: SlugSchema,
-  logoUrl: UrlSchema.nullable(),
+  /**
+   * The organisation's own logo, shown wherever the product's mark otherwise
+   * would be. An AssetPath rather than a URL: phase 1 has no file storage, so
+   * a logo is either something the organisation already hosts or a bundled
+   * demo asset served from the app, and the second has no origin to validate.
+   */
+  logoUrl: AssetPathSchema.nullable(),
   brandColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
   settings: TenantSettingsSchema,
 });

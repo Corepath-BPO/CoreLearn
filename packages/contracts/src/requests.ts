@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { IdSchema, IsoDateTimeSchema } from "./primitives";
+import { AssetPathSchema, IdSchema, IsoDateTimeSchema } from "./primitives";
 import {
   CourseStatusSchema,
   EnrollmentStatusSchema,
@@ -282,6 +282,12 @@ export const UpdateTenantRequestSchema = z.object({
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/, "A six-digit hex colour, like #4a7a25")
     .optional(),
+  /**
+   * Null clears it, which is why this is nullable rather than only optional:
+   * leaving a field out means "unchanged", and an organisation has to be able
+   * to take its logo down as well as put one up.
+   */
+  logoUrl: AssetPathSchema.nullable().optional(),
   settings: TenantSettingsSchema.optional(),
 });
 export type UpdateTenantRequest = z.infer<typeof UpdateTenantRequestSchema>;

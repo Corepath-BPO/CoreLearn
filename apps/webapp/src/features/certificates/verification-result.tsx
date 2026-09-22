@@ -36,8 +36,15 @@ export function VerificationResult({ code }: { code: string }) {
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-xl flex-col justify-center px-4 py-12">
+      {/*
+        CoreLearn's mark, not the issuing organisation's, and deliberately so.
+        Everywhere else the organisation's logo replaces ours; here it would
+        work against the page. An auditor is checking a claim Northwind made,
+        and a verification page wearing Northwind's logo is Northwind vouching
+        for itself. The issuer is named in the result, where it belongs.
+      */}
       <div className="flex items-center gap-3 pb-8">
-        <BrandMark size={32} label="CoreLearn" />
+        <BrandMark size={32} />
         <p className="font-display text-lg">CoreLearn</p>
       </div>
 
@@ -63,8 +70,8 @@ export function VerificationResult({ code }: { code: string }) {
       ) : null}
 
       <p className="pt-10 text-sm text-muted-foreground">
-        This page shows only what is needed to confirm the certificate. Nothing else
-        about the learner is published here.
+        This page shows only what is needed to confirm the certificate. Nothing else about
+        the learner is published here.
       </p>
     </main>
   );
@@ -88,8 +95,8 @@ function Outcome({
           <div>
             <p className="text-lg font-medium">No certificate with this code</p>
             <p className="pt-1 text-pretty text-muted-foreground">
-              Check the code for a typo — they are three groups separated by dashes. If
-              it is right, this certificate was not issued by CoreLearn.
+              Check the code for a typo — they are three groups separated by dashes. If it
+              is right, this certificate was not issued by CoreLearn.
             </p>
           </div>
         </div>
@@ -103,7 +110,9 @@ function Outcome({
     <div
       className={cn(
         "rounded-card border p-6",
-        expired ? "border-warning-foreground/30 bg-warning-soft" : "border-primary bg-primary-soft",
+        expired
+          ? "border-warning-foreground/30 bg-warning-soft"
+          : "border-primary bg-primary-soft",
       )}
     >
       <div className="flex items-start gap-3 pb-5">

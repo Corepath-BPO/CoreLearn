@@ -15,7 +15,11 @@ import { Skeleton } from "@corelearn/ui/components/skeleton";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 
 import { BrandPreview } from "@/features/admin/config/brand-preview";
+import { LogoPreview } from "@/features/admin/config/logo-preview";
 import { HomeError } from "@/features/home/home-error";
+
+/** Same shape the contract accepts: an absolute URL, or an app-relative path. */
+const LOGO = /^(?:https?:\/\/\S+|\/\S*)$/i;
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
@@ -30,9 +34,11 @@ export function AdminSettings() {
   const tenant = useTenant();
   const updateTenant = useUpdateTenant();
 
-  const [draft, setDraft] = useState<{ name: string; brandColor: string } | null>(
-    null,
-  );
+  const [draft, setDraft] = useState<{
+    name: string;
+    brandColor: string;
+    logoUrl: string;
+  } | null>(null);
   const [saved, setSaved] = useState(false);
 
   if (tenant.isPending) {
@@ -62,11 +68,21 @@ export function AdminSettings() {
 
   const data = tenant.data;
   const settings = data.settings;
-  const current = draft ?? { name: data.name, brandColor: data.brandColor };
+  const current = draft ?? {
+    name: data.name,
+    brandColor: data.brandColor,
+    logoUrl: data.logoUrl ?? "",
+  };
   const colourValid = HEX.test(current.brandColor);
+  // Blank means "no logo", which is a valid answer. Anything else has to be
+  // somewhere a browser can fetch an image from.
+  const logo = current.logoUrl.trim();
+  const logoValid = logo.length === 0 || LOGO.test(logo);
   const dirty =
     draft !== null &&
-    (draft.name !== data.name || draft.brandColor !== data.brandColor);
+    (draft.name !== data.name ||
+      draft.brandColor !== data.brandColor ||
+      draft.logoUrl !== (data.logoUrl ?? ""));
 
   function saveSettings(next: TenantSettings) {
     updateTenant.mutate({ settings: next });
@@ -101,9 +117,14 @@ export function AdminSettings() {
           className="space-y-4 rounded-card border border-border bg-card p-6"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!dirty || !colourValid || current.name.trim().length === 0) return;
+            if (!dirty || !colourValid || !logoValid) return;
+            if (current.name.trim().length === 0) return;
             updateTenant.mutate(
-              { name: current.name.trim(), brandColor: current.brandColor },
+              {
+                name: current.name.trim(),
+                brandColor: current.brandColor,
+                logoUrl: logo.length === 0 ? null : logo,
+              },
               {
                 onSuccess: () => {
                   setDraft(null);
@@ -132,6 +153,43 @@ export function AdminSettings() {
           </div>
 
           <div>
+            <Label htmlFor="tenant-logo">Logo</Label>
+            <p className="pt-1 pb-2 text-sm text-pretty text-muted-foreground">
+              Shown in the header, on certificates and on the sign-in screen, in place of
+              the CoreLearn mark. Leave it blank to use ours.
+            </p>
+            <Input
+              id="tenant-logo"
+              value={current.logoUrl}
+              className="font-mono"
+              placeholder="https://…/logo.svg"
+              aria-invalid={!logoValid}
+              aria-describedby="tenant-logo-help"
+              onChange={(event) => {
+                setDraft({ ...current, logoUrl: event.target.value });
+                setSaved(false);
+              }}
+            />
+            {!logoValid ? (
+              <p role="alert" className="pt-1.5 text-sm text-destructive">
+                A web address, or blank for none.
+              </p>
+            ) : (
+              <p id="tenant-logo-help" className="pt-1.5 text-sm text-muted-foreground">
+                {/*
+                  An address rather than an upload, and the screen says so
+                  rather than implying a file picker is coming. Storage lands
+                  with the API; until then a logo has to live somewhere that
+                  already serves it.
+                */}
+                Paste an address. Uploading one needs file storage, which arrives with the
+                API.
+              </p>
+            )}
+            <LogoPreview url={logoValid && logo.length > 0 ? logo : null} />
+          </div>
+
+          <div>
             <Label htmlFor="tenant-colour">Brand colour</Label>
             <div className="mt-2 flex items-center gap-3">
               <span
@@ -157,8 +215,8 @@ export function AdminSettings() {
             ) : (
               <>
                 <p className="pt-1.5 text-sm text-muted-foreground">
-                  Everything green in the interface becomes this colour when you
-                  save. Surfaces and status colours do not change.
+                  Everything green in the interface becomes this colour when you save.
+                  Surfaces and status colours do not change.
                 </p>
                 <BrandPreview brandColor={current.brandColor} />
               </>
@@ -168,7 +226,7 @@ export function AdminSettings() {
           <div className="flex items-center gap-3">
             <Button
               type="submit"
-              disabled={!dirty || !colourValid || updateTenant.isPending}
+              disabled={!dirty || !colourValid || !logoValid || updateTenant.isPending}
             >
               {updateTenant.isPending ? "Saving…" : "Save changes"}
             </Button>

@@ -33,9 +33,9 @@ end-to-end tests at all.
 | Unsaved work is not discarded silently | ✅ sheets ask; page forms warn before the tab closes      |
 | Rich text where HTML was being typed   | ✅ Tiptap on lesson text and the course description       |
 | Written quiz answers can be marked     | ✅ one queue, both kinds; the attempt is rescored         |
-| End-to-end tests                       | ✅ Playwright, 36 tests across both apps                  |
+| End-to-end tests                       | ✅ Playwright, 39 tests across both apps                  |
 | Accessibility sweep                    | ✅ axe on 18 screens plus 375-wide checks, all clean      |
-| `pnpm lint` / `typecheck` / `test`     | ✅ all green, 355 unit tests                              |
+| `pnpm lint` / `typecheck` / `test`     | ✅ all green, 356 unit tests                              |
 
 ### What changed
 
@@ -110,11 +110,26 @@ Proved rather than asserted: 158 unit tests over fourteen awkward inputs, includ
 pure yellow and a grey with no hue, plus an e2e test that sets a colour an organisation
 might really pick and runs axe over two themed screens.
 
+### The tenant logo slot
+
+An organisation's logo now stands in for the CoreLearn mark in both shell headers, on
+the sign-in screen and on certificates (DECISIONS 090). It falls back to our mark
+silently when there is no logo or the address loads nothing — a broken-image icon in
+every header is worse than the wrong mark — and the settings screen, which is the only
+place it can be fixed, previews it on both surfaces and says when it failed.
+
+A plain `<img>` and an address rather than an upload, because file storage arrives with
+the API and the screen says so rather than implying a file picker is coming (091). The
+logo is decorative wherever words already name the organisation (092), and the public
+certificate check deliberately keeps our mark (093).
+
 ### Known gaps
 
-- **No tenant logo.** `Tenant.logoUrl` is in the contract and nothing renders it, so a
-  themed app still shows the CoreLearn mark. That is a file-upload feature, not a
-  colour one.
+- **No logo upload.** An organisation has to host the file somewhere that already
+  serves it. The seed ships a stand-in so the slot is not empty.
+- **The product name in the header is not white-labelled.** An organisation with a logo
+  sees no CoreLearn wordmark; one without sees it as before. Renaming the product per
+  tenant is a decision, not an implication of a logo slot.
 - **No dark theme to derive against.** `deriveBrandTokens` takes its surfaces as an
   argument and the light set is the only one that exists.
 - **No assignment authoring.** The brief and the accepted file types are on the

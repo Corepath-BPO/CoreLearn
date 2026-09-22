@@ -2,7 +2,7 @@
 
 import type { Certificate } from "@corelearn/contracts";
 
-import { BrandMark } from "@corelearn/ui/components/brand";
+import { TenantLogo } from "@/components/tenant-logo";
 import { formatLongDate } from "@corelearn/ui/lib/format";
 import { cn } from "@corelearn/ui/lib/utils";
 
@@ -57,7 +57,9 @@ export function CertificateSheet({
         />
 
         <div className="relative flex flex-col items-center gap-[1.2cqw]">
-          <BrandMark size={44} className="size-[5cqw]" />
+          {/* The organisation's, not ours: a certificate is the one thing
+              here that leaves the product and gets printed or forwarded. */}
+          <TenantLogo height={44} className="h-[5cqw]" decorative />
 
           <p className="pt-[2cqw] text-[1.8cqw] tracking-[0.3em] text-muted-foreground uppercase">
             Certificate of completion

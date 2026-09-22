@@ -316,6 +316,34 @@ describe("settings and gamification", () => {
     expect((await api.settings.tenant()).name).toBe("Northwind Group Ltd");
   });
 
+  /**
+   * Null and "not mentioned" have to mean different things here, or an
+   * organisation could put a logo up and never take it down again.
+   */
+  it("tells a cleared logo apart from an unmentioned one", async () => {
+    const { api } = client();
+    const before = await api.settings.tenant();
+    expect(before.logoUrl, "the seed ships one, so there is something to clear")
+      .not.toBeNull();
+
+    const renamed = await api.settings.updateTenant({ name: "Northwind Holdings" });
+    expect(renamed.logoUrl, "left out means unchanged").toBe(before.logoUrl);
+
+    const cleared = await api.settings.updateTenant({ logoUrl: null });
+    expect(cleared.logoUrl, "null means take it down").toBeNull();
+    expect(cleared.name, "and does not disturb anything else").toBe(
+      "Northwind Holdings",
+    );
+
+    const restored = await api.settings.updateTenant({
+      logoUrl: "https://northwind.example.com/logo.svg",
+    });
+    expect(restored.logoUrl).toBe("https://northwind.example.com/logo.svg");
+    expect((await api.settings.tenant()).logoUrl).toBe(
+      "https://northwind.example.com/logo.svg",
+    );
+  });
+
   it("takes an earned badge away with the badge itself", async () => {
     const { as } = client();
     const summary = await as("LEARNER").gamification.summary();

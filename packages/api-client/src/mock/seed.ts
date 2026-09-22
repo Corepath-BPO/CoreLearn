@@ -333,7 +333,7 @@ export function buildSeed(): MockStore {
     id: tenantId,
     name: "Northwind Group",
     slug: "northwind",
-    logoUrl: null,
+    logoUrl: "/media/northwind-logo.svg",
     brandColor: "#7bc043",
     settings: {
       weeklyGoalMinutes: 90,
