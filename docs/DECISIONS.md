@@ -945,3 +945,96 @@ actionable than a souvenir.
 **Consequence.** Achievements is the page you open to see what you have done; opening it
 to a wall of locks answers a question nobody came with. The locked ones stay fully
 legible below, with their criteria visible, which is what the brief actually asked for.
+
+---
+
+## 059 — Authoring mutations answer with the whole course
+
+**Context.** M7 needed section and unit CRUD, which the ApiClient had none of:
+`courses.update` covers metadata and nothing else. Every builder edit changes something
+outside the thing it touched — renaming a section shifts no lesson, but deleting one
+renumbers everything after it, and adding a lesson changes the course's own
+`unitCount` and `estimatedMinutes`.
+
+**Decision.** `sections.*` and `units.*` all return `CourseDetail`. The hooks write that
+straight into the cache with `setQueryData` and invalidate only the learner-facing
+views, which are shaped differently and which nobody is looking at.
+
+**Consequence.** A drag does not flicker back to its old position while a round trip
+lands, and no screen can end up showing a stale count. The cost is a bigger response
+than the edit warranted; at this size that is cheaper than the refetch it replaces.
+
+---
+
+## 060 — Reordering takes the whole list, and a move is a reorder
+
+**Context.** A builder needs four operations that all look different: reorder inside a
+section, move to another section, move up, move down.
+
+**Decision.** One call — `units.reorder({ sectionId, unitIds })`. The units named belong
+to that section afterwards, wherever they were before.
+
+**Consequence.** Cross-section drag and within-section drag are the same mutation, so
+there is one code path to get right rather than three. The "Move to section" menu and
+the "Move up/down" items are the same call with a different list, which is what makes
+the keyboard path free rather than a second implementation.
+
+---
+
+## 061 — A new unit is a placeholder, not an empty one
+
+**Context.** Unit content is a strict discriminated union, and `course.ts` says why in
+its own docblock: a VIDEO unit cannot be constructed without a playback URL. So
+`units.create` cannot produce an empty unit.
+
+**Decision.** New units are seeded with real, deliberately recognisable placeholder
+content, and `publishCheck` emits `EMPTY_UNIT` — already in the contract's enum,
+previously never raised — while the content still matches those exact values.
+
+**Consequence.** The guarantee the union exists for survives, and a half-built course
+cannot be published by accident. Matching on the placeholder rather than on emptiness
+is what lets a deliberately short lesson through. Phase 2 does this with a `draft` flag
+set at creation and cleared on first edit; the sentinel is the mock's stand-in and the
+comment says so.
+
+---
+
+## 062 — Saving a quiz throws away its attempts
+
+**Context.** Editing a quiz's questions invalidates every mark ever produced against it.
+
+**Decision.** `quizzes.save` deletes the attempts, and the editor says so — in the
+footer, next to the button, and only once there is an unsaved change to warn about.
+
+**Consequence.** The alternative is showing a learner a score against questions that no
+longer exist, which is worse than losing the record. It also makes `save` a heavier
+action than it looks, which is exactly why the warning is next to the button rather
+than in a tooltip.
+
+---
+
+## 063 — Drag is the fast path, never the only one
+
+**Context.** dnd-kit's keyboard sensor reorders within a container. It has no concept of
+a neighbouring one, so a lesson cannot be moved between sections by keyboard.
+
+**Decision.** `SortableGroups` says so in its own docblock and requires callers to
+provide another route. The builder's lesson menu carries "Move to section" and the
+section menu carries "Move up" and "Move down".
+
+**Consequence.** Every drag has a keyboard equivalent that is not a drag. The
+announcements were rewritten to say positions — "lesson 3 of 5 in section 2" — because
+the default reads the raw item id aloud.
+
+---
+
+## 064 — The dashboard was dividing by the wrong population
+
+**Context.** `activeLearners30Days` counted every user with recent activity, including
+admins and instructors. `totalLearners` counted only learners.
+
+**Decision.** Both over learners.
+
+**Consequence.** The screen said "38 of 35 learned something this month" — a number it
+cannot draw and nobody can believe. Found by looking at the page rather than the code,
+which is the same way the last four of these were found. It is now a test.

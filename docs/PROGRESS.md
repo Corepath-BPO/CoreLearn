@@ -10,11 +10,69 @@ Updated at the end of every milestone.
 | M3  | Shells and auth            | ✅ Complete                   |
 | M4  | Learner core               | ✅ Complete                   |
 | M5  | Assessment and completion  | ✅ Complete                   |
-| M6  | Learner engagement         | ✅ Complete — awaiting review |
-| M7  | Admin core                 | Next                          |
-| M8  | Admin people and reporting | Not started                   |
+| M6  | Learner engagement         | ✅ Complete                   |
+| M7  | Admin core                 | ✅ Complete — awaiting review |
+| M8  | Admin people and reporting | Next                          |
 | M9  | Marketing site             | Not started                   |
 | M10 | Polish and QA              | Not started                   |
+
+---
+
+## M7 — Admin core ✅
+
+### Exit criteria
+
+| Criterion                                    | Result                                                              |
+| -------------------------------------------- | ------------------------------------------------------------------- |
+| Admin dashboard                              | ✅ action cards, completions chart, people, top courses, activity   |
+| Course list                                  | ✅ search, status and category filters, sortable, create            |
+| Course builder — sections                    | ✅ add, rename in place, delete with its units, reorder             |
+| Course builder — units                       | ✅ add of all seven types, edit, delete, reorder, move sections     |
+| Drag to reorder                              | ✅ within a section and across sections, with a keyboard equivalent |
+| Per-type content editors                     | ✅ text, video, audio, PDF, embed; quiz and assignment own screens  |
+| Quiz authoring                               | ✅ all seven question types with their answer keys                  |
+| Publish checks                               | ✅ blocking and non-blocking, flagged on the lesson they concern    |
+| Course settings                              | ✅ visibility, completion rule, due date, category, copy            |
+| `pnpm lint` / `typecheck` / `test` / `build` | ✅ all green, 172 tests, 41 routes                                   |
+
+### What exists
+
+**The API the builder needed.** `ApiClient` had no way to create a section, add a
+lesson or reorder anything — `courses.update` covers metadata only. M7 adds
+`sections.*`, `units.*`, `courses.byId` and quiz authoring, all returning the whole
+`CourseDetail` so the builder writes the answer into the cache rather than refetching
+(DECISIONS 059).
+
+**Reordering is one operation.** `units.reorder({ sectionId, unitIds })` — the units
+named belong to that section afterwards. A cross-section drag, a within-section drag
+and the "Move to section" menu are the same call (060).
+
+**New units are placeholders, not blanks.** The content union has no empty case by
+design, so `units.create` seeds recognisable placeholder content and the publish check
+blocks on it until an author replaces it (061).
+
+**Drag has a keyboard equivalent everywhere.** dnd-kit's keyboard sensor cannot cross
+containers, so every drag is also a menu item (063).
+
+### Fixed along the way
+
+1. **The dashboard divided by the wrong population**, and said "38 of 35 learned
+   something this month".
+2. **`EMPTY_UNIT` was in the contract's enum and never raised** — nothing checked for a
+   unit nobody had written.
+3. **dnd-kit announced raw item ids** in the new nested list, as it had in the flat one.
+
+### Known gaps
+
+- **Cover images cannot be set.** `NO_COVER_IMAGE` is a non-blocking check with no way
+  to answer it; uploads need storage, which is phase 2.
+- **Assignment briefs are not editable** — the instructions, accepted file types and
+  size limit belong with the grading queue in M8.
+- **`shuffleQuestions` and a quiz time limit** are stored and honoured but not exposed
+  in the quiz editor.
+- **No unsaved-changes guard.** Closing the unit sheet with edits in it discards them
+  without asking.
+- **Rich text is a textarea of HTML.** The stored shape is right; the editor is M10.
 
 ---
 

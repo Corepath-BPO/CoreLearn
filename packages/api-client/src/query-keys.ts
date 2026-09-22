@@ -46,6 +46,7 @@ export const queryKeys = {
       [QUERY_KEY_ROOT, "courses", "catalog", params ?? {}] as const,
     categories: () => [QUERY_KEY_ROOT, "courses", "categories"] as const,
     detail: (slug: string) => [QUERY_KEY_ROOT, "courses", "detail", slug] as const,
+    byId: (courseId: string) => [QUERY_KEY_ROOT, "courses", "by-id", courseId] as const,
     outline: (courseId: string) =>
       [QUERY_KEY_ROOT, "courses", "outline", courseId] as const,
     publishCheck: (courseId: string) =>
@@ -66,6 +67,8 @@ export const queryKeys = {
 
   quizzes: {
     forLearner: (quizId: string) => [QUERY_KEY_ROOT, "quizzes", quizId] as const,
+    forAuthor: (quizId: string) =>
+      [QUERY_KEY_ROOT, "quizzes", quizId, "author"] as const,
     attempts: (quizId: string) =>
       [QUERY_KEY_ROOT, "quizzes", quizId, "attempts"] as const,
   },

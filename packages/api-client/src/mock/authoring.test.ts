@@ -1,0 +1,336 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+import { toId, type CourseDetail } from "@corelearn/contracts";
+
+import { MockConfigStore } from "./config";
+import { MockApiClient } from "./mock-client";
+
+/**
+ * The authoring side, where the damage is structural rather than cosmetic.
+ *
+ * A builder that leaves a course claiming forty minutes of content it no
+ * longer has, or a learner sitting at 67% of a denominator that shrank
+ * underneath them, is worse than one that refuses the edit.
+ */
+
+/**
+ * One client over one store, with a switchable persona.
+ *
+ * Two MockApiClient instances each call `loadStore()`, and with no
+ * sessionStorage in node each builds its own seed — so an edit made through
+ * one is invisible to the other. Switching the shared config is what the dev
+ * toolbar does in the browser, and it keeps both sides looking at one dataset.
+ */
+function client() {
+  const config = new MockConfigStore({
+    persona: "ADMIN",
+    latency: "fast",
+    failNextRequest: false,
+    emptyMode: false,
+  });
+  const api = new MockApiClient(config);
+  const as = (persona: "ADMIN" | "LEARNER") => {
+    config.set({ persona });
+    return api;
+  };
+  return { api, as };
+}
+
+const SAFETY = "crs_workplace-safety-essentials";
+const PRIVACY = "crs_data-privacy-basics";
+
+function unitIds(course: CourseDetail): string[] {
+  return course.sections.flatMap((section) => section.units.map((unit) => unit.id));
+}
+
+function summed(course: CourseDetail): number {
+  return course.sections
+    .flatMap((section) => section.units)
+    .reduce((sum, unit) => sum + unit.estimatedMinutes, 0);
+}
+
+describe("sections", () => {
+  it("adds one at the end and numbers it", async () => {
+    const { api } = client();
+    const before = await api.courses.byId(SAFETY);
+    const after = await api.sections.create({
+      courseId: toId(SAFETY),
+      title: "After the shift",
+    });
+
+    expect(after.sections.length).toBe(before.sections.length + 1);
+    after.sections.forEach((section, index) => {
+      expect(section.order, section.title).toBe(index);
+    });
+    expect(after.sections.at(-1)?.title).toBe("After the shift");
+  });
+
+  it("reorders without renumbering anything twice", async () => {
+    const { api } = client();
+    const before = await api.courses.byId(SAFETY);
+    const reversed = [...before.sections].reverse().map((section) => section.id);
+
+    const after = await api.sections.reorder({
+      courseId: toId(SAFETY),
+      sectionIds: reversed.map(toId),
+    });
+
+    expect(after.sections.map((section) => section.id)).toEqual(reversed);
+    after.sections.forEach((section, index) => {
+      expect(section.order).toBe(index);
+    });
+  });
+
+  it("takes the section's units and their quizzes with it", async () => {
+    const { api } = client();
+    const before = await api.courses.byId(SAFETY);
+    const doomed = before.sections.find((section) =>
+      section.units.some((unit) => unit.type === "QUIZ"),
+    );
+    expect(doomed, "a section with a quiz in it").toBeDefined();
+    if (!doomed) return;
+
+    const quizUnit = doomed.units.find((unit) => unit.type === "QUIZ");
+    const quizId = quizUnit?.content.type === "QUIZ" ? quizUnit.content.quizId : null;
+    expect(quizId).not.toBeNull();
+    if (!quizId) return;
+
+    await expect(api.quizzes.forAuthor(quizId)).resolves.toBeDefined();
+
+    const after = await api.sections.remove(doomed.id);
+    expect(after.sections.some((section) => section.id === doomed.id)).toBe(false);
+    await expect(api.quizzes.forAuthor(quizId)).rejects.toThrow();
+  });
+});
+
+describe("units", () => {
+  it("keeps the course's unit count and estimate in step", async () => {
+    const { api } = client();
+    const before = await api.courses.byId(SAFETY);
+    const section = before.sections[0];
+    if (!section) return;
+
+    const after = await api.units.create({
+      sectionId: section.id,
+      title: "A new lesson",
+      type: "TEXT",
+    });
+
+    expect(after.unitCount, "unit count follows the outline").toBe(
+      unitIds(after).length,
+    );
+    expect(after.unitCount).toBe(before.unitCount + 1);
+    expect(after.estimatedMinutes, "estimate is summed, never entered").toBe(
+      summed(after),
+    );
+
+    const created = after.sections
+      .flatMap((s) => s.units)
+      .find((unit) => unit.title === "A new lesson");
+    const removed = await api.units.remove(created?.id ?? "");
+    expect(removed.unitCount).toBe(before.unitCount);
+    expect(removed.estimatedMinutes).toBe(before.estimatedMinutes);
+  });
+
+  it("moves a unit between sections in one call", async () => {
+    const { api } = client();
+    const before = await api.courses.byId(SAFETY);
+    const [first, second] = before.sections;
+    if (!first || !second) return;
+
+    const moving = first.units[0];
+    if (!moving) return;
+
+    const after = await api.units.reorder({
+      sectionId: second.id,
+      unitIds: [moving.id, ...second.units.map((unit) => unit.id)].map(toId),
+    });
+
+    const target = after.sections.find((s) => s.id === second.id);
+    const source = after.sections.find((s) => s.id === first.id);
+
+    expect(target?.units[0]?.id).toBe(moving.id);
+    expect(target?.units[0]?.sectionId, "the unit knows where it lives now").toBe(
+      second.id,
+    );
+    expect(source?.units.some((unit) => unit.id === moving.id)).toBe(false);
+    expect(unitIds(after).length, "nothing was lost or duplicated").toBe(
+      unitIds(before).length,
+    );
+
+    for (const section of after.sections) {
+      section.units.forEach((unit, index) => {
+        expect(unit.order, unit.title).toBe(index);
+      });
+    }
+  });
+
+  it("refuses content of the wrong type", async () => {
+    const { api } = client();
+    const course = await api.courses.byId(SAFETY);
+    const textUnit = course.sections
+      .flatMap((section) => section.units)
+      .find((unit) => unit.type === "TEXT");
+    if (!textUnit) return;
+
+    await expect(
+      api.units.update(textUnit.id, {
+        content: {
+          type: "AUDIO",
+          fileUrl: "/media/sample-audio.mp3",
+          durationSeconds: 120,
+          transcript: null,
+        },
+      }),
+    ).rejects.toThrow(/AUDIO content on a TEXT lesson/);
+  });
+
+  it("recalculates enrolment progress when the denominator changes", async () => {
+    const { api, as } = client();
+
+    const before = await as("LEARNER").enrollments.forCourse(
+      "workplace-safety-essentials",
+    );
+    expect(before, "the learner is enrolled").not.toBeNull();
+
+    const course = await as("ADMIN").courses.byId(SAFETY);
+    const section = course.sections[0];
+    if (!section) return;
+
+    await api.units.create({
+      sectionId: section.id,
+      title: "An extra lesson",
+      type: "TEXT",
+    });
+
+    const after = await as("LEARNER").enrollments.forCourse(
+      "workplace-safety-essentials",
+    );
+    expect(
+      after?.enrollment.unitsRemaining,
+      "a unit added under a learner is one they now have left",
+    ).toBe((before?.enrollment.unitsRemaining ?? 0) + 1);
+    expect(after?.enrollment.progressPercent).toBeLessThan(
+      before?.enrollment.progressPercent ?? 100,
+    );
+  });
+});
+
+describe("publish checks", () => {
+  it("blocks a course whose unit is still the placeholder", async () => {
+    const { api } = client();
+    const course = await api.courses.byId(SAFETY);
+    const section = course.sections[0];
+    if (!section) return;
+
+    const clean = await api.courses.publishCheck(SAFETY);
+    expect(clean.issues.some((issue) => issue.code === "EMPTY_UNIT")).toBe(false);
+
+    const after = await api.units.create({
+      sectionId: section.id,
+      title: "Untouched",
+      type: "TEXT",
+    });
+    const created = after.sections
+      .flatMap((s) => s.units)
+      .find((unit) => unit.title === "Untouched");
+
+    const blocked = await api.courses.publishCheck(SAFETY);
+    const issue = blocked.issues.find((item) => item.code === "EMPTY_UNIT");
+    expect(issue, "a placeholder unit is flagged").toBeDefined();
+    expect(issue?.blocking).toBe(true);
+    expect(issue?.unitId, "the issue says where to go and fix it").toBe(created?.id);
+    expect(blocked.canPublish).toBe(false);
+
+    await api.units.update(created?.id ?? "", {
+      content: { type: "TEXT", html: "<p>Actually written now.</p>" },
+    });
+    const fixed = await api.courses.publishCheck(SAFETY);
+    expect(fixed.issues.some((item) => item.code === "EMPTY_UNIT")).toBe(false);
+  });
+
+  it("will not publish while a blocking issue stands", async () => {
+    const { api } = client();
+    const course = await api.courses.byId(SAFETY);
+    const section = course.sections[0];
+    if (!section) return;
+
+    await api.units.create({ sectionId: section.id, title: "Untouched", type: "TEXT" });
+    await expect(api.courses.publish(SAFETY)).rejects.toThrow(/checklist/);
+  });
+});
+
+describe("the dashboard", () => {
+  it("counts active learners out of learners, not out of everybody", async () => {
+    const { api } = client();
+    const dashboard = await api.reports.dashboard();
+
+    expect(dashboard.totalLearners).toBeGreaterThan(0);
+    expect(
+      dashboard.activeLearners30Days,
+      "a share of a population cannot exceed it",
+    ).toBeLessThanOrEqual(dashboard.totalLearners);
+  });
+
+  it("gives every action card somewhere to go", async () => {
+    const { api } = client();
+    const dashboard = await api.reports.dashboard();
+
+    expect(dashboard.actions.length).toBeGreaterThan(0);
+    for (const action of dashboard.actions) {
+      expect(action.href, action.label).toMatch(/^\//);
+      expect(action.actionLabel.length, action.label).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("quiz authoring", () => {
+  it("hands the author the answer key the learner never sees", async () => {
+    const { api } = client();
+    const course = await api.courses.byId(SAFETY);
+    const quizUnit = course.sections
+      .flatMap((section) => section.units)
+      .find((unit) => unit.type === "QUIZ");
+    const quizId = quizUnit?.content.type === "QUIZ" ? quizUnit.content.quizId : null;
+    if (!quizId) return;
+
+    const authored = await api.quizzes.forAuthor(quizId);
+    const forLearner = await api.quizzes.forLearner(quizId);
+
+    expect(JSON.stringify(authored)).toContain("correctOptionId");
+    expect(JSON.stringify(forLearner)).not.toContain("correctOptionId");
+  });
+
+  it("throws away attempts against questions that have changed", async () => {
+    const { api, as } = client();
+    // The privacy quiz is the one the signed-in learner has actually sat.
+    const course = await api.courses.byId(PRIVACY);
+    const quizUnit = course.sections
+      .flatMap((section) => section.units)
+      .find((unit) => unit.type === "QUIZ");
+    const quizId = quizUnit?.content.type === "QUIZ" ? quizUnit.content.quizId : null;
+    if (!quizId) return;
+
+    const quiz = await api.quizzes.forAuthor(quizId);
+
+    // `attempts` is scoped to whoever is asking, and the seeded attempts on
+    // this quiz belong to learners — an admin sees an empty list, and the
+    // assertion would pass while proving nothing.
+    const before = await as("LEARNER").quizzes.attempts(quizId);
+    expect(before.length, "somebody has attempted this quiz").toBeGreaterThan(0);
+
+    await as("ADMIN").quizzes.save({
+      quizId: quiz.id,
+      title: quiz.title,
+      passMark: quiz.passMark,
+      timeLimitSeconds: quiz.timeLimitSeconds,
+      attemptsAllowed: quiz.attemptsAllowed,
+      shuffleQuestions: quiz.shuffleQuestions,
+      feedbackMode: quiz.feedbackMode,
+      questions: quiz.questions.slice(0, 1),
+    });
+
+    const after = await as("LEARNER").quizzes.attempts(quizId);
+    expect(after.length, "a mark against questions that changed is meaningless").toBe(0);
+  });
+});

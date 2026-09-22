@@ -13,13 +13,16 @@ import type {
   AdminDashboard,
   Assignment,
   CatalogParams,
+  Course,
   Certificate,
   CertificateVerification,
   CourseDetail,
   CourseListParams,
   CourseOutline,
   CourseSummary,
+  CreateCourseRequest,
   CreateNoteRequest,
+  CreateUnitRequest,
   EnrolledCourse,
   Enrollment,
   ForgotPasswordRequest,
@@ -46,14 +49,20 @@ import type {
   RecordProgressRequest,
   ReportRange,
   ResetPasswordRequest,
+  SaveQuizRequest,
+  PublishCheck,
+  Quiz,
   Session,
   Submission,
   SubmitAssignmentRequest,
   Tenant,
   UserListParams,
   User,
+  UpdateCourseRequest,
+  UpdateUnitRequest,
   UserPreferences,
 } from "@corelearn/contracts";
+import { toId } from "@corelearn/contracts";
 
 import { useApiClient } from "./provider";
 import { QUERY_KEY_ROOT, queryKeys } from "./query-keys";
@@ -651,6 +660,218 @@ export function useUpdatePreferences(): UseMutationResult<User, Error, UserPrefe
       );
     },
   });
+}
+
+/* ---- authoring ---------------------------------------------------------- */
+
+export function useAdminCourse(courseId: string): UseQueryResult<CourseDetail> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.courses.byId(courseId),
+    queryFn: () => api.courses.byId(courseId),
+    enabled: courseId.length > 0,
+  });
+}
+
+export function usePublishCheck(courseId: string): UseQueryResult<PublishCheck> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.courses.publishCheck(courseId),
+    queryFn: () => api.courses.publishCheck(courseId),
+    enabled: courseId.length > 0,
+  });
+}
+
+/**
+ * Every authoring mutation goes through here.
+ *
+ * All of them answer with the whole `CourseDetail`, so the builder writes that
+ * straight into the cache instead of refetching — which is what keeps a drag
+ * from flickering back to its old position while a round trip lands. The
+ * learner-facing views of the same course are invalidated rather than
+ * written, because they are shaped differently and nobody is looking at them.
+ */
+function useAuthoringMutation<TInput>(
+  courseId: string,
+  mutationFn: (input: TInput) => Promise<CourseDetail>,
+): UseMutationResult<CourseDetail, Error, TInput> {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn,
+    onSuccess: async (course) => {
+      queryClient.setQueryData(queryKeys.courses.byId(courseId), course);
+      await Promise.all(
+        [
+          queryKeys.courses.publishCheck(courseId),
+          queryKeys.courses.detail(course.slug),
+          queryKeys.courses.outline(courseId),
+          [QUERY_KEY_ROOT, "courses", "list"],
+          [QUERY_KEY_ROOT, "courses", "catalog"],
+          [QUERY_KEY_ROOT, "progress"],
+          queryKeys.me.home(),
+          queryKeys.me.learning(),
+        ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      );
+    },
+  });
+}
+
+export function useCreateSection(courseId: string) {
+  const api = useApiClient();
+  return useAuthoringMutation(courseId, (title: string) =>
+    api.sections.create({ courseId: toId(courseId), title }),
+  );
+}
+
+export function useRenameSection(courseId: string) {
+  const api = useApiClient();
+  return useAuthoringMutation(
+    courseId,
+    ({ sectionId, title }: { sectionId: string; title: string }) =>
+      api.sections.rename(sectionId, title),
+  );
+}
+
+export function useRemoveSection(courseId: string) {
+  const api = useApiClient();
+  return useAuthoringMutation(courseId, (sectionId: string) =>
+    api.sections.remove(sectionId),
+  );
+}
+
+export function useReorderSections(courseId: string) {
+  const api = useApiClient();
+  return useAuthoringMutation(courseId, (sectionIds: string[]) =>
+    api.sections.reorder({ courseId: toId(courseId), sectionIds: sectionIds.map(toId) }),
+  );
+}
+
+export function useCreateUnit(courseId: string) {
+  const api = useApiClient();
+  return useAuthoringMutation(courseId, (input: CreateUnitRequest) =>
+    api.units.create(input),
+  );
+}
+
+export function useUpdateUnit(courseId: string) {
+  const api = useApiClient();
+  return useAuthoringMutation(
+    courseId,
+    ({ unitId, input }: { unitId: string; input: UpdateUnitRequest }) =>
+      api.units.update(unitId, input),
+  );
+}
+
+export function useRemoveUnit(courseId: string) {
+  const api = useApiClient();
+  return useAuthoringMutation(courseId, (unitId: string) => api.units.remove(unitId));
+}
+
+export function useReorderUnits(courseId: string) {
+  const api = useApiClient();
+  return useAuthoringMutation(
+    courseId,
+    ({ sectionId, unitIds }: { sectionId: string; unitIds: string[] }) =>
+      api.units.reorder({ sectionId: toId(sectionId), unitIds: unitIds.map(toId) }),
+  );
+}
+
+export function useAuthoredQuiz(quizId: string): UseQueryResult<Quiz> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.quizzes.forAuthor(quizId),
+    queryFn: () => api.quizzes.forAuthor(quizId),
+    enabled: quizId.length > 0,
+  });
+}
+
+export function useSaveQuiz(
+  courseId: string,
+): UseMutationResult<Quiz, Error, SaveQuizRequest> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: SaveQuizRequest) => api.quizzes.save(input),
+    onSuccess: async (quiz) => {
+      queryClient.setQueryData(queryKeys.quizzes.forAuthor(quiz.id), quiz);
+      await Promise.all(
+        [
+          queryKeys.quizzes.forLearner(quiz.id),
+          queryKeys.quizzes.attempts(quiz.id),
+          queryKeys.courses.publishCheck(courseId),
+        ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      );
+    },
+  });
+}
+
+export function useCreateCourse(): UseMutationResult<Course, Error, CreateCourseRequest> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: CreateCourseRequest) => api.courses.create(input),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: [QUERY_KEY_ROOT, "courses", "list"],
+      });
+    },
+  });
+}
+
+export function useUpdateCourse(
+  courseId: string,
+): UseMutationResult<Course, Error, UpdateCourseRequest> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: UpdateCourseRequest) => api.courses.update(courseId, input),
+    onSuccess: async () => {
+      await Promise.all(
+        [
+          queryKeys.courses.byId(courseId),
+          queryKeys.courses.publishCheck(courseId),
+          [QUERY_KEY_ROOT, "courses", "list"],
+          [QUERY_KEY_ROOT, "courses", "detail"],
+        ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      );
+    },
+  });
+}
+
+/** Publish and archive both move the course between states the list filters on. */
+function useCourseStatusMutation(
+  courseId: string,
+  mutationFn: () => Promise<Course>,
+): UseMutationResult<Course, Error, void> {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn,
+    onSuccess: async () => {
+      await Promise.all(
+        [
+          queryKeys.courses.byId(courseId),
+          queryKeys.courses.publishCheck(courseId),
+          [QUERY_KEY_ROOT, "courses"],
+          queryKeys.reports.dashboard(),
+        ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      );
+    },
+  });
+}
+
+export function usePublishCourse(courseId: string) {
+  const api = useApiClient();
+  return useCourseStatusMutation(courseId, () => api.courses.publish(courseId));
+}
+
+export function useArchiveCourse(courseId: string) {
+  const api = useApiClient();
+  return useCourseStatusMutation(courseId, () => api.courses.archive(courseId));
 }
 
 /* ---- admin -------------------------------------------------------------- */
