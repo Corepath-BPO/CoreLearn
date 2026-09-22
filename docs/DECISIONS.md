@@ -1352,3 +1352,93 @@ on in `turbo.json`.
 **Consequence.** Lint and typecheck no longer depend on what somebody has browsed.
 `next typegen` generates the definitions without a full build, so the cost is a few
 seconds and turbo caches it.
+
+---
+
+## 085 — A brand colour is a hue to keep, not a palette to obey
+
+**Context.** An organisation gives us one hex. Everything green in the interface has to
+become it, and no text-on-colour pair may drop below AA — but a single colour cannot
+serve as a button fill, a link and a tinted row at once. A pale yellow is a fine fill
+and an illegible link.
+
+**Decision.** `deriveBrandTokens` in `packages/ui/src/lib/brand.ts` searches for each
+derived token instead of computing it. Lightness walks away from the brand, in 0.004
+steps, until the pair it belongs to clears its threshold; chroma tapers with the
+distance travelled and is pulled back at each step to stay inside sRGB. The search
+measures the _rounded_ hex, because eight bits per channel is what ships — a teal that
+passes at 4.502:1 in full precision lands at 4.487:1 once written down.
+
+**Consequence.** The hue survives, which is what people recognise as their colour;
+lightness is given up, which nobody remembers. The fill is the brand hex exactly, since
+a fill has no contrast requirement of its own — only what sits on it does. Every
+guarantee is a test: `brand.test.ts` runs the same thresholds `theme.test.ts` holds the
+hand-built palette to, over fourteen inputs picked to be awkward rather than
+representative, including pure yellow, near-black and a grey with no hue at all.
+
+---
+
+## 086 — The default green is not generated
+
+**Context.** The generator handles `#7bc043` as well as anything else, and produces a
+palette near — but not equal to — the one in theme.css.
+
+**Decision.** On the default colour, `BrandTheme` clears its properties and leaves the
+stylesheet alone. `DEFAULT_BRAND` is asserted against `--primary` by the theme test.
+
+**Consequence.** A designer picked those values and nudged them; regenerating them
+would make the tokens in theme.css decorative and the contrast test that reads them
+would stop describing what anybody sees. It also means the common case — nobody has
+changed the colour — does no client-side work and cannot flash.
+
+---
+
+## 087 — Only the primary family moves
+
+**Context.** "Tenant theming" could mean the whole palette.
+
+**Decision.** The brand colour drives `--primary` and its family, the ring, the accent
+and the numbered scale. Surfaces, text, status colours and the chart series stay.
+
+**Consequence.** Surfaces are what the derivation measures against; letting an
+organisation set those too would mean re-deriving everything against everything, and
+nothing in the brief asks for a white-label product. The chart series are a categorical
+palette chosen to be mutually distinguishable, and rebinding chart-1 to an arbitrary
+hex could make two series read as the same colour — a guarantee the theme test makes
+about the default palette and could not make about a generated one. The CoreLearn mark
+stays CoreLearn's, for the reasons already in `brand.tsx`; an organisation's own logo is
+a separate slot that is not built.
+
+---
+
+## 088 — The colour is painted from a cache before the first frame
+
+**Context.** In phase 1 the tenant is fetched by the client, so the palette cannot be
+known at render time. Every load would start green and turn, on every page, forever.
+
+**Decision.** `BrandTheme` caches the derived tokens in localStorage; a small inline
+script in `<head>` applies them before the body is parsed.
+
+**Consequence.** `next/script` cannot do this. A `beforeInteractive` script is not
+inlined at all: Next pushes it onto a `self.__next_s` queue drained by its own runtime,
+which is long after first paint — the e2e test that loads a page at the mock's slowest
+latency and reads the token right after DOMContentLoaded is what told the two apart.
+The script also has to sit in `<head>`; from `<body>` React warns on every client
+render that scripts created that way never execute. Phase 2 renders a `<style>` from
+the request's tenant and deletes both this and the component.
+
+---
+
+## 089 — The brand field shows what it is going to do
+
+**Context.** An administrator picks a hex from a brand guideline, and the guideline has
+nothing to say about contrast. The derivation will darken a pale colour for text.
+
+**Decision.** The settings screen previews a button, a link and a selected row in the
+derived colours, and names the adjustment: "Text and focus rings use #8b6f00 — the
+closest shade of it that stays readable, at 4.5:1 against the page."
+
+**Consequence.** Somebody who is not told will report it as a bug, or keep nudging the
+hex until the _text_ looks right and the buttons come out wrong. The measured ratio is
+computed against the same surface constant the derivation used, so the number shown is
+the number that was guaranteed rather than a second opinion about it.

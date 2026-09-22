@@ -33,9 +33,9 @@ end-to-end tests at all.
 | Unsaved work is not discarded silently | ✅ sheets ask; page forms warn before the tab closes      |
 | Rich text where HTML was being typed   | ✅ Tiptap on lesson text and the course description       |
 | Written quiz answers can be marked     | ✅ one queue, both kinds; the attempt is rescored         |
-| End-to-end tests                       | ✅ Playwright, 31 tests across both apps                  |
+| End-to-end tests                       | ✅ Playwright, 36 tests across both apps                  |
 | Accessibility sweep                    | ✅ axe on 18 screens plus 375-wide checks, all clean      |
-| `pnpm lint` / `typecheck` / `test`     | ✅ all green, 192 unit tests                              |
+| `pnpm lint` / `typecheck` / `test`     | ✅ all green, 355 unit tests                              |
 
 ### What changed
 
@@ -92,12 +92,31 @@ contact form, plus an axe scan of 18 screens and a no-sideways-scroll check at 3
 - **The seeded attempts answered only the written question**, so a results screen
   showed "You skipped this one" beside a tick.
 
+### Tenant colour theming
+
+Added after the milestone review, on request.
+
+One hex from an organisation now drives `--primary` and its whole family. Each derived
+token is searched for rather than calculated: lightness walks away from the brand until
+the pair it belongs to clears AA, chroma tapers with it and is held inside sRGB, and
+the check is made on the rounded hex because that is what ships (DECISIONS 085).
+
+The default green is left to the stylesheet (086), only the primary family moves (087),
+and the colour is painted from a localStorage cache by an inline `<head>` script before
+the first frame — which `next/script` cannot do (088). The settings screen previews the
+result and names the adjustment it made (089).
+
+Proved rather than asserted: 158 unit tests over fourteen awkward inputs, including
+pure yellow and a grey with no hue, plus an e2e test that sets a colour an organisation
+might really pick and runs axe over two themed screens.
+
 ### Known gaps
 
-- **Tenant colour is stored but not applied.** Driving `--primary`, `--primary-strong`
-  and the rest from one hex has to keep every text-on-colour pair over 4.5:1, which
-  means deriving a ramp and testing it, not assigning a variable. The settings screen
-  now says that plainly instead of naming a milestone.
+- **No tenant logo.** `Tenant.logoUrl` is in the contract and nothing renders it, so a
+  themed app still shows the CoreLearn mark. That is a file-upload feature, not a
+  colour one.
+- **No dark theme to derive against.** `deriveBrandTokens` takes its surfaces as an
+  argument and the light set is the only one that exists.
 - **No assignment authoring.** The brief and the accepted file types are on the
   assignment record with no editor; what is seeded is what learners see.
 - **A client-side navigation away from a dirty form still loses it.** `beforeunload`

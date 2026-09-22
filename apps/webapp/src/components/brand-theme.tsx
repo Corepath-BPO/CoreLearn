@@ -1,0 +1,71 @@
+"use client";
+
+import { useEffect } from "react";
+import { useTenant } from "@corelearn/api-client";
+import {
+  brandTokenEntries,
+  DEFAULT_BRAND,
+  deriveBrandTokens,
+} from "@corelearn/ui/lib/brand";
+
+/**
+ * Repaints the interface in the organisation's colour.
+ *
+ * The brand tokens are set as inline custom properties on `<html>`, which
+ * beats the `:root` block in theme.css without touching it — so the default
+ * green stays the fallback for anyone whose tenant has not loaded, and for
+ * the marketing site, which has no tenant at all.
+ *
+ * Only the primary family moves. Surfaces, text and the status colours are
+ * fixed, because they are what the derivation measures against: letting an
+ * organisation set those too would mean re-deriving everything against
+ * everything, and there is no brief asking for a white-label product.
+ *
+ * Phase 2 renders these server-side from the request's tenant and this
+ * component goes away, along with the script in the layout.
+ */
+
+/** Shared with the pre-paint script in layout.tsx. Change both together. */
+export const BRAND_CACHE_KEY = "corelearn.brand.v1";
+
+export function BrandTheme() {
+  const brandColor = useTenant().data?.brandColor;
+
+  useEffect(() => {
+    if (!brandColor) return;
+
+    const root = document.documentElement;
+
+    // On the default colour, stand down: theme.css already has a palette a
+    // designer built, and a generated approximation of it would be worse.
+    // Properties set on a previous colour are cleared rather than left behind.
+    if (brandColor.toLowerCase() === DEFAULT_BRAND) {
+      for (const [name] of brandTokenEntries(deriveBrandTokens(DEFAULT_BRAND))) {
+        root.style.removeProperty(name);
+      }
+      try {
+        window.localStorage.removeItem(BRAND_CACHE_KEY);
+      } catch {
+        // Storage blocked; nothing was cached to remove.
+      }
+      return;
+    }
+
+    const entries = brandTokenEntries(deriveBrandTokens(brandColor));
+    for (const [name, value] of entries) root.style.setProperty(name, value);
+
+    try {
+      // Cached so the next page load starts in the right colour rather than
+      // flashing green while the tenant request is in flight.
+      window.localStorage.setItem(
+        BRAND_CACHE_KEY,
+        JSON.stringify(Object.fromEntries(entries)),
+      );
+    } catch {
+      // Storage blocked. The colour is already applied for this page view,
+      // which is the part that matters; the next load pays for a flash.
+    }
+  }, [brandColor]);
+
+  return null;
+}

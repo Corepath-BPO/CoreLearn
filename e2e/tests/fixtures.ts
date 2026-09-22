@@ -28,7 +28,14 @@ export async function signInAs(page: Page, persona: Persona): Promise<void> {
 /** Starts every test from the seed, so one test cannot set up the next. */
 export async function freshData(page: Page): Promise<void> {
   await page.addInitScript(() => {
+    // Once per test, not once per navigation. An init script runs on every
+    // load, so clearing the store unconditionally would undo anything the
+    // test had saved the moment it opened a second page — which is exactly
+    // the kind of state a test about saving needs to carry with it.
+    const ONCE = "corelearn.e2e.seeded";
+    if (window.sessionStorage.getItem(ONCE)) return;
     window.sessionStorage.removeItem("corelearn.mock.store.v1");
+    window.sessionStorage.setItem(ONCE, "1");
   });
 }
 

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
+import { DEFAULT_BRAND, LIGHT_SURFACES } from "../lib/brand";
 import { AA, contrastRatio, oklabDistance, parseColor } from "../lib/color";
 
 /**
@@ -228,5 +229,31 @@ describe("theme wiring", () => {
   it("honours reduced motion from both the OS and the in-app setting", () => {
     expect(THEME).toContain("prefers-reduced-motion: reduce");
     expect(THEME).toContain('[data-reduce-motion="true"]');
+  });
+});
+
+/**
+ * The brand generator has to know what its output will sit on, and it takes a
+ * copy rather than parsing CSS at runtime. This is the guard on that copy: the
+ * generator's promises are only worth anything if it is measuring against the
+ * surfaces the app actually renders.
+ */
+describe("the surfaces the brand generator derives against", () => {
+  it.each(Object.entries(LIGHT_SURFACES))("--%s matches theme.css", (name, value) => {
+    expect(color(name)).toBe(value);
+  });
+
+  it("knows which brand colour theme.css already ships", () => {
+    // When a tenant is on this colour the generator stands down, so the two
+    // have to agree on what "already the default" means.
+    expect(color("primary")).toBe(DEFAULT_BRAND);
+  });
+
+  it("covers every surface a brand token is checked against", () => {
+    expect(Object.keys(LIGHT_SURFACES).toSorted()).toEqual([
+      "background",
+      "card",
+      "muted",
+    ]);
   });
 });

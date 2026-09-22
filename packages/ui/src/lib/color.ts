@@ -36,8 +36,8 @@ function parseHex(value: string): Rgb {
   return [r, g, b];
 }
 
-/** OKLCH -> sRGB. Values outside the sRGB gamut are clamped. */
-export function oklchToRgb(lightness: number, chroma: number, hue: number): Rgb {
+/** OKLCH -> linear-light sRGB, un-clamped, so out-of-gamut values stay visible. */
+function oklchToLinear(lightness: number, chroma: number, hue: number): Rgb {
   const hueRadians = (hue * Math.PI) / 180;
   const a = chroma * Math.cos(hueRadians);
   const b = chroma * Math.sin(hueRadians);
@@ -46,14 +46,82 @@ export function oklchToRgb(lightness: number, chroma: number, hue: number): Rgb 
   const m = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3;
   const s = (lightness - 0.0894841775 * a - 1.291485548 * b) ** 3;
 
-  const linear: Rgb = [
+  return [
     4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
     -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
     -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
   ];
+}
 
-  const [r, g, bb] = linear.map((c) => Math.min(1, Math.max(0, linearToSrgb(c))));
+/** OKLCH -> sRGB. Values outside the sRGB gamut are clamped. */
+export function oklchToRgb(lightness: number, chroma: number, hue: number): Rgb {
+  const [r, g, bb] = oklchToLinear(lightness, chroma, hue).map((c) =>
+    Math.min(1, Math.max(0, linearToSrgb(c))),
+  );
   return [r ?? 0, g ?? 0, bb ?? 0];
+}
+
+/**
+ * Whether an OKLCH triple survives the trip to sRGB without being clamped.
+ *
+ * A tolerance because the matrices above are approximations: a colour a
+ * ten-thousandth outside the cube is in the gamut for every purpose that
+ * matters, and treating it as outside makes `clampChroma` hunt for nothing.
+ */
+export function inSrgbGamut(lightness: number, chroma: number, hue: number): boolean {
+  return oklchToLinear(lightness, chroma, hue).every(
+    (channel) => channel >= -0.0001 && channel <= 1.0001,
+  );
+}
+
+/**
+ * The most chroma this lightness and hue can carry before sRGB clips it.
+ *
+ * Reducing chroma rather than accepting the clamp matters because clipping
+ * moves a colour unpredictably — it can shift the hue and the luminance at
+ * once, which is no way to build a ramp. Bisection, because the gamut boundary
+ * is a smooth surface in chroma for a fixed lightness and hue.
+ */
+export function clampChroma(lightness: number, chroma: number, hue: number): number {
+  if (inSrgbGamut(lightness, chroma, hue)) return chroma;
+
+  let low = 0;
+  let high = chroma;
+  for (let i = 0; i < 24; i += 1) {
+    const mid = (low + high) / 2;
+    if (inSrgbGamut(lightness, mid, hue)) low = mid;
+    else high = mid;
+  }
+  return low;
+}
+
+/** sRGB -> OKLCH, the polar form of OKLab. Hue is in degrees, 0–360. */
+export function rgbToOklch(color: Rgb | string): {
+  lightness: number;
+  chroma: number;
+  hue: number;
+} {
+  const [lightness, a, b] = rgbToOklab(color);
+  const chroma = Math.hypot(a, b);
+  // A grey has no hue to speak of; 0 keeps it out of the arithmetic rather
+  // than letting floating-point noise pick one.
+  const hue = chroma < 1e-6 ? 0 : ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360;
+  return { lightness, chroma, hue };
+}
+
+/** `#rrggbb`, lower case. */
+export function toHex(color: Rgb | string): string {
+  const rgb = typeof color === "string" ? parseColor(color) : color;
+  return (
+    "#" +
+    rgb
+      .map((channel) =>
+        Math.round(Math.min(1, Math.max(0, channel)) * 255)
+          .toString(16)
+          .padStart(2, "0"),
+      )
+      .join("")
+  );
 }
 
 /** Accepts `#rgb`, `#rrggbb` (with optional alpha, which is ignored) or `oklch(L C H)`. */

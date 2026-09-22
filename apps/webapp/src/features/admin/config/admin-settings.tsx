@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Warning } from "@phosphor-icons/react/dist/ssr";
+import { Check } from "@phosphor-icons/react/dist/ssr";
 import { useTenant, useUpdateTenant } from "@corelearn/api-client";
 import type { TenantSettings } from "@corelearn/contracts";
 
@@ -14,6 +14,7 @@ import { SettingToggle } from "@corelearn/ui/components/setting-toggle";
 import { Skeleton } from "@corelearn/ui/components/skeleton";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 
+import { BrandPreview } from "@/features/admin/config/brand-preview";
 import { HomeError } from "@/features/home/home-error";
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -154,17 +155,13 @@ export function AdminSettings() {
                 A six-digit hex colour, like #4a7a25.
               </p>
             ) : (
-              <p className="flex items-start gap-1.5 pt-1.5 text-sm text-muted-foreground">
-                <Warning
-                  size={14}
-                  weight={ICON_WEIGHT}
-                  aria-hidden
-                  className="mt-0.5 shrink-0"
-                />
-                Stored, but not yet applied to the interface. Driving the
-                palette from one colour has to keep every text-on-colour pair
-                above the contrast floor, and that is not built yet.
-              </p>
+              <>
+                <p className="pt-1.5 text-sm text-muted-foreground">
+                  Everything green in the interface becomes this colour when you
+                  save. Surfaces and status colours do not change.
+                </p>
+                <BrandPreview brandColor={current.brandColor} />
+              </>
             )}
           </div>
 
