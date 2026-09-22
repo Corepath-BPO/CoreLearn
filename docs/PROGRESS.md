@@ -33,9 +33,9 @@ end-to-end tests at all.
 | Unsaved work is not discarded silently | ✅ sheets ask; page forms warn before the tab closes      |
 | Rich text where HTML was being typed   | ✅ Tiptap on lesson text and the course description       |
 | Written quiz answers can be marked     | ✅ one queue, both kinds; the attempt is rescored         |
-| End-to-end tests                       | ✅ Playwright, 43 tests across both apps                  |
+| End-to-end tests                       | ✅ Playwright, 45 tests across both apps                  |
 | Accessibility sweep                    | ✅ axe on 18 screens plus 375-wide checks, all clean      |
-| `pnpm lint` / `typecheck` / `test`     | ✅ all green, 419 unit tests                              |
+| `pnpm lint` / `typecheck` / `test`     | ✅ all green, 442 unit tests                              |
 
 ### What changed
 
@@ -118,10 +118,17 @@ silently when there is no logo or the address loads nothing — a broken-image i
 every header is worse than the wrong mark — and the settings screen, which is the only
 place it can be fixed, previews it on both surfaces and says when it failed.
 
-A plain `<img>` and an address rather than an upload, because file storage arrives with
-the API and the screen says so rather than implying a file picker is coming (091). The
-logo is decorative wherever words already name the organisation (092), and the public
-certificate check deliberately keeps our mark (093).
+A plain `<img>` (091). The logo is decorative wherever words already name the
+organisation (092), and the public certificate check deliberately keeps our mark (093).
+
+A logo can be uploaded or pointed at, and both stay, because an organisation with a
+hosted logo wants the address and one without wants the file picker (108). Phase 1
+carries an uploaded file as a data URL, which is still a URL, so nothing that renders a
+logo knows the difference — phase 2 changes one function. SVG is accepted because that
+is what logos are, and the reason it is safe is that every logo renders in an `<img>`
+(109). An uploaded file never appears in the address box, because forty thousand
+characters of base64 in a text input is a form that looks broken when it has just
+worked (110).
 
 ### The product name
 
@@ -161,8 +168,6 @@ it cannot identify; the browser rewrites it as soon as it can.
 
 ### Known gaps
 
-- **No logo upload.** An organisation has to host the file somewhere that already
-  serves it. The seed ships a stand-in so the slot is not empty.
 - **One logo for two very different sizes.** A wordmark capped to fit the 64px
   collapsed admin rail ends up small. Doing better means storing a square mark
   alongside the full logo, which is a second field and a second upload.

@@ -1771,3 +1771,59 @@ excluded by route segment, each for a reason written down beside the list.
 exists. It asserts it found more than twenty pages first, so a refactor that moves the
 directory fails loudly instead of quietly checking nothing — and it was confirmed by
 putting a name back and watching it fail, which is the only way to know a guard guards.
+
+---
+
+## 108 — An uploaded logo is carried as a data URL
+
+**Context.** 091 said a logo had to be an address because phase 1 has no file storage,
+and the screen said so rather than implying a file picker was coming. The picker is
+now wanted.
+
+**Decision.** `readLogoFile` reads the chosen file into a data URL and it is stored in
+the tenant record. `LogoSourceSchema` accepts an address, a path, or a base64 image
+data URL.
+
+**Consequence.** A data URL is still a URL, so nothing that renders a logo has to know
+which kind it got — the header, the certificate and the preview are untouched. Phase 2
+POSTs the bytes to object storage and stores the address it gets back, and the only
+function that changes is the one that reads the file. The record always held "where to
+find the image", and it still does.
+
+Both ways of setting it stay. An organisation whose logo is on its own CDN wants to
+point at it, because then it stays current when they change the file behind it; one
+without wants to hand over a file. The old screen offered only the second and asked an
+administrator to go and find somewhere to host a PNG first.
+
+---
+
+## 109 — SVG is accepted, and the reason is the `<img>` tag
+
+**Context.** Logos are usually SVG, and an SVG can contain a script.
+
+**Decision.** Accepted, with the reason written next to the list: every place a logo
+renders uses `<img>`, and an SVG in an `<img>` is drawn in a restricted mode with no
+scripting and no external fetches.
+
+**Consequence.** That guarantee is load-bearing rather than incidental, so it is worth
+saying out loud that it ends the moment somebody inlines one instead. The check also
+runs on the machine of the person doing the uploading, which means it is a courtesy and
+not a defence: a real backend has to sanitise on the way in regardless. Refusing SVG
+outright would have been the other defensible answer, at the cost of the format most
+logos actually arrive in.
+
+---
+
+## 110 — An uploaded file never goes in the address box
+
+**Context.** One value, two very different things behind it: a short address somebody
+typed, or forty thousand characters of base64.
+
+**Decision.** The control shows an address field when the value is an address, and
+"A file you uploaded" when it is not. The upload button says "Replace the file" in that
+state, and the help text changes with it.
+
+**Consequence.** A data URL in a text input is a field nobody can read, edit or select
+out of, and it would make the form look broken at the exact moment it had worked. The
+help text moves too, because "or paste an address" while the address box is not on
+screen is advice about a control somebody cannot see.

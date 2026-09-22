@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { AssetPathSchema, IdSchema, IsoDateTimeSchema } from "./primitives";
+import { IdSchema, IsoDateTimeSchema, LogoSourceSchema } from "./primitives";
 import {
   CourseStatusSchema,
   EnrollmentStatusSchema,
@@ -289,7 +289,7 @@ export const UpdateTenantRequestSchema = z.object({
    * leaving a field out means "unchanged", and an organisation has to be able
    * to take its logo down as well as put one up.
    */
-  logoUrl: AssetPathSchema.nullable().optional(),
+  logoUrl: LogoSourceSchema.nullable().optional(),
   settings: TenantSettingsSchema.optional(),
 });
 export type UpdateTenantRequest = z.infer<typeof UpdateTenantRequestSchema>;

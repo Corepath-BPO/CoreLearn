@@ -41,7 +41,10 @@ export function TenantLogo({
 }) {
   const tenant = useTenant();
   const logoUrl = tenant.data?.logoUrl ?? null;
-  const name = tenant.data?.name ?? "CoreLearn";
+  // The product, not the entity. In a header this image *is* the identity of
+  // the thing somebody is using, and naming it after the company behind it
+  // would be the one element in that header disagreeing with the rest.
+  const name = useProductName();
 
   // Keyed on the URL rather than a boolean, so changing the logo clears a
   // previous failure without needing an effect to reset it.

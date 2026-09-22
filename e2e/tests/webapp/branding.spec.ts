@@ -119,16 +119,17 @@ test("the organisation's logo stands in for ours", async ({ page }) => {
   await expect(page.locator("[aria-busy]")).toHaveCount(0, { timeout: 15_000 });
 
   const header = page.getByRole("banner");
-  await expect(header.getByRole("img", { name: "Northwind Group" })).toBeVisible();
+  await expect(header.getByRole("img", { name: "Northwind Academy" })).toBeVisible();
   await expect(
-    header.getByText("Northwind Group"),
+    header.getByText("Northwind Academy"),
     "a logo carries its own name, so no wordmark sits beside it",
   ).toHaveCount(0);
 });
 
 test("clearing the logo gives the product mark back", async ({ page }) => {
   await page.goto("/admin/settings");
-  const field = page.getByLabel("Logo");
+  // By role: the field and the file picker both answer to "logo".
+  const field = page.getByRole("textbox", { name: "Logo", exact: true });
   await expect(field).toHaveValue(/\S/, { timeout: 15_000 });
 
   await field.fill("");
@@ -220,11 +221,74 @@ test("the verification page stays the vendor's", async ({ page }) => {
   await expect(page.getByText("Northwind Group")).toHaveCount(0);
 });
 
+/**
+ * Uploading is the path an organisation without a hosted logo takes, and in
+ * phase 1 it ends with the picture itself in the tenant record. Driving a
+ * real file picker is the only way to know the whole chain works: chosen,
+ * read, validated, saved, and rendered in a header on another screen.
+ */
+test("a logo can be uploaded from this machine", async ({ page }) => {
+  await page.goto("/admin/settings");
+  const address = page.getByRole("textbox", { name: "Logo", exact: true });
+  await expect(address).toBeVisible({ timeout: 15_000 });
+
+  await page.getByLabel("Upload a logo", { exact: true }).setInputFiles({
+    name: "acme.svg",
+    mimeType: "image/svg+xml",
+    buffer: Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 40">' +
+        '<rect width="120" height="40" fill="#2f4fb8"/></svg>',
+    ),
+  });
+
+  // The address box gives way, because the value is now the file itself and
+  // a data URL in a text input is a field nobody can read or edit.
+  await expect(page.getByText("A file you uploaded.")).toBeVisible();
+  await expect(address).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText(/^Saved$/)).toBeVisible();
+
+  await page.goto("/learning");
+  await expect(page.locator("[aria-busy]")).toHaveCount(0, { timeout: 15_000 });
+
+  const logo = page.getByRole("banner").getByRole("img", { name: "Northwind Academy" });
+  await expect(logo).toBeVisible();
+  await expect(logo).toHaveAttribute("src", /^data:image\/svg\+xml;base64,/);
+});
+
+test("a file that is not a logo is refused before it is saved", async ({ page }) => {
+  await page.goto("/admin/settings");
+  const address = page.getByRole("textbox", { name: "Logo", exact: true });
+  await expect(address).toBeVisible({ timeout: 15_000 });
+
+  await page.getByLabel("Upload a logo", { exact: true }).setInputFiles({
+    name: "handbook.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("%PDF-1.4 not a logo"),
+  });
+  await expect(page.getByText(/That is not an image/)).toBeVisible();
+
+  // Too big, with the size in the message rather than just "too big".
+  await page.getByLabel("Upload a logo", { exact: true }).setInputFiles({
+    name: "enormous.png",
+    mimeType: "image/png",
+    buffer: Buffer.alloc(300 * 1024),
+  });
+  await expect(page.getByText(/300KB.*under 256KB/)).toBeVisible();
+
+  // And nothing was taken: the seeded logo is still what is set.
+  await expect(address, "a refused file leaves the old one alone").toHaveValue(
+    "/media/northwind-logo.svg",
+  );
+});
+
 test("an address that loads nothing is called out before it is saved", async ({
   page,
 }) => {
   await page.goto("/admin/settings");
-  const field = page.getByLabel("Logo");
+  // By role: the field and the file picker both answer to "logo".
+  const field = page.getByRole("textbox", { name: "Logo", exact: true });
   await expect(field).toHaveValue(/\S/, { timeout: 15_000 });
 
   // A shape the contract accepts, pointing at nothing. The header would fall

@@ -15,11 +15,12 @@ import { Skeleton } from "@corelearn/ui/components/skeleton";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 
 import { BrandPreview } from "@/features/admin/config/brand-preview";
-import { LogoPreview } from "@/features/admin/config/logo-preview";
+import { LogoField } from "@/features/admin/config/logo-field";
 import { HomeError } from "@/features/home/home-error";
 
-/** Same shape the contract accepts: an absolute URL, or an app-relative path. */
+/** Same shapes the contract accepts: an address, a path, or the file itself. */
 const LOGO = /^(?:https?:\/\/\S+|\/\S*)$/i;
+const DATA_IMAGE = /^data:image\/(?:png|jpeg|svg\+xml|webp);base64,[A-Za-z0-9+/=]+$/;
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
@@ -77,9 +78,10 @@ export function AdminSettings() {
   };
   const colourValid = HEX.test(current.brandColor);
   // Blank means "no logo", which is a valid answer. Anything else has to be
-  // somewhere a browser can fetch an image from.
+  // somewhere a browser can fetch an image from — including the file itself,
+  // since phase 1 carries an uploaded one as a data URL.
   const logo = current.logoUrl.trim();
-  const logoValid = logo.length === 0 || LOGO.test(logo);
+  const logoValid = logo.length === 0 || LOGO.test(logo) || DATA_IMAGE.test(logo);
   const dirty =
     draft !== null &&
     (draft.name !== data.name ||
@@ -187,42 +189,14 @@ export function AdminSettings() {
             </p>
           </div>
 
-          <div>
-            <Label htmlFor="tenant-logo">Logo</Label>
-            <p className="pt-1 pb-2 text-sm text-pretty text-muted-foreground">
-              Shown in the header, on certificates and on the sign-in screen, in place of
-              the CoreLearn mark. Leave it blank to use ours.
-            </p>
-            <Input
-              id="tenant-logo"
-              value={current.logoUrl}
-              className="font-mono"
-              placeholder="https://…/logo.svg"
-              aria-invalid={!logoValid}
-              aria-describedby="tenant-logo-help"
-              onChange={(event) => {
-                setDraft({ ...current, logoUrl: event.target.value });
-                setSaved(false);
-              }}
-            />
-            {!logoValid ? (
-              <p role="alert" className="pt-1.5 text-sm text-destructive">
-                A web address, or blank for none.
-              </p>
-            ) : (
-              <p id="tenant-logo-help" className="pt-1.5 text-sm text-muted-foreground">
-                {/*
-                  An address rather than an upload, and the screen says so
-                  rather than implying a file picker is coming. Storage lands
-                  with the API; until then a logo has to live somewhere that
-                  already serves it.
-                */}
-                Paste an address. Uploading one needs file storage, which arrives with the
-                API.
-              </p>
-            )}
-            <LogoPreview url={logoValid && logo.length > 0 ? logo : null} />
-          </div>
+          <LogoField
+            value={current.logoUrl}
+            valid={logoValid}
+            onChange={(logoUrl) => {
+              setDraft({ ...current, logoUrl });
+              setSaved(false);
+            }}
+          />
 
           <div>
             <Label htmlFor="tenant-colour">Brand colour</Label>
