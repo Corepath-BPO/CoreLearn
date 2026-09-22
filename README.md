@@ -49,6 +49,12 @@ in CI. Once per machine, fetch the browser:
 pnpm --filter @corelearn/e2e e2e:install
 ```
 
+If something else on your machine holds 3000 or 3001, move them:
+
+```bash
+WEB_PORT=3100 WEBAPP_PORT=3101 pnpm e2e
+```
+
 Add a shadcn component to the shared UI package:
 
 ```bash

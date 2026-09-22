@@ -12,15 +12,24 @@ import { defineConfig, devices } from "@playwright/test";
  * of each screen are reviewed by eye, and adding two more engines would triple
  * the run for no extra information about whether enrolling somebody works.
  *
- * The ports are the ones `pnpm dev` already uses, and `reuseExistingServer`
- * is on outside CI, so a developer with the app open just runs the tests
- * against it. That is not only convenience: `next dev` refuses to start a
- * second server from the same directory, so a config that insisted on its own
- * ports could not run at all while anybody had the app up.
+ * The ports default to the ones `pnpm dev` already uses, and
+ * `reuseExistingServer` is on outside CI, so a developer with the app open
+ * just runs the tests against it. That is not only convenience: `next dev`
+ * refuses to start a second server from the same directory, so a config that
+ * insisted on its own ports could not run while anybody had the app up.
+ *
+ * `WEB_PORT` and `WEBAPP_PORT` move them, for a machine where something else
+ * has 3000 — Docker Desktop, in the case that prompted this. The servers are
+ * started by calling `next dev` directly rather than the apps' `dev` scripts,
+ * because those pin `--port` and a second `--port` on the command line loses
+ * to the first.
  */
 
-const WEBAPP = "http://localhost:3001";
-const SITE = "http://localhost:3000";
+const SITE_PORT = process.env.WEB_PORT ?? "3000";
+const WEBAPP_PORT = process.env.WEBAPP_PORT ?? "3001";
+
+const SITE = `http://localhost:${SITE_PORT}`;
+const WEBAPP = `http://localhost:${WEBAPP_PORT}`;
 
 export default defineConfig({
   testDir: "./tests",
@@ -56,16 +65,18 @@ export default defineConfig({
 
   webServer: [
     {
-      command: "pnpm --filter @corelearn/webapp dev",
+      command: "pnpm exec next dev",
       url: WEBAPP,
-      cwd: "..",
+      cwd: "../apps/webapp",
+      env: { PORT: WEBAPP_PORT },
       reuseExistingServer: !process.env.CI,
       timeout: 180_000,
     },
     {
-      command: "pnpm --filter @corelearn/web dev",
+      command: "pnpm exec next dev",
       url: SITE,
-      cwd: "..",
+      cwd: "../apps/web",
+      env: { PORT: SITE_PORT },
       reuseExistingServer: !process.env.CI,
       timeout: 180_000,
     },

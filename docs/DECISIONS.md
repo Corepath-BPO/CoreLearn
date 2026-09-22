@@ -1310,6 +1310,11 @@ not run while anybody had the app open.
 **Decision.** One config, two projects, on the ports `pnpm dev` already uses, with
 `reuseExistingServer` outside CI. Chromium only.
 
+`WEB_PORT` and `WEBAPP_PORT` move the ports, for a machine where something else has
+3000 — Docker Desktop, in the case that prompted it. The servers are started by calling
+`next dev` directly rather than the apps' `dev` scripts, because those pin `--port` and
+a second `--port` on the command line loses to the first.
+
 **Consequence.** A developer with the app open just runs the tests. These cover flows,
 not rendering — the four designed states of each screen are reviewed by eye — so two
 more engines would triple the run for no extra information about whether enrolling

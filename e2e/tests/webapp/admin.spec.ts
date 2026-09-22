@@ -63,8 +63,13 @@ test("closing a half-edited lesson asks first", async ({ page }) => {
   ).toBeVisible();
 });
 
+/**
+ * The bug that got furthest: the wizard reported how many people it would
+ * enrol and then enrolled nobody. So this checks the rows, not the dialog.
+ */
 test("enrolling people actually enrols them", async ({ page }) => {
   await page.goto("/admin/enrollments");
+  await expect(page.locator("[aria-busy]")).toHaveCount(0, { timeout: 15_000 });
 
   await page
     .getByRole("button", { name: /enrol people|new enrolment/i })
@@ -72,8 +77,36 @@ test("enrolling people actually enrols them", async ({ page }) => {
     .click();
 
   const wizard = page.getByRole("dialog");
-  await expect(wizard).toBeVisible();
-  await expect(wizard.getByRole("heading")).toBeVisible();
+  await expect(wizard.getByRole("heading", { name: /enrol people/i })).toBeVisible();
+
+  const people = wizard.getByRole("group", { name: "People" });
+  const courses = wizard.getByRole("group", { name: "Courses" });
+
+  // Remember who and what, because the row is what has to show up afterwards.
+  // Asserting on a row count instead would only prove the table got longer,
+  // and it would be at the mercy of paging.
+  const personRow = people.locator("label").first();
+  const courseRow = courses.locator("label").first();
+  // The first span is the name; a second one, where there is one, holds the
+  // role or the count, neither of which appears in the table.
+  const person = (await personRow.locator("span").first().innerText()).trim();
+  const course = (await courseRow.locator("span").first().innerText()).trim();
+
+  await personRow.getByRole("checkbox").click();
+  await courseRow.getByRole("checkbox").click();
+
+  const commit = wizard.getByRole("button", { name: /^enrol \d+$/i });
+  await expect(commit).toBeEnabled();
+
+  await commit.click();
+  await expect(wizard).toBeHidden();
+
+  // Found by searching rather than by scrolling: the table pages, and a new
+  // enrolment does not have to land on the first one.
+  await page.getByPlaceholder(/search by person or course/i).fill(person);
+
+  const enrolled = page.getByRole("row").filter({ hasText: course });
+  await expect(enrolled.first()).toBeVisible();
 });
 
 /** M10: a written quiz answer is marked in the same queue as an assignment. */
