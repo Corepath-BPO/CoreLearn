@@ -6,6 +6,7 @@ import { ApiClientProvider } from "@corelearn/api-client";
 import { BrandTheme } from "@/components/brand-theme";
 import { DocumentTitle } from "@/components/document-title";
 import { MotionPreference } from "@/components/motion-preference";
+import { ThemePreference } from "@/components/theme-preference";
 
 /**
  * The single place the app decides which ApiClient it runs against.
@@ -19,6 +20,7 @@ export function Providers({ children }: { children: ReactNode }) {
       <BrandTheme />
       <DocumentTitle />
       <MotionPreference />
+      <ThemePreference />
       {children}
     </ApiClientProvider>
   );

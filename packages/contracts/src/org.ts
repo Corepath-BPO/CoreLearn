@@ -8,7 +8,7 @@ import {
   LogoSourceSchema,
   UrlSchema,
 } from "./primitives";
-import { RoleSchema, UserStatusSchema } from "./enums";
+import { RoleSchema, ThemePreferenceSchema, UserStatusSchema } from "./enums";
 
 /** Tenant, user and group — the organization side of the domain. */
 
@@ -82,6 +82,8 @@ export type NotificationPreferences = z.infer<typeof NotificationPreferencesSche
 export const UserPreferencesSchema = z.object({
   /** Mirrors the in-app "Reduce motion" setting onto data-reduce-motion. */
   reduceMotion: z.boolean(),
+  /** Mirrors onto data-theme. Follows the operating system by default. */
+  theme: ThemePreferenceSchema,
   leaderboardOptIn: z.boolean(),
   notifications: NotificationPreferencesSchema,
 });

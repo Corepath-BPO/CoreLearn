@@ -1,6 +1,14 @@
 import { z } from "zod";
 
 /** A user has exactly one role per organization. */
+/**
+ * Which palette to draw. "system" follows the operating system, which is what
+ * somebody who has never touched this setting should get — a person who has
+ * told their machine they want dark should not have to tell us as well.
+ */
+export const ThemePreferenceSchema = z.enum(["system", "light", "dark"]);
+export type ThemePreference = z.infer<typeof ThemePreferenceSchema>;
+
 export const RoleSchema = z.enum(["SUPER_ADMIN", "ADMIN", "INSTRUCTOR", "LEARNER"]);
 export type Role = z.infer<typeof RoleSchema>;
 

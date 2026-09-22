@@ -1,6 +1,12 @@
 import { expect, test } from "@playwright/test";
 
-import { expectNoAxeViolations, freshData, signInAs, type Persona } from "../fixtures";
+import {
+  expectNoAxeViolations,
+  freshData,
+  signInAs,
+  chooseTheme,
+  type Persona,
+} from "../fixtures";
 
 /**
  * An axe pass over one screen of each shape.
@@ -58,6 +64,41 @@ for (const screen of SCREENS) {
     // Wait for the data rather than the skeleton: an aria-busy region is
     // allowed to be incomplete, and scanning one proves nothing.
     await expect(page.locator("[aria-busy]")).toHaveCount(0, { timeout: 15_000 });
+
+    await expectNoAxeViolations(page);
+  });
+}
+
+/**
+ * The dark palette, on one screen of each shape that has its own colours.
+ *
+ * Not all fourteen again: the contrast pairs are proved token by token in
+ * theme.test.ts, and what a browser adds is whether the tokens reached the
+ * elements. These four are the ones with something of their own to get
+ * wrong — brand fills, status colours, a chart, and a data table.
+ */
+const DARK_SCREENS: { path: string; as: Persona; name: string }[] = [
+  { name: "learner home", path: "/", as: "LEARNER" },
+  {
+    name: "the player",
+    path: "/learn/workplace-safety-essentials/unt_workplace-safety-essentials_1_1",
+    as: "LEARNER",
+  },
+  { name: "the admin dashboard", path: "/admin", as: "ADMIN" },
+  { name: "reports", path: "/admin/reports", as: "ADMIN" },
+];
+
+for (const screen of DARK_SCREENS) {
+  test(`${screen.name} has no axe violations in dark`, async ({ page }) => {
+    await freshData(page);
+    await signInAs(page, screen.as);
+    await chooseTheme(page, "Dark");
+    await page.goto(screen.path);
+
+    await expect(page.locator("[aria-busy]")).toHaveCount(0, { timeout: 15_000 });
+    // The palette actually arrived, rather than the test passing on a light
+    // page because the preference never took.
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 
     await expectNoAxeViolations(page);
   });

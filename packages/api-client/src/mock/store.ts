@@ -1,4 +1,4 @@
-import { buildSeed, type MockStore } from "./seed";
+import { buildSeed, MockStoreSchema, type MockStore } from "./seed";
 
 /**
  * Session persistence for the mock store.
@@ -27,9 +27,21 @@ export function loadStore(): MockStore {
   try {
     const raw = window.sessionStorage.getItem(STORAGE_KEY);
     if (!raw) return buildSeed();
-    // Trusted input: we wrote it, and it is re-parsed through the contract
-    // schemas on the way out of every client method anyway.
-    return JSON.parse(raw) as MockStore;
+
+    // Checked rather than cast. We wrote it, so it is not hostile, but it is
+    // not necessarily current: a snapshot outlives the code that wrote it, and
+    // a contract that gains a field leaves every open tab holding data the new
+    // schemas reject. That data survives JSON.parse intact and only fails at
+    // the far end, where a client method validates on the way out and the app
+    // renders "CoreLearn could not load" — a dead tab that a refresh does not
+    // clear, because the refresh restores the same snapshot.
+    const restored = MockStoreSchema.safeParse(JSON.parse(raw));
+    if (restored.success) return restored.data;
+
+    // Dropped rather than kept: the alternative to losing a session of mock
+    // edits is a page that cannot be opened at all.
+    window.sessionStorage.removeItem(STORAGE_KEY);
+    return buildSeed();
   } catch {
     return buildSeed();
   }

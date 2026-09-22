@@ -7,15 +7,19 @@ import {
   XCircle as OctagonXIcon,
   Warning as TriangleAlertIcon,
 } from "@phosphor-icons/react/dist/ssr";
-import { useTheme } from "next-themes";
 import { Toaster as Sonner, type ToasterProps } from "sonner";
 
+import { useDataTheme } from "@corelearn/ui/hooks/use-data-theme";
+
 const Toaster = ({ ...props }: ToasterProps) => {
-  const { theme = "system" } = useTheme();
+  // The page's own attribute, not next-themes: nothing provides one, so that
+  // hook always said "system" and a toast followed the operating system while
+  // the app followed the person who chose.
+  const theme = useDataTheme();
 
   return (
     <Sonner
-      theme={theme as ToasterProps["theme"]}
+      theme={theme}
       className="toaster group"
       icons={{
         success: <CircleCheckIcon className="size-4" />,

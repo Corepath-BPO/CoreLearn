@@ -3,13 +3,11 @@
 import { useState } from "react";
 import { Check } from "@phosphor-icons/react/dist/ssr";
 import { useSession, useUpdatePreferences } from "@corelearn/api-client";
-import type {
-  NotificationPreferences,
-  UserPreferences,
-} from "@corelearn/contracts";
+import type { NotificationPreferences, UserPreferences } from "@corelearn/contracts";
 
 import { PageHeader } from "@corelearn/ui/components/page-header";
 import { SettingToggle } from "@corelearn/ui/components/setting-toggle";
+import { SegmentedControl } from "@corelearn/ui/components/segmented-control";
 import { Separator } from "@corelearn/ui/components/separator";
 import { Skeleton } from "@corelearn/ui/components/skeleton";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
@@ -177,16 +175,46 @@ export function Settings() {
             Display and privacy
           </h2>
 
-          <SettingToggle
-            id="reduce-motion"
-            label="Reduce motion"
-            description="Turns off the animations, including the confetti when you finish a course. Your device setting is honoured either way."
-            checked={preferences.reduceMotion}
-            disabled={updatePreferences.isPending}
-            onChange={(next) => {
-              save({ ...preferences, reduceMotion: next });
-            }}
-          />
+          <div className="pb-4">
+            <p id="theme-label" className="text-sm leading-none font-medium">
+              Appearance
+            </p>
+            <p className="max-w-reading pt-1 pb-3 text-sm text-pretty text-muted-foreground">
+              {/*
+                Three options rather than a switch, because "follow my device"
+                is a real answer and the commonest one — somebody who has told
+                their machine they want dark should not have to tell us too.
+              */}
+              Follow your device, or pick one. Nothing else about the interface changes.
+            </p>
+            <SegmentedControl
+              label="Appearance"
+              value={preferences.theme}
+              options={[
+                { value: "system", label: "System" },
+                { value: "light", label: "Light" },
+                { value: "dark", label: "Dark" },
+              ]}
+              onValueChange={(theme) => {
+                save({ ...preferences, theme });
+              }}
+            />
+          </div>
+
+          <Separator />
+
+          <div className="pt-4">
+            <SettingToggle
+              id="reduce-motion"
+              label="Reduce motion"
+              description="Turns off the animations, including the confetti when you finish a course. Your device setting is honoured either way."
+              checked={preferences.reduceMotion}
+              disabled={updatePreferences.isPending}
+              onChange={(next) => {
+                save({ ...preferences, reduceMotion: next });
+              }}
+            />
+          </div>
 
           <Separator />
 

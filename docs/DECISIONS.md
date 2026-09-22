@@ -1880,3 +1880,81 @@ appeared, and an app-level switch would be a product control that exists only fo
 The overlap itself is real and pre-existing: a developer collapsing that sidebar has to
 work around it too. Moving the toolbar is a change to where a deliberate thing lives,
 so it is written down here rather than made in passing.
+
+---
+
+## 114 — The dark palette is a second block, not a second stylesheet
+
+**Context.** theme.css has said since M1 that a dark theme would arrive by
+"redeclaring the same `:root` block under `[data-theme=\"dark\"]` — nothing in `@theme`
+has to change". That was a prediction; this is the test of it.
+
+**Decision.** It held. `[data-theme="dark"]` redeclares only what moves — surfaces,
+text, the status colours, the charts, the elevations. The radius scale, the motion
+curves and the numbered primary ramp are untouched, because they are the same palette
+read at a different brightness rather than a different palette.
+
+**Consequence.** Surfaces climb rather than fall: on a light page a card is lighter
+than the page and a sunken area darker, and on a dark one both go up, because "nearer
+the viewer" reads as "nearer the light" either way. `color-scheme: dark` is what makes
+the scrollbars and the caret dark as well — without it the page is dark and the
+furniture is not.
+
+Elevation changes character. A shadow tinted with the foreground is a light shadow,
+and a light shadow on a dark surface is a glow, so the dark ones are near-black and
+much stronger.
+
+---
+
+## 115 — Which way is "more contrast" is a property of the page
+
+**Context.** `deriveBrandTokens` searched one direction — darker — because there was
+one theme and it was light.
+
+**Decision.** The surfaces decide. `awayFrom` compares their luminance to the midpoint
+of the WCAG range and returns the direction that gains contrast.
+
+**Consequence.** This was the part that would have failed silently. Asked for a
+readable green on a near-black page, the old search walked towards black, found
+nothing, and returned the end of the ramp — a token that passes no threshold and
+renders as a smudge. The brand tests now run all fourteen awkward colours against both
+sets of surfaces, which is 312 assertions rather than 158, and the live app shows the
+flip: `#2f4fb8` stays itself as text on white and lifts to `#6583cf` on black.
+
+The soft tint moved with it. An absolute lightness of 0.945 is a pale green on a white
+page and a white bar on a black one, so it is now placed a step away from whatever the
+page's own lightness is.
+
+---
+
+## 116 — The theme is a preference on the person, resolved in JavaScript
+
+**Context.** A `prefers-color-scheme` media query is simpler and needs no storage.
+
+**Decision.** `UserPreferences.theme` is "system", "light" or "dark", mirrored onto
+`<html data-theme>` by a component beside MotionPreference, cached for the pre-paint
+script, and re-resolved when the system preference changes.
+
+**Consequence.** A media query cannot be overridden, and somebody whose laptop is dark
+but who wants CoreLearn light has to be able to say so. Putting it on the record rather
+than in the browser means it follows them to another machine, which is the same
+argument "Reduce motion" already won.
+
+"system" is the default, because a person who has told their operating system they want
+dark should not have to tell us as well.
+
+---
+
+## 117 — The toaster reads the page, not a theme library
+
+**Context.** `sonner.tsx` came from the shadcn generator calling `useTheme()` from
+next-themes. Nothing ever provided one, so it always said "system" and the toast
+followed the operating system while the app followed the person.
+
+**Decision.** `useDataTheme` reads the `data-theme` attribute the stylesheet actually
+obeys, through `useSyncExternalStore` and a MutationObserver. next-themes is no longer
+a dependency of anything and has been removed.
+
+**Consequence.** One source of truth for which palette is on screen. The dependency
+existed solely for that one import, so shipping the theme is what made it removable
+rather than merely unused.

@@ -12,9 +12,15 @@ import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
  * the wrong mark. But somewhere has to say it out loud, and this is the only
  * screen where it can be fixed.
  *
- * Both surfaces are shown, because a logo drawn for a white background
- * disappears on a tinted one, and the header is not the same colour as the
- * card underneath it.
+ * Three surfaces, because a logo is a picture we do not control and it has
+ * to survive all of them. One drawn for white disappears on a tint, and the
+ * header is not the same colour as the card underneath it — and a navy
+ * wordmark that reads perfectly in daylight is a smudge on the dark theme.
+ *
+ * The dark row is forced with `data-theme` on the element itself rather than
+ * with hardcoded colours. The tokens are scoped to that attribute and
+ * inherited, so a subtree can be rendered in the other palette by asking for
+ * it, which is worth more than a swatch of approximately the right greys.
  */
 export function LogoPreview({
   url,
@@ -80,6 +86,20 @@ export function LogoPreview({
           }}
         />
         <span className="text-sm text-muted-foreground">On a sunken area</span>
+      </div>
+      <div
+        data-theme="dark"
+        className="flex items-center gap-4 border-t border-border bg-background p-4"
+      >
+        <img
+          src={url}
+          alt=""
+          className="h-8 w-auto max-w-44 object-contain"
+          onError={() => {
+            setBroken(url);
+          }}
+        />
+        <span className="text-sm text-muted-foreground">On the dark theme</span>
       </div>
 
       {lopsided ? (

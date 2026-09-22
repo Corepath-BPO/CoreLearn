@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_BRAND, LIGHT_SURFACES } from "../lib/brand";
+import { DARK_SURFACES, DEFAULT_BRAND, LIGHT_SURFACES } from "../lib/brand";
 import { AA, contrastRatio, oklabDistance, parseColor } from "../lib/color";
 
 /**
@@ -28,27 +28,46 @@ function stripComments(css: string): string {
   return css.replace(/\/\*[\s\S]*?\*\//g, "");
 }
 
-/** Every `--token: value;` declared in the `:root` block. */
-function readRootTokens(css: string): Map<string, string> {
-  const rootBlock = /:root\s*\{([\s\S]*?)\n\}/.exec(stripComments(css));
-  if (!rootBlock?.[1]) throw new Error("No :root block found in theme.css");
+/** Every `--token: value;` declared in one block. */
+function readBlock(css: string, selector: RegExp): Map<string, string> {
+  const block = selector.exec(stripComments(css));
+  if (!block?.[1]) throw new Error(`No ${selector.source} block found in theme.css`);
 
   const tokens = new Map<string, string>();
   const declaration = /--([\w-]+)\s*:\s*([^;]+);/g;
   let match: RegExpExecArray | null;
-  while ((match = declaration.exec(rootBlock[1])) !== null) {
+  while ((match = declaration.exec(block[1])) !== null) {
     const [, name, value] = match;
     if (name && value) tokens.set(name, value.trim());
   }
   return tokens;
 }
 
-const tokens = readRootTokens(THEME);
+const light = readBlock(THEME, /:root\s*\{([\s\S]*?)\n\}/);
 
-function color(name: string): string {
+/**
+ * Dark declares only what changes, so it is read on top of light rather than
+ * on its own — which is exactly how the browser resolves it, and means a
+ * token the dark block forgets is caught as the light value being wrong on a
+ * dark page rather than as a missing key.
+ */
+const darkOnly = readBlock(THEME, /\[data-theme="dark"\]\s*\{([\s\S]*?)\n\}/);
+const dark = new Map([...light, ...darkOnly]);
+
+const THEMES = [
+  ["light", light],
+  ["dark", dark],
+] as const;
+
+function lookup(tokens: Map<string, string>, name: string): string {
   const value = tokens.get(name);
   if (!value) throw new Error(`Token --${name} is not declared in theme.css`);
   return value;
+}
+
+/** The light palette, for the checks that are about it specifically. */
+function color(name: string): string {
+  return lookup(light, name);
 }
 
 /**
@@ -83,40 +102,23 @@ const PAIRS = [
   ["ring", "muted", AA.nonText, "focus ring on sunken areas"],
 ] as const;
 
-describe("token contrast", () => {
+describe.each(THEMES)("token contrast on a %s page", (theme, palette) => {
   it.each(PAIRS)("--%s on --%s clears %s:1 (%s)", (foreground, background, threshold) => {
-    const ratio = contrastRatio(color(foreground), color(background));
+    const ratio = contrastRatio(lookup(palette, foreground), lookup(palette, background));
     expect(
       ratio,
-      `--${foreground} on --${background} is ${ratio.toFixed(2)}:1, needs ${String(threshold)}:1`,
+      `--${foreground} on --${background} is ${ratio.toFixed(2)}:1 in ${theme}, needs ${String(threshold)}:1`,
     ).toBeGreaterThanOrEqual(threshold);
   });
 
-  it("white text on --primary still fails, so nothing starts using it", () => {
-    // Documented in the brief and load-bearing: green buttons take dark text.
-    expect(contrastRatio("#ffffff", color("primary"))).toBeLessThan(AA.normalText);
-  });
-
   /**
-   * Chart fills are not held to 3:1. SC 1.4.11 covers graphics you need to
-   * understand the content, and CoreLearn charts always carry a legend or
-   * direct labels — colour is never the only signal. What does matter is that
-   * no series is invisible, and that no two series read as the same colour.
+   * Five series that read as five. The light palette's own spacing is the
+   * bar, because it is the one a designer signed off.
    */
-  it("keeps every chart colour visible against the card", () => {
-    for (const n of [1, 2, 3, 4, 5]) {
-      const ratio = contrastRatio(color(`chart-${String(n)}`), color("card"));
-      expect(
-        ratio,
-        `--chart-${String(n)} on --card is ${ratio.toFixed(2)}:1`,
-      ).toBeGreaterThan(1.5);
-    }
-  });
-
   it("keeps every pair of chart series perceptually distinct", () => {
     const series = [1, 2, 3, 4, 5].map((n) => ({
       name: `chart-${String(n)}`,
-      value: color(`chart-${String(n)}`),
+      value: lookup(palette, `chart-${String(n)}`),
     }));
 
     for (let i = 0; i < series.length; i += 1) {
@@ -126,11 +128,32 @@ describe("token contrast", () => {
         const distance = oklabDistance(a.value, b.value);
         expect(
           distance,
-          `--${a.name} and --${b.name} are only ${distance.toFixed(3)} apart in OKLab`,
+          `--${a.name} and --${b.name} are only ${distance.toFixed(3)} apart in OKLab in ${theme}`,
         ).toBeGreaterThan(0.1);
       }
     }
   });
+
+  it("keeps every chart colour visible against the card", () => {
+    for (const n of [1, 2, 3, 4, 5]) {
+      const ratio = contrastRatio(
+        lookup(palette, `chart-${String(n)}`),
+        lookup(palette, "card"),
+      );
+      expect(
+        ratio,
+        `--chart-${String(n)} on --card is ${ratio.toFixed(2)}:1 in ${theme}`,
+      ).toBeGreaterThan(1.5);
+    }
+  });
+});
+
+describe("token contrast", () => {
+  it("white text on --primary still fails, so nothing starts using it", () => {
+    // Documented in the brief and load-bearing: green buttons take dark text.
+    expect(contrastRatio("#ffffff", color("primary"))).toBeLessThan(AA.normalText);
+  });
+
 });
 
 describe("primary scale", () => {
@@ -204,7 +227,7 @@ describe("theme wiring", () => {
     let match: RegExpExecArray | null;
     while ((match = reference.exec(inlineBlock![1]!)) !== null) {
       const referenced = match[1]!;
-      if (!tokens.has(referenced)) missing.push(referenced);
+      if (!light.has(referenced)) missing.push(referenced);
     }
     expect(
       missing,
@@ -239,8 +262,15 @@ describe("theme wiring", () => {
  * surfaces the app actually renders.
  */
 describe("the surfaces the brand generator derives against", () => {
-  it.each(Object.entries(LIGHT_SURFACES))("--%s matches theme.css", (name, value) => {
-    expect(color(name)).toBe(value);
+  it.each(Object.entries(LIGHT_SURFACES))(
+    "--%s matches the light block",
+    (name, value) => {
+      expect(lookup(light, name)).toBe(value);
+    },
+  );
+
+  it.each(Object.entries(DARK_SURFACES))("--%s matches the dark block", (name, value) => {
+    expect(lookup(dark, name)).toBe(value);
   });
 
   it("knows which brand colour theme.css already ships", () => {

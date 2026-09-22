@@ -33,9 +33,9 @@ end-to-end tests at all.
 | Unsaved work is not discarded silently | ✅ sheets ask; page forms warn before the tab closes      |
 | Rich text where HTML was being typed   | ✅ Tiptap on lesson text and the course description       |
 | Written quiz answers can be marked     | ✅ one queue, both kinds; the attempt is rescored         |
-| End-to-end tests                       | ✅ Playwright, 48 tests across both apps                  |
+| End-to-end tests                       | ✅ Playwright, 52 tests across both apps                  |
 | Accessibility sweep                    | ✅ axe on 18 screens plus 375-wide checks, all clean      |
-| `pnpm lint` / `typecheck` / `test`     | ✅ all green, 443 unit tests                              |
+| `pnpm lint` / `typecheck` / `test`     | ✅ all green, 631 unit tests                              |
 
 ### What changed
 
@@ -171,10 +171,32 @@ it would be read. A test walks the app directory to keep it that way (107). The 
 `title` is now the only vendor default left, and it is what the server says to somebody
 it cannot identify; the browser rewrites it as soon as it can.
 
+### The dark theme
+
+theme.css predicted in M1 that a dark theme would be "the same `:root` block redeclared
+under `[data-theme=\"dark\"]`, and nothing in `@theme` has to change". It held
+(DECISIONS 114). Every contrast pair the light palette is held to, the dark one is held
+to by the same test, reading the same file.
+
+The generator had to learn that "more contrast" means darker on a light page and
+lighter on a dark one (115) — the part that would otherwise have failed quietly, since
+searching the wrong way returns the end of the ramp rather than an error. The brand
+tests now run all fourteen awkward colours against both palettes.
+
+The choice is a preference on the person, not a media query, so somebody whose laptop
+is dark but who wants CoreLearn light can say so (116); it is painted before the first
+frame by the same script that paints the brand colour. The toaster now reads the page's
+own attribute instead of a theme library nothing was providing, which retired
+next-themes (117).
+
 ### Known gaps
 
-- **No dark theme to derive against.** `deriveBrandTokens` takes its surfaces as an
-  argument and the light set is the only one that exists.
+- **A tenant logo drawn for a light background is dim on the dark theme.** The settings
+  screen previews it on dark so an administrator can see that, but with one logo field
+  there is nothing they can do about it. The fix is a dark-variant logo, which is a
+  fourth image field and a decision rather than an implication.
+- **The marketing site is always light.** It has no session and no switcher; following
+  `prefers-color-scheme` there is a separate call.
 - **No assignment authoring.** The brief and the accepted file types are on the
   assignment record with no editor; what is seeded is what learners see.
 - **A client-side navigation away from a dirty form still loses it.** `beforeunload`

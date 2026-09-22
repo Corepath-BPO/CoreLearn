@@ -1,4 +1,5 @@
 import { faker } from "@faker-js/faker";
+import { z } from "zod";
 import {
   ActivityEventSchema,
   AssignmentSchema,
@@ -120,6 +121,52 @@ export type MockStore = {
     ADMIN: string;
   };
 };
+
+/**
+ * The store as it is persisted, for validating one that comes back.
+ *
+ * A snapshot in sessionStorage outlives the code that wrote it. Add a field to
+ * a contract and every tab that is already open is holding data the new
+ * schemas reject — it survives `JSON.parse`, so nothing notices until a client
+ * method validates on the way out and the whole app renders as "could not
+ * load". Checking the snapshot on the way in costs one lost session of mock
+ * edits instead, which is the cheaper of the two.
+ *
+ * Typed as `ZodType<MockStore>` so the schema and the type above cannot drift:
+ * adding a key to one without the other is a compile error.
+ */
+export const MockStoreSchema: z.ZodType<MockStore> = z.object({
+  tenant: TenantSchema,
+  users: z.array(UserSchema),
+  groups: z.array(GroupSchema),
+  courses: z.array(CourseSchema),
+  sections: z.array(SectionSchema),
+  quizzes: z.array(QuizSchema),
+  assignments: z.array(AssignmentSchema),
+  enrollments: z.array(EnrollmentSchema),
+  unitProgress: z.array(UnitProgressSchema),
+  quizAttempts: z.array(QuizAttemptSchema),
+  submissions: z.array(SubmissionSchema),
+  paths: z.array(LearningPathSchema),
+  certificateTemplates: z.array(CertificateTemplateSchema),
+  certificates: z.array(CertificateSchema),
+  badges: z.array(BadgeSchema),
+  // Not EarnedBadgeSchema: that is the view the API returns, which embeds the
+  // whole badge. The store keeps the join row.
+  earnedBadges: z.array(
+    z.object({ userId: z.string(), badgeId: z.string(), earnedAt: z.string() }),
+  ),
+  pointsEvents: z.array(PointsEventSchema),
+  notes: z.array(NoteSchema),
+  notifications: z.array(NotificationSchema),
+  activity: z.array(ActivityEventSchema),
+  personaUserIds: z.object({
+    LEARNER: z.string(),
+    NEW_LEARNER: z.string(),
+    INSTRUCTOR: z.string(),
+    ADMIN: z.string(),
+  }),
+});
 
 /** Expands one authored unit into its content and completion rule. */
 function buildUnitContent(unit: SeedUnit, quizId: string, assignmentId: string) {
@@ -379,6 +426,7 @@ export function buildSeed(): MockStore {
           : iso(faker.date.between({ from: daysFrom(SEED_NOW, -21), to: SEED_NOW })),
       preferences: {
         reduceMotion: false,
+        theme: "system",
         leaderboardOptIn: faker.datatype.boolean({ probability: 0.7 }),
         notifications: {
           courseAssigned: true,

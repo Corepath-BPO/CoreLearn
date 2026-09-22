@@ -26,6 +26,25 @@ export async function signInAs(page: Page, persona: Persona): Promise<void> {
 }
 
 /**
+ * Puts the browser on a chosen palette, through the control that sets it.
+ *
+ * Writing the localStorage cache instead does not work, and the reason is the
+ * design working: the cache exists only so the first frame is not the wrong
+ * colour, and the person's saved preference overwrites it the moment the
+ * session arrives. So this saves the preference, which costs one page load
+ * and proves the whole chain on the way past.
+ */
+export async function chooseTheme(page: Page, theme: "Light" | "Dark"): Promise<void> {
+  await page.goto("/settings");
+
+  const option = page.getByRole("radio", { name: theme, exact: true });
+  await expect(option).toBeVisible({ timeout: 15_000 });
+  await option.click();
+
+  await expect(page.locator("html")).toHaveAttribute("data-theme", theme.toLowerCase());
+}
+
+/**
  * Takes the dev toolbar out of the way.
  *
  * It is pinned bottom-left at z-50 and sits squarely on top of the admin

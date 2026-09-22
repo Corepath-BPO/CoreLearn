@@ -22,6 +22,7 @@ import {
   clampChroma,
   contrastRatio,
   oklchToRgb,
+  relativeLuminance,
   rgbToOklch,
   toHex,
   type Rgb,
@@ -47,6 +48,16 @@ export const LIGHT_SURFACES: Surfaces = {
   background: "#f8f9f5",
   card: "#fcfdfa",
   muted: "#f1f3ec",
+};
+
+/**
+ * Mirrors the `[data-theme="dark"]` block in theme.css, and guarded the same
+ * way. Same three surfaces, because they answer the same three questions.
+ */
+export const DARK_SURFACES: Surfaces = {
+  background: "#12150f",
+  card: "#1a1e16",
+  muted: "#222719",
 };
 
 /**
@@ -102,6 +113,22 @@ const SCALE_SHAPE: { step: ScaleStep; lightness: number; chroma: number }[] = [
 
 /** How far each search step moves. Fine enough that nobody sees the rounding. */
 const STEP = 0.004;
+
+/**
+ * Which way to walk to get contrast against these surfaces.
+ *
+ * On a light page a readable brand colour is a darker one; on a dark page it
+ * is a lighter one. Hard-coding "darker" was right while there was one theme
+ * and silently wrong the moment there were two — the search would have walked
+ * a green towards black looking for contrast against a near-black page, and
+ * come back with the end of the ramp.
+ */
+function awayFrom(surfaces: readonly (Rgb | string)[]): -1 | 1 {
+  const lightest = Math.max(...surfaces.map((surface) => relativeLuminance(surface)));
+  // The midpoint of the WCAG luminance range rather than 0.5: a surface at
+  // 0.18 is already dark enough that text on it has to be lighter.
+  return lightest > 0.18 ? -1 : 1;
+}
 
 function oklchHex(lightness: number, chroma: number, hue: number): string {
   const safe = clampChroma(lightness, chroma, hue);
@@ -222,7 +249,15 @@ export function deriveBrandTokens(
   // two, so it is the one that decides — but both are checked, because a dark
   // theme will reverse that and this should not quietly stop being true.
   const textSurfaces = [surfaces.background, surfaces.card];
-  const strong = search(lightness, chroma, hue, textSurfaces, AA.normalText, -1);
+  const textDirection = awayFrom(textSurfaces);
+  const strong = search(
+    lightness,
+    chroma,
+    hue,
+    textSurfaces,
+    AA.normalText,
+    textDirection,
+  );
 
   // The focus ring only needs 3:1, but it lands on sunken areas too. Reusing
   // the text colour where it already qualifies keeps the interface to one
@@ -233,16 +268,40 @@ export function deriveBrandTokens(
     (surface) => contrastRatio(strongRgb, surface) >= AA.nonText,
   )
     ? strong
-    : search(strong.lightness, chroma, hue, ringSurfaces, AA.nonText, -1);
+    : search(
+        strong.lightness,
+        chroma,
+        hue,
+        ringSurfaces,
+        AA.nonText,
+        awayFrom(ringSurfaces),
+      );
 
-  // A tint, light enough to sit behind text and dark enough to be visibly not
-  // the page. 0.945 is where the default palette's --primary-soft sits.
-  const softLightness = 0.945;
+  /*
+   * A tint that reads as "this row is selected" rather than as a block.
+   *
+   * It has to sit near the page it is drawn on, so it is placed a fixed step
+   * away from the page's own lightness rather than at an absolute value:
+   * 0.945 is where the light palette's --primary-soft sits, and the same
+   * number on a dark page would be a white bar.
+   */
+  const pageLightness = rgbToOklch(surfaces.background).lightness;
+  const softLightness =
+    textDirection < 0
+      ? Math.min(0.945, pageLightness - 0.03)
+      : Math.max(0.2, pageLightness + 0.06);
   const softChroma = clampChroma(softLightness, Math.min(chroma, 0.055), hue);
   // Rounded before it is searched against, for the same reason the search
   // rounds: the tint that ships is the one the text has to clear.
   const soft = toHex(oklchToRgb(softLightness, softChroma, hue));
-  const softForeground = search(softLightness, chroma, hue, [soft], AA.normalText, -1);
+  const softForeground = search(
+    softLightness,
+    chroma,
+    hue,
+    [soft],
+    AA.normalText,
+    awayFrom([soft]),
+  );
 
   const scale = {} as Record<ScaleStep, string>;
   for (const row of SCALE_SHAPE) {

@@ -28,12 +28,17 @@ export const metadata: Metadata = {
 };
 
 /**
- * Paints the organisation's colour before the first frame.
+ * Paints the theme and the organisation's colour before the first frame.
  *
- * The tenant arrives over the wire, so without this every load would start
- * green and turn to the organisation's colour a moment later, on every page,
- * forever. BrandTheme writes the derived tokens to localStorage as soon as it
- * has them; this reads them back before the browser has parsed the body.
+ * Both arrive over the wire — the tenant's colour with the tenant, the theme
+ * with the session — so without this every load would start light and green
+ * and turn a moment later, on every page, forever. BrandTheme and
+ * ThemePreference write what they resolve to localStorage; this reads it back
+ * before the browser has parsed the body.
+ *
+ * The theme goes on first, because the brand tokens are derived against the
+ * surfaces of whichever palette is showing, and a dark palette painted after
+ * light-derived tokens is a frame of the wrong contrast.
  *
  * Inline in <head>, not `next/script`. A `beforeInteractive` script is not
  * inlined at all — Next pushes it onto a `self.__next_s` queue that its own
@@ -49,7 +54,7 @@ export const metadata: Metadata = {
  * Phase 2 puts these in a server-rendered <style> from the request's tenant,
  * and this goes away with it.
  */
-const PAINT_BRAND = `try{var s=localStorage.getItem("corelearn.brand.v1");if(s){var t=JSON.parse(s),r=document.documentElement;for(var k in t)if(k.slice(0,2)==="--")r.style.setProperty(k,t[k])}}catch(e){}`;
+const PAINT_BRAND = `try{var r=document.documentElement;var p=localStorage.getItem("corelearn.theme.v1")||"system";r.dataset.theme=p==="system"?(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):p;var s=localStorage.getItem("corelearn.brand.v1");if(s){var t=JSON.parse(s);for(var k in t)if(k.slice(0,2)==="--")r.style.setProperty(k,t[k])}}catch(e){}`;
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (

@@ -5,7 +5,7 @@
  * between themes lives in `:root` as a raw token; `@theme inline` maps those
  * raw tokens into Tailwind's namespaces. A dark theme is added later by
  * redeclaring the same `:root` block under `[data-theme="dark"]` — nothing in
- * `@theme` has to change.
+ * `@theme` has to change. That is what the block below does, and it did.
  *
  * Rules of the road:
  *   - Green (`--primary`) means progress and "go".
@@ -95,6 +95,91 @@
   --elevation-raised: 0 1px 2px 0 rgb(26 32 20 / 0.05), 0 1px 3px 0 rgb(26 32 20 / 0.04);
   --elevation-overlay:
     0 8px 24px -6px rgb(26 32 20 / 0.12), 0 2px 6px -2px rgb(26 32 20 / 0.06);
+}
+
+/*
+ * The same tokens, on a dark page.
+ *
+ * Only what changes is redeclared: the radius scale, the motion curves and
+ * the numbered primary ramp are the same palette read at a different
+ * brightness, not a different palette. Every pair below is held to the same
+ * thresholds as the light ones, by the same test, which reads this block
+ * rather than a copy of it.
+ *
+ * Surfaces climb rather than fall. On a light page a card is lighter than the
+ * page and a sunken area darker; on a dark one both go up, because "nearer
+ * the viewer" reads as "nearer the light" either way.
+ *
+ * `color-scheme` is what makes the scrollbars, the caret and a date picker
+ * dark as well. Without it the page is dark and the furniture is not.
+ */
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* ---- Surfaces -------------------------------------------------------- */
+  --background: #12150f; /* near-black, still green-tinted — never pure black */
+  --foreground: #e8ece3; /* 15.4:1 on --background */
+  --card: #1a1e16;
+  --card-foreground: #e8ece3;
+  --popover: #1a1e16;
+  --popover-foreground: #e8ece3;
+  --muted: #222719;
+  --muted-foreground: #a3ac99; /* 7.8:1 on --background, 6.5:1 on --muted */
+
+  /* ---- Lines and fields ------------------------------------------------ */
+  --border: #2e3427;
+  /* 3.8:1 on --background and 3.5:1 on --card. SC 1.4.11 again: a field's
+     boundary is the only thing identifying it as a control, and going dark
+     does not make that less true. */
+  --input: #6b7563;
+  --ring: #7bc043;
+
+  /* ---- Brand ----------------------------------------------------------- */
+  /* The fill does not move: #7bc043 is a mid-tone and works on either page.
+     What moves is the text colour — on a light page the brand green has to be
+     darkened to be legible, and on this one it already is, at 7.6:1. */
+  --primary: #7bc043;
+  --primary-foreground: #0e140a;
+  --primary-strong: #7bc043;
+  --primary-soft: #162709; /* selected rows: a tint of the page, not of white */
+  --primary-soft-foreground: #73945d;
+
+  --secondary: #222719;
+  --secondary-foreground: #e8ece3;
+  --accent: #162709;
+  --accent-foreground: #73945d;
+
+  /* ---- Reward ---------------------------------------------------------- */
+  --reward: #f2b33d;
+  --reward-foreground: #3d2a05;
+
+  /* ---- Status ---------------------------------------------------------- */
+  /* Soft backgrounds become deep tints of the same hue, and the foregrounds
+     that sat on them invert to match. Destructive lightens, because a dark
+     red on a dark page is a stain rather than a warning. */
+  --warning-soft: #3a2a0d;
+  --warning-foreground: #f0c078;
+  --destructive: #e0574c; /* 4.95:1 as text on --background */
+  --destructive-foreground: #1a0a08; /* 5.2:1 on --destructive */
+  --info-soft: #0f2838;
+  --info-foreground: #8ec5e8;
+
+  /* ---- Charts ---------------------------------------------------------- */
+  /* Same five hues, lifted to read on a dark card. The blue drops and the
+     teal rises so the two do not converge: at the light palette's spacing
+     they came out 0.10 apart in OKLab, which is where two series start
+     looking like one. */
+  --chart-1: #8fd05e;
+  --chart-2: #3f8fd0;
+  --chart-3: #f2b33d;
+  --chart-4: #b89af0;
+  --chart-5: #5fe0cf;
+
+  /* ---- Depth ----------------------------------------------------------- */
+  /* Near-black and much stronger. A shadow tinted with the foreground is a
+     light shadow, and a light shadow on a dark surface is a glow. */
+  --elevation-raised: 0 1px 2px 0 rgb(0 0 0 / 0.4), 0 1px 3px 0 rgb(0 0 0 / 0.3);
+  --elevation-overlay: 0 8px 24px -6px rgb(0 0 0 / 0.6), 0 2px 6px -2px rgb(0 0 0 / 0.4);
 }
 
 @theme inline {
