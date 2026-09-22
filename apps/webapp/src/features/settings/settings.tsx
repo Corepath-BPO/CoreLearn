@@ -82,7 +82,7 @@ export function Settings() {
   if (session.isPending) {
     return (
       <>
-        <PageHeader title="Settings" description="How CoreLearn behaves for you." />
+        <PageHeader title="Settings" description="How this behaves for you." />
         <SettingsSkeleton />
       </>
     );
@@ -119,7 +119,7 @@ export function Settings() {
     <>
       <PageHeader
         title="Settings"
-        description="How CoreLearn behaves for you."
+        description="How this behaves for you."
         actions={
           <p
             aria-live="polite"

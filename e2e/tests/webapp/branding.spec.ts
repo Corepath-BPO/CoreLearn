@@ -121,8 +121,8 @@ test("the organisation's logo stands in for ours", async ({ page }) => {
   const header = page.getByRole("banner");
   await expect(header.getByRole("img", { name: "Northwind Group" })).toBeVisible();
   await expect(
-    header.getByText("CoreLearn"),
-    "a logo carries its own name, so ours does not sit beside it",
+    header.getByText("Northwind Group"),
+    "a logo carries its own name, so no wordmark sits beside it",
   ).toHaveCount(0);
 });
 
@@ -137,7 +137,41 @@ test("clearing the logo gives the product mark back", async ({ page }) => {
 
   await page.goto("/learning");
   await expect(page.locator("[aria-busy]")).toHaveCount(0, { timeout: 15_000 });
-  await expect(page.getByRole("banner").getByText("CoreLearn")).toBeVisible();
+
+  // Not our mark, though. Without a logo the header falls back to the
+  // organisation's monogram beside its name, so there is no CoreLearn
+  // anything in a product somebody else's staff signs in to. The monogram
+  // itself is decorative — components.test.tsx has the letters.
+  const header = page.getByRole("banner");
+  await expect(header.getByRole("link", { name: "Northwind Group" })).toBeVisible();
+  await expect(header.getByText("CoreLearn")).toHaveCount(0);
+});
+
+/**
+ * The tab is the one piece of this the server cannot do in phase 1, so it is
+ * the one worth checking still works after a client-side navigation — which
+ * is where an implementation that only ran once would come apart.
+ */
+test("the browser tab carries the organisation, not the vendor", async ({ page }) => {
+  await page.goto("/learning");
+  await expect(page).toHaveTitle("My learning · Northwind Group");
+
+  await page.getByRole("link", { name: "Catalog" }).first().click();
+  await expect(page).toHaveTitle("Catalog · Northwind Group");
+
+  await page.goBack();
+  await expect(page).toHaveTitle("My learning · Northwind Group");
+});
+
+/**
+ * Not everything is theirs. The public certificate check is the platform
+ * vouching for a claim the organisation made, and it says so.
+ */
+test("the verification page stays the vendor's", async ({ page }) => {
+  await page.goto("/verify/NW-1234-5678");
+
+  await expect(page.getByText("CoreLearn")).toBeVisible();
+  await expect(page.getByText("Northwind Group")).toHaveCount(0);
 });
 
 test("an address that loads nothing is called out before it is saved", async ({

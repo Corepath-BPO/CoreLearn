@@ -156,7 +156,7 @@ export function AdminDashboard() {
             Getting set up
           </h2>
           <p className="pt-1 pb-4 text-pretty">
-            Five things that turn an empty CoreLearn into a working one.
+            Five things that take this from empty to running.
           </p>
           <ol className="space-y-2">
             {data.setupChecklist.map((task) => (

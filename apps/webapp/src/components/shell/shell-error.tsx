@@ -6,6 +6,8 @@ import { Button } from "@corelearn/ui/components/button";
 import { EmptyState } from "@corelearn/ui/components/empty-state";
 import { ErrorIllustration } from "@corelearn/ui/components/illustrations";
 
+import { useOrgName } from "@/lib/use-org-name";
+
 /**
  * Shown when the session itself cannot be loaded.
  *
@@ -14,6 +16,9 @@ import { ErrorIllustration } from "@corelearn/ui/components/illustrations";
  * apologises — per the voice rules.
  */
 export function ShellError({ error, onRetry }: { error: Error; onRetry: () => void }) {
+  // Falls back to the vendor's name, which on a shell that could not load is
+  // the truthful answer: the tenant is exactly what we failed to fetch.
+  const orgName = useOrgName();
   const isAuth =
     error instanceof ApiClientError &&
     (error.code === "UNAUTHENTICATED" || error.status === 401);
@@ -22,7 +27,7 @@ export function ShellError({ error, onRetry }: { error: Error; onRetry: () => vo
     <main className="mx-auto flex min-h-dvh max-w-lg items-center px-4">
       <EmptyState
         illustration={<ErrorIllustration />}
-        title={isAuth ? "Your session has ended" : "CoreLearn could not load"}
+        title={isAuth ? "Your session has ended" : `${orgName} could not load`}
         body={isAuth ? "Sign in again to pick up where you left off." : error.message}
         action={
           isAuth ? (

@@ -3,7 +3,10 @@
 import { useState, type CSSProperties } from "react";
 import { useTenant } from "@corelearn/api-client";
 import { BrandMark } from "@corelearn/ui/components/brand";
+import { OrgInitials } from "@corelearn/ui/components/org-initials";
 import { cn } from "@corelearn/ui/lib/utils";
+
+import { useOrgName } from "@/lib/use-org-name";
 
 /**
  * The organisation's logo, wherever the product's mark otherwise goes.
@@ -76,12 +79,15 @@ export function TenantLogo({
 }
 
 /**
- * The identity block in a shell header: the organisation's logo, or ours.
+ * The identity block in a shell header.
  *
- * When an organisation has a logo it stands alone, because a logo almost
- * always contains the organisation's name and setting the two side by side
- * reads as a mistake. Without one, nothing changes — the product mark and the
- * product name, as before.
+ * Three states, and the sign-in screen steps down the same three in the same
+ * order: the organisation's logo, its initials beside its name, then ours.
+ *
+ * A logo stands alone, because it almost always contains the organisation's
+ * name and setting the two side by side reads as a mistake. Our mark only
+ * appears before the tenant has loaded — the one moment when whose product
+ * this is has not been established yet.
  */
 export function TenantWordmark({
   height = 32,
@@ -92,7 +98,9 @@ export function TenantWordmark({
   showName?: boolean;
   nameClassName?: string;
 }) {
-  const hasLogo = useTenant().data?.logoUrl != null;
+  const tenant = useTenant();
+  const hasLogo = tenant.data?.logoUrl != null;
+  const name = useOrgName();
 
   // Named rather than decorative: in a header the logo is the only thing that
   // says whose product this is, so it carries the name for anyone who cannot
@@ -110,12 +118,25 @@ export function TenantWordmark({
     );
   }
 
+  if (!tenant.data) {
+    return (
+      <>
+        <BrandMark size={height} {...(showName ? {} : { label: name })} />
+        {showName ? (
+          <span className={cn("font-display", nameClassName)}>{name}</span>
+        ) : null}
+      </>
+    );
+  }
+
   return (
     <>
-      <BrandMark size={height} {...(showName ? {} : { label: "CoreLearn" })} />
+      <OrgInitials name={name} size={height} className="text-sm" />
       {showName ? (
-        <span className={cn("font-display", nameClassName)}>CoreLearn</span>
-      ) : null}
+        <span className={cn("font-display", nameClassName)}>{name}</span>
+      ) : (
+        <span className="sr-only">{name}</span>
+      )}
     </>
   );
 }

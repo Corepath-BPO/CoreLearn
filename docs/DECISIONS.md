@@ -1523,3 +1523,96 @@ so reports four `as never` route assertions as unnecessary — which they are no
 
 **Consequence.** The guarantee no longer depends on which command somebody typed. The
 turbo task stays for anyone who wants the types without the check.
+
+---
+
+## 095 — The organisation's name is the product name, and there is no second field
+
+**Context.** "CoreLearn" was written into the header, the welcome screen, the settings
+descriptions, the notification copy and the browser tab. Somebody signing in at
+Northwind is at Northwind, and being told about a company they have no relationship
+with is the vendor talking over them.
+
+**Decision.** `useOrgName()` returns `tenant.name`, and every user-facing mention of the
+product uses it. No separate `productName` field.
+
+**Consequence.** Plenty of organisations would call theirs "Northwind Academy" rather
+than "Northwind Group", and that is a real feature — a second field, a second thing to
+keep current, a second thing to get wrong. Nobody has asked for it, and the
+organisation's name is the honest default until they do. Adding it later changes one
+hook.
+
+The vendor's name stays as the fallback, because the only moment it shows is before the
+tenant has loaded, and on a failed shell or a sign-in screen "CoreLearn could not load"
+is the truthful thing to say: the tenant is exactly what we failed to fetch.
+
+---
+
+## 096 — Which mentions become a name, and which just go
+
+**Context.** Substituting the organisation's name into every sentence makes some of
+them worse. "How Northwind Group behaves for you" is not an improvement on "How
+CoreLearn behaves for you"; it is the same awkwardness with a different noun.
+
+**Decision.** Two rules. Where the product is a _place you are in_ — "Welcome to
+Northwind Group", "Everything Northwind Group has told you" — the name goes in. Where
+it is a _system that behaves_ — "How this behaves for you", "How this works for
+everyone in this organisation" — the name comes out and nothing replaces it.
+
+**Consequence.** Shorter copy in several places, and no sentence that reads like a mail
+merge. The admin dashboard's "five things that turn an empty CoreLearn into a working
+one" became "five things that take this from empty to running", which is better English
+than either version with a name in it.
+
+---
+
+## 097 — Without a logo, a monogram rather than our mark
+
+**Context.** The logo slot fell back to the CoreLearn mark. Once the wordmark beside it
+said "Northwind Group", the header showed our mark next to their name — two identities
+in one header, and the one it flattered was not theirs.
+
+**Decision.** `OrgInitials`: two letters in the brand colour, the same badge the
+sign-in screen already used, now shared. Our mark appears only before the tenant has
+loaded, which is the one moment whose product this is has not been established.
+
+**Consequence.** The sign-in screen, the header and the collapsed rail step down the
+same three states in the same order. Sharing the badge also fixed it: it took the first
+two characters, so "Northwind Group" came out "NO", which reads as a string that ran
+out rather than a monogram. It now takes the first letter of each of the first two
+words.
+
+---
+
+## 098 — The browser tab is patched, and watched
+
+**Context.** Titles come from Next's `metadata`, evaluated on the server, and in phase 1
+the tenant lives in the browser — so the server does not know whose product it is
+rendering. The tab said "Settings · CoreLearn" to everybody.
+
+**Decision.** A client component rewrites the known suffix, and keeps a MutationObserver
+on `<head>` to put it back.
+
+**Consequence.** Setting it once is a race, and not a theoretical one: on the first load
+hydration can write the title _after_ the effect has run, leaving the substitution
+undone with nothing to re-render and try again. It passed by hand and failed in the
+e2e suite, where everything is faster. The observer is the only version that is not a
+race. The substitution is narrow and idempotent — it rewrites the exact suffix the root
+template produces, so it cannot double up and cannot loop.
+
+Phase 2 renders the title from the request's tenant and deletes this, along with the
+brand script in the layout.
+
+---
+
+## 099 — Three things stay CoreLearn's
+
+**Context.** White-labelling is not the same as disappearing.
+
+**Decision.** The public certificate verification page (093), the `SUPER_ADMIN` role
+label — which is vendor staff, not an organisation role — and the settings copy
+describing what the fallback mark is. The marketing site is CoreLearn's own and is not
+tenanted at all.
+
+**Consequence.** Each one is a place where saying the organisation's name would be
+untrue rather than polite.

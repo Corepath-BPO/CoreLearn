@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { ApiClientProvider } from "@corelearn/api-client";
 
 import { BrandTheme } from "@/components/brand-theme";
+import { DocumentTitle } from "@/components/document-title";
 import { MotionPreference } from "@/components/motion-preference";
 
 /**
@@ -16,6 +17,7 @@ export function Providers({ children }: { children: ReactNode }) {
   return (
     <ApiClientProvider>
       <BrandTheme />
+      <DocumentTitle />
       <MotionPreference />
       {children}
     </ApiClientProvider>

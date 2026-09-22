@@ -33,9 +33,9 @@ end-to-end tests at all.
 | Unsaved work is not discarded silently | ✅ sheets ask; page forms warn before the tab closes      |
 | Rich text where HTML was being typed   | ✅ Tiptap on lesson text and the course description       |
 | Written quiz answers can be marked     | ✅ one queue, both kinds; the attempt is rescored         |
-| End-to-end tests                       | ✅ Playwright, 39 tests across both apps                  |
+| End-to-end tests                       | ✅ Playwright, 41 tests across both apps                  |
 | Accessibility sweep                    | ✅ axe on 18 screens plus 375-wide checks, all clean      |
-| `pnpm lint` / `typecheck` / `test`     | ✅ all green, 356 unit tests                              |
+| `pnpm lint` / `typecheck` / `test`     | ✅ all green, 365 unit tests                              |
 
 ### What changed
 
@@ -123,16 +123,32 @@ the API and the screen says so rather than implying a file picker is coming (091
 logo is decorative wherever words already name the organisation (092), and the public
 certificate check deliberately keeps our mark (093).
 
+### The product name
+
+The organisation's name is now the product name everywhere one is shown: the header,
+the welcome screen, notifications, the sign-in screen and the browser tab
+(DECISIONS 095). There is no separate product-name field — an "Academy"-style name is
+a second field nobody has asked for, and adding it later changes one hook.
+
+Not every mention became a name. Where the product is a place you are in, the name goes
+in; where it is a system that behaves, it comes out and nothing replaces it (096).
+Without a logo the header shows the organisation's monogram rather than our mark (097),
+and the tab is patched by a client component that watches `<head>`, because setting it
+once loses a race with hydration (098).
+
+Three things stay ours: the public certificate check, the `SUPER_ADMIN` label, and the
+settings copy that describes what the fallback mark is (099).
+
 ### Known gaps
 
+- **The PWA manifest and `<meta description>` still say CoreLearn.** Both are rendered
+  by the server, which has no tenant in phase 1. Neither is visible in the product; the
+  manifest name shows if somebody installs the app to a home screen.
 - **No logo upload.** An organisation has to host the file somewhere that already
   serves it. The seed ships a stand-in so the slot is not empty.
 - **One logo for two very different sizes.** A wordmark capped to fit the 64px
   collapsed admin rail ends up small. Doing better means storing a square mark
   alongside the full logo, which is a second field and a second upload.
-- **The product name in the header is not white-labelled.** An organisation with a logo
-  sees no CoreLearn wordmark; one without sees it as before. Renaming the product per
-  tenant is a decision, not an implication of a logo slot.
 - **No dark theme to derive against.** `deriveBrandTokens` takes its surfaces as an
   argument and the light set is the only one that exists.
 - **No assignment authoring.** The brief and the accepted file types are on the

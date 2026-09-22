@@ -44,7 +44,7 @@ export function AdminSettings() {
   if (tenant.isPending) {
     return (
       <>
-        <PageHeader title="Settings" description="How CoreLearn works here." />
+        <PageHeader title="Settings" description="How this works here." />
         <div className="max-w-2xl space-y-4" aria-busy>
           <Skeleton className="h-40 w-full rounded-card" />
           <Skeleton className="h-64 w-full rounded-card" />
@@ -92,7 +92,7 @@ export function AdminSettings() {
     <>
       <PageHeader
         title="Settings"
-        description="How CoreLearn works for everyone in this organisation."
+        description="How this works for everyone in this organisation."
         actions={
           <p
             aria-live="polite"

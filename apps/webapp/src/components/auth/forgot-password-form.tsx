@@ -51,7 +51,7 @@ export function ForgotPasswordForm() {
         <div>
           <h2 className="font-display text-xl">Check your email</h2>
           <p className="mt-2 text-sm text-pretty text-muted-foreground">
-            If {form.getValues("email")} has a CoreLearn account, a link to set a new
+            If {form.getValues("email")} has an account here, a link to set a new
             password is on its way. It expires in an hour.
           </p>
         </div>

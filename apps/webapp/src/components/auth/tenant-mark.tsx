@@ -4,6 +4,7 @@ import { useTenant } from "@corelearn/api-client";
 
 import { Skeleton } from "@corelearn/ui/components/skeleton";
 import { BrandMark } from "@corelearn/ui/components/brand";
+import { OrgInitials } from "@corelearn/ui/components/org-initials";
 
 import { TenantLogo } from "@/components/tenant-logo";
 
@@ -28,12 +29,7 @@ export function TenantMark() {
       {hasLogo ? (
         <TenantLogo height={48} className="max-w-60" decorative />
       ) : tenant.data ? (
-        <span
-          aria-hidden
-          className="flex size-12 items-center justify-center rounded-hero bg-primary font-display text-lg font-semibold text-primary-foreground"
-        >
-          {tenant.data.name.slice(0, 2).toUpperCase()}
-        </span>
+        <OrgInitials name={tenant.data.name} size={48} className="rounded-hero text-lg" />
       ) : (
         <BrandMark size={48} />
       )}

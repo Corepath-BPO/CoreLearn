@@ -27,6 +27,7 @@ import { formatRelativeDay } from "@corelearn/ui/lib/format";
 import { cn } from "@corelearn/ui/lib/utils";
 
 import { HomeError } from "@/features/home/home-error";
+import { useOrgName } from "@/lib/use-org-name";
 
 const ICONS: Record<NotificationType, PhosphorIcon> = {
   COURSE_ASSIGNED: CalendarBlank,
@@ -108,10 +109,7 @@ function Row({ notification }: { notification: Notification }) {
 
         {unread ? (
           <>
-            <span
-              aria-hidden
-              className="mt-2 size-2 shrink-0 rounded-full bg-primary"
-            />
+            <span aria-hidden className="mt-2 size-2 shrink-0 rounded-full bg-primary" />
             <span className="sr-only">Unread</span>
           </>
         ) : null}
@@ -121,6 +119,7 @@ function Row({ notification }: { notification: Notification }) {
 }
 
 export function Notifications() {
+  const orgName = useOrgName();
   const notifications = useNotifications();
   const markAll = useMarkAllNotificationsRead();
 
@@ -129,7 +128,7 @@ export function Notifications() {
       <>
         <PageHeader
           title="Notifications"
-          description="Everything CoreLearn has told you."
+          description={`Everything ${orgName} has told you.`}
         />
         <NotificationsSkeleton />
       </>
@@ -156,7 +155,7 @@ export function Notifications() {
     <>
       <PageHeader
         title="Notifications"
-        description="Everything CoreLearn has told you."
+        description={`Everything ${orgName} has told you.`}
         actions={
           unreadCount > 0 ? (
             <Button
@@ -166,9 +165,7 @@ export function Notifications() {
                 markAll.mutate();
               }}
             >
-              {markAll.isPending
-                ? "Marking…"
-                : `Mark ${String(unreadCount)} as read`}
+              {markAll.isPending ? "Marking…" : `Mark ${String(unreadCount)} as read`}
             </Button>
           ) : undefined
         }
