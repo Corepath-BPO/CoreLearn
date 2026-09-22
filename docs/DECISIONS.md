@@ -1719,7 +1719,10 @@ parsing first, where the branches that matter are the ones a browser test cannot
 
 ---
 
-## 105 — The accessibility sweep gets a longer clock
+## 105 — The whole suite gets a longer clock
+
+_(Superseded in scope by the dark-theme work: what started as one file's
+timeout is now the config's, for the reason below.)_
 
 **Context.** "reports has no axe violations" failed twice in a full local run and passed
 alone both times. Fourteen of those tests hit fourteen different routes at once, and in
@@ -1958,3 +1961,21 @@ a dependency of anything and has been removed.
 **Consequence.** One source of truth for which palette is on screen. The dependency
 existed solely for that one import, so shipping the theme is what made it removable
 rather than merely unused.
+
+---
+
+## 118 — The store is checked on the way in, not only on the way out
+
+**Context.** Adding a required `theme` to `UserPreferences` invalidated every persisted
+mock store. `loadStore` cast the snapshot rather than parsing it, so the stale data
+survived `JSON.parse` intact and only failed at the far end — where a client method
+validates on the way out and the app renders "CoreLearn could not load". A refresh does
+not clear it, because the refresh restores the same snapshot.
+
+**Decision.** `MockStoreSchema` parses the snapshot on load; a snapshot that no longer
+fits is dropped and the seed rebuilt. The schema is typed `ZodType<MockStore>` so adding
+a key to the type without the schema is a compile error.
+
+**Consequence.** The cost is one session of mock edits when a contract changes. The
+alternative is a tab that cannot be opened at all, which is what this session actually
+produced — a ZodError I saw mid-way through M10 and put down to a stale dev server.

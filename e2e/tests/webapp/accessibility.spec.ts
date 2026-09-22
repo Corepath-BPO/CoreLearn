@@ -17,15 +17,6 @@ import {
  * distinct layouts — home, a list, a detail, the player, a builder, a form.
  */
 
-/*
- * Longer than the default, because these are the tests most likely to be the
- * first thing that ever asks the dev server for a given route — there are
- * fourteen of them and they all hit different ones at once, so each can end
- * up queued behind somebody else's first compile. A page that is genuinely
- * broken still fails on the assertion rather than the clock.
- */
-test.describe.configure({ timeout: 60_000 });
-
 const SCREENS: { path: string; as: Persona; name: string }[] = [
   { name: "learner home", path: "/", as: "LEARNER" },
   { name: "my learning", path: "/learning", as: "LEARNER" },

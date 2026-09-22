@@ -39,6 +39,21 @@ export default defineConfig({
   workers: process.env.CI ? 1 : undefined,
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : [["list"]],
 
+  /*
+   * Generous, and about the dev server rather than about the app.
+   *
+   * These run against `next dev`, which compiles a route the first time
+   * anybody asks for it. Nine workers asking for nine different routes at
+   * once means most of them wait, and a `page.goto` that waits longer than
+   * the default fails with a timeout that says nothing about the page. Two
+   * full runs each lost one axe test that way, in different files, each
+   * passing alone.
+   *
+   * A genuinely broken test still fails on its assertion long before this,
+   * and CI runs one worker with retries.
+   */
+  timeout: 60_000,
+
   expect: {
     // The mock's "normal" latency band tops out at 600ms, and a cold Next
     // route in dev can take longer than that on its first hit.
