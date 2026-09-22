@@ -16,8 +16,16 @@ import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
  * disappears on a tinted one, and the header is not the same colour as the
  * card underneath it.
  */
-export function LogoPreview({ url }: { url: string | null }) {
+export function LogoPreview({
+  url,
+  square = false,
+}: {
+  url: string | null;
+  /** Say so when the picture is not roughly square. Advice, not a rule. */
+  square?: boolean;
+}) {
   const [broken, setBroken] = useState<string | null>(null);
+  const [ratio, setRatio] = useState<number | null>(null);
 
   if (url === null) return null;
 
@@ -34,6 +42,10 @@ export function LogoPreview({ url }: { url: string | null }) {
     );
   }
 
+  // A fifth out from square, which lets a mark with a little padding through
+  // and catches the wordmark somebody has pasted into the wrong box.
+  const lopsided = square && ratio !== null && (ratio > 1.2 || ratio < 1 / 1.2);
+
   return (
     /* eslint-disable @next/next/no-img-element --
        The same call as TenantLogo, for the same reasons: this previews an
@@ -45,6 +57,13 @@ export function LogoPreview({ url }: { url: string | null }) {
           src={url}
           alt="Your logo"
           className="h-8 w-auto max-w-44 object-contain"
+          onLoad={(event) => {
+            const { naturalWidth, naturalHeight } = event.currentTarget;
+            // An SVG with no intrinsic size reports zero; nothing to judge.
+            if (naturalWidth > 0 && naturalHeight > 0) {
+              setRatio(naturalWidth / naturalHeight);
+            }
+          }}
           onError={() => {
             setBroken(url);
           }}
@@ -62,6 +81,19 @@ export function LogoPreview({ url }: { url: string | null }) {
         />
         <span className="text-sm text-muted-foreground">On a sunken area</span>
       </div>
+
+      {lopsided ? (
+        <p className="border-t border-border bg-card px-4 py-3 text-sm text-pretty text-muted-foreground">
+          {/*
+            Not an error. It will be saved and it will render — letterboxed
+            into a square slot, which is a perfectly ordinary thing to want
+            and usually a sign somebody has pasted the wide logo in here.
+          */}
+          That picture is {ratio !== null && ratio > 1 ? "wider than" : "taller than"} it
+          is {ratio !== null && ratio > 1 ? "tall" : "wide"}. A mark is shown in a square
+          slot, so a square one fills it.
+        </p>
+      ) : null}
     </div>
     /* eslint-enable @next/next/no-img-element */
   );

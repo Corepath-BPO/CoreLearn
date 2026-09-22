@@ -335,6 +335,7 @@ export function buildSeed(): MockStore {
     slug: "northwind",
     productName: "Northwind Academy",
     logoUrl: "/media/northwind-logo.svg",
+    markUrl: "/media/northwind-mark.svg",
     brandColor: "#7bc043",
     settings: {
       weeklyGoalMinutes: 90,

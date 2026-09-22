@@ -25,6 +25,24 @@ export async function signInAs(page: Page, persona: Persona): Promise<void> {
   }, persona);
 }
 
+/**
+ * Takes the dev toolbar out of the way.
+ *
+ * It is pinned bottom-left at z-50 and sits squarely on top of the admin
+ * sidebar's collapse button, so a test that clicks that control is told the
+ * toolbar intercepted the click — which is true, and is about a dev-only
+ * overlay rather than about the product. Hidden with CSS rather than a flag,
+ * because the alternative is an app-level switch that exists only for tests.
+ *
+ * It is hidden, not removed: a test that genuinely needs the toolbar can
+ * still find it in the DOM.
+ */
+export async function hideDevToolbar(page: Page): Promise<void> {
+  await page.addStyleTag({
+    content: '[data-slot="dev-toolbar"] { display: none !important; }',
+  });
+}
+
 /** Starts every test from the seed, so one test cannot set up the next. */
 export async function freshData(page: Page): Promise<void> {
   await page.addInitScript(() => {

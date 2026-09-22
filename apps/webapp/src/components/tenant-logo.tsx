@@ -28,6 +28,7 @@ export function TenantLogo({
   height = 32,
   className,
   decorative = false,
+  square = false,
 }: {
   height?: number;
   className?: string;
@@ -38,9 +39,15 @@ export function TenantLogo({
    * the default is off and the callers that need it say so.
    */
   decorative?: boolean;
+  /**
+   * Ask for the square mark first. Set by slots too narrow for a wordmark,
+   * which fall back to shrinking the full logo when no mark has been given —
+   * worse than one drawn for the size, better than nothing.
+   */
+  square?: boolean;
 }) {
   const tenant = useTenant();
-  const logoUrl = tenant.data?.logoUrl ?? null;
+  const logoUrl = (square ? tenant.data?.markUrl : null) ?? tenant.data?.logoUrl ?? null;
   // The product, not the entity. In a header this image *is* the identity of
   // the thing somebody is using, and naming it after the company behind it
   // would be the one element in that header disagreeing with the rest.
@@ -102,7 +109,8 @@ export function TenantWordmark({
   nameClassName?: string;
 }) {
   const tenant = useTenant();
-  const hasLogo = tenant.data?.logoUrl != null;
+  const hasMark = tenant.data?.markUrl != null;
+  const hasLogo = hasMark || tenant.data?.logoUrl != null;
   const name = useProductName();
 
   // Named rather than decorative: in a header the logo is the only thing that
@@ -114,10 +122,14 @@ export function TenantWordmark({
   // logo and asking it to work at two very different sizes — better than
   // showing our mark inside somebody else's product.
   if (hasLogo) {
+    // The collapsed admin rail is 64px wide. With a square mark it gets one
+    // drawn for the size; without, the full logo capped to fit, which is a
+    // wordmark small enough to be a texture. Either beats showing our mark
+    // inside somebody else's product.
     return showName ? (
       <TenantLogo height={height} />
     ) : (
-      <TenantLogo height={24} className="max-w-10" />
+      <TenantLogo height={hasMark ? 28 : 24} className="max-w-10" square />
     );
   }
 

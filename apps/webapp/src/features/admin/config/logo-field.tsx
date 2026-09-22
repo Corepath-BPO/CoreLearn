@@ -25,13 +25,23 @@ import { LOGO_ACCEPT, readLogoFile } from "@/lib/read-logo-file";
  * two states are shown as two different things, which is what they are.
  */
 export function LogoField({
+  id,
+  label,
+  description,
   value,
   valid,
   onChange,
+  square = false,
 }: {
+  /** Prefix for the two controls, so a page can hold more than one of these. */
+  id: string;
+  label: string;
+  description: string;
   value: string;
   valid: boolean;
   onChange: (next: string) => void;
+  /** Warn when the picture is not roughly square. Advisory, never blocking. */
+  square?: boolean;
 }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
@@ -57,10 +67,9 @@ export function LogoField({
 
   return (
     <div>
-      <Label htmlFor={uploaded ? "tenant-logo-file" : "tenant-logo"}>Logo</Label>
+      <Label htmlFor={uploaded ? `${id}-file` : id}>{label}</Label>
       <p className="max-w-reading pt-1 pb-2 text-sm text-pretty text-muted-foreground">
-        Shown in the header, on certificates and on the sign-in screen, in place of the
-        CoreLearn mark. Leave it blank to use ours.
+        {description}
       </p>
 
       {uploaded ? (
@@ -72,12 +81,12 @@ export function LogoField({
         </p>
       ) : (
         <Input
-          id="tenant-logo"
+          id={id}
           value={value}
           className="font-mono"
           placeholder="https://…/logo.svg"
           aria-invalid={!valid}
-          aria-describedby="tenant-logo-help"
+          aria-describedby={`${id}-help`}
           onChange={(event) => {
             setProblem(null);
             onChange(event.target.value);
@@ -92,12 +101,14 @@ export function LogoField({
           already works with a keyboard, with a screen reader, and with the
           file-drop that browsers give it for free.
         */}
-        <Label htmlFor="tenant-logo-file" className="sr-only">
-          {uploaded ? "Replace the logo" : "Upload a logo"}
+        <Label htmlFor={`${id}-file`} className="sr-only">
+          {uploaded
+            ? `Replace the ${label.toLowerCase()}`
+            : `Upload a ${label.toLowerCase()}`}
         </Label>
         <input
           ref={fileInput}
-          id="tenant-logo-file"
+          id={`${id}-file`}
           type="file"
           accept={LOGO_ACCEPT}
           className="sr-only"
@@ -148,7 +159,7 @@ export function LogoField({
         </p>
       ) : (
         <p
-          id="tenant-logo-help"
+          id={`${id}-help`}
           className="max-w-reading pt-1.5 text-sm text-pretty text-muted-foreground"
         >
           {/*
@@ -162,7 +173,7 @@ export function LogoField({
         </p>
       )}
 
-      <LogoPreview url={preview} />
+      <LogoPreview url={preview} square={square} />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { expectNoAxeViolations, freshData, signInAs } from "../fixtures";
+import { expectNoAxeViolations, freshData, hideDevToolbar, signInAs } from "../fixtures";
 
 /**
  * An organisation's colour, from the settings field to every screen.
@@ -255,6 +255,71 @@ test("a logo can be uploaded from this machine", async ({ page }) => {
   const logo = page.getByRole("banner").getByRole("img", { name: "Northwind Academy" });
   await expect(logo).toBeVisible();
   await expect(logo).toHaveAttribute("src", /^data:image\/svg\+xml;base64,/);
+});
+
+/**
+ * The collapsed rail is 64px, which is the whole reason a second picture
+ * exists: a wordmark shrunk to fit it is a texture rather than a logo.
+ */
+test("the collapsed sidebar uses the square mark", async ({ page }) => {
+  await page.goto("/admin");
+  await expect(page.locator("[aria-busy]")).toHaveCount(0, { timeout: 15_000 });
+
+  await hideDevToolbar(page);
+  await page.getByRole("button", { name: /collapse the sidebar/i }).click();
+
+  const mark = page.locator('a[href="/admin"] img');
+  await expect(mark).toHaveAttribute("src", "/media/northwind-mark.svg");
+
+  // Square and small enough for the rail, rather than a wordmark letterboxed
+  // down to a smear.
+  //
+  // Polled, because the width is `auto`: until the SVG has actually loaded
+  // the element has no intrinsic size and measures zero, which is a race the
+  // src assertion above does not have and this one lost once in twenty runs.
+  await expect
+    .poll(async () => {
+      const box = await mark.boundingBox();
+      if (!box || box.width === 0 || box.height === 0) return null;
+      return { square: box.width === box.height, width: box.width };
+    })
+    .toEqual({ square: true, width: 28 });
+});
+
+test("without a mark the collapsed sidebar shrinks the logo instead", async ({
+  page,
+}) => {
+  await page.goto("/admin/settings");
+  const field = page.getByRole("textbox", { name: "Square mark", exact: true });
+  await expect(field).toHaveValue(/\S/, { timeout: 15_000 });
+
+  await field.fill("");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText(/^Saved$/)).toBeVisible();
+
+  await page.goto("/admin");
+  await expect(page.locator("[aria-busy]")).toHaveCount(0, { timeout: 15_000 });
+  await hideDevToolbar(page);
+  await page.getByRole("button", { name: /collapse the sidebar/i }).click();
+
+  // The full logo, capped to fit. Worse than a mark drawn for the size, and
+  // still better than showing the vendor's inside somebody else's product.
+  await expect(page.locator('a[href="/admin"] img')).toHaveAttribute(
+    "src",
+    "/media/northwind-logo.svg",
+  );
+});
+
+test("a mark that is not square is allowed, and said so", async ({ page }) => {
+  await page.goto("/admin/settings");
+  const field = page.getByRole("textbox", { name: "Square mark", exact: true });
+  await expect(field).toHaveValue(/\S/, { timeout: 15_000 });
+
+  // The wide logo in the square box: a real mistake, and not one worth
+  // blocking a save over, so it is advice rather than an error.
+  await field.fill("/media/northwind-logo.svg");
+  await expect(page.getByText(/wider than it is tall/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save changes" })).toBeEnabled();
 });
 
 test("a file that is not a logo is refused before it is saved", async ({ page }) => {

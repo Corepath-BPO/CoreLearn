@@ -290,6 +290,8 @@ export const UpdateTenantRequestSchema = z.object({
    * to take its logo down as well as put one up.
    */
   logoUrl: LogoSourceSchema.nullable().optional(),
+  /** Null goes back to shrinking the full logo. */
+  markUrl: LogoSourceSchema.nullable().optional(),
   settings: TenantSettingsSchema.optional(),
 });
 export type UpdateTenantRequest = z.infer<typeof UpdateTenantRequestSchema>;

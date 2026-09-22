@@ -33,9 +33,9 @@ end-to-end tests at all.
 | Unsaved work is not discarded silently | ✅ sheets ask; page forms warn before the tab closes      |
 | Rich text where HTML was being typed   | ✅ Tiptap on lesson text and the course description       |
 | Written quiz answers can be marked     | ✅ one queue, both kinds; the attempt is rescored         |
-| End-to-end tests                       | ✅ Playwright, 45 tests across both apps                  |
+| End-to-end tests                       | ✅ Playwright, 48 tests across both apps                  |
 | Accessibility sweep                    | ✅ axe on 18 screens plus 375-wide checks, all clean      |
-| `pnpm lint` / `typecheck` / `test`     | ✅ all green, 442 unit tests                              |
+| `pnpm lint` / `typecheck` / `test`     | ✅ all green, 443 unit tests                              |
 
 ### What changed
 
@@ -130,6 +130,11 @@ is what logos are, and the reason it is safe is that every logo renders in an `<
 characters of base64 in a text input is a form that looks broken when it has just
 worked (110).
 
+A square mark sits beside the logo for slots a wordmark cannot fit — the collapsed
+sidebar — falling back to shrinking the logo when none is given (111). Pasting the wide
+logo into it is advice rather than an error, because letterboxing is a reasonable thing
+to want and a rule refusing it would be wrong more often than right (112).
+
 ### The product name
 
 The organisation's name is now the product name everywhere one is shown: the header,
@@ -168,9 +173,6 @@ it cannot identify; the browser rewrites it as soon as it can.
 
 ### Known gaps
 
-- **One logo for two very different sizes.** A wordmark capped to fit the 64px
-  collapsed admin rail ends up small. Doing better means storing a square mark
-  alongside the full logo, which is a second field and a second upload.
 - **No dark theme to derive against.** `deriveBrandTokens` takes its surfaces as an
   argument and the light set is the only one that exists.
 - **No assignment authoring.** The brief and the accepted file types are on the

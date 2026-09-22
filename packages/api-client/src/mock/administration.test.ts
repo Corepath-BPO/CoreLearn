@@ -387,6 +387,30 @@ describe("settings and gamification", () => {
     ).toBe(tenant.name);
   });
 
+  /**
+   * The mark exists because one picture cannot be both a wordmark and a
+   * 64px square, so the two have to be settable and clearable apart.
+   */
+  it("keeps the square mark apart from the logo", async () => {
+    const { api } = client();
+    const before = await api.settings.tenant();
+    expect(before.markUrl).not.toBe(before.logoUrl);
+
+    const logoOnly = await api.settings.updateTenant({ logoUrl: null });
+    expect(logoOnly.markUrl, "clearing one leaves the other").toBe(before.markUrl);
+
+    const neither = await api.settings.updateTenant({ markUrl: null });
+    expect(neither.markUrl).toBeNull();
+    expect(neither.logoUrl).toBeNull();
+
+    const uploaded = await api.settings.updateTenant({
+      markUrl: "data:image/png;base64,iVBORw0KGgo=",
+    });
+    expect(uploaded.markUrl, "an uploaded mark is a data URL like any other").toBe(
+      "data:image/png;base64,iVBORw0KGgo=",
+    );
+  });
+
   it("takes an earned badge away with the badge itself", async () => {
     const { as } = client();
     const summary = await as("LEARNER").gamification.summary();

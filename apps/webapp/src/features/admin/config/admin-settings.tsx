@@ -40,6 +40,7 @@ export function AdminSettings() {
     productName: string;
     brandColor: string;
     logoUrl: string;
+    markUrl: string;
   } | null>(null);
   const [saved, setSaved] = useState(false);
 
@@ -75,6 +76,7 @@ export function AdminSettings() {
     productName: data.productName ?? "",
     brandColor: data.brandColor,
     logoUrl: data.logoUrl ?? "",
+    markUrl: data.markUrl ?? "",
   };
   const colourValid = HEX.test(current.brandColor);
   // Blank means "no logo", which is a valid answer. Anything else has to be
@@ -82,12 +84,15 @@ export function AdminSettings() {
   // since phase 1 carries an uploaded one as a data URL.
   const logo = current.logoUrl.trim();
   const logoValid = logo.length === 0 || LOGO.test(logo) || DATA_IMAGE.test(logo);
+  const mark = current.markUrl.trim();
+  const markValid = mark.length === 0 || LOGO.test(mark) || DATA_IMAGE.test(mark);
   const dirty =
     draft !== null &&
     (draft.name !== data.name ||
       draft.productName !== (data.productName ?? "") ||
       draft.brandColor !== data.brandColor ||
-      draft.logoUrl !== (data.logoUrl ?? ""));
+      draft.logoUrl !== (data.logoUrl ?? "") ||
+      draft.markUrl !== (data.markUrl ?? ""));
 
   function saveSettings(next: TenantSettings) {
     updateTenant.mutate({ settings: next });
@@ -122,7 +127,7 @@ export function AdminSettings() {
           className="space-y-4 rounded-card border border-border bg-card p-6"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!dirty || !colourValid || !logoValid) return;
+            if (!dirty || !colourValid || !logoValid || !markValid) return;
             if (current.name.trim().length === 0) return;
             updateTenant.mutate(
               {
@@ -135,6 +140,7 @@ export function AdminSettings() {
                     : current.productName.trim(),
                 brandColor: current.brandColor,
                 logoUrl: logo.length === 0 ? null : logo,
+                markUrl: mark.length === 0 ? null : mark,
               },
               {
                 onSuccess: () => {
@@ -190,10 +196,26 @@ export function AdminSettings() {
           </div>
 
           <LogoField
+            id="tenant-logo"
+            label="Logo"
+            description="Shown in the header, on certificates and on the sign-in screen, in place of the CoreLearn mark. Leave it blank to use ours."
             value={current.logoUrl}
             valid={logoValid}
             onChange={(logoUrl) => {
               setDraft({ ...current, logoUrl });
+              setSaved(false);
+            }}
+          />
+
+          <LogoField
+            id="tenant-mark"
+            label="Square mark"
+            description="For places too narrow for a wordmark — the collapsed sidebar. Leave it blank and the logo above is shrunk to fit, which works better for some logos than others."
+            value={current.markUrl}
+            valid={markValid}
+            square
+            onChange={(markUrl) => {
+              setDraft({ ...current, markUrl });
               setSaved(false);
             }}
           />
@@ -235,7 +257,13 @@ export function AdminSettings() {
           <div className="flex items-center gap-3">
             <Button
               type="submit"
-              disabled={!dirty || !colourValid || !logoValid || updateTenant.isPending}
+              disabled={
+                !dirty ||
+                !colourValid ||
+                !logoValid ||
+                !markValid ||
+                updateTenant.isPending
+              }
             >
               {updateTenant.isPending ? "Saving…" : "Save changes"}
             </Button>

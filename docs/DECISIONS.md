@@ -1827,3 +1827,56 @@ state, and the help text changes with it.
 out of, and it would make the form look broken at the exact moment it had worked. The
 help text moves too, because "or paste an address" while the address box is not on
 screen is advice about a control somebody cannot see.
+
+---
+
+## 111 — A second picture for the slots a wordmark cannot fit
+
+**Context.** 110 shipped one logo and capped it to fit the 64px collapsed rail, where
+"NORTHWIND GROUP" scaled down is a texture rather than a logo. The gap was written down
+as the honest outcome of storing one picture and asking it to work at two sizes.
+
+**Decision.** `Tenant.markUrl`, nullable, preferred by any slot that asks for `square`.
+Null falls back to shrinking the full logo, which is what happened before.
+
+**Consequence.** The fallback matters as much as the field: an organisation that has not
+supplied a mark is no worse off than yesterday, and one that has gets something drawn
+for the size. Neither ever shows our mark, which is the line the whole white-labelling
+effort has held.
+
+`LogoField` was parameterised rather than copied — label, description and id in,
+one control for both pictures. A second copy would have been a hundred and sixty lines
+where the upload, the validation, the two-surface preview and the uploaded-file state
+all had to stay in step by hand.
+
+---
+
+## 112 — A mark that is not square is advice, not an error
+
+**Context.** The field exists because a wide picture does not work in a square slot, so
+pasting the wide logo into it is the obvious mistake.
+
+**Decision.** The preview measures the loaded image and says so when it is more than a
+fifth off square. It does not block the save.
+
+**Consequence.** Letterboxing a wide mark into a square slot is a perfectly ordinary
+thing to want, and a rule that refused it would be wrong more often than the mistake it
+caught. A fifth is wide enough to let a mark with a little padding through and narrow
+enough to catch a wordmark. An SVG with no intrinsic size reports zero, and then there
+is nothing to judge and nothing is said.
+
+---
+
+## 113 — Tests hide the dev toolbar rather than click around it
+
+**Context.** The toolbar is pinned bottom-left at `z-50` and sits on top of the admin
+sidebar's collapse button. Playwright refuses the click and says so, correctly.
+
+**Decision.** `hideDevToolbar` adds a stylesheet that hides `[data-slot="dev-toolbar"]`.
+Hidden, not removed, so a test that wants the toolbar can still find it.
+
+**Consequence.** Forcing the click would have hidden a genuine overlap the next time one
+appeared, and an app-level switch would be a product control that exists only for tests.
+The overlap itself is real and pre-existing: a developer collapsing that sidebar has to
+work around it too. Moving the toolbar is a change to where a deliberate thing lives,
+so it is written down here rather than made in passing.

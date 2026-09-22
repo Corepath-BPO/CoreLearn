@@ -45,6 +45,13 @@ export const TenantSchema = z.object({
    * demo asset served from the app, and the second has no origin to validate.
    */
   logoUrl: LogoSourceSchema.nullable(),
+  /**
+   * The square cut of the logo, for slots too small for a wordmark — the
+   * collapsed admin rail is 64px, where "NORTHWIND GROUP" scaled to fit is a
+   * smudge. Null falls back to shrinking the full logo, which is better than
+   * nothing and worse than a mark drawn for the size.
+   */
+  markUrl: LogoSourceSchema.nullable(),
   brandColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
   settings: TenantSettingsSchema,
 });
