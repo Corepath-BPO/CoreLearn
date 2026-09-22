@@ -1134,3 +1134,68 @@ quotes doubled, and the file starts with a UTF-8 BOM.
 name into mojibake, which on a staff list is most of them. The BOM is built with
 `String.fromCharCode(0xfeff)` rather than written literally — an invisible character in
 the source is one an editor or a tool will eventually eat, and this one did twice.
+
+---
+
+## 072 — The contact form composes an email instead of posting
+
+**Context.** The marketing site has no API to post to. Phase 2 is where that lands.
+
+**Decision.** A real, validated, accessible form whose submit opens the visitor's mail
+client with the fields filled in. The button says "Compose the email", and the address
+is on the page as plain text for anyone whose browser has no mail handler.
+
+**Consequence.** The three dishonest options were a form that swallows the message, a
+disabled button labelled "coming soon", and a fake success screen. This one works
+today. It is also the reason the address appears twice — a mailto that does nothing on
+a locked-down machine needs an escape hatch, not a shrug.
+
+---
+
+## 073 — Every footer link goes somewhere that exists
+
+**Context.** A marketing footer conventionally carries Careers, Blog, Status, Changelog.
+
+**Decision.** Four pages exist, so the footer has four links.
+
+**Consequence.** A footer padded with 404s is the oldest tell that a site is a mock-up.
+The copyright line says what this is — "a demonstration product, not a real company" —
+rather than implying a company behind it.
+
+---
+
+## 074 — The app's URL comes from the environment
+
+**Context.** The M0 placeholder hardcoded `http://localhost:3001` for "Open the app".
+
+**Decision.** `NEXT_PUBLIC_APP_URL` and `NEXT_PUBLIC_SITE_URL` in `lib/site.ts`, with
+localhost defaults and a committed `.env.example`.
+
+**Consequence.** One build works in development and in production. `SITE_URL` also
+drives `metadataBase`, the canonicals and the sitemap, so those cannot point somewhere
+different from the site they are on.
+
+---
+
+## 075 — The sitemap is generated from the nav
+
+**Context.** A sitemap is a second list of the site's pages, and second lists rot.
+
+**Decision.** `sitemap.ts` maps over the same `NAV_LINKS` the header and footer render.
+
+**Consequence.** Adding a page to the nav adds it to the index. The only way to have a
+page missing from the sitemap now is to have it missing from the navigation too, which
+is a different and more visible bug.
+
+---
+
+## 076 — Sign in stays visible at every width
+
+**Context.** The mobile header had room for the brand, one action and a menu button.
+
+**Decision.** "Sign in" stays out of the menu; "Start free" and the nav collapse into it.
+
+**Consequence.** The commonest reason somebody arrives here already knowing what
+CoreLearn is, is to get into it. Burying that behind a hamburger costs more than the
+space it saves. The mobile panel is a disclosure rather than a modal — for four links,
+a focus trap and an escape key are ceremony.

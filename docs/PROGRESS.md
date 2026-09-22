@@ -12,9 +12,53 @@ Updated at the end of every milestone.
 | M5  | Assessment and completion  | ✅ Complete                   |
 | M6  | Learner engagement         | ✅ Complete                   |
 | M7  | Admin core                 | ✅ Complete                   |
-| M8  | Admin people and reporting | ✅ Complete — awaiting review |
-| M9  | Marketing site             | Next                          |
-| M10 | Polish and QA              | Not started                   |
+| M8  | Admin people and reporting | ✅ Complete                   |
+| M9  | Marketing site             | ✅ Complete — awaiting review |
+| M10 | Polish and QA              | Next                          |
+
+---
+
+## M9 — Marketing site ✅
+
+`apps/web` had been the M0 wiring check since the start: one placeholder page proving
+the shared UI rendered in both apps.
+
+### Exit criteria
+
+| Criterion                                    | Result                                                        |
+| -------------------------------------------- | ------------------------------------------------------------- |
+| Landing page                                 | ✅ hero, the problem, how it works, features, pricing, CTA    |
+| Features                                     | ✅ grouped by who is using it — learner, author, administrator |
+| Pricing                                      | ✅ three plans with real numbers, plus an FAQ                 |
+| Contact                                      | ✅ validated form, real addresses, response expectations      |
+| Header and footer                            | ✅ nav, mobile disclosure, no dead links                      |
+| SEO                                          | ✅ per-page metadata, Open Graph, canonicals, sitemap, robots |
+| Responsive at 375 / 768 / 1280               | ✅ no horizontal overflow on any page                         |
+| `pnpm lint` / `typecheck` / `test` / `build` | ✅ all green, 184 tests, 8 static routes                       |
+
+### What exists
+
+**Four pages, all statically rendered.** The marketing site depends only on
+`@corelearn/ui` — there is no ApiClient here and no data layer, so the content is
+written in the app and the whole site prerenders.
+
+**The contact form composes an email** rather than posting into nothing (DECISIONS 072).
+
+**Every footer link goes somewhere that exists** (073), and the copyright line says
+plainly that this is a demonstration product.
+
+**URLs come from the environment** (074), and the sitemap is generated from the same
+nav the header renders (075).
+
+### Known gaps
+
+- **No Open Graph image.** The metadata declares `summary_large_image` but there is no
+  picture to go with it; that needs a designed asset, not a code change.
+- **No legal pages.** Privacy and terms are real obligations for a real company, and
+  writing fake ones would be worse than linking to none.
+- **Pricing is not wired to anything.** "Start free" goes to the app's sign-in, because
+  billing is well outside phase 1.
+- **No analytics.** Deliberate until there is a cookie decision to make.
 
 ---
 
