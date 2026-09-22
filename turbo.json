@@ -8,27 +8,38 @@
       "dependsOn": ["^build"],
       "outputs": [".next/**", "!.next/cache/**", "dist/**"]
     },
+    /*
+     * `^build` rather than `^topo` from here down.
+     *
+     * @corelearn/contracts used to export its TypeScript source, which every
+     * consumer resolved through a bundler. It now also ships built output,
+     * because the NestJS API runs under plain Node and cannot import .ts from
+     * node_modules. Its `exports` therefore point at dist — so anything that
+     * resolves the package, including `tsc --noEmit`, needs dist to exist
+     * first. Ordering alone is no longer enough.
+     */
     "dev": {
       "cache": false,
-      "persistent": true
+      "persistent": true,
+      "dependsOn": ["^build"]
     },
     "lint": {
-      "dependsOn": ["^topo"]
+      "dependsOn": ["^build"]
     },
     "typecheck": {
-      "dependsOn": ["^topo"],
+      "dependsOn": ["^build"],
       "outputs": ["*.tsbuildinfo"]
     },
     "typegen": {
-      "dependsOn": ["^topo"],
+      "dependsOn": ["^build"],
       "outputs": [".next/types/**"]
     },
     "test": {
-      "dependsOn": ["^topo"]
+      "dependsOn": ["^build"]
     },
     "e2e": {
       "cache": false,
-      "dependsOn": ["^topo"]
+      "dependsOn": ["^build"]
     },
     "clean": {
       "cache": false

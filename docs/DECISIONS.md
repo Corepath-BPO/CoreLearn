@@ -1979,3 +1979,132 @@ a key to the type without the schema is a compile error.
 **Consequence.** The cost is one session of mock edits when a contract changes. The
 alternative is a tab that cannot be opened at all, which is what this session actually
 produced — a ZodError I saw mid-way through M10 and put down to a stale dev server.
+
+---
+
+## 119 — One NestJS app is the gateway, not a gateway plus services
+
+**Context.** The brief for phase 2 asked for an API gateway, with Prisma and one
+PostgreSQL database. Those two pull in opposite directions: the point of splitting into
+services is that each owns its data, and services sharing a database is the coupling a
+split was supposed to remove.
+
+**Decision.** A single NestJS 12 application is the front door. It owns HTTP, auth,
+validation, rate limiting and versioning, and delegates to feature modules — courses,
+enrolment, assessment — behind that boundary. An edge proxy sits in front of it in phase 3. Asked, and confirmed.
+
+**Consequence.** The gateway shape without the distributed-systems cost: one deployable,
+one transaction boundary, one contract for the client. A module can be lifted out later
+without the browser noticing, because what it talks to is the gateway either way. If
+traffic ever justifies that, the honest version also splits the database.
+
+---
+
+## 120 — Sessions are rows, not tokens
+
+**Context.** The UI already calls `auth.me()` and `auth.logout()`, which is the shape of
+a server-held session rather than a self-describing token.
+
+**Decision.** An opaque 256-bit random token in an httpOnly, SameSite cookie; the row
+lives in `auth_sessions` with only a SHA-256 of the token stored. Asked, and confirmed.
+
+**Consequence.** Nothing readable by JavaScript, and revocation is a write rather than a
+denylist — which a JWT would have needed anyway, and which is most of a session table.
+SHA-256 rather than argon2 for the token: it is 256 bits of randomness, so there is
+nothing to brute force and no reason to make verification slow. The password, which a
+person chose, is the thing that needs argon2id.
+
+---
+
+## 121 — Tenant isolation is a database policy, not a WHERE clause
+
+**Context.** Phase 1 repeatedly deferred this with "phase 2 resolves the tenant from the
+host". The isolation model itself was never settled.
+
+**Decision.** `tenant_id` on every table, plus PostgreSQL row-level security. The API
+connects as `corelearn_app`, a role that owns nothing and cannot bypass RLS, and sets
+`app.tenant_id` per transaction. Asked, and confirmed.
+
+**Consequence.** A forgotten scope is an empty list rather than another customer's data.
+Two supporting decisions follow from it. The policies are applied by a loop over every
+table that has a `tenant_id` column rather than a hand-written list, because the one
+table missing from such a list is the whole breach. And `assertNotPrivileged` refuses to
+start the API against a privileged role, because pointing `APP_DATABASE_URL` at the
+owner produces no error, no failing test and no log line — only silence where the
+isolation used to be.
+
+---
+
+## 122 — Two functions may see across tenants, and they live in the database
+
+**Context.** Two things genuinely cannot know a tenant yet: resolving which organisation
+a hostname belongs to, which is the bootstrap for everything else, and verifying a
+certificate, which is a public page where the code on the document is all the visitor
+has.
+
+**Decision.** Both are `SECURITY DEFINER` functions with a pinned `search_path`, granted
+to the app role. `app_verify_certificate` returns exactly the five fields
+`CertificateVerification` renders — no user id, no course id, no tenant id.
+
+**Consequence.** The obvious alternative was a second connection as a role that can
+bypass RLS, used "only for these cases". That is a rule in a comment, and it is one
+careless injection away from being untrue everywhere. This keeps the app role unable to
+bypass anything, and makes widening the exception a migration somebody has to write on
+purpose.
+
+---
+
+## 123 — The seeder imports the mock rather than reimplementing it
+
+**Context.** `buildSeed()` is a single pure function returning the entire phase 1
+dataset, already parsed through the contract schemas. The obvious plan was to port its
+1,365 lines to Prisma.
+
+**Decision.** Don't port it — call it. `prisma/seed.ts` imports `buildSeed()` from
+`@corelearn/api-client` and writes what it returns.
+
+**Consequence.** The database comes up holding exactly the data every screen was designed
+and reviewed against, and the two cannot drift because there is only one of them. It
+also means the seeder is type-checked against the same contracts, so a schema change
+that the seed no longer fits is a compile error rather than a runtime surprise.
+
+Not everything survives the move. `Unit.isLocked` is not stored, because it depends on
+the viewer's own progress and a column could only be right for one person. `UserStreak`
+is left empty rather than invented, because the service that derives it arrives with
+gamification and a wrong number is worse than a missing one.
+
+---
+
+## 124 — Contracts now ship built JavaScript
+
+**Context.** `@corelearn/contracts` exported `./src/index.ts`. Bundlers are happy with
+that; Node is not, and the API runs compiled JavaScript under plain Node.
+
+**Decision.** The package builds to CommonJS in `dist`, with a `dist/package.json`
+carrying `{"type":"commonjs"}` so Node reads it correctly despite the package being
+`"type": "module"`. Turborepo's `dev`, `lint`, `typecheck` and `test` now depend on
+`^build` rather than `^topo`.
+
+**Consequence.** CommonJS rather than ESM for a specific reason: `index.ts` re-exports
+its siblings extensionlessly, and Node's ESM resolver rejects that while its CommonJS
+resolver does not. The alternatives were rewriting every relative import in the package
+or adding a bundler to flatten it. When TypeScript 7 removes node10 resolution the
+extensions have to be added anyway, and this override disappears with them.
+
+---
+
+## 125 — The seeder is checked against the runtime it actually has
+
+**Context.** Making the database package CommonJS broke type-checking of its own seeder,
+which imports `@corelearn/api-client` — ESM TypeScript source with extensionless
+relative imports, unimportable from a CommonJS project under node16 rules.
+
+**Decision.** `prisma/tsconfig.json` is a separate project using bundler resolution, for
+the seeder and the Prisma CLI config only. Neither is ever compiled; both are run by
+`tsx`, which resolves the way a bundler does.
+
+**Consequence.** Each file is checked against the rules that will actually apply to it.
+Worth recording how this surfaced: with node10 resolution the imports failed, everything
+downstream degraded to `any`, and `tsc` appeared to pass while checking nothing. I read
+that as a clean run because I had checked the exit code of a pipe rather than of `tsc`.
+The 614 lint errors were the honest signal.

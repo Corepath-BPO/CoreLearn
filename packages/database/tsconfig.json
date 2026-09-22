@@ -1,0 +1,12 @@
+{
+  "extends": "@corelearn/config/typescript/node-library.json",
+
+  /*
+   * The library only. The seeder and the Prisma CLI config are checked by
+   * prisma/tsconfig.json instead, because they are not part of what this
+   * package ships — they are scripts run by tsx, under different module
+   * resolution. See the comment there.
+   */
+  "include": ["src/**/*.ts"],
+  "exclude": ["node_modules", "dist"]
+}

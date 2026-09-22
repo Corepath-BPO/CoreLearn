@@ -36,3 +36,7 @@ Thumbs.db
 *.log
 npm-debug.log*
 pnpm-debug.log*
+
+# TypeScript build info for the emitted library builds
+.tsbuildinfo-build
+.tsbuildinfo-seed

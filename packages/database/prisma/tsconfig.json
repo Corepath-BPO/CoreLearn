@@ -1,0 +1,39 @@
+{
+  /*
+   * The seeder and the Prisma CLI config, which are scripts rather than
+   * library code — and are therefore checked against the way they actually
+   * run.
+   *
+   * Both are executed by tsx, which resolves imports the way a bundler does:
+   * it reads `exports`, it loads TypeScript source, and it does not care
+   * whether a dependency is ESM or CommonJS. The package's own tsconfig
+   * cannot do that, because what it describes is a CommonJS library that Node
+   * loads directly, and under those rules `@corelearn/api-client` — ESM
+   * TypeScript source with extensionless relative imports — is unimportable.
+   *
+   * Nothing here is emitted. If any of it ever needs to be, this is the wrong
+   * config for it.
+   */
+  "extends": "@corelearn/config/typescript/base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "noEmit": true,
+    "tsBuildInfoFile": "./.tsbuildinfo-seed",
+
+    /*
+     * DOM and JSX, in a config for a Node script, because of what the script
+     * imports. @corelearn/api-client is a browser package: it reads
+     * sessionStorage and it exports a React provider. Type-checking the
+     * seeder means type-checking the source it pulls in, and that source does
+     * not compile without these.
+     *
+     * The cost is that the seeder itself could reference `window` and be
+     * believed. It runs under Node, where that is an immediate crash, so the
+     * mistake does not survive the first run.
+     */
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx"
+  },
+  "include": ["./**/*.ts", "../prisma.config.ts"],
+  "exclude": ["node_modules", "migrations"]
+}

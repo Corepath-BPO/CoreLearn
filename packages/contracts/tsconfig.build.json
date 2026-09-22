@@ -1,0 +1,59 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
+    "outDir": "./dist",
+    "rootDir": "./src",
+
+    /*
+     * CommonJS, in a package marked "type": "module".
+     *
+     * The Next apps import this package through a bundler, which is happy with
+     * raw TypeScript — that is how phase 1 consumed it. NestJS is not: it runs
+     * compiled JavaScript under plain Node, which cannot load a .ts file out of
+     * node_modules. So the package now ships built output as well.
+     *
+     * It ships CommonJS rather than ESM for one blunt reason: `index.ts` re-
+     * exports its siblings extensionlessly ("./primitives", not
+     * "./primitives.js"), and tsc emits those specifiers unchanged. Node's ESM
+     * resolver rejects extensionless relative imports; its CommonJS resolver
+     * does not. The alternatives were rewriting every relative import across
+     * the package, or adding a bundler to flatten it — both more disruption
+     * than a build target that already works everywhere.
+     *
+     * `dist/package.json` carries {"type":"commonjs"} so Node reads these .js
+     * files as CommonJS despite the package being "type": "module".
+     */
+    "module": "commonjs",
+    "moduleResolution": "node10",
+
+    /*
+     * TypeScript 6 deprecates naming node10 resolution outright and removes it
+     * in 7. It is named here anyway because the base config sets `bundler`,
+     * which cannot pair with `module: commonjs`, and leaving it unset is not
+     * an option while the base sets it.
+     *
+     * The migration when 7 lands is known rather than open: give every
+     * relative import in src an explicit .js extension, then this build can be
+     * plain ESM matching the package's own "type": "module" and the whole
+     * override disappears.
+     */
+    "ignoreDeprecations": "6.0",
+
+    /*
+     * Off only for the emit. `verbatimModuleSyntax` requires import/export
+     * syntax to survive verbatim, which is a contradiction when the target is
+     * `require`. The `typecheck` script still runs against tsconfig.json with
+     * it on, so the source is held to the same rule as the rest of the repo.
+     */
+    "verbatimModuleSyntax": false,
+    "isolatedModules": false,
+
+    "tsBuildInfoFile": "./.tsbuildinfo-build"
+  },
+  "include": ["src/**/*.ts"],
+  "exclude": ["node_modules", "dist", "**/*.test.ts"]
+}

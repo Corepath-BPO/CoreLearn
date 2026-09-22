@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "display": "CoreLearn NestJS",
+  "extends": "./node-library.json",
+  "compilerOptions": {
+    /*
+     * NestJS reads constructor parameter types at runtime to resolve
+     * dependencies, and those types only exist at runtime because the compiler
+     * writes them into the emitted metadata. Without these two the container
+     * cannot tell one injected service from another and every provider has to
+     * be annotated by hand with @Inject.
+     *
+     * These are the legacy decorators, not the TC39 standard ones. Nest is
+     * built on the legacy semantics; turning on standard decorators here does
+     * not upgrade it, it breaks it.
+     *
+     * One consequence worth knowing: metadata is only emitted for types that
+     * exist at runtime. Injecting something typed as an interface emits
+     * `undefined` and fails at startup with a message naming an argument
+     * index rather than a name. Providers are therefore injected by class.
+     *
+     * Note that the usual companion to these flags,
+     * `strictPropertyInitialization: false`, is deliberately NOT set. It is
+     * normally needed for decorator-declared DTO classes with uninitialised
+     * properties, and this API has none — validation is zod, not
+     * class-validator, so there are no DTO classes to weaken the rule for.
+     */
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+
+    "declaration": false,
+    "sourceMap": true,
+    "removeComments": false
+  }
+}

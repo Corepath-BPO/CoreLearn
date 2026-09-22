@@ -10,7 +10,9 @@
     "./prettier": "./prettier/index.mjs",
     "./typescript/base.json": "./typescript/base.json",
     "./typescript/react-library.json": "./typescript/react-library.json",
-    "./typescript/nextjs.json": "./typescript/nextjs.json"
+    "./typescript/nextjs.json": "./typescript/nextjs.json",
+    "./typescript/node-library.json": "./typescript/node-library.json",
+    "./typescript/nestjs.json": "./typescript/nestjs.json"
   },
   "dependencies": {
     "@eslint/js": "catalog:",

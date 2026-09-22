@@ -1,0 +1,1083 @@
+// CoreLearn — the database, derived from packages/contracts.
+//
+// The zod contracts are the source of truth for shape; this file is the source
+// of truth for storage. Where they differ it is deliberate and commented: the
+// contracts describe what crosses the wire, which is not always what is worth
+// a column.
+//
+// Three conventions run throughout.
+//
+// 1. Every tenant-scoped table carries `tenant_id` directly, even when it could
+//    be reached by joining upwards. That denormalisation is the point: row-level
+//    security policies are written per table and a policy that has to join is a
+//    policy that can be got wrong. `units.tenant_id` costs 16 bytes and buys a
+//    one-line policy.
+//
+// 2. Snake-case table and column names via @map/@@map. Policies, indexes and
+//    anything written by hand in SQL read better for it, and the generated
+//    client is unaffected.
+//
+// 3. Discriminated unions from the contracts (unit content, completion rules,
+//    question bodies, quiz answers) are stored as jsonb with the discriminant
+//    kept in its own column. Prisma has no union type, and splitting a
+//    seven-variant union into seven tables would buy referential integrity over
+//    fields that are already validated by zod at every boundary. The
+//    discriminant is a real column so it stays queryable and indexable.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// No `url` here, and that is not an omission. Prisma 7 dropped the bundled
+// Rust query engine: the connection string for migrations now lives in
+// prisma.config.ts, and the client itself is handed a driver adapter
+// (@prisma/adapter-pg) at construction. See src/client.ts.
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// Enums — these mirror packages/contracts/src/enums.ts exactly. A value that
+// exists here and not there (or the reverse) is a bug; the contract test in
+// the database package checks both directions.
+// ---------------------------------------------------------------------------
+
+enum Role {
+  SUPER_ADMIN
+  ADMIN
+  INSTRUCTOR
+  LEARNER
+}
+
+enum UserStatus {
+  ACTIVE
+  INVITED
+  DEACTIVATED
+}
+
+enum ThemePreference {
+  system
+  light
+  dark
+}
+
+enum CourseStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum CourseVisibility {
+  CATALOG
+  ASSIGNED_ONLY
+}
+
+enum CompletionRule {
+  ALL_UNITS
+  ALL_UNITS_AND_PASS_QUIZZES
+}
+
+enum UnitType {
+  VIDEO
+  TEXT
+  PDF
+  EMBED
+  AUDIO
+  QUIZ
+  ASSIGNMENT
+}
+
+enum QuestionType {
+  SINGLE
+  MULTIPLE
+  TRUE_FALSE
+  FILL_BLANK
+  MATCHING
+  ORDERING
+  FREE_TEXT
+}
+
+enum FeedbackMode {
+  INSTANT
+  AFTER_SUBMIT
+}
+
+enum EnrollmentSource {
+  MANUAL
+  GROUP
+  SELF
+  PATH
+  RULE
+}
+
+enum EnrollmentStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+  OVERDUE
+}
+
+enum UnitProgressStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum SubmissionStatus {
+  SUBMITTED
+  GRADED
+  NEEDS_REVISION
+}
+
+enum SubmissionEventKind {
+  SUBMITTED
+  GRADED
+  RETURNED
+}
+
+enum BadgeIconKey {
+  rocket
+  medal
+  fire
+  certificate
+  target
+  lightning
+  crown
+  handshake
+}
+
+enum PointsReason {
+  UNIT_COMPLETED
+  COURSE_COMPLETED
+  QUIZ_PASSED
+  PERFECT_QUIZ
+  STREAK_EXTENDED
+  BADGE_EARNED
+  ASSIGNMENT_GRADED
+}
+
+enum NotificationType {
+  COURSE_ASSIGNED
+  DUE_SOON
+  OVERDUE
+  SUBMISSION_GRADED
+  CERTIFICATE_EARNED
+  BADGE_EARNED
+  COURSE_COMPLETED
+}
+
+enum ActivityAction {
+  COURSE_PUBLISHED
+  COURSE_COMPLETED
+  ENROLLED
+  QUIZ_PASSED
+  QUIZ_FAILED
+  SUBMISSION_RECEIVED
+  SUBMISSION_GRADED
+  CERTIFICATE_ISSUED
+  USER_INVITED
+  GROUP_CREATED
+}
+
+enum ActivityTargetType {
+  COURSE
+  USER
+  GROUP
+  SUBMISSION
+  CERTIFICATE
+  PATH
+}
+
+// ---------------------------------------------------------------------------
+// Organisation
+// ---------------------------------------------------------------------------
+
+model Tenant {
+  id   String @id @default(uuid(7))
+  name String
+  slug String @unique
+
+  /// What the organisation calls its academy, when that differs from its own
+  /// name. Kept apart from `name` because a certificate is issued by the legal
+  /// entity, not by the product — see the contract for the full reasoning.
+  productName String? @map("product_name")
+
+  /// An address or a data URL; phase 1 had no object storage and the contract
+  /// accepts both. Text rather than a narrower type for exactly that reason.
+  logoUrl String? @map("logo_url")
+  markUrl String? @map("mark_url")
+
+  brandColor String @map("brand_color")
+
+  /// TenantSettings, flattened. It is a fixed five-field shape that admin
+  /// screens filter and report on, so columns beat a jsonb blob here — unlike
+  /// the content unions, there is nothing variant about it.
+  weeklyGoalMinutes               Int     @map("weekly_goal_minutes")
+  gamificationEnabled             Boolean @map("gamification_enabled")
+  leaderboardsEnabled             Boolean @map("leaderboards_enabled")
+  selfEnrolmentEnabled            Boolean @map("self_enrolment_enabled")
+  certificateExpiryRemindersDays  Int     @map("certificate_expiry_reminders_days")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  users                User[]
+  groups               Group[]
+  courses              Course[]
+  sections             Section[]
+  units                Unit[]
+  quizzes              Quiz[]
+  questions            Question[]
+  quizAttempts         QuizAttempt[]
+  assignments          Assignment[]
+  submissions          Submission[]
+  enrollments          Enrollment[]
+  unitProgress         UnitProgress[]
+  paths                LearningPath[]
+  certificateTemplates CertificateTemplate[]
+  certificates         Certificate[]
+  badges               Badge[]
+  earnedBadges         EarnedBadge[]
+  pointsEvents         PointsEvent[]
+  streaks              UserStreak[]
+  notes                Note[]
+  notifications        Notification[]
+  activity             ActivityEvent[]
+  authSessions         AuthSession[]
+  invites              Invite[]
+  passwordResets       PasswordResetToken[]
+
+  @@map("tenants")
+}
+
+model User {
+  id       String @id @default(uuid(7))
+  tenantId String @map("tenant_id")
+
+  email     String
+  firstName String  @map("first_name")
+  lastName  String  @map("last_name")
+  avatarUrl String? @map("avatar_url")
+
+  /// argon2id. Absent from the User contract on purpose — it must never be
+  /// serialisable by accident, and the only way to guarantee that is for the
+  /// shape the API returns not to have the field at all.
+  ///
+  /// Null for someone who has been invited but has not set one yet.
+  passwordHash String? @map("password_hash")
+
+  role   Role
+  status UserStatus
+
+  /// UserCustomFields, flattened. Admin filters and the user table sort on
+  /// these, so they are columns; the screen for defining new ones is not in
+  /// scope, which is what makes a fixed shape honest.
+  department String?
+  location   String?
+  hireDate   DateTime? @map("hire_date")
+
+  /// UserPreferences, flattened for the same reason.
+  reduceMotion     Boolean         @map("reduce_motion")
+  theme            ThemePreference
+  leaderboardOptIn Boolean         @map("leaderboard_opt_in")
+
+  notifyCourseAssigned   Boolean @map("notify_course_assigned")
+  notifyDueSoon          Boolean @map("notify_due_soon")
+  notifyOverdue          Boolean @map("notify_overdue")
+  notifySubmissionGraded Boolean @map("notify_submission_graded")
+  notifyCertificateEarned Boolean @map("notify_certificate_earned")
+  notifyWeeklySummary    Boolean @map("notify_weekly_summary")
+
+  lastActiveAt DateTime? @map("last_active_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  groupMemberships  GroupMember[]
+  instructorOn      CourseInstructor[]
+  enrollments       Enrollment[]
+  quizAttempts      QuizAttempt[]
+  submissions       Submission[]
+  gradedSubmissions Submission[]        @relation("GradedBy")
+  certificates      Certificate[]
+  earnedBadges      EarnedBadge[]
+  pointsEvents      PointsEvent[]
+  streak            UserStreak?
+  notes             Note[]
+  notifications     Notification[]
+  activity          ActivityEvent[]
+  authSessions      AuthSession[]
+  passwordResets    PasswordResetToken[]
+  invitesSent       Invite[]            @relation("InvitedBy")
+
+  /// Email is unique per organisation, not globally: the same person can hold
+  /// an account at two customers, and making it global would let one customer
+  /// discover that by trying to invite them.
+  @@unique([tenantId, email])
+  @@index([tenantId, status])
+  @@index([tenantId, role])
+  @@map("users")
+}
+
+model Group {
+  id          String @id @default(uuid(7))
+  tenantId    String @map("tenant_id")
+  name        String
+  description String @default("")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  members           GroupMember[]
+  autoEnrollCourses GroupAutoEnrollCourse[]
+  autoEnrollPaths   GroupAutoEnrollPath[]
+
+  @@unique([tenantId, name])
+  @@map("groups")
+}
+
+model GroupMember {
+  groupId  String   @map("group_id")
+  userId   String   @map("user_id")
+  tenantId String   @map("tenant_id")
+  joinedAt DateTime @default(now()) @map("joined_at")
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([groupId, userId])
+  @@index([userId])
+  @@map("group_members")
+}
+
+model GroupAutoEnrollCourse {
+  groupId  String @map("group_id")
+  courseId String @map("course_id")
+  tenantId String @map("tenant_id")
+
+  group  Group  @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@id([groupId, courseId])
+  @@map("group_auto_enroll_courses")
+}
+
+model GroupAutoEnrollPath {
+  groupId  String @map("group_id")
+  pathId   String @map("path_id")
+  tenantId String @map("tenant_id")
+
+  group Group        @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  path  LearningPath @relation(fields: [pathId], references: [id], onDelete: Cascade)
+
+  @@id([groupId, pathId])
+  @@map("group_auto_enroll_paths")
+}
+
+// ---------------------------------------------------------------------------
+// Courses
+// ---------------------------------------------------------------------------
+
+model Course {
+  id       String @id @default(uuid(7))
+  tenantId String @map("tenant_id")
+
+  title         String
+  slug          String
+  summary       String
+  description   String  @default("")
+  coverImageUrl String? @map("cover_image_url")
+  category      String
+
+  status     CourseStatus
+  visibility CourseVisibility
+
+  /// Both are sums over the outline rather than input. They are stored because
+  /// every catalog row needs them and recomputing over sections and units to
+  /// render a card is absurd; the service recalculates them on any write that
+  /// can change them, and a test asserts they agree with the outline.
+  estimatedMinutes Int @map("estimated_minutes")
+  unitCount        Int @map("unit_count")
+
+  completionRule        CompletionRule @map("completion_rule")
+  certificateTemplateId String?        @map("certificate_template_id")
+  dueInDays             Int?           @map("due_in_days")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant              Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  certificateTemplate CertificateTemplate? @relation(fields: [certificateTemplateId], references: [id], onDelete: SetNull)
+
+  sections      Section[]
+  instructors   CourseInstructor[]
+  prerequisites CoursePrerequisite[] @relation("Dependent")
+  requiredBy    CoursePrerequisite[] @relation("Prerequisite")
+  enrollments   Enrollment[]
+  pathCourses   PathCourse[]
+  certificates  Certificate[]
+  notes         Note[]
+  groupAutoEnroll GroupAutoEnrollCourse[]
+
+  @@unique([tenantId, slug])
+  @@index([tenantId, status])
+  @@index([tenantId, category])
+  @@map("courses")
+}
+
+model CourseInstructor {
+  courseId String @map("course_id")
+  userId   String @map("user_id")
+  tenantId String @map("tenant_id")
+
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([courseId, userId])
+  @@index([userId])
+  @@map("course_instructors")
+}
+
+model CoursePrerequisite {
+  courseId       String @map("course_id")
+  prerequisiteId String @map("prerequisite_id")
+  tenantId       String @map("tenant_id")
+
+  course       Course @relation("Dependent", fields: [courseId], references: [id], onDelete: Cascade)
+  prerequisite Course @relation("Prerequisite", fields: [prerequisiteId], references: [id], onDelete: Cascade)
+
+  @@id([courseId, prerequisiteId])
+  @@map("course_prerequisites")
+}
+
+model Section {
+  id       String @id @default(uuid(7))
+  courseId String @map("course_id")
+  tenantId String @map("tenant_id")
+
+  title String
+  order Int
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  units  Unit[]
+
+  @@unique([courseId, order])
+  @@index([courseId])
+  @@map("sections")
+}
+
+model Unit {
+  id        String @id @default(uuid(7))
+  sectionId String @map("section_id")
+  tenantId  String @map("tenant_id")
+
+  title            String
+  order            Int
+  type             UnitType
+  estimatedMinutes Int      @map("estimated_minutes")
+
+  /// UnitContent — a seven-variant union. `type` above is the discriminant and
+  /// is a real column; this holds the rest. Video transcripts are arrays of
+  /// cue objects and genuinely document-shaped, so jsonb is not a shortcut
+  /// here, it is the right storage.
+  content Json
+
+  /// CompletionCriteria. Small enough to have been columns, kept as jsonb so
+  /// it travels with the content it belongs to and a new rule does not need a
+  /// migration.
+  completionCriteria Json @map("completion_criteria")
+
+  tenant  Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  section Section @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+
+  quiz         Quiz?
+  assignment   Assignment?
+  unitProgress UnitProgress[]
+  notes        Note[]
+
+  @@unique([sectionId, order])
+  @@index([sectionId])
+  @@map("units")
+}
+
+// ---------------------------------------------------------------------------
+// Assessment
+// ---------------------------------------------------------------------------
+
+model Quiz {
+  id       String @id @default(uuid(7))
+  unitId   String @unique @map("unit_id")
+  tenantId String @map("tenant_id")
+
+  title             String
+  passMark          Int          @map("pass_mark")
+  timeLimitSeconds  Int?         @map("time_limit_seconds")
+  attemptsAllowed   Int?         @map("attempts_allowed")
+  shuffleQuestions  Boolean      @map("shuffle_questions")
+  feedbackMode      FeedbackMode @map("feedback_mode")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  unit   Unit   @relation(fields: [unitId], references: [id], onDelete: Cascade)
+
+  questions Question[]
+  attempts  QuizAttempt[]
+
+  @@map("quizzes")
+}
+
+model Question {
+  id       String @id @default(uuid(7))
+  quizId   String @map("quiz_id")
+  tenantId String @map("tenant_id")
+
+  order       Int
+  type        QuestionType
+  prompt      String
+  explanation String?
+  points      Int
+
+  /// The variant-specific half of the union: options and the key for a choice
+  /// question, accepted answers for a blank, pairs for a matching, and so on.
+  ///
+  /// This is the field that must never reach a learner. The service strips it
+  /// when building QuizForLearner, and a test asserts that — a quiz whose
+  /// answers the browser can read is not a quiz.
+  body Json
+
+  quiz   Quiz   @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([quizId, order])
+  @@index([quizId])
+  @@map("questions")
+}
+
+model QuizAttempt {
+  id       String @id @default(uuid(7))
+  quizId   String @map("quiz_id")
+  userId   String @map("user_id")
+  tenantId String @map("tenant_id")
+
+  attemptNumber Int @map("attempt_number")
+
+  /// QuizAnswer[] and QuestionResult[]. Both are per-attempt documents read
+  /// and written whole — nothing queries inside them — so a row per answer
+  /// would be joins bought for nothing.
+  answers Json
+  results Json
+
+  score           Int
+  passed          Boolean
+  awaitingMarking Boolean @map("awaiting_marking")
+
+  startedAt   DateTime  @default(now()) @map("started_at")
+  submittedAt DateTime? @map("submitted_at")
+
+  quiz   Quiz   @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([quizId, userId, attemptNumber])
+  @@index([userId])
+  /// Drives the marking queue, which asks exactly this question.
+  @@index([tenantId, awaitingMarking])
+  @@map("quiz_attempts")
+}
+
+model Assignment {
+  id       String @id @default(uuid(7))
+  unitId   String @unique @map("unit_id")
+  tenantId String @map("tenant_id")
+
+  title            String
+  instructions     String
+  dueAt            DateTime? @map("due_at")
+  allowFiles       Boolean   @map("allow_files")
+  allowText        Boolean   @map("allow_text")
+  acceptedFileTypes String[] @map("accepted_file_types")
+  maxFileSizeBytes Int       @map("max_file_size_bytes")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  unit   Unit   @relation(fields: [unitId], references: [id], onDelete: Cascade)
+
+  submissions Submission[]
+
+  @@map("assignments")
+}
+
+model Submission {
+  id           String @id @default(uuid(7))
+  assignmentId String @map("assignment_id")
+  userId       String @map("user_id")
+  tenantId     String @map("tenant_id")
+
+  text       String?
+  status     SubmissionStatus
+  grade      Int?
+  feedback   String?
+  gradedById String?          @map("graded_by_id")
+
+  submittedAt DateTime  @default(now()) @map("submitted_at")
+  gradedAt    DateTime? @map("graded_at")
+
+  assignment Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  gradedBy   User?      @relation("GradedBy", fields: [gradedById], references: [id], onDelete: SetNull)
+  tenant     Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  files   SubmissionFile[]
+  history SubmissionEvent[]
+
+  @@unique([assignmentId, userId])
+  @@index([tenantId, status])
+  @@map("submissions")
+}
+
+model SubmissionFile {
+  id           String @id @default(uuid(7))
+  submissionId String @map("submission_id")
+  tenantId     String @map("tenant_id")
+
+  fileName  String @map("file_name")
+  sizeBytes Int    @map("size_bytes")
+
+  /// A signed object-storage URL once there is object storage; a bundled path
+  /// until then. The contract accepts both, so the column is plain text.
+  url String
+
+  submission Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@index([submissionId])
+  @@map("submission_files")
+}
+
+/// One event in a submission's life. A submission that can be sent back and
+/// redone is a conversation, and the learner needs to see what was said last
+/// time — `Submission.feedback` only ever holds the most recent note.
+model SubmissionEvent {
+  id           String @id @default(uuid(7))
+  submissionId String @map("submission_id")
+  tenantId     String @map("tenant_id")
+
+  kind      SubmissionEventKind
+  at        DateTime
+  actorName String              @map("actor_name")
+  grade     Int?
+  note      String?
+
+  submission Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@index([submissionId, at])
+  @@map("submission_events")
+}
+
+// ---------------------------------------------------------------------------
+// Enrolment and progress
+// ---------------------------------------------------------------------------
+
+model Enrollment {
+  id       String @id @default(uuid(7))
+  tenantId String @map("tenant_id")
+  userId   String @map("user_id")
+  courseId String @map("course_id")
+
+  source EnrollmentSource
+  status EnrollmentStatus
+
+  /// Rolled up from unit progress on every write. Stored for the same reason
+  /// as Course.unitCount: the learner's home page shows a dozen of these and
+  /// must not walk the outline for each.
+  progressPercent  Int @map("progress_percent")
+  minutesRemaining Int @map("minutes_remaining")
+  unitsRemaining   Int @map("units_remaining")
+
+  dueAt       DateTime? @map("due_at")
+  enrolledAt  DateTime  @default(now()) @map("enrolled_at")
+  completedAt DateTime? @map("completed_at")
+
+  /// Where "Continue" goes.
+  lastUnitId          String? @map("last_unit_id")
+  lastPositionSeconds Float   @default(0) @map("last_position_seconds")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  unitProgress UnitProgress[]
+
+  @@unique([userId, courseId])
+  @@index([tenantId, status])
+  @@index([tenantId, dueAt])
+  @@map("enrollments")
+}
+
+model UnitProgress {
+  enrollmentId String @map("enrollment_id")
+  unitId       String @map("unit_id")
+  tenantId     String @map("tenant_id")
+
+  status          UnitProgressStatus
+  positionSeconds Float              @default(0) @map("position_seconds")
+  completedAt     DateTime?          @map("completed_at")
+
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  enrollment Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  unit       Unit       @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  tenant     Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@id([enrollmentId, unitId])
+  @@index([unitId])
+  @@map("unit_progress")
+}
+
+// ---------------------------------------------------------------------------
+// Paths and certificates
+// ---------------------------------------------------------------------------
+
+model LearningPath {
+  id       String @id @default(uuid(7))
+  tenantId String @map("tenant_id")
+
+  title         String
+  slug          String
+  description   String  @default("")
+  coverImageUrl String? @map("cover_image_url")
+
+  /// When true a step unlocks only once the one before it is complete.
+  enforceOrder          Boolean @map("enforce_order")
+  certificateTemplateId String? @map("certificate_template_id")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  tenant              Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  certificateTemplate CertificateTemplate? @relation(fields: [certificateTemplateId], references: [id], onDelete: SetNull)
+
+  courses         PathCourse[]
+  certificates    Certificate[]
+  groupAutoEnroll GroupAutoEnrollPath[]
+
+  @@unique([tenantId, slug])
+  @@map("learning_paths")
+}
+
+/// The ordered course list of a path. `order` is the step number the path view
+/// draws, so it is a column rather than array position.
+model PathCourse {
+  pathId   String @map("path_id")
+  courseId String @map("course_id")
+  tenantId String @map("tenant_id")
+  order    Int
+
+  path   LearningPath @relation(fields: [pathId], references: [id], onDelete: Cascade)
+  course Course       @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@id([pathId, courseId])
+  @@unique([pathId, order])
+  @@map("path_courses")
+}
+
+model CertificateTemplate {
+  id       String @id @default(uuid(7))
+  tenantId String @map("tenant_id")
+
+  name          String
+  backgroundUrl String? @map("background_url")
+
+  /// CertificateField[] — positioned text boxes, each with percentage
+  /// coordinates and an alignment. A layout document, stored as one.
+  fields Json
+
+  /// Null means it never expires.
+  expiresAfterDays Int? @map("expires_after_days")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  courses      Course[]
+  paths        LearningPath[]
+  certificates Certificate[]
+
+  @@map("certificate_templates")
+}
+
+model Certificate {
+  id       String @id @default(uuid(7))
+  tenantId String @map("tenant_id")
+  userId   String @map("user_id")
+
+  /// Exactly one of these is set — a certificate is for a course or a path.
+  /// Enforced by a check constraint added in the RLS migration, because Prisma
+  /// cannot express it.
+  courseId String? @map("course_id")
+  pathId   String? @map("path_id")
+
+  templateId String @map("template_id")
+
+  title String
+
+  /// Copied at issue rather than joined at read. The certificate is a document
+  /// about a moment: if somebody later changes their surname, the PDF issued
+  /// last year still says what it said.
+  learnerName String @map("learner_name")
+
+  /// Globally unique, and looked up without a session — /verify/[code] is a
+  /// public page. That query is the one deliberate exception to tenant
+  /// scoping; see the unscoped client in src/tenant.ts.
+  verificationCode String @unique @map("verification_code")
+
+  issuedAt  DateTime  @default(now()) @map("issued_at")
+  expiresAt DateTime? @map("expires_at")
+
+  tenant   Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user     User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course   Course?             @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  path     LearningPath?       @relation(fields: [pathId], references: [id], onDelete: Cascade)
+  template CertificateTemplate @relation(fields: [templateId], references: [id])
+
+  @@index([tenantId, userId])
+  @@map("certificates")
+}
+
+// ---------------------------------------------------------------------------
+// Engagement
+// ---------------------------------------------------------------------------
+
+model Badge {
+  id       String @id @default(uuid(7))
+  tenantId String @map("tenant_id")
+
+  name        String
+  description String
+  iconKey     BadgeIconKey @map("icon_key")
+
+  /// Written for the learner, and shown on a locked badge as the goal.
+  criteria String
+
+  tenant Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  earned EarnedBadge[]
+
+  @@unique([tenantId, name])
+  @@map("badges")
+}
+
+model EarnedBadge {
+  userId   String   @map("user_id")
+  badgeId  String   @map("badge_id")
+  tenantId String   @map("tenant_id")
+  earnedAt DateTime @map("earned_at")
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  badge  Badge  @relation(fields: [badgeId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@id([userId, badgeId])
+  @@map("earned_badges")
+}
+
+model PointsEvent {
+  id       String @id @default(uuid(7))
+  userId   String @map("user_id")
+  tenantId String @map("tenant_id")
+
+  amount      Int
+  reason      PointsReason
+  description String
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  /// Leaderboards sum points over a period for a tenant; this is that query.
+  @@index([tenantId, createdAt])
+  @@index([userId, createdAt])
+  @@map("points_events")
+}
+
+/// The level ladder. Not tenant-scoped — the contract's Level has no tenantId,
+/// and the ladder is the same for everyone.
+model Level {
+  number         Int    @id
+  name           String
+  pointsRequired Int    @map("points_required")
+
+  @@map("levels")
+}
+
+/// Consecutive *weeks*, not days, with the week-by-week history the streak
+/// ribbon draws. History is jsonb because it is a fixed-length display window
+/// recomputed on write, not a log anything queries into.
+model UserStreak {
+  userId   String @id @map("user_id")
+  tenantId String @map("tenant_id")
+
+  weeks           Int
+  freezeAvailable Boolean @map("freeze_available")
+  history         Json
+
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("user_streaks")
+}
+
+model Note {
+  id       String @id @default(uuid(7))
+  userId   String @map("user_id")
+  courseId String @map("course_id")
+  unitId   String @map("unit_id")
+  tenantId String @map("tenant_id")
+
+  /// Set for video and audio units, so a note links back to the moment.
+  positionSeconds Float? @map("position_seconds")
+  body            String
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  unit   Unit   @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([userId, updatedAt])
+  @@index([unitId])
+  @@map("notes")
+}
+
+model Notification {
+  id       String @id @default(uuid(7))
+  userId   String @map("user_id")
+  tenantId String @map("tenant_id")
+
+  type  NotificationType
+  title String
+  body  String
+
+  /// Relative app path.
+  href String
+
+  readAt    DateTime? @map("read_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  /// The bell badge counts unread for one person, newest first.
+  @@index([userId, readAt])
+  @@index([userId, createdAt])
+  @@map("notifications")
+}
+
+model ActivityEvent {
+  id       String @id @default(uuid(7))
+  tenantId String @map("tenant_id")
+  actorId  String @map("actor_id")
+
+  action     ActivityAction
+  targetType ActivityTargetType @map("target_type")
+  targetId   String             @map("target_id")
+
+  /// Composed at write time so the feed renders without joining anything.
+  summary String
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  actor  User   @relation(fields: [actorId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+  @@map("activity_events")
+}
+
+// ---------------------------------------------------------------------------
+// Auth
+//
+// None of this appears in the contracts, and that is the point: a session
+// token, a reset token and an invite token are things the server holds about a
+// person, not things it tells them.
+// ---------------------------------------------------------------------------
+
+/// A signed-in browser.
+///
+/// Named AuthSession rather than Session because `Session` in the contracts is
+/// something else entirely — the bundle of user, tenant and permissions that
+/// /auth/me returns. Two different things called the same name across a
+/// boundary is how the wrong one gets serialised.
+model AuthSession {
+  id       String @id @default(uuid(7))
+  userId   String @map("user_id")
+  tenantId String @map("tenant_id")
+
+  /// SHA-256 of the cookie value, never the value itself. A database dump is
+  /// then not a pile of working credentials.
+  ///
+  /// Not argon2: this is a 256-bit random token, so there is nothing to brute
+  /// force and nothing to be gained by making verification slow — unlike a
+  /// password, which a person chose.
+  tokenHash String @unique @map("token_hash")
+
+  userAgent String? @map("user_agent")
+  ip        String?
+
+  createdAt  DateTime @default(now()) @map("created_at")
+  lastSeenAt DateTime @default(now()) @map("last_seen_at")
+  expiresAt  DateTime @map("expires_at")
+
+  /// Set when someone signs out, rather than deleting the row, so "sessions on
+  /// other devices" can show what was revoked and when.
+  revokedAt DateTime? @map("revoked_at")
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("auth_sessions")
+}
+
+model PasswordResetToken {
+  id       String @id @default(uuid(7))
+  userId   String @map("user_id")
+  tenantId String @map("tenant_id")
+
+  tokenHash String @unique @map("token_hash")
+
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("password_reset_tokens")
+}
+
+model Invite {
+  id       String @id @default(uuid(7))
+  tenantId String @map("tenant_id")
+
+  email       String
+  role        Role
+  invitedById String @map("invited_by_id")
+
+  tokenHash String @unique @map("token_hash")
+
+  expiresAt  DateTime  @map("expires_at")
+  acceptedAt DateTime? @map("accepted_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  invitedBy User   @relation("InvitedBy", fields: [invitedById], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, email])
+  @@map("invites")
+}
