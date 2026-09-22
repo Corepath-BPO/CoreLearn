@@ -35,7 +35,7 @@ Design system reference pages, development builds only:
 ```bash
 pnpm lint        # ESLint across every package
 pnpm typecheck   # tsc --noEmit across every package
-pnpm test        # Vitest
+pnpm test        # Vitest — packages, plus the app's pure modules
 pnpm e2e         # Playwright, against a running dev server
 pnpm build       # production build of both apps
 pnpm format      # Prettier write

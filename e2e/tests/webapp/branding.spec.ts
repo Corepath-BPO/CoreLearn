@@ -164,6 +164,37 @@ test("the browser tab carries the organisation, not the vendor", async ({ page }
 });
 
 /**
+ * The manifest is the one surface a client component cannot reach: the
+ * browser fetches it outside the page. So the check is that the link asks for
+ * credentials and the route answers with the tenant's name — without the
+ * attribute the fetch is anonymous and every organisation silently gets ours,
+ * which is exactly how this was broken when it looked finished.
+ */
+test("the installed app takes the organisation's name and colour", async ({ page }) => {
+  await page.goto("/learning");
+  await expect(page.locator("[aria-busy]")).toHaveCount(0, { timeout: 15_000 });
+
+  const link = page.locator('link[rel="manifest"]');
+  await expect(link).toHaveAttribute("crossorigin", "use-credentials");
+  await expect(link, "one link, not Next's as well as ours").toHaveCount(1);
+
+  const branded = await page.evaluate(async () => {
+    const res = await fetch("/manifest.webmanifest", { credentials: "include" });
+    return (await res.json()) as { name: string; short_name: string };
+  });
+  expect(branded.name).toBe("Northwind Academy");
+  expect(branded.short_name, "a home screen shows about a dozen characters").toBe(
+    "Northwind",
+  );
+
+  const anonymous = await page.evaluate(async () => {
+    const res = await fetch("/manifest.webmanifest", { credentials: "omit" });
+    return (await res.json()) as { name: string };
+  });
+  expect(anonymous.name, "no cookie, no tenant, our name").toBe("CoreLearn");
+});
+
+/**
  * The organisation and the name it gives its platform are two different
  * things, and the certificate is where mixing them up would actually cost
  * somebody something: an auditor checks a company, not an LMS.

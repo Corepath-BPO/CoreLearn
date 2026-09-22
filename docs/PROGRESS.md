@@ -33,9 +33,9 @@ end-to-end tests at all.
 | Unsaved work is not discarded silently | ✅ sheets ask; page forms warn before the tab closes      |
 | Rich text where HTML was being typed   | ✅ Tiptap on lesson text and the course description       |
 | Written quiz answers can be marked     | ✅ one queue, both kinds; the attempt is rescored         |
-| End-to-end tests                       | ✅ Playwright, 42 tests across both apps                  |
+| End-to-end tests                       | ✅ Playwright, 43 tests across both apps                  |
 | Accessibility sweep                    | ✅ axe on 18 screens plus 375-wide checks, all clean      |
-| `pnpm lint` / `typecheck` / `test`     | ✅ all green, 367 unit tests                              |
+| `pnpm lint` / `typecheck` / `test`     | ✅ all green, 385 unit tests                              |
 
 ### What changed
 
@@ -145,11 +145,17 @@ once loses a race with hydration (098).
 Three things stay ours: the public certificate check, the `SUPER_ADMIN` label, and the
 settings copy that describes what the fallback mark is (099).
 
+The installed app is theirs too (102). A manifest is fetched by the browser outside the
+page, so it is served from a route handler that reads a cookie the client writes, with
+a hand-written `<link>` that asks for credentials — Next's own link does not, outside a
+Vercel preview, and without it the cookie never arrives and everybody gets our name.
+What comes back from that cookie is treated as something somebody could have typed
+(103), which is also why `apps/webapp` has unit tests now (104).
+
 ### Known gaps
 
-- **The PWA manifest and `<meta description>` still say CoreLearn.** Both are rendered
-  by the server, which has no tenant in phase 1. Neither is visible in the product; the
-  manifest name shows if somebody installs the app to a home screen.
+- **`<meta description>` still says CoreLearn** on a couple of routes. It is rendered by
+  the server from static metadata and is not visible inside the product.
 - **No logo upload.** An organisation has to host the file somewhere that already
   serves it. The seed ships a stand-in so the slot is not empty.
 - **One logo for two very different sizes.** A wordmark capped to fit the 64px

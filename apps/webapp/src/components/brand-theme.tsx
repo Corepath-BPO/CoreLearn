@@ -8,6 +8,9 @@ import {
   deriveBrandTokens,
 } from "@corelearn/ui/lib/brand";
 
+import { BRAND_COOKIE, brandCookieValue } from "@/lib/brand-cookie";
+import { useProductName } from "@/lib/use-product-name";
+
 /**
  * Repaints the interface in the organisation's colour.
  *
@@ -21,8 +24,11 @@ import {
  * organisation set those too would mean re-deriving everything against
  * everything, and there is no brief asking for a white-label product.
  *
- * Phase 2 renders these server-side from the request's tenant and this
- * component goes away, along with the script in the layout.
+ * It also writes the cookie the manifest route reads. A manifest is fetched
+ * by the browser outside the page, so the server has to answer it on its own
+ * — and in phase 1 the browser is the only thing that knows whose product
+ * this is. Phase 2 renders all of this server-side from the request's tenant,
+ * and the component goes away along with the script in the layout.
  */
 
 /** Shared with the pre-paint script in layout.tsx. Change both together. */
@@ -30,6 +36,23 @@ export const BRAND_CACHE_KEY = "corelearn.brand.v1";
 
 export function BrandTheme() {
   const brandColor = useTenant().data?.brandColor;
+  const productName = useProductName();
+
+  useEffect(() => {
+    if (!brandColor) return;
+
+    // Session-scoped and same-site: it exists to answer one request from this
+    // browser, not to follow anybody around.
+    document.cookie = [
+      `${BRAND_COOKIE}=${brandCookieValue({
+        name: productName,
+        themeColor: brandColor,
+      })}`,
+      "path=/",
+      "SameSite=Lax",
+      "Max-Age=86400",
+    ].join("; ");
+  }, [brandColor, productName]);
 
   useEffect(() => {
     if (!brandColor) return;

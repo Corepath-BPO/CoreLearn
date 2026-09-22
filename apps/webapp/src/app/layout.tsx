@@ -47,6 +47,13 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       suppressHydrationWarning
     >
       <head>
+        {/*
+          Ours rather than Next's. Next emits this link without a
+          `crossorigin` attribute outside a Vercel preview, and a manifest
+          fetched anonymously carries no cookie — which is the only way the
+          route knows whose product it is naming in phase 1.
+        */}
+        <link rel="manifest" href="/manifest.webmanifest" crossOrigin="use-credentials" />
         <script dangerouslySetInnerHTML={{ __html: PAINT_BRAND }} />
       </head>
       <body className="min-h-dvh bg-background text-foreground">

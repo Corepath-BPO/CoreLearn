@@ -1654,3 +1654,79 @@ and in the browser tab", with both example names in the sentence.
 
 **Consequence.** An administrator should not have to discover the difference by putting
 "Northwind Academy" on a document somebody audits.
+
+---
+
+## 102 — The manifest is served from a route handler, so the link can ask for credentials
+
+**Context.** Installed to a home screen, the manifest's name and colour are what
+somebody lives with. A manifest is fetched by the browser itself, outside the page, so
+no client component can reach it — and in phase 1 the tenant lives in the browser, so
+the server cannot look it up either.
+
+**Decision.** `BrandTheme` writes a cookie; a route handler at
+`app/manifest.webmanifest/route.ts` reads it. The `<link rel="manifest">` is written by
+hand in the layout with `crossOrigin="use-credentials"`, replacing Next's `manifest.ts`
+file convention.
+
+**Consequence.** The convention had to go because of the _link_, not the response.
+Next emits it with `crossOrigin` set only when `VERCEL_ENV === 'preview'` — it is a
+literal check in `next/dist/lib/metadata/metadata.js` — and a manifest fetched without
+credentials carries no cookie, so every organisation would have got ours. The e2e test
+fetches the manifest both ways and asserts both answers, because a feature that
+silently falls back to the vendor is one that looks finished.
+
+This is the shape phase 2 uses for real, where the tenant comes off the request; the
+only line that changes is where the name is looked up. The response is
+`private, no-store` and `Vary: Cookie`, because it belongs to whoever asked for it.
+
+---
+
+## 103 — What comes back from the cookie is treated as typed, not as sent
+
+**Context.** The cookie is the one thing in phase 1 the server takes on the browser's
+word, and it is not httpOnly, because the client is what writes it.
+
+**Decision.** `readBrandCookie` strips control characters, caps the name at 60
+characters, matches the colour against an anchored hex pattern, and falls back to ours
+on anything it does not recognise — including malformed JSON.
+
+**Consequence.** The failure mode to avoid is an installed app called anything at all,
+in a colour that is not one. The colour is capped well above a hex triple and then
+matched whole: trimming to seven characters first turned
+`#2f4fb8; background: red` into a colour nobody asked for instead of rejecting it —
+safe either way, because the pattern is anchored, but quietly wrong. A test found that,
+which is the argument for the tests.
+
+`short_name` is derived rather than stored: a home screen shows about a dozen
+characters under an icon, so a long name becomes its first word. An explicit one would
+be another field to fill in and keep current, for one label.
+
+---
+
+## 104 — The webapp has unit tests now, for the things underneath the screens
+
+**Context.** `packages/*` have vitest; the app had nothing, and was covered end to end.
+That was right while everything in it was a screen.
+
+**Decision.** A node-environment vitest config in `apps/webapp`, no jsdom and no setup
+file, matching `src/**/*.test.ts` only.
+
+**Consequence.** Screens stay end-to-end: mounting one in jsdom means mounting the data
+layer, the shell and the router to assert what Playwright asserts against the real
+thing. What this is for is the handful of pure modules underneath them — cookie
+parsing first, where the branches that matter are the ones a browser test cannot reach.
+
+---
+
+## 105 — The accessibility sweep gets a longer clock
+
+**Context.** "reports has no axe violations" failed twice in a full local run and passed
+alone both times. Fourteen of those tests hit fourteen different routes at once, and in
+dev each may be the first request that route has ever had.
+
+**Decision.** `test.describe.configure({ timeout: 60_000 })` on that file.
+
+**Consequence.** A queue behind somebody else's first compile is not a finding. A page
+that is genuinely broken still fails on the assertion rather than the clock, and CI
+already runs one worker with retries.
