@@ -97,7 +97,18 @@ export function TenantWordmark({
   // Named rather than decorative: in a header the logo is the only thing that
   // says whose product this is, so it carries the name for anyone who cannot
   // see it. The link around it takes that as its own name.
-  if (hasLogo) return <TenantLogo height={height} />;
+  //
+  // The collapsed admin rail is 64px wide, so a logo there is capped to fit
+  // it. A wordmark ends up small, which is the honest outcome of storing one
+  // logo and asking it to work at two very different sizes — better than
+  // showing our mark inside somebody else's product.
+  if (hasLogo) {
+    return showName ? (
+      <TenantLogo height={height} />
+    ) : (
+      <TenantLogo height={24} className="max-w-10" />
+    );
+  }
 
   return (
     <>

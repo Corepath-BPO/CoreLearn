@@ -127,6 +127,9 @@ certificate check deliberately keeps our mark (093).
 
 - **No logo upload.** An organisation has to host the file somewhere that already
   serves it. The seed ships a stand-in so the slot is not empty.
+- **One logo for two very different sizes.** A wordmark capped to fit the 64px
+  collapsed admin rail ends up small. Doing better means storing a square mark
+  alongside the full logo, which is a second field and a second upload.
 - **The product name in the header is not white-labelled.** An organisation with a logo
   sees no CoreLearn wordmark; one without sees it as before. Renaming the product per
   tenant is a decision, not an implication of a logo slot.
