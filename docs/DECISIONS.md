@@ -1038,3 +1038,99 @@ admins and instructors. `totalLearners` counted only learners.
 **Consequence.** The screen said "38 of 35 learned something this month" — a number it
 cannot draw and nobody can believe. Found by looking at the page rather than the code,
 which is the same way the last four of these were found. It is now a test.
+
+---
+
+## 065 — The enrolment wizard enrolled nobody
+
+**Context.** `enrollments.create` called `preview` and returned its count. It created no
+enrolments and no progress rows.
+
+**Decision.** A shared `#enrol` helper builds the enrolment and its per-unit progress,
+and is used by self-enrolment, the admin wizard and a group's auto-enrol list. `create`
+returns what it actually created, not what it was asked for.
+
+**Consequence.** This is the worst shape a bug can take: the screen said "42 enrolled"
+and it was a lie that nobody would notice until somebody asked why their team had no
+courses. It is now three tests — the count matches the preview, the rows exist, and a
+second pass creates nothing.
+
+---
+
+## 066 — Membership and auto-enrolment are set, not accumulated
+
+**Context.** Groups needed create, rename, membership and an auto-enrol list.
+
+**Decision.** `setMembers` takes the whole membership, the same way `units.reorder`
+takes a whole section. Saving a group's auto-enrol list applies it to the people
+already in the group, not only to whoever joins next. Leaving a group unenrols nobody.
+
+**Consequence.** "Everyone in Field Engineers takes Safety" is true of everyone in
+Field Engineers, which is what the sentence says. The asymmetry — joining enrols,
+leaving does not unenrol — is deliberate: somebody part-way through a course should not
+lose it because their team was reorganised, and it is stated on the screen rather than
+left to be discovered.
+
+---
+
+## 067 — UserDetail carries status; UserSummary does not
+
+**Context.** The admin profile screen needs to offer Deactivate or Reactivate, and
+`UserSummary` — which `UserDetail` wrapped — has no status field.
+
+**Decision.** `status` went on `UserDetail`, not on `UserSummary`.
+
+**Consequence.** `UserSummary` is shared with leaderboard rows and activity lines,
+which have no business knowing whether an account is disabled. Widening the shared type
+to serve one admin screen would have leaked it into every learner-facing list.
+
+---
+
+## 068 — Revoking is a real deletion, and says so
+
+**Context.** Admins need to withdraw a certificate that should not have been issued.
+
+**Decision.** `certificates.revoke` removes it, so `/verify/[code]` returns NOT_FOUND.
+The screen asks first and states the consequence in the confirmation.
+
+**Consequence.** A revoked certificate that still verified would be a certificate that
+was not revoked. There is no undo, which is why the confirmation says what happens
+rather than just asking whether you are sure.
+
+---
+
+## 069 — A path keeps its slug when it is renamed
+
+**Context.** `paths.save` could recompute the slug from the title on every rename.
+
+**Decision.** It does not. Slugs are generated once, at creation.
+
+**Consequence.** A path's URL is in links people have already sent each other, and
+renaming "First 30 Days" to "Your First Month" should not break them. The builder says
+so next to the title field rather than leaving it as a surprise.
+
+---
+
+## 070 — The setting toggle moved into the design system
+
+**Context.** The learner settings screen had a `role="switch"` toggle defined inline.
+The admin gamification and settings screens needed the same control.
+
+**Decision.** `SettingToggle` lives in `packages/ui`, and both sides use it.
+
+**Consequence.** One implementation of the switch semantics rather than three that
+drift. Found while building the second copy, which is the right time to notice.
+
+---
+
+## 071 — Export writes a real CSV, with a byte-order mark
+
+**Context.** Reports needed an export. The data is already in the page.
+
+**Decision.** A Blob download built in the browser. Values are quoted and internal
+quotes doubled, and the file starts with a UTF-8 BOM.
+
+**Consequence.** Excel reads a BOM-less UTF-8 CSV as Latin-1 and turns every accented
+name into mojibake, which on a staff list is most of them. The BOM is built with
+`String.fromCharCode(0xfeff)` rather than written literally — an invisible character in
+the source is one an editor or a tool will eventually eat, and this one did twice.

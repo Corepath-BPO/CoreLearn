@@ -11,10 +11,67 @@ Updated at the end of every milestone.
 | M4  | Learner core               | ✅ Complete                   |
 | M5  | Assessment and completion  | ✅ Complete                   |
 | M6  | Learner engagement         | ✅ Complete                   |
-| M7  | Admin core                 | ✅ Complete — awaiting review |
-| M8  | Admin people and reporting | Next                          |
-| M9  | Marketing site             | Not started                   |
+| M7  | Admin core                 | ✅ Complete                   |
+| M8  | Admin people and reporting | ✅ Complete — awaiting review |
+| M9  | Marketing site             | Next                          |
 | M10 | Polish and QA              | Not started                   |
+
+---
+
+## M8 — Admin people and reporting ✅
+
+Every `PlannedScreen` marker in the app is now gone.
+
+### Exit criteria
+
+| Criterion                                    | Result                                                            |
+| -------------------------------------------- | ----------------------------------------------------------------- |
+| Users list and detail                        | ✅ filters, invite, activate/deactivate, per-person enrolments    |
+| Groups list and detail                       | ✅ create, rename, membership, auto-enrolment, delete             |
+| Enrollments                                  | ✅ table plus a wizard with a review step that matches reality    |
+| Grading queue                                | ✅ oldest first, mark or send back, submission history            |
+| Certificates                                 | ✅ expiry filters, verification links, revoke                     |
+| Learning paths list and builder              | ✅ create, reorder steps, delete                                  |
+| Gamification                                 | ✅ badge CRUD, master switches, read-only levels                  |
+| Organisation settings                        | ✅ name, brand colour, four org-wide settings                     |
+| Reports                                      | ✅ by course and by person, four ranges, real CSV export          |
+| `pnpm lint` / `typecheck` / `test` / `build` | ✅ all green, 184 tests, 41 routes                                 |
+
+### What exists
+
+**The API underneath.** Groups had `list` and `get`; certificates had no admin list;
+paths and gamification had no authoring at all; settings could not be saved. M8 adds
+all of it, plus the `#enrol` helper that self-enrolment, the wizard and group
+auto-enrolment now share.
+
+**The enrolment wizard** previews and then does exactly what it previewed —
+see DECISIONS 065.
+
+**Groups set membership wholesale** and apply their auto-enrol list to people already
+in the group; leaving never unenrols (066).
+
+**Reports export a real CSV**, BOM included so Excel does not mangle names (071).
+
+### Fixed along the way
+
+1. **`enrollments.create` enrolled nobody** — it returned the preview's count.
+2. **`UserDetail` could not say whether an account was deactivated**, so the profile
+   screen could not offer the right button.
+3. **The `role="switch"` toggle existed twice**; it is now one component in the kit.
+
+### Known gaps
+
+- **Free-text quiz answers still cannot be marked.** The grading queue is built on
+  `Submission`, which is an assignment record; quiz attempts have no equivalent queue
+  and `QuizAttempt.results` has no per-question override. It needs contract work, not a
+  screen — flagged rather than quietly widened.
+- **Badge criteria are a promise, not a trigger.** Awarding needs a rule engine, which
+  is phase 2.
+- **Brand colour is stored but not applied** to the interface; theming from it is M10.
+- **Logo upload, custom fields and level thresholds** are not editable — all need
+  storage or a migration rather than a form.
+- **Bulk actions on users** are deliberately absent; deactivating the wrong person is
+  not a mistake worth making fast.
 
 ---
 

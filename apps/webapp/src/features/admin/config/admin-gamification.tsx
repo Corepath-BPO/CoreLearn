@@ -12,7 +12,6 @@ import {
 } from "@corelearn/api-client";
 import { toId, type Badge as BadgeRecord, type BadgeIconKey } from "@corelearn/contracts";
 
-import { BadgeMedal } from "@corelearn/ui/components/badge-medal";
 import { Button } from "@corelearn/ui/components/button";
 import {
   Dialog,
@@ -316,14 +315,30 @@ export function AdminGamification() {
           ) : (
             <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {(badges.data ?? []).map((badge) => (
-                <li key={badge.id} className="space-y-3">
-                  <BadgeMedal
-                    name={badge.name}
-                    criteria={badge.criteria}
-                    earned
-                    icon={BADGE_ICONS[badge.iconKey]}
-                  />
-                  <div className="flex flex-wrap gap-2">
+                <li
+                  key={badge.id}
+                  className="flex flex-col rounded-card border border-border bg-card p-5 text-center"
+                >
+                  {/* Not BadgeMedal: it captions itself "Earned" or "Locked",
+                      and neither is true of a badge you are configuring. */}
+                  <span
+                    aria-hidden
+                    className="mx-auto flex size-16 items-center justify-center rounded-full bg-reward text-reward-foreground"
+                  >
+                    {(() => {
+                      const Icon = BADGE_ICONS[badge.iconKey];
+                      return <Icon size={28} weight="fill" />;
+                    })()}
+                  </span>
+                  <p className="pt-3 font-medium">{badge.name}</p>
+                  <p className="pt-1 text-sm text-pretty text-muted-foreground">
+                    {badge.description}
+                  </p>
+                  <p className="pt-2 text-xs text-pretty text-muted-foreground">
+                    {badge.criteria}
+                  </p>
+
+                  <div className="flex flex-wrap justify-center gap-2 pt-4">
                     <Button
                       variant="ghost"
                       size="sm"
