@@ -85,6 +85,7 @@ export function QuizUnit({
   const [answers, setAnswers] = useState(EMPTY_ANSWERS);
   const [results, setResults] = useState<ReadonlyMap<string, QuestionResult>>(new Map());
   const [finished, setFinished] = useState<QuizAttempt | null>(null);
+  const [reviewing, setReviewing] = useState<QuizAttempt | null>(null);
 
   const allAttempts = useMemo(() => attemptsQuery.data ?? [], [attemptsQuery.data]);
   const submitted = useMemo(
@@ -168,21 +169,42 @@ export function QuizUnit({
 
   const data = quiz.data;
 
-  if (shown === "results" && finished) {
+  /*
+   * The results screen, for the attempt just finished or an older one.
+   *
+   * Looking back at an attempt matters more now that a trainer's marks and
+   * comments land on it after the fact — without this, feedback on a written
+   * answer would only ever exist on a screen the learner had already left.
+   */
+  const showing = finished ?? reviewing;
+  if (showing !== null && (reviewing !== null || shown === "results")) {
+    const live = finished !== null;
     return (
       <QuizResults
         quiz={data}
-        attempt={finished}
+        attempt={showing}
         attemptsLeft={attemptsLeft}
-        passedUnit={finished.passed}
-        continueLabel={hasNext ? "Continue to the next lesson" : "Back to the course"}
-        onContinue={onContinue}
+        celebrate={live}
+        passedUnit={live && showing.passed}
+        continueLabel={
+          live
+            ? hasNext
+              ? "Continue to the next lesson"
+              : "Back to the course"
+            : "Back to the quiz"
+        }
+        onContinue={() => {
+          if (live) onContinue();
+          else setReviewing(null);
+        }}
         onRetryAll={() => {
+          setReviewing(null);
           begin(EMPTY_ANSWERS, null);
         }}
         onRetryMissed={() => {
+          setReviewing(null);
           const missedIds = new Set(
-            finished.results
+            showing.results
               .filter((result) => !result.correct)
               .map((result) => result.questionId),
           );
@@ -191,7 +213,7 @@ export function QuizUnit({
           // complete set. Free text is never auto-marked correct, so it comes
           // along to be written again.
           const carried = new Map(
-            finished.answers
+            showing.answers
               .filter((answer) => !missedIds.has(answer.questionId))
               .map((answer) => [answer.questionId, answer] as const),
           );
@@ -219,6 +241,9 @@ export function QuizUnit({
         error={startAttempt.error}
         onStart={() => {
           begin(EMPTY_ANSWERS, null);
+        }}
+        onReview={(attempt) => {
+          setReviewing(attempt);
         }}
       />
     );

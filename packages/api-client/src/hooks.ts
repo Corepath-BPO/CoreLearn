@@ -42,12 +42,14 @@ import type {
   LearningPath,
   Level,
   LoginRequest,
+  MarkQuizAnswerRequest,
   MyLearningParams,
   Note,
   NoteWithContext,
   Notification,
   Paginated,
   PathDetail,
+  PendingAnswer,
   PlayerUnit,
   PublishCheck,
   QuestionResult,
@@ -478,6 +480,44 @@ export function useGradeSubmission(): UseMutationResult<
     onSuccess: async () => {
       await queryClient.invalidateQueries({
         queryKey: queryKeys.assignments.gradingQueue(),
+      });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.reports.dashboard() });
+    },
+  });
+}
+
+/**
+ * Written quiz answers waiting to be read.
+ *
+ * A sibling of the grading queue rather than part of it: they are different
+ * records with different shapes, and the one screen that shows both is where
+ * they are put side by side.
+ */
+export function useMarkingQueue(): UseQueryResult<Paginated<PendingAnswer>> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.quizzes.markingQueue(),
+    queryFn: () => api.quizzes.markingQueue(),
+  });
+}
+
+export function useMarkQuizAnswer(): UseMutationResult<
+  QuizAttempt,
+  Error,
+  MarkQuizAnswerRequest
+> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: MarkQuizAnswerRequest) => api.quizzes.markAnswer(input),
+    onSuccess: async (attempt) => {
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.quizzes.markingQueue(),
+      });
+      // The learner's own view of the attempt now has a different score.
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.quizzes.attempts(attempt.quizId),
       });
       await queryClient.invalidateQueries({ queryKey: queryKeys.reports.dashboard() });
     },

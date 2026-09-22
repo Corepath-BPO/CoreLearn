@@ -32,6 +32,7 @@ import {
   type Notification,
   type PointsEvent,
   type Quiz,
+  type QuizAnswer,
   type QuizAttempt,
   type Section,
   type Submission,
@@ -262,6 +263,64 @@ function buildQuestion(question: SeedQuestion, questionId: string) {
         explanation: null,
         sampleAnswer: question.sample,
       };
+  }
+}
+
+/**
+ * The right answer to one question, in the shape a learner would have sent.
+ *
+ * Only used by the seed, to make a completed attempt look like somebody sat
+ * it rather than like a row in a table.
+ */
+function correctAnswerFor(question: Quiz["questions"][number]): QuizAnswer[] {
+  switch (question.type) {
+    case "SINGLE":
+      return [
+        { type: "SINGLE", questionId: question.id, optionId: question.correctOptionId },
+      ];
+    case "MULTIPLE":
+      return [
+        {
+          type: "MULTIPLE",
+          questionId: question.id,
+          optionIds: [...question.correctOptionIds],
+        },
+      ];
+    case "TRUE_FALSE":
+      return [
+        {
+          type: "TRUE_FALSE",
+          questionId: question.id,
+          value: question.correctAnswer,
+        },
+      ];
+    case "FILL_BLANK":
+      return [
+        {
+          type: "FILL_BLANK",
+          questionId: question.id,
+          text: question.acceptedAnswers[0] ?? "",
+        },
+      ];
+    case "MATCHING":
+      return [
+        {
+          type: "MATCHING",
+          questionId: question.id,
+          matches: question.pairs.map((pair) => ({ leftId: pair.id, rightId: pair.id })),
+        },
+      ];
+    case "ORDERING":
+      return [
+        {
+          type: "ORDERING",
+          questionId: question.id,
+          itemIds: question.items.map((item) => item.id),
+        },
+      ];
+    case "FREE_TEXT":
+      // Written answers are supplied by the caller; there is no right one.
+      return [];
   }
 }
 
@@ -730,12 +789,71 @@ export function buildSeed(): MockStore {
         pointsAwarded:
           index < Math.round((score / 100) * quiz.questions.length) ? question.points : 0,
         explanation: question.explanation,
+        needsMarking: false,
+        markerComment: null,
       })),
       score,
       passed: score >= quiz.passMark,
+      awaitingMarking: false,
       startedAt: iso(daysFrom(SEED_NOW, -daysAgo)),
       submittedAt: iso(daysFrom(SEED_NOW, -daysAgo)),
     });
+
+  /**
+   * An attempt with a written answer nobody has read yet.
+   *
+   * The score is the automatically marked part only, the written question is
+   * out of its denominator, and the pass is deliberately left undecided —
+   * which is the whole state the marking queue exists to resolve.
+   */
+  const awaitingAttemptFor = (
+    quiz: Quiz,
+    user: User,
+    daysAgo: number,
+    written: string,
+  ) => {
+    // Everything automatic is right, so the score is the auto part in full.
+    const results = quiz.questions.map((question) => {
+      const needsMarking = question.type === "FREE_TEXT";
+      return {
+        questionId: question.id,
+        correct: !needsMarking,
+        pointsAwarded: needsMarking ? 0 : question.points,
+        explanation: question.explanation,
+        needsMarking,
+        markerComment: null,
+      };
+    });
+    const auto = results.reduce((sum, result) => sum + result.pointsAwarded, 0);
+    const everything = quiz.questions.reduce(
+      (sum, question) => sum + question.points,
+      0,
+    );
+
+    return QuizAttemptSchema.parse({
+      id: `att_${quiz.id}_${user.id}_1`,
+      quizId: quiz.id,
+      userId: user.id,
+      attemptNumber: 1,
+      // Every question answered, not only the written one: a results screen
+      // that says "you skipped this" beside a tick is seeded data showing
+      // through, and it is the screen the marking queue links back to.
+      answers: quiz.questions.flatMap((question) =>
+        question.type === "FREE_TEXT"
+          ? [{ type: "FREE_TEXT" as const, questionId: question.id, text: written }]
+          : correctAnswerFor(question),
+      ),
+      results,
+      // The marked part is all correct, so the score is 100 of what has been
+      // marked. The pass waits: a zero on the written answer could still sink
+      // it, and scoreAttempt applies the same rule to a live submission.
+      score: auto === 0 ? 0 : 100,
+      passed: everything > 0 && Math.round((auto / everything) * 100) >= quiz.passMark,
+      awaitingMarking: true,
+      startedAt: iso(daysFrom(SEED_NOW, -daysAgo)),
+      submittedAt: iso(daysFrom(SEED_NOW, -daysAgo)),
+    });
+  };
 
   // A failed attempt followed by a pass — the "retry the ones I missed" path.
   quizAttempts.push(attemptFor(privacyQuiz, primaryLearner, 1, 50, 12));
@@ -746,6 +864,40 @@ export function buildSeed(): MockStore {
       attemptFor(safetyQuiz, user, 1, 70 + ((index * 7) % 31), 5 + index),
     );
   });
+
+  /*
+   * Written answers waiting for somebody to read them.
+   *
+   * Taken from the people actually enrolled on the course, so following one
+   * from the marking queue to the learner's own results screen works — an
+   * attempt by somebody who was never enrolled is a row nobody can open.
+   */
+  const leadingQuiz = quizzes.find((q) => q.id.includes("leading-your-first-team"));
+  const leadingLearners = enrollments
+    .filter((enrollment) => enrollment.courseId === bySlug("leading-your-first-team").id)
+    .flatMap((enrollment) => {
+      const user = learners.find((candidate) => candidate.id === enrollment.userId);
+      return user ? [user] : [];
+    });
+
+  if (leadingQuiz && leadingLearners.length >= 2) {
+    quizAttempts.push(
+      awaitingAttemptFor(
+        leadingQuiz,
+        leadingLearners[0]!,
+        4,
+        "I sign off every purchase order under a thousand pounds. I could hand that to the team leads if we agreed a written limit and I looked at a sample each month instead of every one. The thing stopping me is that I have never written the limit down, so nobody knows what good looks like.",
+      ),
+    );
+    quizAttempts.push(
+      awaitingAttemptFor(
+        leadingQuiz,
+        leadingLearners[1]!,
+        2,
+        "Probably the weekly report. I would need someone to actually want to do it.",
+      ),
+    );
+  }
 
   /* ---- Submissions ---------------------------------------------------- */
 

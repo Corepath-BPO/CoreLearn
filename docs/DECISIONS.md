@@ -696,13 +696,13 @@ than the edge one.
 yet. That zero was counted against the total, which made "Check your thinking" — pass
 mark 70, one free-text question in three — impossible to pass however well you did.
 
-**Decision.** The score is earned points over *auto-markable* points. A written answer
+**Decision.** The score is earned points over _auto-markable_ points. A written answer
 is recorded, shown on the results screen as "With your trainer", and named in the score
 panel as not counted.
 
 **Consequence.** A provisional score that can move when a person marks the rest. That is
 the honest reading — the alternative is telling a learner they scored 67% on work that
-nobody has looked at. A quiz whose questions are *all* free text scores 0 out of 0 and
+nobody has looked at. A quiz whose questions are _all_ free text scores 0 out of 0 and
 does not pass, which is right: there is nothing to pass yet.
 
 ---
@@ -804,7 +804,7 @@ lesson contained a control worth pressing Space on. Worth noting what it cost to
 nothing in the code looked wrong, and the automation tool's key events are keyless, so
 the proof came from dispatching a properly-formed KeyboardEvent by hand.
 
-*Still open:* WCAG 2.2 SC 2.1.4 wants single-character shortcuts to be switchable off,
+_Still open:_ WCAG 2.2 SC 2.1.4 wants single-character shortcuts to be switchable off,
 remappable, or focus-scoped. `j`/`k`/`n`/`f`/`?` are none of those. A toggle in the
 shortcut sheet is the cheap fix and belongs with the next player work.
 
@@ -1199,3 +1199,151 @@ is a different and more visible bug.
 CoreLearn is, is to get into it. Burying that behind a hamburger costs more than the
 space it saves. The mobile panel is a disclosure rather than a modal — for four links,
 a focus trap and an escape key are ceremony.
+
+---
+
+## 077 — The single-key shortcuts have an off switch, and it stores "off"
+
+**Context.** The player binds `j`, `k`, `n`, `f` and `?` at the document. WCAG 2.2
+SC 2.1.4 gives three ways to satisfy this: switch them off, remap them, or make them
+active only while a component has focus. Document-level binding rules out the third.
+
+**Decision.** A switch on the shortcut sheet, reachable from a visible keyboard button
+in the header as well as from `?`. The flag stores the _off_ state, in
+`corelearn.player.shortcutsOff`.
+
+**Consequence.** Remapping is the better answer and a much larger one — a key-capture
+UI, a stored map, conflict detection. Switching off is the smallest thing that meets
+the criterion. Storing "off" rather than "on" means the hook's `false` default, which
+is also what the server renders before storage is read, means "shortcuts on", so nobody
+loses them to a hydration flash. The visible button matters more than it looks: the
+switch lives on the sheet, and reaching it only by pressing `?` would strand exactly
+the person who had just been surprised by a shortcut.
+
+---
+
+## 078 — Discarding unsaved work is a question, not a side effect
+
+**Context.** The lesson and quiz editors are sheets. Escape, the X and a click outside
+all closed them, and every one threw the draft away without a word.
+
+**Decision.** `onOpenChange(false)` is intercepted when the form is dirty and shows an
+inline bar inside the sheet: Save them, Keep editing, Throw them away. Page-level forms
+(course settings, path builder, group detail) attach a `beforeunload` listener while
+dirty, via `useUnsavedChangesWarning`.
+
+**Consequence.** Consistent with the destructive confirmations elsewhere — there is
+still no `window.confirm` anywhere in this codebase. The listener is only attached while
+there is something to lose, because a page that always has one may be treated as
+ineligible for the back-forward cache. This does not cover an in-app link away from a
+dirty form: Next's client router does not fire `beforeunload` and App Router has no
+supported way to block a navigation, so those screens also say "Unsaved changes" on the
+page rather than relying on the browser.
+
+---
+
+## 079 — Rich text is edited as rich text
+
+**Context.** Lesson content and the course description are stored as HTML and rendered
+with `dangerouslySetInnerHTML`. Authors were typing raw HTML into a monospaced textarea,
+under a note promising an editor "in M10".
+
+**Decision.** The lazy Tiptap editor built in M1 is wired into both. `Placeholder` now
+comes from `@tiptap/extensions`; `@tiptap/extension-placeholder` is published from
+`packages-deprecated` in Tiptap 3.
+
+**Consequence.** The stored shape does not change, so nothing else had to move. Tiptap
+only serialises nodes in its schema, which closes the hole where an author could paste
+a `<script>` into a field that is injected as HTML — a side effect worth naming, not a
+substitute for sanitising on the server in phase 2. The visible label is a `<span>`
+rather than a `<label>`: the editing surface is a contenteditable div, `for` only binds
+to form controls, and an association that silently is not one is worse than none. The
+editor carries the same words as its accessible name.
+
+---
+
+## 080 — Written quiz answers go in the grading queue, beside assignments
+
+**Context.** M5 left free-text questions out of the score, because counting them as
+zero made "Check your thinking" — pass mark 70, one written question in three —
+impossible to pass. Correct arithmetic, and the learner never got the marks either.
+
+**Decision.** `QuestionResult` gains `needsMarking` and `markerComment`; `QuizAttempt`
+gains `awaitingMarking`. `quizzes.markingQueue()` returns one row per waiting answer,
+and `quizzes.markAnswer()` rescores the attempt. The grading screen shows both kinds in
+one list, oldest first, with a different sheet behind each.
+
+**Consequence.** One queue because the person marking has one question — what is still
+waiting — and two screens would mean checking both to answer it. A row per answer, not
+per attempt, because an attempt with two written questions is two decisions. A blank
+written answer is _not_ queued: there is nothing to read, so it counts as a miss like
+any other, which also stops leaving it blank being free. Marking uses points rather
+than a percentage — that is the unit the question was written in — and the box starts
+empty, because a box pre-filled with full marks is a box an inattentive marker submits.
+
+---
+
+## 081 — A pass is only claimed when it cannot be withdrawn
+
+**Context.** With the written question out of the denominator, a learner who got every
+automatic answer right scored 100% on submit. On "Check your thinking" a zero from the
+marker lands the same attempt at 67%, under the pass mark.
+
+**Decision.** While anything is waiting, `score` is the marked part over the marked
+points, but `passed` is computed over _every_ point — so it is true only when the pass
+mark is already cleared whatever the marker decides. The results screen says "Waiting on
+your trainer" rather than passed or failed, and the attempt list says "Being marked".
+
+**Consequence.** Telling somebody they passed on Monday and taking it back on Thursday
+is worse than making them wait. It also means the pass can arrive late, so marking the
+last answer completes the lesson through the enrolment rather than the signed-in user —
+the person marking is not the person who sat it.
+
+---
+
+## 082 — Playwright runs against the dev servers, Chromium only
+
+**Context.** End-to-end tests need the app running. `next dev` refuses to start a
+second server from the same directory, so a config that insisted on its own ports could
+not run while anybody had the app open.
+
+**Decision.** One config, two projects, on the ports `pnpm dev` already uses, with
+`reuseExistingServer` outside CI. Chromium only.
+
+**Consequence.** A developer with the app open just runs the tests. These cover flows,
+not rendering — the four designed states of each screen are reviewed by eye — so two
+more engines would triple the run for no extra information about whether enrolling
+somebody works. Signing in is one helper writing the dev toolbar's sessionStorage key
+before the first script runs; when the API lands, that is the only function that changes.
+
+---
+
+## 083 — axe runs on one screen of each shape, not on every route
+
+**Context.** An accessibility sweep can be a checkbox or a list nobody reads.
+
+**Decision.** 18 screens: home, a list, a detail, the player, a builder, a table, a
+form, a report, on both shells, plus the four marketing pages, plus 375-wide runs of
+the player and the pricing page. Limited to the WCAG 2.2 A and AA rule tags.
+
+**Consequence.** The shells and components are shared, so a violation in the sidebar
+would otherwise appear forty times. It found three buttons in the player with no
+accessible name below 640px, where the labels are hidden to fit a phone. axe catches
+perhaps a third of what an audit would, so a green run is a floor: contrast, focus
+order and the keyboard paths are still checked by hand.
+
+---
+
+## 084 — `next typegen` runs before lint and typecheck
+
+**Context.** `typedRoutes` writes `.next/types` as routes are compiled, so after a
+cleared cache the generated route map covered only the pages the dev server had
+happened to serve. Four `as never` casts were then reported as unnecessary assertions,
+and would have been reported as necessary again on the next run.
+
+**Decision.** A `typegen` task in both Next apps, which `lint` and `typecheck` depend
+on in `turbo.json`.
+
+**Consequence.** Lint and typecheck no longer depend on what somebody has browsed.
+`next typegen` generates the definitions without a full build, so the cost is a few
+seconds and turbo caches it.

@@ -160,6 +160,16 @@ export const QuestionResultSchema = z.object({
   correct: z.boolean(),
   pointsAwarded: z.number().int().nonnegative(),
   explanation: z.string().nullable(),
+  /**
+   * True while a person still has to read this answer.
+   *
+   * Only a written answer is ever true, and only when something was actually
+   * written — a blank one has nothing to read and is a miss like any other.
+   * `correct` and `pointsAwarded` mean nothing until this turns false.
+   */
+  needsMarking: z.boolean(),
+  /** What the marker said about this one answer. Null until marked. */
+  markerComment: z.string().nullable(),
 });
 export type QuestionResult = z.infer<typeof QuestionResultSchema>;
 
@@ -170,13 +180,43 @@ export const QuizAttemptSchema = z.object({
   attemptNumber: z.number().int().positive(),
   answers: z.array(QuizAnswerSchema),
   results: z.array(QuestionResultSchema),
-  /** Percentage. */
+  /**
+   * Percentage.
+   *
+   * While `awaitingMarking` is true this is the automatically marked part
+   * only, out of the points those questions were worth. It is recalculated
+   * over everything once the last written answer has been read.
+   */
   score: z.number().int().min(0).max(100),
   passed: z.boolean(),
+  /** True while any written answer is still waiting for a person. */
+  awaitingMarking: z.boolean(),
   startedAt: IsoDateTimeSchema,
   submittedAt: IsoDateTimeSchema.nullable(),
 });
 export type QuizAttempt = z.infer<typeof QuizAttemptSchema>;
+
+/**
+ * One written answer waiting to be read.
+ *
+ * Carries the prompt, the sample answer and who wrote it, so the marking
+ * queue is a list somebody can work through without opening each quiz to
+ * find out what was being asked.
+ */
+export const PendingAnswerSchema = z.object({
+  attemptId: IdSchema,
+  questionId: IdSchema,
+  userId: IdSchema,
+  quizTitle: z.string().min(1),
+  courseTitle: z.string().min(1),
+  prompt: z.string().min(1),
+  /** What the author said a good answer looks like. Learners never see it. */
+  sampleAnswer: z.string().nullable(),
+  answerText: z.string().min(1),
+  pointsAvailable: z.number().int().positive(),
+  submittedAt: IsoDateTimeSchema,
+});
+export type PendingAnswer = z.infer<typeof PendingAnswerSchema>;
 
 export const AssignmentSchema = z.object({
   id: IdSchema,

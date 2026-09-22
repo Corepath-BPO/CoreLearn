@@ -1,6 +1,7 @@
 packages:
   - "apps/*"
   - "packages/*"
+  - "e2e"
 
 # Postinstall scripts are blocked by default in pnpm 10+. Only these are needed.
 onlyBuiltDependencies:
@@ -59,7 +60,9 @@ catalog:
   "@tiptap/react": 3.31.3
   "@tiptap/starter-kit": 3.31.3
   "@tiptap/pm": 3.31.3
-  "@tiptap/extension-placeholder": 3.31.3
+  "@tiptap/extensions": 3.31.3
+  "@playwright/test": 1.63.0
+  "@axe-core/playwright": 4.13.0
   date-fns: 4.4.0
 
   # --- tooling ---

@@ -25,6 +25,7 @@ import {
   NotificationSchema,
   PointsEventSchema,
   PathDetailSchema,
+  PendingAnswerSchema,
   PlayerUnitSchema,
   PublishCheckSchema,
   QuestionResultSchema,
@@ -47,7 +48,9 @@ import {
   type Paginated,
   type Permission,
   type Quiz,
+  type QuestionResult,
   type QuizAnswer,
+  type QuizAttempt,
   type Section,
   type Unit,
   type UnitType,
@@ -57,7 +60,12 @@ import {
 import type { z } from "zod";
 
 import type { ApiClient } from "../client";
-import { ApiClientError, notFound, unauthenticated } from "../errors";
+import {
+  ApiClientError,
+  notFound,
+  unauthenticated,
+  validationFailed,
+} from "../errors";
 import { LATENCY_RANGES, type MockConfigStore, type Persona } from "./config";
 import { SEED_LEVELS } from "./seed";
 import { loadStore, saveStore, type MockStore } from "./store";
@@ -1447,12 +1455,15 @@ export class MockApiClient implements ApiClient {
       const question = quiz.questions.find((q) => q.id === answer.questionId);
       if (!question) throw notFound("That question");
 
-      const correct = gradeAnswer(question, answer);
+      const needsMarking = awaitsMarker(question, answer);
+      const correct = needsMarking ? false : gradeAnswer(question, answer);
       return this.#respond(QuestionResultSchema, {
         questionId: question.id,
         correct,
         pointsAwarded: correct ? question.points : 0,
         explanation: question.explanation,
+        needsMarking,
+        markerComment: null,
       });
     },
 
@@ -1471,6 +1482,7 @@ export class MockApiClient implements ApiClient {
         results: [],
         score: 0,
         passed: false,
+        awaitingMarking: false,
         startedAt: new Date().toISOString(),
         submittedAt: null,
       });
@@ -1518,30 +1530,23 @@ export class MockApiClient implements ApiClient {
 
       const results = quiz.questions.map((question) => {
         const answer = answers.find((a) => a.questionId === question.id);
-        const correct = gradeAnswer(question, answer);
+        const needsMarking = awaitsMarker(question, answer);
+        const correct = needsMarking ? false : gradeAnswer(question, answer);
         return {
           questionId: question.id,
           correct,
           pointsAwarded: correct ? question.points : 0,
           explanation: question.explanation,
+          needsMarking,
+          markerComment: null,
         };
       });
-
-      // Manually-graded questions are left out of the denominator rather than
-      // counted as zero. Counting them as wrong marks a learner down for work
-      // nobody has looked at yet, and on a quiz whose pass mark is 80 with one
-      // free-text question in five, it makes the quiz impossible to pass.
-      const autoGraded = quiz.questions.filter((q) => q.type !== "FREE_TEXT");
-      const totalPoints = autoGraded.reduce((sum, q) => sum + q.points, 0);
-      const earned = results.reduce((sum, r) => sum + r.pointsAwarded, 0);
-      const score = totalPoints === 0 ? 0 : Math.round((earned / totalPoints) * 100);
 
       const graded = QuizAttemptSchema.parse({
         ...attempt,
         answers,
         results,
-        score,
-        passed: score >= quiz.passMark,
+        ...scoreAttempt(quiz, results),
         submittedAt: new Date().toISOString(),
       });
 
@@ -1549,7 +1554,138 @@ export class MockApiClient implements ApiClient {
       this.#commit();
       return graded;
     },
+
+    markingQueue: async (params) => {
+      await this.#settle();
+      if (this.#emptyMode) return { items: [], nextCursor: null, total: 0 };
+
+      const pending = this.#store.quizAttempts
+        .filter((attempt) => attempt.awaitingMarking)
+        .flatMap((attempt) => {
+          const quiz = this.#store.quizzes.find((q) => q.id === attempt.quizId);
+          if (!quiz) return [];
+          const section = this.#store.sections.find((candidate) =>
+            candidate.units.some((unit) => unit.id === quiz.unitId),
+          );
+          const course = this.#store.courses.find((c) => c.id === section?.courseId);
+
+          return attempt.results
+            .filter((result) => result.needsMarking)
+            .flatMap((result) => {
+              const question = quiz.questions.find((q) => q.id === result.questionId);
+              const answer = attempt.answers.find(
+                (a) => a.questionId === result.questionId,
+              );
+              if (question?.type !== "FREE_TEXT") return [];
+              if (answer?.type !== "FREE_TEXT") return [];
+
+              return [
+                PendingAnswerSchema.parse({
+                  attemptId: attempt.id,
+                  questionId: question.id,
+                  userId: attempt.userId,
+                  quizTitle: quiz.title,
+                  courseTitle: course?.title ?? "A course that has been removed",
+                  prompt: question.prompt,
+                  sampleAnswer: question.sampleAnswer,
+                  answerText: answer.text,
+                  pointsAvailable: question.points,
+                  submittedAt: attempt.submittedAt ?? attempt.startedAt,
+                }),
+              ];
+            });
+        })
+        // Oldest first: somebody has been waiting since the top of the list.
+        .sort(
+          (a, b) =>
+            new Date(a.submittedAt).getTime() - new Date(b.submittedAt).getTime(),
+        );
+
+      return this.#page(pending, params?.limit ?? 20);
+    },
+
+    markAnswer: async (input) => {
+      await this.#settle();
+      const index = this.#store.quizAttempts.findIndex((a) => a.id === input.attemptId);
+      const attempt = this.#store.quizAttempts[index];
+      if (index === -1 || !attempt) throw notFound("That attempt");
+
+      const quiz = this.#store.quizzes.find((q) => q.id === attempt.quizId);
+      if (!quiz) throw notFound("That quiz");
+
+      const question = quiz.questions.find((q) => q.id === input.questionId);
+      if (!question) throw notFound("That question");
+      if (input.pointsAwarded > question.points) {
+        throw validationFailed({
+          pointsAwarded: [
+            "That question is worth " + String(question.points) + " points at most.",
+          ],
+        });
+      }
+
+      const results = attempt.results.map((result) =>
+        result.questionId === input.questionId
+          ? {
+              ...result,
+              // Anything above zero counts as having got somewhere, which is
+              // what the learner's results screen shows against the question.
+              correct: input.pointsAwarded > 0,
+              pointsAwarded: input.pointsAwarded,
+              needsMarking: false,
+              markerComment: input.comment,
+            }
+          : result,
+      );
+
+      const marked = QuizAttemptSchema.parse({
+        ...attempt,
+        results,
+        ...scoreAttempt(quiz, results),
+      });
+
+      this.#store.quizAttempts[index] = marked;
+
+      // Passing only once somebody has read the answer still finishes the
+      // lesson. Without this the learner would be told they passed and left
+      // looking at a lesson that never ticked over.
+      if (marked.passed && !attempt.passed) this.#completeQuizUnit(marked);
+
+      this.#commit();
+      return marked;
+    },
   };
+
+  /**
+   * Marks the lesson a quiz lives on complete, for its own learner.
+   *
+   * Used when a pass arrives late, so it goes through the enrolment rather
+   * than the signed-in user — the person marking is not the person who sat it.
+   */
+  #completeQuizUnit(attempt: QuizAttempt): void {
+    const quiz = this.#store.quizzes.find((q) => q.id === attempt.quizId);
+    if (!quiz) return;
+
+    const section = this.#store.sections.find((candidate) =>
+      candidate.units.some((unit) => unit.id === quiz.unitId),
+    );
+    if (!section) return;
+
+    const enrollment = this.#store.enrollments.find(
+      (candidate) =>
+        candidate.courseId === section.courseId && candidate.userId === attempt.userId,
+    );
+    if (!enrollment) return;
+
+    const progress = this.#store.unitProgress.find(
+      (candidate) =>
+        candidate.enrollmentId === enrollment.id && candidate.unitId === quiz.unitId,
+    );
+    if (!progress || progress.status === "COMPLETED") return;
+
+    progress.status = "COMPLETED";
+    progress.completedAt = new Date().toISOString();
+    this.#recalculate(enrollment.id);
+  }
 
   /* ---- assignments ----------------------------------------------------- */
 
@@ -2605,6 +2741,61 @@ function slugify(title: string): string {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
   return base.length > 0 ? base : `path-${String(Date.now())}`;
+}
+
+/**
+ * Whether this answer has to wait for a person.
+ *
+ * Only a written answer, and only one that says something: a blank is a miss
+ * like any other, and putting it in the marking queue would ask somebody to
+ * read an empty box.
+ */
+function awaitsMarker(
+  question: Quiz["questions"][number],
+  answer: QuizAnswer | undefined,
+): boolean {
+  if (question.type !== "FREE_TEXT") return false;
+  return answer?.type === "FREE_TEXT" && answer.text.trim().length > 0;
+}
+
+/**
+ * The percentage, and whether anything is still waiting.
+ *
+ * A written answer stays out of the denominator until somebody has read it.
+ * Counting it as zero marks a learner down for work nobody has looked at yet,
+ * and on a quiz whose pass mark is 80 with one written question in five it
+ * makes the quiz impossible to pass. Once every one has been marked the score
+ * is worked out over the whole quiz, so the mark a person gave it counts.
+ *
+ * `passed` uses the other denominator on purpose. While something is still
+ * waiting it is true only when the pass mark is already cleared whatever the
+ * marker decides — because the alternative is telling somebody they passed on
+ * Monday and taking it back on Thursday, and a pass that can be withdrawn is
+ * not a pass.
+ */
+function scoreAttempt(
+  quiz: Quiz,
+  results: readonly QuestionResult[],
+): { score: number; passed: boolean; awaitingMarking: boolean } {
+  const isWaiting = (questionId: string) =>
+    results.find((result) => result.questionId === questionId)?.needsMarking === true;
+
+  const marked = quiz.questions
+    .filter((question) => !isWaiting(question.id))
+    .reduce((sum, question) => sum + question.points, 0);
+  const everything = quiz.questions.reduce((sum, question) => sum + question.points, 0);
+  const earned = results
+    .filter((result) => !result.needsMarking)
+    .reduce((sum, result) => sum + result.pointsAwarded, 0);
+
+  const score = marked === 0 ? 0 : Math.round((earned / marked) * 100);
+  const guaranteed = everything === 0 ? 0 : Math.round((earned / everything) * 100);
+
+  return {
+    score,
+    passed: guaranteed >= quiz.passMark,
+    awaitingMarking: results.some((result) => result.needsMarking),
+  };
 }
 
 /** Grades one answer against its question. Free text is always manual. */

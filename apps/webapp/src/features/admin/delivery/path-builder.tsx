@@ -31,6 +31,7 @@ import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { formatDuration } from "@corelearn/ui/lib/format";
 
 import { HomeError } from "@/features/home/home-error";
+import { useUnsavedChangesWarning } from "@/lib/use-unsaved-changes";
 
 function BuilderSkeleton() {
   return (
@@ -75,6 +76,20 @@ export function PathBuilder({ pathId }: { pathId: string }) {
     enforceOrder: data?.enforceOrder ?? true,
   };
 
+  /**
+   * Worked out above the loading and error returns, because the warning it
+   * feeds is a hook and a hook cannot be reached by only some renders.
+   */
+  const dirty =
+    draft !== null &&
+    data !== undefined &&
+    (draft.title !== data.title ||
+      draft.description !== data.description ||
+      draft.enforceOrder !== data.enforceOrder ||
+      draft.courseIds.join() !== data.courseIds.join());
+
+  useUnsavedChangesWarning(dirty);
+
   if (path.isPending) return <BuilderSkeleton />;
 
   if (path.error || !data) {
@@ -98,13 +113,6 @@ export function PathBuilder({ pathId }: { pathId: string }) {
   const available = allCourses.filter(
     (course) => !current.courseIds.includes(course.id),
   );
-
-  const dirty =
-    draft !== null &&
-    (draft.title !== data.title ||
-      draft.description !== data.description ||
-      draft.enforceOrder !== data.enforceOrder ||
-      draft.courseIds.join() !== data.courseIds.join());
 
   const totalMinutes = steps.reduce(
     (sum, step) => sum + (step.course?.estimatedMinutes ?? 0),

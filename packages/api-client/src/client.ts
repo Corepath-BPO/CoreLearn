@@ -16,6 +16,7 @@ import type {
   CourseOutline,
   CourseSummary,
   CreateCourseRequest,
+  CursorParams,
   CreateNoteRequest,
   CreateSectionRequest,
   CreateUnitRequest,
@@ -39,11 +40,13 @@ import type {
   LearnerProgressRow,
   LearningPath,
   LoginRequest,
+  MarkQuizAnswerRequest,
   MyLearningParams,
   Note,
   NoteWithContext,
   Notification,
   Paginated,
+  PendingAnswer,
   PathDetail,
   PlayerUnit,
   PublishCheck,
@@ -178,6 +181,15 @@ export interface ApiClient {
     /** The authoring side: the quiz with its answer key, for an instructor. */
     forAuthor(quizId: string): Promise<Quiz>;
     save(input: SaveQuizRequest): Promise<Quiz>;
+    /**
+     * Written answers nobody has read yet, oldest first.
+     *
+     * One row per answer rather than per attempt: a marker works through
+     * answers, and an attempt with two written questions is two decisions.
+     */
+    markingQueue(params?: CursorParams): Promise<Paginated<PendingAnswer>>;
+    /** Marks one written answer and rescores the attempt it belongs to. */
+    markAnswer(input: MarkQuizAnswerRequest): Promise<QuizAttempt>;
   };
 
   readonly assignments: {

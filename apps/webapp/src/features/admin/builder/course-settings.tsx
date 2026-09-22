@@ -7,6 +7,7 @@ import type { CourseDetail, UpdateCourseRequest } from "@corelearn/contracts";
 import { Button } from "@corelearn/ui/components/button";
 import { Input } from "@corelearn/ui/components/input";
 import { Label } from "@corelearn/ui/components/label";
+import { RichTextEditor } from "@corelearn/ui/components/rich-text-editor";
 import { Textarea } from "@corelearn/ui/components/textarea";
 import {
   Select,
@@ -16,6 +17,8 @@ import {
   SelectValue,
 } from "@corelearn/ui/components/select";
 import { formatDuration } from "@corelearn/ui/lib/format";
+
+import { useUnsavedChangesWarning } from "@/lib/use-unsaved-changes";
 
 const NO_DUE = "__none__";
 
@@ -58,6 +61,8 @@ export function CourseSettings({
     form.visibility !== course.visibility ||
     form.completionRule !== course.completionRule ||
     form.dueInDays !== (course.dueInDays === null ? NO_DUE : String(course.dueInDays));
+
+  useUnsavedChangesWarning(dirty);
 
   function set<TKey extends keyof typeof form>(key: TKey, value: (typeof form)[TKey]) {
     setForm((current) => ({ ...current, [key]: value }));
@@ -127,17 +132,17 @@ export function CourseSettings({
         </div>
 
         <div>
-          <Label htmlFor="course-description">Description</Label>
+          {/* Not a <label>: see the note in the lesson content editor. */}
+          <span className="text-sm leading-none font-medium">Description</span>
           <p className="pt-1 pb-2 text-sm text-muted-foreground">
-            HTML, shown on the course page above the outline.
+            Shown on the course page, above the outline.
           </p>
-          <Textarea
-            id="course-description"
-            rows={5}
-            value={form.description}
-            className="font-mono text-sm"
-            onChange={(event) => {
-              set("description", event.target.value);
+          <RichTextEditor
+            label="Description"
+            content={course.description}
+            placeholder="Who this is for, and what they will be able to do afterwards."
+            onChange={(description) => {
+              set("description", description);
             }}
           />
         </div>

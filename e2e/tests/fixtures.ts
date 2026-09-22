@@ -1,0 +1,58 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, type Page } from "@playwright/test";
+
+/**
+ * Signing in, for a mock that has no sign-in.
+ *
+ * Phase 1 picks who you are from the dev toolbar, which writes to
+ * sessionStorage. Setting the same key before the first script runs puts the
+ * app in that state on the very first render, so a test never has to drive the
+ * toolbar or wait out a persona switch. When the API lands this is the one
+ * function that changes.
+ *
+ * Latency is pinned to `fast` because the mock's normal band is 150–600ms per
+ * request and a screen that fires four of them would spend most of the test
+ * waiting for a delay that exists to make skeletons reviewable by eye.
+ */
+export type Persona = "LEARNER" | "NEW_LEARNER" | "INSTRUCTOR" | "ADMIN";
+
+export async function signInAs(page: Page, persona: Persona): Promise<void> {
+  await page.addInitScript((who: string) => {
+    window.sessionStorage.setItem(
+      "corelearn.mock.config.v1",
+      JSON.stringify({ persona: who, latency: "fast", emptyMode: false }),
+    );
+  }, persona);
+}
+
+/** Starts every test from the seed, so one test cannot set up the next. */
+export async function freshData(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    window.sessionStorage.removeItem("corelearn.mock.store.v1");
+  });
+}
+
+/**
+ * An axe scan of whatever is on screen, failing on anything it finds.
+ *
+ * Limited to the WCAG 2.2 AA rule tags the brief asks for. Axe catches perhaps
+ * a third of what an audit would, so a green run is a floor rather than a
+ * finish line — the contrast and keyboard work is still checked by hand.
+ */
+export async function expectNoAxeViolations(page: Page): Promise<void> {
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+
+  const found = results.violations.map(
+    (violation) =>
+      `${violation.id} (${violation.impact ?? "unknown"}) on ${String(
+        violation.nodes.length,
+      )}: ${violation.nodes
+        .map((node) => node.target.join(" "))
+        .slice(0, 4)
+        .join(", ")}`,
+  );
+
+  expect(found, found.join("\n")).toEqual([]);
+}

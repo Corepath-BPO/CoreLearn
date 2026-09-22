@@ -20,6 +20,7 @@ import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 
 import { UNIT_LABELS } from "@/features/admin/builder/unit-icons";
 import { UnitContentEditor } from "@/features/admin/builder/unit-content-editor";
+import { useUnsavedChangesWarning } from "@/lib/use-unsaved-changes";
 
 /**
  * Editing one lesson.
@@ -51,12 +52,28 @@ export function UnitEditor({
   const [minutes, setMinutes] = useState(String(unit.estimatedMinutes));
   const [content, setContent] = useState<UnitContent>(unit.content);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false);
 
   const estimate = Math.max(1, Number(minutes) || 1);
   const dirty =
     title !== unit.title ||
     estimate !== unit.estimatedMinutes ||
     JSON.stringify(content) !== JSON.stringify(unit.content);
+
+  useUnsavedChangesWarning(dirty);
+
+  /**
+   * Closing on unsaved edits asks first.
+   *
+   * The sheet closes on Escape, on the X and on a click outside it, so the
+   * question has to be asked from `onOpenChange` rather than from the Cancel
+   * button — otherwise the three easiest ways out are the three that lose the
+   * work. A clean sheet closes without a word.
+   */
+  function requestClose() {
+    if (dirty) setConfirmingDiscard(true);
+    else onClose();
+  }
 
   function save() {
     if (title.trim().length === 0) return;
@@ -73,7 +90,7 @@ export function UnitEditor({
     <Sheet
       open
       onOpenChange={(next) => {
-        if (!next) onClose();
+        if (!next) requestClose();
       }}
     >
       <SheetContent className="flex w-full flex-col gap-0 overflow-y-auto sm:max-w-xl">
@@ -130,7 +147,7 @@ export function UnitEditor({
               <p className="max-w-reading pt-1 text-sm text-pretty text-muted-foreground">
                 {unit.type === "QUIZ"
                   ? "Questions are edited on the quiz itself — close this and use Edit questions on the lesson row."
-                  : "The instructions and what learners may hand in are edited on the assignment itself, which lands with the grading queue in M8."}
+                  : "The brief and what learners may hand in live on the assignment record. There is no editor for them yet — what is seeded is what learners see."}
               </p>
             </div>
           ) : null}
@@ -148,10 +165,46 @@ export function UnitEditor({
         </div>
 
         <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-border p-4">
+          {confirmingDiscard ? (
+            <div className="w-full space-y-3 rounded-card border border-border bg-muted p-3">
+              <p role="alert" className="text-sm text-pretty">
+                This lesson has changes you have not saved.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setConfirmingDiscard(false);
+                    save();
+                  }}
+                >
+                  Save them
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setConfirmingDiscard(false);
+                  }}
+                >
+                  Keep editing
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="text-destructive hover:text-destructive"
+                  onClick={onClose}
+                >
+                  Throw them away
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
           <Button onClick={save} disabled={!dirty || updateUnit.isPending}>
             {updateUnit.isPending ? "Saving…" : "Save"}
           </Button>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" onClick={requestClose}>
             Cancel
           </Button>
 

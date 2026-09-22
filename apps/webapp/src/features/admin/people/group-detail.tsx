@@ -28,6 +28,7 @@ import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { cn } from "@corelearn/ui/lib/utils";
 
 import { HomeError } from "@/features/home/home-error";
+import { useUnsavedChangesWarning } from "@/lib/use-unsaved-changes";
 
 type Tab = "members" | "enrolment";
 
@@ -90,6 +91,20 @@ export function GroupDetailView({ groupId }: { groupId: string }) {
     );
   });
 
+  /**
+   * Worked out above the loading and error returns, because the warning it
+   * feeds is a hook and a hook cannot be reached by only some renders.
+   */
+  const dirty =
+    draft !== null &&
+    data !== undefined &&
+    (draft.name !== data.name ||
+      draft.description !== data.description ||
+      draft.courseIds.join() !== data.autoEnrollCourseIds.join() ||
+      draft.pathIds.join() !== data.autoEnrollPathIds.join());
+
+  useUnsavedChangesWarning(dirty);
+
   if (group.isPending) return <DetailSkeleton />;
 
   if (group.error || !data) {
@@ -101,13 +116,6 @@ export function GroupDetailView({ groupId }: { groupId: string }) {
       />
     );
   }
-
-  const dirty =
-    draft !== null &&
-    (draft.name !== data.name ||
-      draft.description !== data.description ||
-      draft.courseIds.join() !== data.autoEnrollCourseIds.join() ||
-      draft.pathIds.join() !== data.autoEnrollPathIds.join());
 
   function toggleMember(userId: string, joining: boolean) {
     const next = joining

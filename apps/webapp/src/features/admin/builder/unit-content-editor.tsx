@@ -5,6 +5,7 @@ import type { EmbedContent, UnitContent } from "@corelearn/contracts";
 
 import { Input } from "@corelearn/ui/components/input";
 import { Label } from "@corelearn/ui/components/label";
+import { RichTextEditor } from "@corelearn/ui/components/rich-text-editor";
 import { Textarea } from "@corelearn/ui/components/textarea";
 import {
   Select,
@@ -37,18 +38,23 @@ export function UnitContentEditor({
     case "TEXT":
       return (
         <div>
-          <Label htmlFor="unit-html">Lesson text</Label>
+          {/*
+            A span rather than a <label>: the editing surface is a
+            contenteditable div, and `for` only binds to form controls, so an
+            association here would silently be none at all. The editor carries
+            the same words as its accessible name instead.
+          */}
+          <span className="text-sm leading-none font-medium">Lesson text</span>
           <p className="pt-1 pb-2 text-sm text-muted-foreground">
-            HTML. A rich-text editor replaces this box in M10 — the stored shape
-            is the same either way.
+            Headings, lists and quotes. Pasted formatting is kept where it maps
+            onto one of those and dropped where it does not.
           </p>
-          <Textarea
-            id="unit-html"
-            rows={12}
-            value={content.html}
-            className="font-mono text-sm"
-            onChange={(event) => {
-              onChange({ ...content, html: event.target.value });
+          <RichTextEditor
+            label="Lesson text"
+            content={content.html}
+            placeholder="Write the lesson."
+            onChange={(html) => {
+              onChange({ ...content, html });
             }}
           />
         </div>

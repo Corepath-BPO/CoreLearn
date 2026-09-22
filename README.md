@@ -36,8 +36,17 @@ Design system reference pages, development builds only:
 pnpm lint        # ESLint across every package
 pnpm typecheck   # tsc --noEmit across every package
 pnpm test        # Vitest
+pnpm e2e         # Playwright, against a running dev server
 pnpm build       # production build of both apps
 pnpm format      # Prettier write
+```
+
+The end-to-end tests drive both apps, and include an axe pass over a screen of each
+shape. They reuse whatever `pnpm dev` already has running, and start their own servers
+in CI. Once per machine, fetch the browser:
+
+```bash
+pnpm --filter @corelearn/e2e e2e:install
 ```
 
 Add a shadcn component to the shared UI package:
@@ -61,6 +70,7 @@ packages/
   contracts/      zod schemas — the single source of truth for every shape
   api-client/     ApiClient interface, query keys, TanStack Query hooks
   config/         Shared eslint / tsconfig / prettier presets
+e2e/              Playwright specs for both apps, plus the axe sweep
 docs/
   PROGRESS.md     Milestone checklist
   DECISIONS.md    Decision log

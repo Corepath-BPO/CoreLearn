@@ -13,8 +13,101 @@ Updated at the end of every milestone.
 | M6  | Learner engagement         | ✅ Complete                   |
 | M7  | Admin core                 | ✅ Complete                   |
 | M8  | Admin people and reporting | ✅ Complete                   |
-| M9  | Marketing site             | ✅ Complete — awaiting review |
-| M10 | Polish and QA              | Next                          |
+| M9  | Marketing site             | ✅ Complete                   |
+| M10 | Polish and QA              | ✅ Complete — awaiting review |
+
+---
+
+## M10 — Polish and QA ✅
+
+The milestone for the things every earlier one left behind: a shortcut nobody could
+switch off, a sheet that threw work away without asking, a textarea where an author
+was expected to type HTML, a queue that never showed written answers, and no
+end-to-end tests at all.
+
+### Exit criteria
+
+| Criterion                              | Result                                                    |
+| -------------------------------------- | --------------------------------------------------------- |
+| Single-key shortcuts switchable off    | ✅ a switch on the shortcut sheet, remembered per browser |
+| Unsaved work is not discarded silently | ✅ sheets ask; page forms warn before the tab closes      |
+| Rich text where HTML was being typed   | ✅ Tiptap on lesson text and the course description       |
+| Written quiz answers can be marked     | ✅ one queue, both kinds; the attempt is rescored         |
+| End-to-end tests                       | ✅ Playwright, 31 tests across both apps                  |
+| Accessibility sweep                    | ✅ axe on 18 screens plus 375-wide checks, all clean      |
+| `pnpm lint` / `typecheck` / `test`     | ✅ all green, 192 unit tests                              |
+
+### What changed
+
+**Keyboard shortcuts can be turned off** (DECISIONS 077). WCAG 2.2 SC 2.1.4 asks for
+single-character shortcuts to be switchable off, remappable, or active only on focus.
+The player binds `j`, `k`, `n`, `f` and `?` at the document, so the first applies. The
+switch sits on the sheet that lists them, reachable from a visible button in the header
+as well as from `?`, and it is stored as the _off_ state so the server-rendered default
+is "on" and nobody loses their shortcuts to a hydration flash.
+
+**Closing a sheet with unsaved edits asks first** (078). The lesson editor and the quiz
+editor intercept every way out — Escape, the X, a click outside — and offer Save,
+Keep editing, or Throw them away. The page-level forms (course settings, the path
+builder, the group form) additionally warn on `beforeunload`. App Router has no
+supported way to block a client-side navigation, so an in-app link away from a dirty
+form still loses it; those screens say "Unsaved changes" on the page as well.
+
+**Lesson text and course descriptions are edited as rich text** (079). The lazy Tiptap
+editor built in M1 was never wired up, so both were raw HTML in a monospaced textarea.
+Tiptap only emits nodes in its schema, so this also closes the small hole where an
+author could paste a `<script>` into a field that is rendered with
+`dangerouslySetInnerHTML`.
+
+**Written quiz answers are marked in the grading queue** (080, 081). M5 kept free-text
+questions out of the score because counting them as zero made a quiz with a pass mark
+of 70 and one written question in three impossible to pass. That fixed the arithmetic
+and left the learner without the marks. Now a written answer waits, appears in the
+grading queue beside assignment submissions, and the attempt is rescored over the whole
+quiz once it has been read — including finishing the lesson if the pass only arrives
+with the mark. A pass is claimed only when it cannot be withdrawn (081).
+
+**Past attempts can be reopened.** A trainer's comment lands after the fact, so without
+this it would only ever have existed on a screen the learner had already left.
+
+**Playwright, with axe** (082, 083). 31 tests: the learner path, the builder, the
+grading queue, the shortcut switch, the discard guard, the marketing pages and the
+contact form, plus an axe scan of 18 screens and a no-sideways-scroll check at 375.
+
+**`next typegen` runs before lint and typecheck** (084).
+
+### Found by the sweep, and fixed
+
+- **Three buttons in the player had no accessible name below 640px.** Outline, Notes
+  and Previous hide their labels to fit a phone, which left icon-only buttons with
+  nothing to announce. axe called it critical, correctly.
+- **`@tiptap/extension-placeholder` is deprecated** in Tiptap 3 — it is published from
+  `packages-deprecated`. Placeholder now comes from `@tiptap/extensions`.
+- **The Tiptap editor rebuilt its options on every keystroke.** `useEditor` compares
+  non-callback options by identity and pushes changed ones into the view, and the hook
+  re-renders on every transaction so the toolbar can show what is active.
+- **Two screens still promised a milestone.** The lesson editor said assignment
+  authoring "lands with the grading queue in M8" (it did not), and organisation
+  settings promised tenant theming "in M10".
+- **The seeded attempts answered only the written question**, so a results screen
+  showed "You skipped this one" beside a tick.
+
+### Known gaps
+
+- **Tenant colour is stored but not applied.** Driving `--primary`, `--primary-strong`
+  and the rest from one hex has to keep every text-on-colour pair over 4.5:1, which
+  means deriving a ramp and testing it, not assigning a variable. The settings screen
+  now says that plainly instead of naming a milestone.
+- **No assignment authoring.** The brief and the accepted file types are on the
+  assignment record with no editor; what is seeded is what learners see.
+- **A client-side navigation away from a dirty form still loses it.** `beforeunload`
+  covers leaving the page; App Router has no supported navigation guard.
+- **Answers are held locally until a quiz is submitted.** Unchanged from M5 — it needs
+  a per-answer endpoint.
+- **axe is a floor, not a finish line.** It catches perhaps a third of what an audit
+  would. Contrast, focus order and the keyboard paths are still checked by hand.
+- **The e2e suite runs against `pnpm dev`.** It reuses a running server outside CI
+  because `next dev` refuses to start a second one from the same directory.
 
 ---
 
@@ -25,15 +118,15 @@ the shared UI rendered in both apps.
 
 ### Exit criteria
 
-| Criterion                                    | Result                                                        |
-| -------------------------------------------- | ------------------------------------------------------------- |
-| Landing page                                 | ✅ hero, the problem, how it works, features, pricing, CTA    |
+| Criterion                                    | Result                                                         |
+| -------------------------------------------- | -------------------------------------------------------------- |
+| Landing page                                 | ✅ hero, the problem, how it works, features, pricing, CTA     |
 | Features                                     | ✅ grouped by who is using it — learner, author, administrator |
-| Pricing                                      | ✅ three plans with real numbers, plus an FAQ                 |
-| Contact                                      | ✅ validated form, real addresses, response expectations      |
-| Header and footer                            | ✅ nav, mobile disclosure, no dead links                      |
-| SEO                                          | ✅ per-page metadata, Open Graph, canonicals, sitemap, robots |
-| Responsive at 375 / 768 / 1280               | ✅ no horizontal overflow on any page                         |
+| Pricing                                      | ✅ three plans with real numbers, plus an FAQ                  |
+| Contact                                      | ✅ validated form, real addresses, response expectations       |
+| Header and footer                            | ✅ nav, mobile disclosure, no dead links                       |
+| SEO                                          | ✅ per-page metadata, Open Graph, canonicals, sitemap, robots  |
+| Responsive at 375 / 768 / 1280               | ✅ no horizontal overflow on any page                          |
 | `pnpm lint` / `typecheck` / `test` / `build` | ✅ all green, 184 tests, 8 static routes                       |
 
 ### What exists
@@ -68,18 +161,18 @@ Every `PlannedScreen` marker in the app is now gone.
 
 ### Exit criteria
 
-| Criterion                                    | Result                                                            |
-| -------------------------------------------- | ----------------------------------------------------------------- |
-| Users list and detail                        | ✅ filters, invite, activate/deactivate, per-person enrolments    |
-| Groups list and detail                       | ✅ create, rename, membership, auto-enrolment, delete             |
-| Enrollments                                  | ✅ table plus a wizard with a review step that matches reality    |
-| Grading queue                                | ✅ oldest first, mark or send back, submission history            |
-| Certificates                                 | ✅ expiry filters, verification links, revoke                     |
-| Learning paths list and builder              | ✅ create, reorder steps, delete                                  |
-| Gamification                                 | ✅ badge CRUD, master switches, read-only levels                  |
-| Organisation settings                        | ✅ name, brand colour, four org-wide settings                     |
-| Reports                                      | ✅ by course and by person, four ranges, real CSV export          |
-| `pnpm lint` / `typecheck` / `test` / `build` | ✅ all green, 184 tests, 41 routes                                 |
+| Criterion                                    | Result                                                         |
+| -------------------------------------------- | -------------------------------------------------------------- |
+| Users list and detail                        | ✅ filters, invite, activate/deactivate, per-person enrolments |
+| Groups list and detail                       | ✅ create, rename, membership, auto-enrolment, delete          |
+| Enrollments                                  | ✅ table plus a wizard with a review step that matches reality |
+| Grading queue                                | ✅ oldest first, mark or send back, submission history         |
+| Certificates                                 | ✅ expiry filters, verification links, revoke                  |
+| Learning paths list and builder              | ✅ create, reorder steps, delete                               |
+| Gamification                                 | ✅ badge CRUD, master switches, read-only levels               |
+| Organisation settings                        | ✅ name, brand colour, four org-wide settings                  |
+| Reports                                      | ✅ by course and by person, four ranges, real CSV export       |
+| `pnpm lint` / `typecheck` / `test` / `build` | ✅ all green, 184 tests, 41 routes                             |
 
 ### What exists
 
@@ -134,7 +227,7 @@ in the group; leaving never unenrols (066).
 | Quiz authoring                               | ✅ all seven question types with their answer keys                  |
 | Publish checks                               | ✅ blocking and non-blocking, flagged on the lesson they concern    |
 | Course settings                              | ✅ visibility, completion rule, due date, category, copy            |
-| `pnpm lint` / `typecheck` / `test` / `build` | ✅ all green, 172 tests, 41 routes                                   |
+| `pnpm lint` / `typecheck` / `test` / `build` | ✅ all green, 172 tests, 41 routes                                  |
 
 ### What exists
 
@@ -249,18 +342,18 @@ are read-only and say why. "Reduce motion" now does something — see DECISIONS 
 
 ### Exit criteria
 
-| Criterion                                    | Result                                                              |
-| -------------------------------------------- | ------------------------------------------------------------------- |
+| Criterion                                    | Result                                                               |
+| -------------------------------------------- | -------------------------------------------------------------------- |
 | Quiz, all seven question types               | ✅ single, multiple, true/false, fill, matching, ordering, free text |
-| Quiz flow                                    | ✅ intro, one question per screen, review, results                  |
-| Timer                                        | ✅ derived from `startedAt`, survives a reload, auto-submits        |
-| Instant and held-back feedback               | ✅ both, chosen per quiz                                            |
-| Retry what you missed                        | ✅ carries the correct answers into a new attempt                   |
-| Assignment                                   | ✅ brief, dropzone, timeline, feedback, resubmit                    |
-| Course completion celebration                | ✅ time, points, badge, certificate, next course                    |
-| Certificates list and detail                 | ✅ print-to-PDF, copy the check link                                |
-| Public `/verify/[code]`                      | ✅ valid, expired and not-found                                     |
-| `pnpm lint` / `typecheck` / `test` / `build` | ✅ all green, 152 tests                                             |
+| Quiz flow                                    | ✅ intro, one question per screen, review, results                   |
+| Timer                                        | ✅ derived from `startedAt`, survives a reload, auto-submits         |
+| Instant and held-back feedback               | ✅ both, chosen per quiz                                             |
+| Retry what you missed                        | ✅ carries the correct answers into a new attempt                    |
+| Assignment                                   | ✅ brief, dropzone, timeline, feedback, resubmit                     |
+| Course completion celebration                | ✅ time, points, badge, certificate, next course                     |
+| Certificates list and detail                 | ✅ print-to-PDF, copy the check link                                 |
+| Public `/verify/[code]`                      | ✅ valid, expired and not-found                                      |
+| `pnpm lint` / `typecheck` / `test` / `build` | ✅ all green, 152 tests                                              |
 
 ### What exists
 

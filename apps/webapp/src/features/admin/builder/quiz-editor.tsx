@@ -33,6 +33,8 @@ import {
 } from "@corelearn/ui/components/sheet";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 
+import { useUnsavedChangesWarning } from "@/lib/use-unsaved-changes";
+
 const QUESTION_LABELS: Record<QuestionType, string> = {
   SINGLE: "One right answer",
   MULTIPLE: "Several right answers",
@@ -539,6 +541,17 @@ export function QuizEditor({
   const quiz = useAuthoredQuiz(quizId);
   const saveQuiz = useSaveQuiz(courseId);
   const [draft, setDraft] = useState<Quiz | null>(null);
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false);
+
+  // A draft exists from the first keystroke, so it is the honest answer to
+  // "is there anything to lose" without diffing a whole list of questions.
+  useUnsavedChangesWarning(draft !== null);
+
+  /** Closing on an unsaved draft asks first; see the unit editor. */
+  function requestClose() {
+    if (draft) setConfirmingDiscard(true);
+    else onClose();
+  }
 
   // The server's copy until the first edit; the draft from then on. No effect
   // syncing the two, so a save landing cannot clobber what is being typed.
@@ -552,7 +565,7 @@ export function QuizEditor({
     <Sheet
       open
       onOpenChange={(next) => {
-        if (!next) onClose();
+        if (!next) requestClose();
       }}
     >
       <SheetContent className="flex w-full flex-col gap-0 overflow-y-auto sm:max-w-2xl">
@@ -721,6 +734,33 @@ export function QuizEditor({
               against questions that have changed does not mean anything.
             </p>
           ) : null}
+          {confirmingDiscard ? (
+            <div className="space-y-3 rounded-card border border-border bg-muted p-3">
+              <p role="alert" className="text-sm text-pretty">
+                These questions have not been saved.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setConfirmingDiscard(false);
+                  }}
+                >
+                  Keep editing
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="text-destructive hover:text-destructive"
+                  onClick={onClose}
+                >
+                  Throw them away
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
           <div className="flex flex-wrap gap-2">
             <Button
               disabled={draft === null || saveQuiz.isPending}
@@ -743,7 +783,7 @@ export function QuizEditor({
             >
               {saveQuiz.isPending ? "Saving…" : "Save the quiz"}
             </Button>
-            <Button variant="ghost" onClick={onClose}>
+            <Button variant="ghost" onClick={requestClose}>
               Cancel
             </Button>
           </div>

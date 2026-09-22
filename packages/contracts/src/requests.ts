@@ -294,6 +294,21 @@ export const GradeSubmissionRequestSchema = z.object({
 });
 export type GradeSubmissionRequest = z.infer<typeof GradeSubmissionRequestSchema>;
 
+/**
+ * Marking one written quiz answer.
+ *
+ * Points rather than a percentage: the marker is judging this answer against
+ * what it was worth, and the attempt's percentage is worked out from every
+ * question once none are left waiting.
+ */
+export const MarkQuizAnswerRequestSchema = z.object({
+  attemptId: IdSchema,
+  questionId: IdSchema,
+  pointsAwarded: z.number().int().nonnegative(),
+  comment: z.string().min(1, "Say what earned the mark"),
+});
+export type MarkQuizAnswerRequest = z.infer<typeof MarkQuizAnswerRequestSchema>;
+
 export const SubmitAssignmentRequestSchema = z.object({
   assignmentId: IdSchema,
   text: z.string().nullable(),

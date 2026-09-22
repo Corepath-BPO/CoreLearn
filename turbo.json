@@ -13,13 +13,21 @@
       "persistent": true
     },
     "lint": {
-      "dependsOn": ["^topo"]
+      "dependsOn": ["^topo", "typegen"]
     },
     "typecheck": {
-      "dependsOn": ["^topo"],
+      "dependsOn": ["^topo", "typegen"],
       "outputs": ["*.tsbuildinfo"]
     },
+    "typegen": {
+      "dependsOn": ["^topo"],
+      "outputs": [".next/types/**"]
+    },
     "test": {
+      "dependsOn": ["^topo"]
+    },
+    "e2e": {
+      "cache": false,
       "dependsOn": ["^topo"]
     },
     "clean": {

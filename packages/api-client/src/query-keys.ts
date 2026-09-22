@@ -72,6 +72,7 @@ export const queryKeys = {
       [QUERY_KEY_ROOT, "quizzes", quizId, "author"] as const,
     attempts: (quizId: string) =>
       [QUERY_KEY_ROOT, "quizzes", quizId, "attempts"] as const,
+    markingQueue: () => [QUERY_KEY_ROOT, "quizzes", "marking"] as const,
   },
 
   assignments: {

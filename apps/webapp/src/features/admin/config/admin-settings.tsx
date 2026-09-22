@@ -161,8 +161,9 @@ export function AdminSettings() {
                   aria-hidden
                   className="mt-0.5 shrink-0"
                 />
-                Stored, but not yet applied to the interface — theming from a
-                tenant colour lands with the design polish in M10.
+                Stored, but not yet applied to the interface. Driving the
+                palette from one colour has to keep every text-on-colour pair
+                above the contrast floor, and that is not built yet.
               </p>
             )}
           </div>

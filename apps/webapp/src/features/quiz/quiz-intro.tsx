@@ -4,6 +4,7 @@ import {
   ArrowClockwise,
   CheckCircle,
   ClockCountdown,
+  Hourglass,
   ListChecks,
   Target,
   XCircle,
@@ -51,6 +52,7 @@ export function QuizIntro({
   attempts,
   attemptsLeft,
   onStart,
+  onReview,
   starting,
   error,
 }: {
@@ -58,6 +60,8 @@ export function QuizIntro({
   attempts: readonly QuizAttempt[];
   attemptsLeft: number | null;
   onStart: () => void;
+  /** Opens a finished attempt's results, which is where a trainer's marks are. */
+  onReview: (attempt: QuizAttempt) => void;
   starting: boolean;
   error: Error | null;
 }) {
@@ -149,47 +153,66 @@ export function QuizIntro({
 
       {attempts.length > 0 ? (
         <section aria-labelledby="attempt-history">
-          <h3 id="attempt-history" className="pb-3 font-medium">
+          <h3 id="attempt-history" className="pb-1 font-medium">
             Your attempts
           </h3>
+          <p className="pb-3 text-sm text-muted-foreground">
+            Open one to see how each question went.
+          </p>
           <ul className="space-y-2">
             {[...attempts]
               .sort((a, b) => b.attemptNumber - a.attemptNumber)
               .map((attempt) => (
-                <li
-                  key={attempt.id}
-                  className="flex items-center gap-3 rounded-card border border-border bg-card px-4 py-3"
-                >
-                  <span
-                    className={
-                      attempt.passed ? "text-primary-strong" : "text-muted-foreground"
-                    }
-                    aria-hidden
+                <li key={attempt.id}>
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-3 rounded-card border border-border bg-card px-4 py-3 text-left transition-colors duration-150 hover:border-input"
+                    onClick={() => {
+                      onReview(attempt);
+                    }}
                   >
-                    {attempt.passed ? (
-                      <CheckCircle size={20} weight="fill" />
-                    ) : (
-                      <XCircle size={20} weight={ICON_WEIGHT} />
-                    )}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="font-medium">
-                      Attempt {attempt.attemptNumber} · {attempt.score}%
-                      {attempt.id === best?.id && attempts.length > 1 ? (
-                        <span className="pl-2 text-sm font-normal text-muted-foreground">
-                          best
-                        </span>
-                      ) : null}
-                    </p>
-                    <p className="text-sm text-muted-foreground">
-                      {attempt.submittedAt === null
-                        ? "Not finished"
-                        : formatRelativeDay(new Date(attempt.submittedAt))}
-                    </p>
-                  </div>
-                  <span className="text-sm font-medium">
-                    {attempt.passed ? "Passed" : "Not passed"}
-                  </span>
+                    <span
+                      className={
+                        attempt.passed ? "text-primary-strong" : "text-muted-foreground"
+                      }
+                      aria-hidden
+                    >
+                      {attempt.passed ? (
+                        <CheckCircle size={20} weight="fill" />
+                      ) : attempt.awaitingMarking ? (
+                        <Hourglass size={20} weight={ICON_WEIGHT} />
+                      ) : (
+                        <XCircle size={20} weight={ICON_WEIGHT} />
+                      )}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-medium">
+                        Attempt {attempt.attemptNumber} · {attempt.score}%
+                        {attempt.id === best?.id && attempts.length > 1 ? (
+                          <span className="pl-2 text-sm font-normal text-muted-foreground">
+                            best
+                          </span>
+                        ) : null}
+                      </p>
+                      <p className="text-sm text-muted-foreground">
+                        {attempt.submittedAt === null
+                          ? "Not finished"
+                          : formatRelativeDay(new Date(attempt.submittedAt))}
+                        {attempt.awaitingMarking
+                          ? " · a written answer is still with your trainer"
+                          : ""}
+                      </p>
+                    </div>
+                    {/* Undecided is not a fail, and calling it one would be a
+                        verdict nobody has reached yet. */}
+                    <span className="text-sm font-medium">
+                      {attempt.passed
+                        ? "Passed"
+                        : attempt.awaitingMarking
+                          ? "Being marked"
+                          : "Not passed"}
+                    </span>
+                  </button>
                 </li>
               ))}
           </ul>
