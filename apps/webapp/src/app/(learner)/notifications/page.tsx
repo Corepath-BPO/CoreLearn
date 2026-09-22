@@ -4,7 +4,7 @@ import { Notifications } from "@/features/notifications/notifications";
 
 export const metadata: Metadata = {
   title: "Notifications",
-  description: "Everything CoreLearn has told you.",
+  description: "Assignments, due dates and anything you have earned.",
 };
 
 export default function NotificationsPage() {

@@ -1730,3 +1730,44 @@ dev each may be the first request that route has ever had.
 **Consequence.** A queue behind somebody else's first compile is not a finding. A page
 that is genuinely broken still fails on the assertion rather than the clock, and CI
 already runs one worker with retries.
+
+---
+
+## 106 — Page descriptions lose the name rather than gain the tenant's
+
+**Context.** Three page descriptions still said "CoreLearn": sign in, reset password
+and notifications. The cookie from 102 means the server _could_ read the tenant and
+write their name instead.
+
+**Decision.** It does not. The three were reworded to name nobody, which is what the
+other thirty already did — "Who is on what, and how it got there", "What needs you, and
+how it is going". They were the anomalies, not the rule.
+
+**Consequence.** Injecting the tenant's name would make every page dynamically
+rendered, and right now thirty-three of them prerender. That is a real cost for text
+no screen displays. It would also still be wrong for the case that actually matters:
+somebody who has never visited has no cookie, so a link preview of a sign-in page — the
+one description a stranger might see — would say "CoreLearn" anyway. Phase 2 resolves
+the tenant from the host and gets it right for everyone, including strangers.
+
+The root `title` stays the vendor's for the same reason, and it is now the only default
+in the app that does. DocumentTitle rewrites it in the browser the moment the tenant is
+known, so nobody using the product sees it; what is left is what the server says to
+somebody it cannot identify, and for them it is the truthful answer.
+
+---
+
+## 107 — A test walks the app directory rather than listing it
+
+**Context.** Metadata is the easiest place to reintroduce the vendor's name without
+noticing: a static export the server renders, that no screen displays, seen for the
+first time in somebody else's link preview.
+
+**Decision.** `metadata.test.ts` walks `src/app` for every `page.tsx`, reads the title
+and description out of each, and fails on the product name. `verify` and `dev` are
+excluded by route segment, each for a reason written down beside the list.
+
+**Consequence.** A page added next year is covered without anybody remembering the test
+exists. It asserts it found more than twenty pages first, so a refactor that moves the
+directory fails loudly instead of quietly checking nothing — and it was confirmed by
+putting a name back and watching it fail, which is the only way to know a guard guards.

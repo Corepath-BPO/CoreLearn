@@ -7,7 +7,7 @@ import { ResetPasswordForm } from "@/components/auth/reset-password-form";
 
 export const metadata: Metadata = {
   title: "Set a new password",
-  description: "Choose a new password for your CoreLearn account.",
+  description: "Choose a new password for your account.",
 };
 
 export default function ResetPasswordPage() {

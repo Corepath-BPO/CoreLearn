@@ -35,7 +35,7 @@ end-to-end tests at all.
 | Written quiz answers can be marked     | ✅ one queue, both kinds; the attempt is rescored         |
 | End-to-end tests                       | ✅ Playwright, 43 tests across both apps                  |
 | Accessibility sweep                    | ✅ axe on 18 screens plus 375-wide checks, all clean      |
-| `pnpm lint` / `typecheck` / `test`     | ✅ all green, 385 unit tests                              |
+| `pnpm lint` / `typecheck` / `test`     | ✅ all green, 419 unit tests                              |
 
 ### What changed
 
@@ -152,10 +152,15 @@ Vercel preview, and without it the cookie never arrives and everybody gets our n
 What comes back from that cookie is treated as something somebody could have typed
 (103), which is also why `apps/webapp` has unit tests now (104).
 
+Page descriptions name nobody rather than naming the tenant (106), because injecting
+the tenant would make thirty-three prerendered pages dynamic for text no screen shows
+— and would still say "CoreLearn" to the stranger whose link preview is the one place
+it would be read. A test walks the app directory to keep it that way (107). The root
+`title` is now the only vendor default left, and it is what the server says to somebody
+it cannot identify; the browser rewrites it as soon as it can.
+
 ### Known gaps
 
-- **`<meta description>` still says CoreLearn** on a couple of routes. It is rendered by
-  the server from static metadata and is not visible inside the product.
 - **No logo upload.** An organisation has to host the file somewhere that already
   serves it. The seed ships a stand-in so the slot is not empty.
 - **One logo for two very different sizes.** A wordmark capped to fit the 64px

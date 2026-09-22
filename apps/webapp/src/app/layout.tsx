@@ -7,6 +7,21 @@ import { fontDisplay, fontSans } from "@/lib/fonts";
 
 import "./globals.css";
 
+/**
+ * The vendor's name, on purpose, and the only place in the app left showing
+ * it by default.
+ *
+ * DocumentTitle rewrites this in the browser as soon as the tenant is known,
+ * so nobody using the product sees it. What is left is what the *server*
+ * says to somebody it cannot identify — a link preview, a crawler — and for
+ * them "CoreLearn" is the truthful answer, because the server genuinely does
+ * not know whose product the link points at. Phase 2 resolves the tenant from
+ * the host and this becomes their name for everyone.
+ *
+ * Every page description is written without a product name in it, which is
+ * both the house style and what keeps the rest of this honest; a test walks
+ * the app directory to keep it that way.
+ */
 export const metadata: Metadata = {
   title: { default: "CoreLearn", template: "%s · CoreLearn" },
   description: "Workplace learning that people actually finish.",
