@@ -1,0 +1,36 @@
+name: Setup
+description: Node, pnpm, the dependencies and the Turborepo cache.
+
+# Three jobs need the same six steps. A composite action rather than three
+# copies, because three copies of an install block drift — one of them ends up
+# without --frozen-lockfile, and it is the one that goes green on a lockfile
+# nobody committed.
+
+runs:
+  using: composite
+  steps:
+    # Before setup-node, because setup-node's pnpm cache needs pnpm on PATH to
+    # ask it where its store is. The version comes from the root package.json's
+    # `packageManager` field, so it cannot drift from what developers run.
+    - uses: pnpm/action-setup@v6
+
+    - uses: actions/setup-node@v7
+      with:
+        # .nvmrc, not a literal. One place to change the Node version.
+        node-version-file: .nvmrc
+        cache: pnpm
+
+    # Explicit, although it is the default when CI is set. A lockfile that
+    # needs updating should fail the run rather than be updated by it.
+    - run: pnpm install --frozen-lockfile
+      shell: bash
+
+    - uses: actions/cache@v6
+      with:
+        path: .turbo/cache
+        # Keyed per job as well as per commit: all three jobs write a cache at
+        # the end, and a key they share means two of them log a collision.
+        key: turbo-${{ runner.os }}-${{ github.job }}-${{ github.sha }}
+        restore-keys: |
+          turbo-${{ runner.os }}-${{ github.job }}-
+          turbo-${{ runner.os }}-

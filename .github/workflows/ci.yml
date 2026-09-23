@@ -1,0 +1,122 @@
+name: CI
+
+# Pushes to main, and every pull request.
+#
+# Not every push to every branch: with `pull_request` alone a PR branch would
+# otherwise be checked twice for the same commit, and a branch with no PR open
+# is somebody's work in progress rather than something to gate.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A second push supersedes the first, except on main — there, every commit is
+# what some environment will be built from, so each one gets its own answer.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  DO_NOT_TRACK: 1
+  TURBO_TELEMETRY_DISABLED: 1
+  NEXT_TELEMETRY_DISABLED: 1
+
+# Nothing here writes to the repository.
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Lint, types, tests, build
+    runs-on: ubuntu-latest
+    # Cold install plus five builds plus 911 tests. Well clear, but not
+    # unbounded: a hung Postgres healthcheck should cost minutes, not hours.
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+
+      # `pnpm test` includes the API's nine integration test files, and those
+      # talk to a real PostgreSQL on purpose: what they check — that a policy
+      # hides another tenant's rows, that a signed cookie round-trips — are
+      # properties of the wiring and of Postgres, and a test double would only
+      # assert that the double behaves. They fail rather than skip without a
+      # database, so this job needs one.
+      - uses: ./.github/actions/database
+
+      # Separate steps rather than one `&&` chain, so the summary says which
+      # of the five failed without anybody opening the log.
+      #
+      # Formatting first, because it is the cheapest to fix and the least
+      # interesting to read a diff of. It went unenforced until this milestone,
+      # by which point 38 files had drifted — `pnpm lint` never noticed,
+      # because ESLint does not check formatting.
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+
+  e2e:
+    name: End-to-end (mock)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+
+      # No database. This is the run that proves every screen still works on
+      # the mock — which is how they are all designed and reviewed, and what a
+      # developer gets from `pnpm e2e` with no Docker running.
+      - name: Install Chromium
+        run: pnpm --filter @corelearn/e2e exec playwright install --with-deps chromium
+
+      - run: pnpm e2e
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: playwright-report-mock
+          path: e2e/playwright-report/
+          retention-days: 14
+
+  e2e-api:
+    name: End-to-end (real API)
+    runs-on: ubuntu-latest
+    # The slow one: serial by necessity, and every test puts the database back
+    # to the seed before it starts.
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/database
+
+      - name: Install Chromium
+        run: pnpm --filter @corelearn/e2e exec playwright install --with-deps chromium
+
+      # The API is started by Playwright, from `dist`, so it has to be built
+      # first. Building everything rather than just the API keeps this cache
+      # warm for the packages the webapp needs anyway.
+      - run: pnpm build
+
+      # Same specs as the job above, against Postgres instead of the mock.
+      # That comparison is the whole point: two implementations of one
+      # interface, one set of assertions.
+      - run: pnpm --filter @corelearn/e2e e2e:api
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: playwright-report-api
+          path: e2e/playwright-report/
+          retention-days: 14
+
+      # The API's own log is piped into the test output by Playwright. This is
+      # the other half: a failure that is really the database refusing a
+      # connection or a policy rejecting a write says so here and nowhere else.
+      - name: Postgres log
+        if: failure()
+        run: docker compose logs postgres --tail 100

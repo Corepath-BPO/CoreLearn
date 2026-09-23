@@ -2761,3 +2761,114 @@ reads the row's first line, which does not care which element the name landed in
 
 Worth recording how long the second and third took: I changed the locator three times on
 reasoning before instrumenting the loop, and the instrumentation found it in one run.
+
+---
+
+## 163 — CI runs on pull requests and on main, not on every push
+
+**Context.** The obvious trigger is `on: push`, and it is wrong in a way that costs
+money: with `pull_request` as well, every commit on a branch with an open PR is checked
+twice.
+
+**Decision.** `push` restricted to `main`, plus `pull_request`. A branch with no PR open
+is not checked.
+
+**Consequence.** Work in progress is somebody's own business until they ask for it to be
+merged, and `main` is checked because that is what an environment gets built from. Two
+in-flight runs on the same branch cancel the older one; on `main` they do not, because
+there every commit deserves its own answer rather than inheriting the next one's.
+
+---
+
+## 164 — The database in CI comes from the repo's compose file
+
+**Context.** The normal way to get Postgres in GitHub Actions is a `services:` block.
+
+**Decision.** `docker compose up` on the repo's own `docker-compose.yml` instead.
+
+**Consequence.** The whole point of that file is that there are two roles — an owner that
+runs migrations and an unprivileged one the API connects as — because a role that owns
+its tables reads straight past their row-level security policies. Those roles are created
+by an init script mounted from the repo, which a `services:` container cannot see: it
+starts before the checkout.
+
+Restating them in workflow YAML would put a security property in two places and let CI
+pass against a database shaped differently from every developer's. The version that
+matters would be the one nobody tests. This way CI exercises the compose file too, and
+the run prints `rolbypassrls` for both roles, because when an isolation test fails that is
+the first thing anybody wants to know.
+
+---
+
+## 165 — The lint-and-test job has a database as well
+
+**Context.** It would be tidier if only the end-to-end job needed Docker.
+
+**Decision.** `pnpm test` gets a database, because nine of the API's test files need one.
+
+**Consequence.** Those files check that a tenant is resolved from a hostname, that a
+policy hides another tenant's rows, that a signed cookie round-trips. Those are properties
+of the wiring and of PostgreSQL; a test double would only assert that the double behaves.
+They were written to fail rather than skip without a database, which is the right choice —
+a security test that passes because it did not run is a green tick next to a claim nobody
+checked — and it means the job that runs them has to provide one.
+
+The alternative was splitting `pnpm test` by filter so the database-free packages run
+separately. That buys about forty seconds and costs a filter that silently stops matching
+the day somebody adds a package.
+
+---
+
+## 166 — Playwright starts the API, the way it already starts the apps
+
+**Context.** The API run assumed an API was already listening, which is true for a
+developer with `pnpm dev` up and false everywhere else.
+
+**Decision.** A third `webServer` entry, conditional on the API target, waiting on
+`/health`.
+
+**Consequence.** CI would otherwise have needed a shell step racing a health check, which
+is the job Playwright already does for the two Next servers. `reuseExistingServer` keeps
+the developer's running API; CI starts its own from `dist`, so it tests the build the
+pipeline produced rather than compiling the same source a second time. `/health` is the
+right thing to wait on precisely because it does not touch the database — it answers as
+soon as the process is listening.
+
+Its stdout is ignored, which is the default and worth spelling out because the obvious
+choice is wrong: the API logs every request as a line of JSON carrying its full headers,
+and piping that put several megabytes around 44 tests and buried the assertion that
+failed. Nothing is lost, because a failure to start is a thrown error and Playwright pipes
+stderr regardless.
+
+---
+
+## 167 — Formatting is a gate, and it had been drifting for four milestones
+
+**Context.** `pnpm format:check` existed and nothing ran it.
+
+**Decision.** It runs first in CI.
+
+**Consequence.** It was red on **38 files** when this milestone turned it on — most of
+`apps/api`, written across M12–M14, plus `docker-compose.yml`, `pnpm-workspace.yaml`, and
+one of the HTTP client files from M15. `pnpm lint` had been green throughout, because
+ESLint does not check formatting and never claimed to.
+
+That is the argument for CI in one line: a check nobody runs is not a check. It goes first
+because it is the cheapest to fix and the least interesting to read a diff of.
+
+The glob gained `yml` and `yaml` at the same time, since this milestone is the one that
+adds YAML worth keeping tidy.
+
+---
+
+## 168 — A `.prettierignore`, because the lockfile is not Prettier's
+
+**Context.** Adding `yaml` to the format glob swept up `pnpm-lock.yaml`.
+
+**Decision.** An explicit ignore list: the lockfile, build output, Playwright's reports,
+and `next-env.d.ts`.
+
+**Consequence.** pnpm rewrites the lockfile on every install, so formatting it would mean
+a lockfile diff every time anybody adds a dependency — for no reading benefit, because
+nobody reads a lockfile. The rest are generated by tools that say so, one of them in a
+comment at the top of the file.

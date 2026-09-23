@@ -48,6 +48,47 @@ const WEBAPP = `http://localhost:${WEBAPP_PORT}`;
 const againstApi = process.env.E2E_TARGET === "api";
 const API_URL = process.env.E2E_API_URL ?? "http://localhost:4000/api/v1";
 
+/**
+ * The API, started the same way the two apps are.
+ *
+ * It used to be assumed already running, which is true for a developer with
+ * `pnpm dev` up and false everywhere else — CI included, where it would have
+ * meant a shell script racing a health check. Playwright already does exactly
+ * that job for the Next servers, so the API joins them.
+ *
+ * `start` rather than `dev`: no watcher, and it runs the build that the rest of
+ * the pipeline produced instead of a second compile of the same source.
+ *
+ * /health rather than a versioned route: it is outside the version prefix and
+ * outside tenant resolution, and it deliberately does not touch the database —
+ * so it answers as soon as the process is listening, which is what is being
+ * waited for here.
+ */
+const apiServers = againstApi
+  ? [
+      {
+        command: "pnpm --filter @corelearn/api start",
+        url: new URL("/health", API_URL).toString(),
+        // A developer pointing E2E_API_URL at an API they are already running
+        // gets theirs; CI always starts its own.
+        reuseExistingServer: !process.env.CI,
+        timeout: 60_000,
+        /*
+         * Ignored, which is the default, and spelled out because the obvious
+         * choice is wrong. The API logs every request as a line of JSON
+         * carrying its full headers; piping that puts several megabytes of
+         * noise around 44 tests and buries the assertion that failed.
+         *
+         * Nothing is lost. Playwright pipes stderr regardless, and the failure
+         * that matters here — the API refusing to start on a bad environment,
+         * or because the role it connected as turned out to hold BYPASSRLS —
+         * is a thrown error, which goes there.
+         */
+        stdout: "ignore" as const,
+      },
+    ]
+  : [];
+
 export default defineConfig({
   testDir: "./tests",
   /*
@@ -103,6 +144,9 @@ export default defineConfig({
   ],
 
   webServer: [
+    // First, so the apps are not answering requests before the API they are
+    // pointed at exists.
+    ...apiServers,
     {
       command: "pnpm exec next dev",
       url: WEBAPP,

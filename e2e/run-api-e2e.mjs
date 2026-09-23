@@ -8,7 +8,9 @@ import { spawn } from "node:child_process";
  * not understand, and `cross-env` exists to paper over exactly that. Node
  * spawns processes with an environment on every platform.
  *
- * Needs `docker compose up -d`, `pnpm db:setup`, and the API running.
+ * Needs `docker compose up -d` and `pnpm db:setup`. The API itself is started
+ * by Playwright's webServer, from `dist` — so it needs to have been built, and
+ * an API already running on the same port is reused instead.
  */
 // One string rather than a command plus an args array: with `shell: true`
 // Node concatenates them unescaped and warns about it (DEP0190), and there is

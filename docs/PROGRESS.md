@@ -19,9 +19,71 @@ Updated at the end of every milestone.
 | M12 | The API gateway            | ✅ Complete                   |
 | M13 | Authoring and admin        | ✅ Complete                   |
 | M14 | The rest of the endpoints  | ✅ Complete                   |
-| M15 | The client swap            | ✅ Complete — awaiting review |
+| M15 | The client swap            | ✅ Complete                   |
+| M16 | Continuous integration     | ✅ Complete — awaiting review |
 
 ---
+
+## M16 — Continuous integration ✅
+
+Everything that has been run by hand for sixteen milestones now runs on every pull
+request. Nothing new is built here; what changes is that "green" stops meaning "green on
+the machine of whoever last remembered".
+
+### Exit criteria
+
+| Criterion                          | Result                                              |
+| ---------------------------------- | --------------------------------------------------- |
+| Lint, types, tests, build in CI    | ✅ one job, five steps, 911 tests                   |
+| End-to-end in CI                   | ✅ both backends, as separate jobs                  |
+| Formatting enforced                | ✅ `format:check` first, and it was red on 38 files |
+| A real database, not a stub        | ✅ the repo's own compose file, both roles          |
+| Runs are not duplicated or stacked | ✅ PR + main only; older runs cancelled off main    |
+
+### What changed
+
+**Three jobs** (DECISIONS 163–165). `check` runs format, lint, typecheck, test and build.
+`e2e` runs the 52 mock specs. `e2e-api` runs the 44 API specs against a real Postgres.
+The last two are separate so a failure says which backend broke, and the mock job needs no
+Docker at all.
+
+**The database is the repo's `docker-compose.yml`**, not a `services:` block (164) — the
+two-role setup that makes row-level security mean anything is created by an init script
+mounted from the repo, and a service container starts before the checkout can provide it.
+The run prints `rolsuper` and `rolbypassrls` for both roles, because that is the first
+question anybody asks when an isolation test fails.
+
+**Playwright starts the API** (166), the way it already starts the two Next servers,
+waiting on `/health`. A developer's running API is reused; CI starts its own from `dist`.
+
+**Two composite actions** hold the shared setup — `.github/actions/setup` and
+`.github/actions/database` — rather than three copies of an install block, because one of
+three copies always ends up without `--frozen-lockfile`.
+
+### Found by turning the checks on
+
+- **`pnpm format:check` was red on 38 files** (167): most of `apps/api`, written across
+  M12–M14, plus `docker-compose.yml`, `pnpm-workspace.yaml`, and one of the M15 HTTP
+  client files. `pnpm lint` had been green the whole time — ESLint does not check
+  formatting. This is the argument for CI in one line.
+- **The format glob had no `yml`**, so the file that defines the database was never
+  covered.
+- **Nothing told Prettier to leave `pnpm-lock.yaml` alone** (168), which adding `yaml` to
+  the glob would have made a lockfile diff on every dependency change.
+
+### Known gaps
+
+- **The e2e jobs run `next dev`**, so CI compiles each route on first request. A
+  production build would be faster and closer to what ships. No spec touches a `/dev/*`
+  route, so the switch is available — it is a milestone of its own rather than a change to
+  smuggle in beside the pipeline that is meant to catch regressions.
+- **The Playwright browser is downloaded on every run.** Caching it is worth doing and is
+  fiddly enough to deserve its own change.
+- **Branch protection is not configured.** Requiring these checks before merge is a
+  repository setting rather than a file, so it is the maintainer's to switch on.
+- **`pg` warns that a query overlaps another on the same client** — `client.query()` while
+  one is already running, deprecated and removed in pg 9. It is emitted by the adapter
+  under normal use and has no effect today.
 
 ## M15 — The client swap ✅
 

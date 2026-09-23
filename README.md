@@ -61,13 +61,18 @@ back to the mock. Nothing else in the app knows which it got.
 ## Commands
 
 ```bash
-pnpm lint        # ESLint across every package
-pnpm typecheck   # tsc --noEmit across every package
-pnpm test        # Vitest — packages, the API, and the app's pure modules
-pnpm e2e         # Playwright against the mock
-pnpm build       # production build
-pnpm format      # Prettier write
+pnpm lint          # ESLint across every package
+pnpm typecheck     # tsc --noEmit across every package
+pnpm test          # Vitest — packages, the API, and the app's pure modules
+pnpm e2e           # Playwright against the mock
+pnpm build         # production build
+pnpm format        # Prettier write
+pnpm format:check  # Prettier check, which is what CI runs
 ```
+
+`pnpm test` includes the API's integration tests, and those need the database up and
+seeded — they fail rather than skip without it, because a security test that passes
+because it did not run is worse than no test.
 
 Database, all of them against the Docker Postgres:
 
@@ -100,6 +105,20 @@ If something else on your machine holds 3000 or 3001, move them:
 ```bash
 WEB_PORT=3100 WEBAPP_PORT=3101 pnpm e2e
 ```
+
+## CI
+
+`.github/workflows/ci.yml` runs on every pull request and on pushes to `main`, as three
+jobs: formatting / lint / types / tests / build, the mock end-to-end suite, and the same
+end-to-end suite against a real API and Postgres.
+
+The database comes from this repo's own `docker-compose.yml` rather than a GitHub
+`services:` block, because the two roles that make row-level security mean anything are
+created by an init script mounted from the repo — and a second definition of them in
+workflow YAML would be the one nobody tests.
+
+Everything CI runs, you can run: `pnpm format:check && pnpm lint && pnpm typecheck &&
+pnpm test && pnpm build`, then the two e2e commands above.
 
 Add a shadcn component to the shared UI package:
 
