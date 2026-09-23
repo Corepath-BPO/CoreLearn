@@ -36,11 +36,7 @@ import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { formatDuration } from "@corelearn/ui/lib/format";
 import { cn } from "@corelearn/ui/lib/utils";
 
-import {
-  UNIT_ICONS,
-  UNIT_LABELS,
-  UNIT_TYPES,
-} from "@/features/admin/builder/unit-icons";
+import { UNIT_ICONS, UNIT_LABELS, UNIT_TYPES } from "@/features/admin/builder/unit-icons";
 
 /** "Add a lesson", as a menu of the seven types. */
 function AddUnitMenu({
@@ -348,9 +344,7 @@ export function BuilderOutline({
         }}
         renderEmptyGroup={(sectionId) => (
           <div className="rounded-card border border-dashed border-border px-4 py-6 text-center">
-            <p className="text-sm text-muted-foreground">
-              Nothing in this section yet.
-            </p>
+            <p className="text-sm text-muted-foreground">Nothing in this section yet.</p>
             <div className="pt-2">
               <AddUnitMenu sectionId={sectionId} courseId={courseId} compact />
             </div>
@@ -375,7 +369,7 @@ export function BuilderOutline({
           {createSection.isPending ? "Adding…" : "Add a section"}
         </Button>
 
-        {reorderUnits.error ?? reorderSections.error ? (
+        {(reorderUnits.error ?? reorderSections.error) ? (
           <p role="alert" className="text-sm text-destructive">
             {(reorderUnits.error ?? reorderSections.error)?.message}
           </p>

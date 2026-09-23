@@ -153,7 +153,6 @@ describe("token contrast", () => {
     // Documented in the brief and load-bearing: green buttons take dark text.
     expect(contrastRatio("#ffffff", color("primary"))).toBeLessThan(AA.normalText);
   });
-
 });
 
 describe("primary scale", () => {

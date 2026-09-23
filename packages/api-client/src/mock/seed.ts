@@ -557,7 +557,8 @@ export function buildSeed(): MockStore {
               // so both paths are reviewable. Instant suits a short knowledge
               // check; a timed assessment reads as a test and should not
               // interrupt.
-              feedbackMode: seedUnit.timeLimitSeconds === null ? "INSTANT" : "AFTER_SUBMIT",
+              feedbackMode:
+                seedUnit.timeLimitSeconds === null ? "INSTANT" : "AFTER_SUBMIT",
               questions: seedUnit.questions.map((question, qIdx) =>
                 buildQuestion(question, `${quizId}_q${String(qIdx + 1)}`),
               ),
@@ -875,10 +876,7 @@ export function buildSeed(): MockStore {
       };
     });
     const auto = results.reduce((sum, result) => sum + result.pointsAwarded, 0);
-    const everything = quiz.questions.reduce(
-      (sum, question) => sum + question.points,
-      0,
-    );
+    const everything = quiz.questions.reduce((sum, question) => sum + question.points, 0);
 
     return QuizAttemptSchema.parse({
       id: `att_${quiz.id}_${user.id}_1`,

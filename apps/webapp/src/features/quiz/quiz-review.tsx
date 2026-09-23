@@ -81,7 +81,9 @@ export function QuizReview({
                   <span
                     className={cn(
                       "block truncate pt-0.5 text-sm",
-                      blank ? "font-medium text-warning-foreground" : "text-muted-foreground",
+                      blank
+                        ? "font-medium text-warning-foreground"
+                        : "text-muted-foreground",
                     )}
                   >
                     {blank ? (

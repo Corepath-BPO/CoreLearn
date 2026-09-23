@@ -175,7 +175,9 @@ function AnswerFields({
                 aria-label={`Remove option ${String(index + 1)}`}
                 disabled={question.options.length <= 2}
                 onClick={() => {
-                  const options = question.options.filter((item) => item.id !== option.id);
+                  const options = question.options.filter(
+                    (item) => item.id !== option.id,
+                  );
                   if (question.type === "MULTIPLE") {
                     onChange({
                       ...question,
@@ -258,7 +260,8 @@ function AnswerFields({
                 .filter((line) => line.length > 0);
               onChange({
                 ...question,
-                acceptedAnswers: acceptedAnswers.length > 0 ? acceptedAnswers : ["answer"],
+                acceptedAnswers:
+                  acceptedAnswers.length > 0 ? acceptedAnswers : ["answer"],
               });
             }}
           />
@@ -314,7 +317,10 @@ function AnswerFields({
                 ...question,
                 items: [
                   ...question.items,
-                  { id: toId(`${question.id}_i${String(Date.now())}`), text: "Next step" },
+                  {
+                    id: toId(`${question.id}_i${String(Date.now())}`),
+                    text: "Next step",
+                  },
                 ],
               });
             }}
@@ -406,8 +412,8 @@ function AnswerFields({
         <div>
           <Label htmlFor={`sample-${question.id}`}>What a good answer looks like</Label>
           <p className="pt-1 pb-2 text-sm text-muted-foreground">
-            For whoever marks it. Learners never see this, and the question is
-            left out of the automatic score.
+            For whoever marks it. Learners never see this, and the question is left out of
+            the automatic score.
           </p>
           <Textarea
             id={`sample-${question.id}`}
@@ -488,9 +494,7 @@ function QuestionCard({
           />
         </div>
         <div className="min-w-56 flex-1">
-          <Label htmlFor={`explain-${question.id}`}>
-            Why, shown after answering
-          </Label>
+          <Label htmlFor={`explain-${question.id}`}>Why, shown after answering</Label>
           <Input
             id={`explain-${question.id}`}
             value={question.explanation ?? ""}
@@ -499,8 +503,7 @@ function QuestionCard({
             onChange={(event) => {
               onChange({
                 ...question,
-                explanation:
-                  event.target.value.trim() === "" ? null : event.target.value,
+                explanation: event.target.value.trim() === "" ? null : event.target.value,
               });
             }}
           />
@@ -730,8 +733,8 @@ export function QuizEditor({
         <div className="mt-auto space-y-3 border-t border-border p-4">
           {draft ? (
             <p className="text-sm text-muted-foreground">
-              Saving clears every attempt anyone has made at this quiz — a mark
-              against questions that have changed does not mean anything.
+              Saving clears every attempt anyone has made at this quiz — a mark against
+              questions that have changed does not mean anything.
             </p>
           ) : null}
           {confirmingDiscard ? (

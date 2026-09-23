@@ -110,9 +110,7 @@ export function PathBuilder({ pathId }: { pathId: string }) {
     id,
     course: courseById.get(id),
   }));
-  const available = allCourses.filter(
-    (course) => !current.courseIds.includes(course.id),
-  );
+  const available = allCourses.filter((course) => !current.courseIds.includes(course.id));
 
   const totalMinutes = steps.reduce(
     (sum, step) => sum + (step.course?.estimatedMinutes ?? 0),
@@ -322,8 +320,8 @@ export function PathBuilder({ pathId }: { pathId: string }) {
         <section className="rounded-card border border-destructive/40 bg-destructive/5 p-6">
           <h2 className="font-medium">Delete this path</h2>
           <p className="max-w-reading pt-1 pb-4 text-sm text-pretty text-muted-foreground">
-            The path goes; the courses and everyone&rsquo;s progress on them stay.
-            Nobody loses a course because the route to it was retired.
+            The path goes; the courses and everyone&rsquo;s progress on them stay. Nobody
+            loses a course because the route to it was retired.
           </p>
           {confirmingDelete ? (
             <div className="flex flex-wrap items-center gap-2">

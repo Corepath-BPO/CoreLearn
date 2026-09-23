@@ -92,8 +92,7 @@ function BadgeDialog({
         <DialogHeader>
           <DialogTitle>{badge ? "Edit badge" : "New badge"}</DialogTitle>
           <DialogDescription>
-            Criteria are shown on the locked badge, so a learner can see what
-            earns it.
+            Criteria are shown on the locked badge, so a learner can see what earns it.
           </DialogDescription>
         </DialogHeader>
 
@@ -157,8 +156,8 @@ function BadgeDialog({
               }}
             />
             <p className="pt-1.5 text-sm text-muted-foreground">
-              Written for the learner. Awarding is a phase 2 rule engine — for
-              now this is the promise, not the trigger.
+              Written for the learner. Awarding is a phase 2 rule engine — for now this is
+              the promise, not the trigger.
             </p>
           </div>
 
@@ -368,8 +367,8 @@ export function AdminGamification() {
           {confirmingDelete ? (
             <div className="mt-4 flex flex-wrap items-center gap-3 rounded-card border border-destructive/40 bg-destructive/5 p-4">
               <p className="min-w-0 flex-1 text-pretty">
-                Delete &ldquo;{confirmingDelete.name}&rdquo;? Anyone who earned it
-                loses it — a medal with nothing behind it is worse than no medal.
+                Delete &ldquo;{confirmingDelete.name}&rdquo;? Anyone who earned it loses
+                it — a medal with nothing behind it is worse than no medal.
               </p>
               <Button
                 variant="destructive"
@@ -399,8 +398,8 @@ export function AdminGamification() {
         <section className="rounded-card border border-border bg-card p-6">
           <h2 className="pb-1 font-medium">Levels</h2>
           <p className="pb-4 text-sm text-pretty text-muted-foreground">
-            Fixed in this release. Editing the thresholds would move everyone
-            between levels at once, which needs a migration rather than a form.
+            Fixed in this release. Editing the thresholds would move everyone between
+            levels at once, which needs a migration rather than a form.
           </p>
           <ol className="divide-y divide-border">
             {(levels.data ?? []).map((level) => (
@@ -428,9 +427,7 @@ export function AdminGamification() {
         ) : null}
       </div>
 
-      {creating ? (
-        <BadgeDialog badge={null} open onOpenChange={setCreating} />
-      ) : null}
+      {creating ? <BadgeDialog badge={null} open onOpenChange={setCreating} /> : null}
 
       {editing ? (
         <BadgeDialog

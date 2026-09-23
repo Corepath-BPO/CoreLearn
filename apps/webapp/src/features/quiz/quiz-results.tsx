@@ -208,11 +208,7 @@ export function QuizResults({
                           : "text-destructive",
                     )}
                   >
-                    {waiting
-                      ? "With your trainer"
-                      : correct
-                        ? "Correct"
-                        : "Incorrect"}
+                    {waiting ? "With your trainer" : correct ? "Correct" : "Incorrect"}
                   </span>
                   {result?.markerComment !== null && result?.markerComment !== undefined
                     ? ` · ${String(result.pointsAwarded)} of ${String(points)}`

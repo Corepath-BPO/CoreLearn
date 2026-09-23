@@ -148,8 +148,8 @@ export function CertificateDetail({ certificateId }: { certificateId: string }) 
           Anyone can check this is real
         </h2>
         <p className="pt-2 text-pretty text-muted-foreground">
-          Send this link to an employer or an auditor. It shows the name, the course
-          and the dates, and nothing else about you.
+          Send this link to an employer or an auditor. It shows the name, the course and
+          the dates, and nothing else about you.
         </p>
         <p className="pt-3 font-mono text-sm break-all">
           <Link href={verifyPath as never} className="underline underline-offset-4">

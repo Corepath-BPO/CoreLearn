@@ -186,9 +186,18 @@ describe("the seed matches the content spec", () => {
       .filter((c) => c.expiresAt !== null)
       .map((c) => (new Date(c.expiresAt ?? "").getTime() - now) / 86_400_000);
 
-    expect(expiry.some((days) => days < 0), "an expired certificate").toBe(true);
-    expect(expiry.some((days) => days > 0 && days < 30), "one expiring soon").toBe(true);
-    expect(expiry.some((days) => days > 90), "one with plenty of life left").toBe(true);
+    expect(
+      expiry.some((days) => days < 0),
+      "an expired certificate",
+    ).toBe(true);
+    expect(
+      expiry.some((days) => days > 0 && days < 30),
+      "one expiring soon",
+    ).toBe(true);
+    expect(
+      expiry.some((days) => days > 90),
+      "one with plenty of life left",
+    ).toBe(true);
   });
 
   it("gives every certificate a unique id and verification code", () => {

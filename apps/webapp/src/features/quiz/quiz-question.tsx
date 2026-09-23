@@ -1,6 +1,12 @@
 "use client";
 
-import { CaretLeft, CaretRight, CheckCircle, Info, XCircle } from "@phosphor-icons/react/dist/ssr";
+import {
+  CaretLeft,
+  CaretRight,
+  CheckCircle,
+  Info,
+  XCircle,
+} from "@phosphor-icons/react/dist/ssr";
 import type { QuestionResult, QuizAnswer, QuizForLearner } from "@corelearn/contracts";
 
 import { Button } from "@corelearn/ui/components/button";
@@ -67,8 +73,8 @@ function Feedback({ result }: { result: QuestionResult }) {
           </p>
         ) : manual ? (
           <p className="max-w-reading text-pretty text-muted-foreground">
-            Written answers are marked by a person, so this one does not count
-            towards your score yet.
+            Written answers are marked by a person, so this one does not count towards
+            your score yet.
           </p>
         ) : null}
       </div>

@@ -60,12 +60,7 @@ import {
 import type { z } from "zod";
 
 import type { ApiClient } from "../client";
-import {
-  ApiClientError,
-  notFound,
-  unauthenticated,
-  validationFailed,
-} from "../errors";
+import { ApiClientError, notFound, unauthenticated, validationFailed } from "../errors";
 import { LATENCY_RANGES, type MockConfigStore, type Persona } from "./config";
 import { SEED_LEVELS } from "./seed";
 import { loadStore, saveStore, type MockStore } from "./store";
@@ -237,7 +232,10 @@ export class MockApiClient implements ApiClient {
     }
 
     this.#commit();
-    return CourseDetailSchema.parse({ ...updated, sections: this.#sectionsFor(courseId) });
+    return CourseDetailSchema.parse({
+      ...updated,
+      sections: this.#sectionsFor(courseId),
+    });
   }
 
   #sectionById(sectionId: string): Section {
@@ -478,7 +476,6 @@ export class MockApiClient implements ApiClient {
   }
 
   #courseById(courseId: string): Course {
-
     const course = this.#store.courses.find((c) => c.id === courseId);
     if (!course) throw notFound("That course");
     return course;
@@ -1597,8 +1594,7 @@ export class MockApiClient implements ApiClient {
         })
         // Oldest first: somebody has been waiting since the top of the list.
         .sort(
-          (a, b) =>
-            new Date(a.submittedAt).getTime() - new Date(b.submittedAt).getTime(),
+          (a, b) => new Date(a.submittedAt).getTime() - new Date(b.submittedAt).getTime(),
         );
 
       return this.#page(pending, params?.limit ?? 20);

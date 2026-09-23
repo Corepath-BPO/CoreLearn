@@ -1,7 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { Certificate as CertificateIcon, Clock, Medal, Sparkle } from "@phosphor-icons/react/dist/ssr";
+import {
+  Certificate as CertificateIcon,
+  Clock,
+  Medal,
+  Sparkle,
+} from "@phosphor-icons/react/dist/ssr";
 import type { CourseCompletion } from "@corelearn/contracts";
 
 import { Button } from "@corelearn/ui/components/button";
@@ -54,7 +59,12 @@ export function CourseCompleteDialog({
 
             <dl className="flex flex-wrap items-center justify-center gap-x-6 gap-y-3 pt-6">
               <div className="flex items-center gap-2">
-                <Clock size={18} weight={ICON_WEIGHT} aria-hidden className="text-muted-foreground" />
+                <Clock
+                  size={18}
+                  weight={ICON_WEIGHT}
+                  aria-hidden
+                  className="text-muted-foreground"
+                />
                 <dt className="sr-only">Time spent</dt>
                 <dd className="font-medium">{formatDuration(completion.minutesSpent)}</dd>
               </div>

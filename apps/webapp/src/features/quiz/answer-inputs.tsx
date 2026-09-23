@@ -147,7 +147,11 @@ export function AnswerInput({
                     const next = checked
                       ? [...selectedIds, option.id]
                       : selectedIds.filter((id) => id !== option.id);
-                    onChange({ type: "MULTIPLE", questionId: question.id, optionIds: next });
+                    onChange({
+                      type: "MULTIPLE",
+                      questionId: question.id,
+                      optionIds: next,
+                    });
                   }}
                 />
                 <Label
@@ -278,7 +282,8 @@ export function AnswerInput({
             Match each item on the left to one on the right.
           </p>
           {question.pairs.map((pair) => {
-            const current = matches.find((match) => match.leftId === pair.id)?.rightId ?? "";
+            const current =
+              matches.find((match) => match.leftId === pair.id)?.rightId ?? "";
             return (
               <div
                 key={pair.id}
@@ -291,7 +296,11 @@ export function AnswerInput({
                   onValueChange={(value) => {
                     const next = matches.filter((match) => match.leftId !== pair.id);
                     next.push({ leftId: pair.id, rightId: toId(value) });
-                    onChange({ type: "MATCHING", questionId: question.id, matches: next });
+                    onChange({
+                      type: "MATCHING",
+                      questionId: question.id,
+                      matches: next,
+                    });
                   }}
                 >
                   <SelectTrigger className="w-full" aria-label={`Match for ${pair.left}`}>

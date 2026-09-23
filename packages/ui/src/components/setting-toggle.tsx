@@ -32,9 +32,7 @@ export function SettingToggle({
   className,
 }: SettingToggleProps) {
   return (
-    <div
-      className={cn("flex items-start justify-between gap-6 py-3", className)}
-    >
+    <div className={cn("flex items-start justify-between gap-6 py-3", className)}>
       <div className="min-w-0">
         <Label htmlFor={id} className="cursor-pointer text-base font-normal">
           {label}

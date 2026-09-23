@@ -94,7 +94,9 @@ function PublishPanel({ courseId }: { courseId: string }) {
     <div
       className={cn(
         "rounded-card border p-4",
-        canPublish ? "border-border bg-card" : "border-warning-foreground/30 bg-warning-soft",
+        canPublish
+          ? "border-border bg-card"
+          : "border-warning-foreground/30 bg-warning-soft",
       )}
     >
       <p className="pb-3 font-medium">
@@ -192,11 +194,7 @@ export function CourseBuilder({ courseId }: { courseId: string }) {
             <Badge variant={STATUS_TONE[data.status]}>{STATUS_LABEL[data.status]}</Badge>
 
             <Button variant="ghost" size="sm" asChild>
-              <a
-                href={`/courses/${data.slug}`}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
+              <a href={`/courses/${data.slug}`} target="_blank" rel="noopener noreferrer">
                 Preview
                 <ArrowSquareOut weight={ICON_WEIGHT} aria-hidden />
               </a>

@@ -16,12 +16,14 @@ import { buildSeed } from "./seed";
  */
 
 function client() {
-  return new MockApiClient(new MockConfigStore({
-    persona: "LEARNER",
-    latency: "fast",
-    failNextRequest: false,
-    emptyMode: false,
-  }));
+  return new MockApiClient(
+    new MockConfigStore({
+      persona: "LEARNER",
+      latency: "fast",
+      failNextRequest: false,
+      emptyMode: false,
+    }),
+  );
 }
 
 const store = buildSeed();
@@ -170,7 +172,10 @@ describe("quizzes", () => {
     });
     expect(right.correct).toBe(true);
     expect(right.pointsAwarded).toBe(question.points);
-    expect(right.explanation, "feedback without a reason is just a verdict").not.toBeNull();
+    expect(
+      right.explanation,
+      "feedback without a reason is just a verdict",
+    ).not.toBeNull();
 
     const wrong = await api.quizzes.checkAnswer(quiz.id, {
       type: "SINGLE",

@@ -31,8 +31,8 @@ export default function ContactPage() {
             Tell us what you are trying to do
           </h1>
           <p className="max-w-reading pt-5 pb-10 text-lg text-pretty text-muted-foreground">
-            The more you say about the shape of the problem — how many people,
-            what they need to learn, and by when — the more useful the reply.
+            The more you say about the shape of the problem — how many people, what they
+            need to learn, and by when — the more useful the reply.
           </p>
 
           <ContactForm />
@@ -74,9 +74,9 @@ export default function ContactPage() {
               When you will hear back
             </h2>
             <p className="pt-3 text-sm text-pretty text-muted-foreground">
-              Within one working day, from a person. If it is a security
-              questionnaire, say so and we will send the current one straight
-              back rather than filling yours in twice.
+              Within one working day, from a person. If it is a security questionnaire,
+              say so and we will send the current one straight back rather than filling
+              yours in twice.
             </p>
           </div>
 

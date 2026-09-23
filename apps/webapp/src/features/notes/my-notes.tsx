@@ -138,7 +138,7 @@ function NoteRow({ note }: { note: NoteWithContext }) {
         </div>
       ) : (
         <>
-          <p className="max-w-reading whitespace-pre-wrap text-pretty">{note.body}</p>
+          <p className="max-w-reading text-pretty whitespace-pre-wrap">{note.body}</p>
 
           <div className="flex flex-wrap items-center gap-2 pt-3">
             {confirmingDelete ? (
