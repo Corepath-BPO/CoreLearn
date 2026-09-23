@@ -2531,3 +2531,101 @@ Worth recording how it surfaced: the test read a fixture id through the *owner* 
 without a tenant filter, and picked up a seeded Northwind assignment. The owner client
 sees every organisation — that is why the application never uses it — and a test that
 borrows it has to do by hand what row-level security does everywhere else.
+
+---
+
+## 150 — A certificate is withdrawn, not deleted
+
+**Context.** `certificates.revoke` returns void and the contract says a revoked
+certificate stops verifying. `Certificate` has no field for it, so the obvious reading
+was "delete the row".
+
+**Decision.** A `revoked_at` column, a partial index on the live ones, and
+`app_verify_certificate` rewritten to exclude them.
+
+**Consequence.** The fact that a certificate was issued and later withdrawn is precisely
+what somebody asks about afterwards, and a deleted row cannot answer. The contract does
+not carry the field because a revoked certificate simply stops appearing — like
+`passwordHash`, it is server state rather than something the client needs.
+
+Verification reports a revoked code as `NOT_FOUND` rather than as revoked. The public
+page has three answers, and somebody checking a candidate's claim does not need to be
+told which kind of nothing they found.
+
+---
+
+## 151 — Everything this API returns is JSON, including the things Nest would not send as JSON
+
+**Context.** Decision 137 fixed an endpoint that returned `null` as a zero-byte body.
+The same crack had a second endpoint in it: `unread-count` returns a number, and Nest
+sends a primitive through `response.send()`, which Express types as `text/html`.
+
+**Decision.** The interceptor now wraps any primitive or null result, not just null. A
+204 is still left alone.
+
+**Consequence.** `Content-Type: text/html` for a JSON number is the kind of thing that
+works until a client checks the header, and then fails somewhere far from the cause.
+Generalising rather than patching the one endpoint means the next scalar-returning route
+is already right.
+
+---
+
+## 152 — The setup checklist counts what was actually done, not one way of doing it
+
+**Context.** "Enrol a group on something" was measured by counting auto-enrolment rules.
+The seeded organisation has ninety-seven group-sourced enrolments and no rules at all,
+so a fully set-up demo was being told to try the thing it had already done.
+
+**Decision.** Done when there are enrolments with source `GROUP`, or auto-enrol rules of
+either kind.
+
+**Consequence.** Found by looking at the response rather than by reasoning about it: the
+checklist is exactly the sort of thing that is never wrong in a way tests notice, because
+nothing breaks — it just nags an administrator about a task they finished last year.
+
+---
+
+## 153 — A path step's status is per person
+
+**Context.** `PathDetail.steps` carries a status of COMPLETED, CURRENT, AVAILABLE or
+LOCKED.
+
+**Decision.** Computed per request from the viewer's enrolments: the current step is the
+first unfinished one, and later steps are LOCKED only when the path enforces order.
+
+**Consequence.** Two learners looking at the same path see different steps unlocked,
+which is why this cannot be part of `LearningPath` and why a cached response would be
+wrong for one of them. A step whose course has since been removed is dropped rather than
+rendered as a hole, and a step nobody is enrolled on reports the course's own estimate
+rather than zero — "0 minutes left" on something untouched reads as "nothing to do".
+
+---
+
+## 154 — Notes and notifications are scoped by identity, not by role
+
+**Context.** Both belong to one person, and row-level security has nothing to say about
+one colleague and the next.
+
+**Decision.** Every method filters on the caller, and the ones that take an id check
+ownership explicitly. No permission is required for any of them.
+
+**Consequence.** There is no role that makes somebody else's notes or inbox your
+business, so a permission would have been the wrong tool — it would have implied one
+exists. `markRead` filters on the user in the `where` clause rather than updating by id,
+so another person's notification matches nothing instead of the write succeeding on a row
+that was not theirs.
+
+---
+
+## 155 — The interface is complete, and the apps still run on the mock
+
+**Context.** With this milestone every one of the 92 methods on `ApiClient` has an
+endpoint behind it: 18 resource groups, 93 routes including health.
+
+**Decision.** Recorded as a milestone, not acted on. The apps continue to use
+`MockApiClient` until an `HttpApiClient` is written and the provider swapped.
+
+**Consequence.** That swap is the next piece of work and it is deliberately separate:
+the contracts have been the boundary all along, so it is a provider change rather than a
+rewrite — but it is also the first moment the browser talks to Postgres, and it deserves
+its own milestone rather than being tacked onto this one.

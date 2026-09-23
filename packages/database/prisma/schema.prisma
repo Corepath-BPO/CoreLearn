@@ -833,6 +833,15 @@ model Certificate {
   issuedAt  DateTime  @default(now()) @map("issued_at")
   expiresAt DateTime? @map("expires_at")
 
+  /// Withdrawn, rather than deleted.
+  ///
+  /// A revoked certificate stops verifying, which is the whole point of
+  /// revoking it — but the fact that it was issued and then withdrawn is
+  /// precisely the thing an auditor asks about, and deleting the row throws
+  /// that away. The verification function excludes these, so the public page
+  /// reports the code as unknown.
+  revokedAt DateTime? @map("revoked_at")
+
   tenant   Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   user     User                @relation(fields: [userId], references: [id], onDelete: Cascade)
   course   Course?             @relation(fields: [courseId], references: [id], onDelete: Cascade)
