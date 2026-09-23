@@ -127,9 +127,16 @@ export function AdminShell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-dvh">
       {/* Desktop sidebar */}
+      {/*
+       * sticky rather than fixed: fixed would take the rail out of the flex
+       * row, and the content column's width would have to be kept in step with
+       * it by hand, through the collapse animation as well. h-dvh is what makes
+       * the nav's overflow-y-auto mean anything — without a bounded height the
+       * rail grows to the length of the page and leaves with it.
+       */}
       <aside
         className={cn(
-          "hidden shrink-0 border-r border-border bg-card transition-[width] duration-200 ease-out-quick md:flex md:flex-col",
+          "sticky top-0 hidden h-dvh shrink-0 border-r border-border bg-card transition-[width] duration-200 ease-out-quick md:flex md:flex-col",
           collapsed ? "w-16" : "w-60",
         )}
       >
