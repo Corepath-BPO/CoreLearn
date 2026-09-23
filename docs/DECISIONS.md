@@ -2245,3 +2245,157 @@ executing a query is deprecated and will be removed in pg@9.0`.
 this codebase does. It is functionally correct today and the tenant isolation it sits
 underneath is proven by fourteen tests against the running database. It will need
 attention when pg 9 arrives, and the fix will be Prisma's.
+
+---
+
+## 134 — `completed: true` is not taken on faith
+
+**Context.** The first version of `POST /progress/complete` wrote whatever the client
+said. Marking a unit complete was a claim the API accepted.
+
+**Decision.** A unit's `completionCriteria` is enforced. `PASSED_QUIZ` needs a passing
+attempt, `SUBMITTED` needs a submission, and `WATCH_PERCENT` needs the recorded position
+to have reached that share of the media's duration. `REACHED_END` and `MANUAL` are still
+taken on trust, because reading a page has nothing a server can check and pretending
+otherwise would only invent a signal for the client to fake.
+
+**Consequence.** Found by driving the API by hand rather than by reasoning about it: a
+learner could POST `completed: true` for every unit of a course, finish it, collect the
+points and be issued a certificate having taken no quiz and submitted no work. I did
+exactly that to the seeded dataset while testing the happy path, and the tell was a
+course sitting at "100%, In progress" — which turned out to be two bugs wearing one coat.
+
+The position check takes the larger of the stored position and the one being reported,
+because a player scrubbed backwards reports a smaller number, and rewinding to re-watch
+something is not undoing having watched it.
+
+---
+
+## 135 — 100% is reserved for finished
+
+**Context.** The second half of the same symptom. Every unit of a course can be complete
+while the course is not, because `ALL_UNITS_AND_PASS_QUIZZES` also wants a passing
+attempt — and the percentage, computed from units, read 100.
+
+**Decision.** The rollup caps the figure at 99 unless the course is genuinely complete.
+
+**Consequence.** A full bar beside "In progress" tells a learner nothing about what is
+left and teaches them not to trust the number. The floor at the other end is the same
+idea: a learner who has started something never sees 0%.
+
+---
+
+## 136 — The streak is derived, and the seeded data cannot sustain one
+
+**Context.** Phase 1's mock invented both halves of the achievements screen. The streak
+came from a hash of the user id — `2 + (seed % 7)` weeks with a fixed eight-week history
+— and "minutes done this week" was the number of points events in the last seven days
+times fifteen. Neither had anything to do with what the learner had done.
+
+**Decision.** Both derive from unit completions. A week's minutes are the estimates on
+the units finished in it; the streak is the run of consecutive weeks that met the
+organisation's weekly goal. The current week is deliberately excluded from the run,
+because counting a week still in progress makes the number fall by one when it turns over.
+
+**Consequence.** The numbers now move when somebody learns something, which is the entire
+point of showing them. The cost is visible immediately: the seeded dataset contains 6–19
+minutes a week against Northwind's 90-minute goal, so the demo learner's streak is
+honestly zero and the ribbon shows six missed weeks. The feature is right and the sample
+data is thin — either the seed needs more spread-out completions, or the demo
+organisation's goal is set higher than its demo learners study.
+
+"Met the goal" rather than "did anything at all", because the ribbon's own vocabulary is
+met/missed/frozen, and a streak that ignored the goal would be a streak of trivial effort.
+
+`freezeAvailable` is reported true and no week is ever `frozen`: a freeze is something a
+person spends, and there is nowhere in the product to spend one. Both states stay in the
+contract because the feature is real, just not built.
+
+---
+
+## 137 — Returning null must send `null`, not nothing
+
+**Context.** `GET /enrollments/course/:slug` answers `EnrolledCourse | null`, and null is
+a normal state — it is how the course page decides between Continue and Enrol. It was
+answering `200 OK` with a zero-byte body.
+
+**Decision.** A global interceptor maps a null result to an object whose `toJSON` returns
+null, which Nest then serialises properly. A 204 handler is left alone.
+
+**Consequence.** Nest's response controller checks `isNil(result)` and calls
+`response.send()` rather than `response.json()`, so a client doing `await
+response.json()` fails on a syntax error instead of reading a null — and the course page
+breaks for exactly the learners who are not enrolled yet. Fixing it globally rather than
+at the two endpoints that return null today means the next nullable endpoint is already
+right.
+
+---
+
+## 138 — Raw SQL cannot be run through the scoped client, by type
+
+**Context.** `forTenant` intercepts model operations. It does not intercept `$queryRaw`,
+so a raw statement on a scoped client runs with no `app.tenant_id` at all.
+
+**Decision.** `TenantClient` omits `$queryRaw`, `$executeRaw`, their unsafe variants and
+`$transaction`. Raw SQL goes through `withTenantTransaction`, where the tenant is set on
+the connection that will run it.
+
+**Consequence.** Verified before it was relied on: the same question asked through a
+model returned forty rows and through a raw query returned zero. It does not leak — the
+policy matches nothing, which is the fail-closed behaviour working — but silently
+returning nothing is harder to debug than an error, and at the call site it reads as
+though it should work. The weekly-activity rollup in decision 136 is the first thing that
+needed raw SQL, which is how this surfaced.
+
+---
+
+## 139 — Marking is all-or-nothing per question
+
+**Context.** `QuestionResult.pointsAwarded` is a number, so partial credit was
+expressible.
+
+**Decision.** A question is worth its points or nothing. Set equality for multiple
+choice, every pair for a matching question, the exact sequence for an ordering one.
+
+**Consequence.** Part marks for a multiple-choice answer that got two of three right
+sound generous and are impossible to explain to the person who got two of three wrong.
+Two cheats are closed by the same rule: selecting every option, and sending the same
+option twice to make up the count.
+
+A written answer is the exception, and it is not partial credit — it is a person
+deciding. While one is outstanding the attempt cannot pass at any score, because passing
+somebody and then un-passing them when the answer is read is worse than making them wait.
+
+---
+
+## 140 — The learner's copy of a quiz is shuffled, not just stripped
+
+**Context.** Removing the answer key from `QuizForLearner` is the obvious half.
+
+**Decision.** Ordering items and matching pairs are shuffled before they are sent, with a
+generator seeded by learner and quiz.
+
+**Consequence.** An ORDERING question stores its items in the correct sequence, so sending
+them as stored hands the answer to anyone who opens the network tab — the key was
+stripped and the answer went out anyway. Seeded rather than random, so a page that
+refetches does not rearrange itself underneath somebody halfway through dragging an item.
+
+`checkAnswer` is refused on a quiz that gives feedback only at the end, for the matching
+reason: otherwise it is an oracle that names the right option before any answer has been
+committed.
+
+---
+
+## 141 — Write-path tests build their own organisation
+
+**Context.** These tests complete units, pass quizzes and award points. Run against the
+seeded Northwind data, each one would depend on what the last did to it — and on nobody
+having clicked around in the browser first.
+
+**Decision.** `buildLearningFixture` creates a tenant with one course shaped to exercise
+the rules: a unit of each checkable completion criterion, and a completion rule that
+needs the quiz passed as well as the units finished.
+
+**Consequence.** Deterministic, and it forced the fixture to be honest about what the
+rules are. It also means the read-path tests can keep using the seeded data, which is
+what they should be testing against.

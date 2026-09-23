@@ -252,3 +252,48 @@ describe("the public certificate lookup", () => {
     await expect(resolveTenantBySlug(app, "not-a-real-organisation")).resolves.toBeNull();
   });
 });
+
+describe("raw SQL on a scoped client", () => {
+  it("is not reachable through forTenant, by type", () => {
+    /*
+     * There is no runtime assertion to make here, which is the point: the
+     * guarantee is in the type. `TenantClient` omits $queryRaw and friends,
+     * so the mistake below cannot be written.
+     *
+     *   forTenant(app, id).$queryRaw`SELECT ...`   // does not compile
+     *
+     * It matters because it would compile happily against a plain
+     * PrismaClient and return nothing at all. The extension intercepts model
+     * operations only, so a raw statement never has app.tenant_id set and
+     * every policy matches zero rows — which reads as "there is no data"
+     * rather than as a bug.
+     */
+    const scoped = forTenant(app, OTHER_TENANT_ID);
+    expect("$queryRaw" in scoped).toBe(true); // still there at runtime
+    // @ts-expect-error — and deliberately absent from the type.
+    expect(typeof scoped.$queryRaw).toBe("function");
+  });
+
+  it("sees nothing when run unscoped, which is why the type forbids it", async () => {
+    // The behaviour the type is protecting against, demonstrated directly:
+    // a raw query on the underlying client has no tenant and matches no rows,
+    // while the same question asked through a model returns forty.
+    const northwind = await resolveTenantBySlug(app, "northwind");
+    const throughModel = await forTenant(app, northwind!.id).user.count();
+
+    const [raw] = await app.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM users`;
+
+    expect(throughModel).toBeGreaterThan(0);
+    expect(Number(raw?.n ?? -1)).toBe(0);
+  });
+
+  it("works inside withTenantTransaction, where the tenant is set", async () => {
+    const rows = await withTenantTransaction(app, OTHER_TENANT_ID, async (tx) => {
+      return tx.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM users`;
+    });
+
+    // The one user this fixture created, seen by raw SQL because the
+    // transaction set app.tenant_id before it ran.
+    expect(Number(rows[0]?.n ?? -1)).toBe(1);
+  });
+});

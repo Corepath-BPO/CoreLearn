@@ -14,8 +14,35 @@ import { type Prisma, type PrismaClient } from "@prisma/client";
  * ends the value is gone, whether it committed or rolled back.
  */
 
-/** A client that can only see one tenant's rows. */
-export type TenantClient = Omit<PrismaClient, "$connect" | "$disconnect" | "$on">;
+/**
+ * A client that can only see one tenant's rows.
+ *
+ * The raw escape hatches are deliberately removed from the type, and this is
+ * the most important line in the file.
+ *
+ * The extension below intercepts model operations — `user.findMany`,
+ * `course.count` — and nothing else. A raw query issued on the same client
+ * does not go through it, so `app.tenant_id` is never set for that statement
+ * and the policy matches no rows. It does not leak; it silently returns
+ * nothing, which is worse to debug than an error and reads at the call site
+ * as though it should work.
+ *
+ * Removing them here turns that mistake into a compile error. Raw SQL is
+ * still available, through `withTenantTransaction`, where the tenant is set
+ * on the connection that will run it.
+ */
+export type TenantClient = Omit<
+  PrismaClient,
+  | "$connect"
+  | "$disconnect"
+  | "$on"
+  | "$queryRaw"
+  | "$queryRawUnsafe"
+  | "$executeRaw"
+  | "$executeRawUnsafe"
+  | "$transaction"
+  | "$extends"
+>;
 
 /**
  * Sets the tenant for the current transaction.

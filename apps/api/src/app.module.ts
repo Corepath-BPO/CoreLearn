@@ -4,15 +4,21 @@ import {
   type NestModule,
   RequestMethod,
 } from "@nestjs/common";
-import { APP_FILTER, APP_GUARD } from "@nestjs/core";
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from "@nestjs/core";
 import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
 import { LoggerModule } from "nestjs-pino";
 
 import { AuthModule } from "./auth/auth.module.js";
 import { SessionGuard } from "./auth/session.guard.js";
 import { ApiErrorFilter } from "./common/api-error.filter.js";
+import { JsonNullInterceptor } from "./common/json-null.interceptor.js";
 import { ConfigModule } from "./config/config.module.js";
 import { CoursesModule } from "./courses/courses.module.js";
+import { EnrollmentsModule } from "./enrollments/enrollments.module.js";
+import { GamificationModule } from "./gamification/gamification.module.js";
+import { MeModule } from "./me/me.module.js";
+import { ProgressModule } from "./progress/progress.module.js";
+import { QuizzesModule } from "./quizzes/quizzes.module.js";
 import { HealthController } from "./health/health.controller.js";
 import { PrismaModule } from "./prisma/prisma.module.js";
 import { TenantMiddleware } from "./tenancy/tenant.middleware.js";
@@ -79,12 +85,18 @@ import { TenantMiddleware } from "./tenancy/tenant.middleware.js";
 
     AuthModule,
     CoursesModule,
+    ProgressModule,
+    EnrollmentsModule,
+    QuizzesModule,
+    GamificationModule,
+    MeModule,
   ],
 
   controllers: [HealthController],
 
   providers: [
     { provide: APP_FILTER, useClass: ApiErrorFilter },
+    { provide: APP_INTERCEPTOR, useClass: JsonNullInterceptor },
 
     /*
      * Order matters: the throttler runs first so that a flood is rejected
