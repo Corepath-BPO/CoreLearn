@@ -1,18 +1,12 @@
 import type { Metadata } from "next";
 
-import { PlannedScreen } from "@/components/planned-screen";
+import { LeaderboardView } from "@/features/leaderboard/leaderboard";
 
 export const metadata: Metadata = {
   title: "Leaderboard",
   description: "How your team is doing, if you have opted in.",
 };
 
-export default function Page() {
-  return (
-    <PlannedScreen
-      title="Leaderboard"
-      description="How your team is doing, if you have opted in."
-      milestone="M6"
-    />
-  );
+export default function LeaderboardPage() {
+  return <LeaderboardView />;
 }

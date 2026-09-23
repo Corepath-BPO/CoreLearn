@@ -1,6 +1,8 @@
 import {
   AdminDashboardSchema,
   AssignmentSchema,
+  BadgeSchema,
+  CertificateRowSchema,
   CertificateSchema,
   CertificateVerificationSchema,
   CourseCompletionSchema,
@@ -15,6 +17,7 @@ import {
   GroupSchema,
   InvitePreviewSchema,
   LeaderboardSchema,
+  LevelSchema,
   LearnerHomeSchema,
   LearningPathSchema,
   NoteSchema,
@@ -22,36 +25,62 @@ import {
   NotificationSchema,
   PointsEventSchema,
   PathDetailSchema,
+  PendingAnswerSchema,
   PlayerUnitSchema,
   PublishCheckSchema,
   QuestionResultSchema,
   QuizAttemptSchema,
   QuizForLearnerSchema,
+  QuizSchema,
+  SectionSchema,
   SessionSchema,
   SubmissionSchema,
   TenantSchema,
   UnitProgressSchema,
+  UnitSchema,
   UserDetailSchema,
   UserSchema,
   type ApiError,
   type Course,
+  type CourseDetail,
   type Enrollment,
+  type Group,
   type Paginated,
   type Permission,
   type Quiz,
+  type QuestionResult,
   type QuizAnswer,
+  type QuizAttempt,
   type Section,
   type Unit,
+  type UnitType,
   type User,
   type UserPreferences,
 } from "@corelearn/contracts";
 import type { z } from "zod";
 
 import type { ApiClient } from "../client";
-import { ApiClientError, notFound, unauthenticated } from "../errors";
+import {
+  ApiClientError,
+  notFound,
+  unauthenticated,
+  validationFailed,
+} from "../errors";
 import { LATENCY_RANGES, type MockConfigStore, type Persona } from "./config";
 import { SEED_LEVELS } from "./seed";
 import { loadStore, saveStore, type MockStore } from "./store";
+
+/**
+ * What authored-but-not-yet-written content looks like.
+ *
+ * Deliberately recognisable rather than blank: the publish check matches on
+ * these exact values to tell an untouched unit from one an author meant to
+ * leave short.
+ */
+const PLACEHOLDER_HTML = "<p>Write this lesson.</p>";
+const PLACEHOLDER_VIDEO_URL = "https://media.corelearn.test/placeholder/index.m3u8";
+const PLACEHOLDER_EMBED_URL = "https://example.com/replace-this";
+const PLACEHOLDER_INSTRUCTIONS = "Describe what you want handed in.";
 
 /**
  * MockApiClient — the phase 1 implementation of ApiClient.
@@ -175,7 +204,281 @@ export class MockApiClient implements ApiClient {
     return this.#sectionsFor(courseId).flatMap((section) => section.units);
   }
 
+  /**
+   * Recomputes what the course derives from its outline, then returns it.
+   *
+   * `unitCount` and `estimatedMinutes` are explicitly "never entered by hand"
+   * in the contract, so every authoring mutation has to put them right. Doing
+   * it in one place is what stops a delete from leaving a course claiming
+   * forty minutes of content it no longer has.
+   */
+  #resyncCourse(courseId: string): CourseDetail {
+    const index = this.#store.courses.findIndex((c) => c.id === courseId);
+    const existing = this.#store.courses[index];
+    if (index === -1 || !existing) throw notFound("That course");
+
+    const sections = this.#sectionsFor(courseId);
+    const units = sections.flatMap((section) => section.units);
+
+    const updated = CourseSchema.parse({
+      ...existing,
+      unitCount: units.length,
+      estimatedMinutes: units.reduce((sum, unit) => sum + unit.estimatedMinutes, 0),
+      updatedAt: new Date().toISOString(),
+    });
+    this.#store.courses[index] = updated;
+
+    // Every enrolment's progress percentage is over a unit count that just
+    // changed, so they all have to be recalculated rather than left stale.
+    for (const enrollment of this.#store.enrollments.filter(
+      (e) => e.courseId === courseId,
+    )) {
+      this.#recalculate(enrollment.id);
+    }
+
+    this.#commit();
+    return CourseDetailSchema.parse({ ...updated, sections: this.#sectionsFor(courseId) });
+  }
+
+  #sectionById(sectionId: string): Section {
+    const section = this.#store.sections.find((item) => item.id === sectionId);
+    if (!section) throw notFound("That section");
+    return section;
+  }
+
+  #sectionHolding(unitId: string): Section {
+    const section = this.#store.sections.find((item) =>
+      item.units.some((unit) => unit.id === unitId),
+    );
+    if (!section) throw notFound("That lesson");
+    return section;
+  }
+
+  /** Writes a section back, re-parsed, wherever it currently sits. */
+  #replaceSection(next: Section): void {
+    const index = this.#store.sections.findIndex((item) => item.id === next.id);
+    if (index === -1) return;
+    this.#store.sections[index] = SectionSchema.parse(next);
+  }
+
+  /**
+   * Everything that hangs off a unit, removed with it.
+   *
+   * A deleted unit leaves a quiz nobody can reach, attempts against it, an
+   * assignment with submissions, notes and per-unit progress. Progress is the
+   * one that actually breaks something: a completed unit that no longer exists
+   * keeps counting towards a percentage whose denominator has shrunk.
+   */
+  #detachUnit(unit: Unit): void {
+    const quizIds = this.#store.quizzes
+      .filter((quiz) => quiz.unitId === unit.id)
+      .map((quiz) => quiz.id);
+    const assignmentIds = this.#store.assignments
+      .filter((assignment) => assignment.unitId === unit.id)
+      .map((assignment) => assignment.id);
+
+    this.#store.quizzes = this.#store.quizzes.filter((q) => !quizIds.includes(q.id));
+    this.#store.quizAttempts = this.#store.quizAttempts.filter(
+      (attempt) => !quizIds.includes(attempt.quizId),
+    );
+    this.#store.assignments = this.#store.assignments.filter(
+      (a) => !assignmentIds.includes(a.id),
+    );
+    this.#store.submissions = this.#store.submissions.filter(
+      (submission) => !assignmentIds.includes(submission.assignmentId),
+    );
+    this.#store.notes = this.#store.notes.filter((note) => note.unitId !== unit.id);
+    this.#store.unitProgress = this.#store.unitProgress.filter(
+      (progress) => progress.unitId !== unit.id,
+    );
+  }
+
+  /**
+   * What a brand-new unit starts as.
+   *
+   * The content union has no empty case on purpose — `course.ts` says a VIDEO
+   * unit cannot be constructed without a playback URL — so a new unit is
+   * seeded with real, obviously-placeholder content and the publish check
+   * flags it until an author replaces it. The alternative is loosening the
+   * schema, which would throw away the guarantee the union exists for.
+   */
+  #placeholderUnit(type: UnitType, unitId: string) {
+    switch (type) {
+      case "VIDEO":
+        return {
+          estimatedMinutes: 5,
+          content: {
+            type: "VIDEO" as const,
+            playbackUrl: PLACEHOLDER_VIDEO_URL,
+            durationSeconds: 300,
+            captionsUrl: null,
+            transcript: null,
+          },
+          completionCriteria: { kind: "WATCH_PERCENT" as const, percent: 90 },
+        };
+      case "TEXT":
+        return {
+          estimatedMinutes: 3,
+          content: { type: "TEXT" as const, html: PLACEHOLDER_HTML },
+          completionCriteria: { kind: "REACHED_END" as const },
+        };
+      case "PDF":
+        return {
+          estimatedMinutes: 5,
+          content: {
+            type: "PDF" as const,
+            fileUrl: "/media/sample-guide.pdf",
+            pageCount: 1,
+            downloadable: true,
+          },
+          completionCriteria: { kind: "REACHED_END" as const },
+        };
+      case "EMBED":
+        return {
+          estimatedMinutes: 5,
+          content: {
+            type: "EMBED" as const,
+            embedUrl: PLACEHOLDER_EMBED_URL,
+            aspectRatio: "16/9" as const,
+          },
+          completionCriteria: { kind: "MANUAL" as const },
+        };
+      case "AUDIO":
+        return {
+          estimatedMinutes: 5,
+          content: {
+            type: "AUDIO" as const,
+            fileUrl: "/media/sample-audio.mp3",
+            durationSeconds: 300,
+            transcript: null,
+          },
+          completionCriteria: { kind: "WATCH_PERCENT" as const, percent: 90 },
+        };
+      case "QUIZ": {
+        // A quiz unit is not a quiz — it points at one, so the quiz has to
+        // exist before the unit can reference it.
+        const quizId = `qz_${unitId}`;
+        this.#store.quizzes.push(
+          QuizSchema.parse({
+            id: quizId,
+            unitId,
+            title: "New quiz",
+            passMark: 80,
+            timeLimitSeconds: null,
+            attemptsAllowed: null,
+            shuffleQuestions: false,
+            feedbackMode: "AFTER_SUBMIT",
+            questions: [],
+          }),
+        );
+        return {
+          estimatedMinutes: 5,
+          content: { type: "QUIZ" as const, quizId },
+          completionCriteria: { kind: "PASSED_QUIZ" as const },
+        };
+      }
+      case "ASSIGNMENT": {
+        const assignmentId = `asg_${unitId}`;
+        this.#store.assignments.push(
+          AssignmentSchema.parse({
+            id: assignmentId,
+            unitId,
+            title: "New assignment",
+            instructions: PLACEHOLDER_INSTRUCTIONS,
+            dueAt: null,
+            allowFiles: true,
+            allowText: true,
+            acceptedFileTypes: [".pdf", ".docx", ".txt"],
+            maxFileSizeBytes: 10 * 1024 * 1024,
+          }),
+        );
+        return {
+          estimatedMinutes: 15,
+          content: { type: "ASSIGNMENT" as const, assignmentId },
+          completionCriteria: { kind: "SUBMITTED" as const },
+        };
+      }
+    }
+  }
+
+  /**
+   * Creates one enrolment and the per-unit progress rows behind it.
+   *
+   * Shared by self-enrolment, the admin enrolment wizard and a group's
+   * auto-enrol list. Returns null when the person is already on the course,
+   * so callers can count what they actually created rather than what they
+   * asked for.
+   */
+  #enrol(
+    userId: string,
+    courseId: string,
+    source: Enrollment["source"],
+    dueAt: string | null,
+  ): Enrollment | null {
+    const already = this.#store.enrollments.some(
+      (e) => e.userId === userId && e.courseId === courseId,
+    );
+    if (already) return null;
+
+    const course = this.#store.courses.find((c) => c.id === courseId);
+    if (!course) return null;
+
+    const id = `enr_${String(Date.now())}_${String(this.#store.enrollments.length)}`;
+    const units = this.#unitsFor(courseId);
+
+    const enrollment = EnrollmentSchema.parse({
+      id,
+      tenantId: this.#store.tenant.id,
+      userId,
+      courseId,
+      source,
+      status: "NOT_STARTED",
+      progressPercent: 0,
+      minutesRemaining: units.reduce((sum, u) => sum + u.estimatedMinutes, 0),
+      unitsRemaining: units.length,
+      dueAt:
+        dueAt ??
+        (course.dueInDays === null
+          ? null
+          : new Date(Date.now() + course.dueInDays * 86_400_000).toISOString()),
+      enrolledAt: new Date().toISOString(),
+      completedAt: null,
+      lastUnitId: units[0]?.id ?? null,
+      lastPositionSeconds: 0,
+    });
+
+    this.#store.enrollments.push(enrollment);
+    for (const unit of units) {
+      this.#store.unitProgress.push(
+        UnitProgressSchema.parse({
+          enrollmentId: id,
+          unitId: unit.id,
+          status: "NOT_STARTED",
+          positionSeconds: 0,
+          completedAt: null,
+        }),
+      );
+    }
+    return enrollment;
+  }
+
+  /** Puts the named people on everything the group enrols its members on. */
+  #applyAutoEnrolment(group: Group, userIds: readonly string[]): void {
+    const courseIds = new Set(group.autoEnrollCourseIds);
+    for (const pathId of group.autoEnrollPathIds) {
+      const path = this.#store.paths.find((p) => p.id === pathId);
+      for (const courseId of path?.courseIds ?? []) courseIds.add(courseId);
+    }
+
+    for (const userId of userIds) {
+      for (const courseId of courseIds) {
+        this.#enrol(userId, courseId, "GROUP", null);
+      }
+    }
+  }
+
   #courseById(courseId: string): Course {
+
     const course = this.#store.courses.find((c) => c.id === courseId);
     if (!course) throw notFound("That course");
     return course;
@@ -249,9 +552,13 @@ export class MockApiClient implements ApiClient {
     return updated;
   }
 
-  #pointsFor(userId: string): number {
+  #pointsFor(userId: string, since: Date | null = null): number {
     return this.#store.pointsEvents
-      .filter((event) => event.userId === userId)
+      .filter(
+        (event) =>
+          event.userId === userId &&
+          (since === null || new Date(event.createdAt) >= since),
+      )
       .reduce((sum, event) => sum + event.amount, 0);
   }
 
@@ -500,6 +807,14 @@ export class MockApiClient implements ApiClient {
       });
     },
 
+    byId: async (courseId) => {
+      await this.#settle();
+      return this.#respond(CourseDetailSchema, {
+        ...this.#courseById(courseId),
+        sections: this.#sectionsFor(courseId),
+      });
+    },
+
     outline: async (courseId) => {
       await this.#settle();
       const user = this.#currentUser();
@@ -621,6 +936,15 @@ export class MockApiClient implements ApiClient {
           });
         }
       }
+      for (const unit of this.#unitsFor(courseId)) {
+        if (!isPlaceholder(unit)) continue;
+        issues.push({
+          code: "EMPTY_UNIT",
+          message: `"${unit.title}" is still the placeholder it was created with.`,
+          unitId: unit.id,
+          blocking: true,
+        });
+      }
       for (const quiz of this.#store.quizzes) {
         const unit = this.#unitsFor(courseId).find((u) => u.id === quiz.unitId);
         if (unit && quiz.questions.length === 0) {
@@ -681,6 +1005,160 @@ export class MockApiClient implements ApiClient {
     },
   };
 
+  /* ---- sections -------------------------------------------------------- */
+
+  readonly sections: ApiClient["sections"] = {
+    create: async (input) => {
+      await this.#settle();
+      const existing = this.#sectionsFor(input.courseId);
+      this.#store.sections.push(
+        SectionSchema.parse({
+          id: `sec_${String(Date.now())}`,
+          courseId: input.courseId,
+          title: input.title,
+          order: existing.length,
+          units: [],
+        }),
+      );
+      return this.#resyncCourse(input.courseId);
+    },
+
+    rename: async (sectionId, title) => {
+      await this.#settle();
+      const section = this.#sectionById(sectionId);
+      this.#replaceSection({ ...section, title });
+      return this.#resyncCourse(section.courseId);
+    },
+
+    remove: async (sectionId) => {
+      await this.#settle();
+      const section = this.#sectionById(sectionId);
+      const { courseId } = section;
+
+      // A section takes its units with it, and its units take their quizzes,
+      // assignments and everyone's progress on them. Leaving those behind
+      // would keep counting completed units that no longer exist.
+      for (const unit of section.units) this.#detachUnit(unit);
+
+      this.#store.sections = this.#store.sections.filter((s) => s.id !== sectionId);
+      this.#sectionsFor(courseId).forEach((remaining, order) => {
+        this.#replaceSection({ ...remaining, order });
+      });
+      return this.#resyncCourse(courseId);
+    },
+
+    reorder: async (input) => {
+      await this.#settle();
+      input.sectionIds.forEach((sectionId, order) => {
+        const section = this.#store.sections.find((item) => item.id === sectionId);
+        if (section) this.#replaceSection({ ...section, order });
+      });
+      return this.#resyncCourse(input.courseId);
+    },
+  };
+
+  /* ---- units ----------------------------------------------------------- */
+
+  readonly units: ApiClient["units"] = {
+    create: async (input) => {
+      await this.#settle();
+      const section = this.#sectionById(input.sectionId);
+      const unitId = `unt_${String(Date.now())}`;
+      const seeded = this.#placeholderUnit(input.type, unitId);
+
+      const unit = UnitSchema.parse({
+        id: unitId,
+        sectionId: section.id,
+        title: input.title,
+        order: section.units.length,
+        type: input.type,
+        estimatedMinutes: seeded.estimatedMinutes,
+        content: seeded.content,
+        completionCriteria: seeded.completionCriteria,
+        isLocked: false,
+      });
+
+      this.#replaceSection({ ...section, units: [...section.units, unit] });
+      return this.#resyncCourse(section.courseId);
+    },
+
+    update: async (unitId, input) => {
+      await this.#settle();
+      const section = this.#sectionHolding(unitId);
+      const existing = section.units.find((unit) => unit.id === unitId);
+      if (!existing) throw notFound("That lesson");
+
+      if (input.content && input.content.type !== existing.type) {
+        throw new ApiClientError(
+          {
+            code: "CONTENT_TYPE_MISMATCH",
+            message: `That is ${input.content.type} content on a ${existing.type} lesson.`,
+          },
+          422,
+        );
+      }
+
+      const updated = UnitSchema.parse({
+        ...existing,
+        ...(input.title === undefined ? {} : { title: input.title }),
+        ...(input.estimatedMinutes === undefined
+          ? {}
+          : { estimatedMinutes: input.estimatedMinutes }),
+        ...(input.content === undefined ? {} : { content: input.content }),
+        ...(input.completionCriteria === undefined
+          ? {}
+          : { completionCriteria: input.completionCriteria }),
+      });
+
+      this.#replaceSection({
+        ...section,
+        units: section.units.map((unit) => (unit.id === unitId ? updated : unit)),
+      });
+      return this.#resyncCourse(section.courseId);
+    },
+
+    remove: async (unitId) => {
+      await this.#settle();
+      const section = this.#sectionHolding(unitId);
+      const unit = section.units.find((item) => item.id === unitId);
+      if (unit) this.#detachUnit(unit);
+
+      this.#replaceSection({
+        ...section,
+        units: section.units
+          .filter((item) => item.id !== unitId)
+          .map((item, order) => UnitSchema.parse({ ...item, order })),
+      });
+      return this.#resyncCourse(section.courseId);
+    },
+
+    reorder: async (input) => {
+      await this.#settle();
+      const target = this.#sectionById(input.sectionId);
+      const all = this.#unitsFor(target.courseId);
+
+      // The listed units belong to this section afterwards, wherever they were
+      // before — which is what makes a cross-section drag the same call.
+      const moving = input.unitIds
+        .map((unitId) => all.find((unit) => unit.id === unitId))
+        .filter((unit): unit is Unit => unit !== undefined)
+        .map((unit, order) => UnitSchema.parse({ ...unit, sectionId: target.id, order }));
+      const movedIds = new Set(moving.map((unit) => unit.id));
+
+      for (const section of this.#sectionsFor(target.courseId)) {
+        const kept =
+          section.id === target.id
+            ? moving
+            : section.units
+                .filter((unit) => !movedIds.has(unit.id))
+                .map((unit, order) => UnitSchema.parse({ ...unit, order }));
+        this.#replaceSection({ ...section, units: kept });
+      }
+
+      return this.#resyncCourse(target.courseId);
+    },
+  };
+
   /* ---- enrolments ------------------------------------------------------ */
 
   readonly enrollments: ApiClient["enrollments"] = {
@@ -718,40 +1196,9 @@ export class MockApiClient implements ApiClient {
         return this.#respond(EnrolledCourseSchema, this.#enrolledCourse(existing));
       }
 
-      const id = `enr_${String(Date.now())}`;
-      const units = this.#unitsFor(courseId);
-      const enrollment = EnrollmentSchema.parse({
-        id,
-        tenantId: this.#store.tenant.id,
-        userId: user.id,
-        courseId,
-        source: "SELF",
-        status: "NOT_STARTED",
-        progressPercent: 0,
-        minutesRemaining: units.reduce((sum, u) => sum + u.estimatedMinutes, 0),
-        unitsRemaining: units.length,
-        dueAt:
-          course.dueInDays === null
-            ? null
-            : new Date(Date.now() + course.dueInDays * 86_400_000).toISOString(),
-        enrolledAt: new Date().toISOString(),
-        completedAt: null,
-        lastUnitId: units[0]?.id ?? null,
-        lastPositionSeconds: 0,
-      });
+      const enrollment = this.#enrol(user.id, course.id, "SELF", null);
+      if (!enrollment) throw notFound("That course");
 
-      this.#store.enrollments.push(enrollment);
-      for (const unit of units) {
-        this.#store.unitProgress.push(
-          UnitProgressSchema.parse({
-            enrollmentId: id,
-            unitId: unit.id,
-            status: "NOT_STARTED",
-            positionSeconds: 0,
-            completedAt: null,
-          }),
-        );
-      }
       this.#commit();
       return this.#respond(EnrolledCourseSchema, this.#enrolledCourse(enrollment));
     },
@@ -795,8 +1242,38 @@ export class MockApiClient implements ApiClient {
 
     create: async (input) => {
       await this.#settle();
-      const preview = await this.enrollments.preview(input);
-      return { created: preview.newEnrollmentCount };
+
+      // This used to return the preview's count without creating anything, so
+      // the wizard reported "42 enrolled" and nobody was.
+      const userIds = new Set(input.userIds);
+      for (const groupId of input.groupIds) {
+        const group = this.#store.groups.find((g) => g.id === groupId);
+        for (const memberId of group?.memberIds ?? []) userIds.add(memberId);
+      }
+
+      const courseIds = new Set(input.courseIds);
+      for (const pathId of input.pathIds) {
+        const path = this.#store.paths.find((p) => p.id === pathId);
+        for (const courseId of path?.courseIds ?? []) courseIds.add(courseId);
+      }
+
+      let created = 0;
+      for (const userId of userIds) {
+        for (const courseId of courseIds) {
+          // A path enrolment says PATH, a group one says GROUP, and an
+          // individual pick is MANUAL — it is what the source field is for.
+          const source =
+            input.groupIds.length > 0
+              ? "GROUP"
+              : input.pathIds.length > 0
+                ? "PATH"
+                : "MANUAL";
+          if (this.#enrol(userId, courseId, source, input.dueAt)) created += 1;
+        }
+      }
+
+      this.#commit();
+      return { created };
     },
 
     resetProgress: async (enrollmentId) => {
@@ -978,12 +1455,15 @@ export class MockApiClient implements ApiClient {
       const question = quiz.questions.find((q) => q.id === answer.questionId);
       if (!question) throw notFound("That question");
 
-      const correct = gradeAnswer(question, answer);
+      const needsMarking = awaitsMarker(question, answer);
+      const correct = needsMarking ? false : gradeAnswer(question, answer);
       return this.#respond(QuestionResultSchema, {
         questionId: question.id,
         correct,
         pointsAwarded: correct ? question.points : 0,
         explanation: question.explanation,
+        needsMarking,
+        markerComment: null,
       });
     },
 
@@ -1002,12 +1482,41 @@ export class MockApiClient implements ApiClient {
         results: [],
         score: 0,
         passed: false,
+        awaitingMarking: false,
         startedAt: new Date().toISOString(),
         submittedAt: null,
       });
       this.#store.quizAttempts.push(attempt);
       this.#commit();
       return attempt;
+    },
+
+    forAuthor: async (quizId) => {
+      await this.#settle();
+      const quiz = this.#store.quizzes.find((q) => q.id === quizId);
+      if (!quiz) throw notFound("That quiz");
+      // Answer key included: this one is for whoever is writing the quiz.
+      return this.#respond(QuizSchema, quiz);
+    },
+
+    save: async (input) => {
+      await this.#settle();
+      const index = this.#store.quizzes.findIndex((q) => q.id === input.quizId);
+      const existing = this.#store.quizzes[index];
+      if (index === -1 || !existing) throw notFound("That quiz");
+
+      const saved = QuizSchema.parse({ ...existing, ...input, id: existing.id });
+      this.#store.quizzes[index] = saved;
+
+      // Editing the questions invalidates the marks they produced. Keeping
+      // old attempts would show learners a score against a quiz that no
+      // longer exists.
+      this.#store.quizAttempts = this.#store.quizAttempts.filter(
+        (attempt) => attempt.quizId !== input.quizId,
+      );
+
+      this.#commit();
+      return saved;
     },
 
     submit: async (attemptId, answers) => {
@@ -1021,30 +1530,23 @@ export class MockApiClient implements ApiClient {
 
       const results = quiz.questions.map((question) => {
         const answer = answers.find((a) => a.questionId === question.id);
-        const correct = gradeAnswer(question, answer);
+        const needsMarking = awaitsMarker(question, answer);
+        const correct = needsMarking ? false : gradeAnswer(question, answer);
         return {
           questionId: question.id,
           correct,
           pointsAwarded: correct ? question.points : 0,
           explanation: question.explanation,
+          needsMarking,
+          markerComment: null,
         };
       });
-
-      // Manually-graded questions are left out of the denominator rather than
-      // counted as zero. Counting them as wrong marks a learner down for work
-      // nobody has looked at yet, and on a quiz whose pass mark is 80 with one
-      // free-text question in five, it makes the quiz impossible to pass.
-      const autoGraded = quiz.questions.filter((q) => q.type !== "FREE_TEXT");
-      const totalPoints = autoGraded.reduce((sum, q) => sum + q.points, 0);
-      const earned = results.reduce((sum, r) => sum + r.pointsAwarded, 0);
-      const score = totalPoints === 0 ? 0 : Math.round((earned / totalPoints) * 100);
 
       const graded = QuizAttemptSchema.parse({
         ...attempt,
         answers,
         results,
-        score,
-        passed: score >= quiz.passMark,
+        ...scoreAttempt(quiz, results),
         submittedAt: new Date().toISOString(),
       });
 
@@ -1052,7 +1554,138 @@ export class MockApiClient implements ApiClient {
       this.#commit();
       return graded;
     },
+
+    markingQueue: async (params) => {
+      await this.#settle();
+      if (this.#emptyMode) return { items: [], nextCursor: null, total: 0 };
+
+      const pending = this.#store.quizAttempts
+        .filter((attempt) => attempt.awaitingMarking)
+        .flatMap((attempt) => {
+          const quiz = this.#store.quizzes.find((q) => q.id === attempt.quizId);
+          if (!quiz) return [];
+          const section = this.#store.sections.find((candidate) =>
+            candidate.units.some((unit) => unit.id === quiz.unitId),
+          );
+          const course = this.#store.courses.find((c) => c.id === section?.courseId);
+
+          return attempt.results
+            .filter((result) => result.needsMarking)
+            .flatMap((result) => {
+              const question = quiz.questions.find((q) => q.id === result.questionId);
+              const answer = attempt.answers.find(
+                (a) => a.questionId === result.questionId,
+              );
+              if (question?.type !== "FREE_TEXT") return [];
+              if (answer?.type !== "FREE_TEXT") return [];
+
+              return [
+                PendingAnswerSchema.parse({
+                  attemptId: attempt.id,
+                  questionId: question.id,
+                  userId: attempt.userId,
+                  quizTitle: quiz.title,
+                  courseTitle: course?.title ?? "A course that has been removed",
+                  prompt: question.prompt,
+                  sampleAnswer: question.sampleAnswer,
+                  answerText: answer.text,
+                  pointsAvailable: question.points,
+                  submittedAt: attempt.submittedAt ?? attempt.startedAt,
+                }),
+              ];
+            });
+        })
+        // Oldest first: somebody has been waiting since the top of the list.
+        .sort(
+          (a, b) =>
+            new Date(a.submittedAt).getTime() - new Date(b.submittedAt).getTime(),
+        );
+
+      return this.#page(pending, params?.limit ?? 20);
+    },
+
+    markAnswer: async (input) => {
+      await this.#settle();
+      const index = this.#store.quizAttempts.findIndex((a) => a.id === input.attemptId);
+      const attempt = this.#store.quizAttempts[index];
+      if (index === -1 || !attempt) throw notFound("That attempt");
+
+      const quiz = this.#store.quizzes.find((q) => q.id === attempt.quizId);
+      if (!quiz) throw notFound("That quiz");
+
+      const question = quiz.questions.find((q) => q.id === input.questionId);
+      if (!question) throw notFound("That question");
+      if (input.pointsAwarded > question.points) {
+        throw validationFailed({
+          pointsAwarded: [
+            "That question is worth " + String(question.points) + " points at most.",
+          ],
+        });
+      }
+
+      const results = attempt.results.map((result) =>
+        result.questionId === input.questionId
+          ? {
+              ...result,
+              // Anything above zero counts as having got somewhere, which is
+              // what the learner's results screen shows against the question.
+              correct: input.pointsAwarded > 0,
+              pointsAwarded: input.pointsAwarded,
+              needsMarking: false,
+              markerComment: input.comment,
+            }
+          : result,
+      );
+
+      const marked = QuizAttemptSchema.parse({
+        ...attempt,
+        results,
+        ...scoreAttempt(quiz, results),
+      });
+
+      this.#store.quizAttempts[index] = marked;
+
+      // Passing only once somebody has read the answer still finishes the
+      // lesson. Without this the learner would be told they passed and left
+      // looking at a lesson that never ticked over.
+      if (marked.passed && !attempt.passed) this.#completeQuizUnit(marked);
+
+      this.#commit();
+      return marked;
+    },
   };
+
+  /**
+   * Marks the lesson a quiz lives on complete, for its own learner.
+   *
+   * Used when a pass arrives late, so it goes through the enrolment rather
+   * than the signed-in user — the person marking is not the person who sat it.
+   */
+  #completeQuizUnit(attempt: QuizAttempt): void {
+    const quiz = this.#store.quizzes.find((q) => q.id === attempt.quizId);
+    if (!quiz) return;
+
+    const section = this.#store.sections.find((candidate) =>
+      candidate.units.some((unit) => unit.id === quiz.unitId),
+    );
+    if (!section) return;
+
+    const enrollment = this.#store.enrollments.find(
+      (candidate) =>
+        candidate.courseId === section.courseId && candidate.userId === attempt.userId,
+    );
+    if (!enrollment) return;
+
+    const progress = this.#store.unitProgress.find(
+      (candidate) =>
+        candidate.enrollmentId === enrollment.id && candidate.unitId === quiz.unitId,
+    );
+    if (!progress || progress.status === "COMPLETED") return;
+
+    progress.status = "COMPLETED";
+    progress.completedAt = new Date().toISOString();
+    this.#recalculate(enrollment.id);
+  }
 
   /* ---- assignments ----------------------------------------------------- */
 
@@ -1174,6 +1807,62 @@ export class MockApiClient implements ApiClient {
       return this.#store.paths.map((p) => LearningPathSchema.parse(p));
     },
 
+    byId: async (pathId) => {
+      await this.#settle();
+      const path = this.#store.paths.find((p) => p.id === pathId);
+      if (!path) throw notFound("That learning path");
+      return this.paths.bySlug(path.slug);
+    },
+
+    save: async (input) => {
+      await this.#settle();
+
+      if (input.pathId === null) {
+        const created = LearningPathSchema.parse({
+          id: `pth_${String(Date.now())}`,
+          tenantId: this.#store.tenant.id,
+          title: input.title,
+          slug: slugify(input.title),
+          description: input.description,
+          coverImageUrl: null,
+          courseIds: input.courseIds,
+          enforceOrder: input.enforceOrder,
+          certificateTemplateId: input.certificateTemplateId,
+          createdAt: new Date().toISOString(),
+        });
+        this.#store.paths.push(created);
+        this.#commit();
+        return created;
+      }
+
+      const index = this.#store.paths.findIndex((p) => p.id === input.pathId);
+      const existing = this.#store.paths[index];
+      if (index === -1 || !existing) throw notFound("That learning path");
+
+      // The slug is deliberately not recomputed on rename: it is in links
+      // people have already sent each other.
+      const updated = LearningPathSchema.parse({
+        ...existing,
+        title: input.title,
+        description: input.description,
+        courseIds: input.courseIds,
+        enforceOrder: input.enforceOrder,
+        certificateTemplateId: input.certificateTemplateId,
+      });
+      this.#store.paths[index] = updated;
+      this.#commit();
+      return updated;
+    },
+
+    remove: async (pathId) => {
+      await this.#settle();
+      this.#store.paths = this.#store.paths.filter((p) => p.id !== pathId);
+      // Enrolments made through the path are on courses, and stay: somebody
+      // part-way through a course does not lose it because the route to it
+      // was retired.
+      this.#commit();
+    },
+
     bySlug: async (slug) => {
       await this.#settle();
       const path = this.#store.paths.find((p) => p.slug === slug);
@@ -1233,6 +1922,62 @@ export class MockApiClient implements ApiClient {
       return CertificateSchema.parse(certificate);
     },
 
+    list: async (params) => {
+      await this.#settle();
+      if (this.#emptyMode) return { items: [], nextCursor: null, total: 0 };
+
+      const window = this.#store.tenant.settings.certificateExpiryRemindersDays;
+      const now = Date.now();
+
+      let rows = this.#store.certificates.map((certificate) => {
+        const user = this.#store.users.find((u) => u.id === certificate.userId);
+        return { certificate, user };
+      });
+
+      if (params?.courseId) {
+        rows = rows.filter((row) => row.certificate.courseId === params.courseId);
+      }
+      if (params?.search) {
+        const needle = params.search.toLowerCase();
+        rows = rows.filter(
+          (row) =>
+            row.certificate.learnerName.toLowerCase().includes(needle) ||
+            row.certificate.title.toLowerCase().includes(needle) ||
+            row.certificate.verificationCode.toLowerCase().includes(needle),
+        );
+      }
+      if (params?.state) {
+        rows = rows.filter((row) => {
+          const expiresAt = row.certificate.expiresAt;
+          if (expiresAt === null) return params.state === "valid";
+          const days = (new Date(expiresAt).getTime() - now) / 86_400_000;
+          if (params.state === "expired") return days < 0;
+          if (params.state === "expiring") return days >= 0 && days <= window;
+          return days > window;
+        });
+      }
+
+      const page = this.#page(rows, params?.limit ?? 50);
+      return {
+        ...page,
+        items: page.items.map((row) =>
+          CertificateRowSchema.parse({
+            certificate: row.certificate,
+            user: row.user,
+            courseTitle: row.certificate.title,
+          }),
+        ),
+      };
+    },
+
+    revoke: async (certificateId) => {
+      await this.#settle();
+      this.#store.certificates = this.#store.certificates.filter(
+        (c) => c.id !== certificateId,
+      );
+      this.#commit();
+    },
+
     verify: async (code) => {
       await this.#settle();
       const certificate = this.#store.certificates.find(
@@ -1287,17 +2032,91 @@ export class MockApiClient implements ApiClient {
       });
     },
 
+    badges: async () => {
+      await this.#settle();
+      return this.#store.badges.map((badge) => BadgeSchema.parse(badge));
+    },
+
+    saveBadge: async (input) => {
+      await this.#settle();
+
+      if (input.badgeId === null) {
+        const created = BadgeSchema.parse({
+          id: `bdg_${String(Date.now())}`,
+          tenantId: this.#store.tenant.id,
+          name: input.name,
+          description: input.description,
+          iconKey: input.iconKey,
+          criteria: input.criteria,
+        });
+        this.#store.badges.push(created);
+        this.#commit();
+        return created;
+      }
+
+      const index = this.#store.badges.findIndex((b) => b.id === input.badgeId);
+      const existing = this.#store.badges[index];
+      if (index === -1 || !existing) throw notFound("That badge");
+
+      const updated = BadgeSchema.parse({ ...existing, ...input, id: existing.id });
+      this.#store.badges[index] = updated;
+      this.#commit();
+      return updated;
+    },
+
+    removeBadge: async (badgeId) => {
+      await this.#settle();
+      this.#store.badges = this.#store.badges.filter((b) => b.id !== badgeId);
+      // Somebody's earned copy of a badge that no longer exists would render
+      // as a blank medal, so those go too.
+      this.#store.earnedBadges = this.#store.earnedBadges.filter(
+        (earned) => earned.badgeId !== badgeId,
+      );
+      this.#commit();
+    },
+
+    levels: async () => {
+      await this.#settle();
+      return SEED_LEVELS.map((level) => LevelSchema.parse(level));
+    },
+
     leaderboard: async (scope, period) => {
       await this.#settle();
       const user = this.#currentUser();
 
+      // Both controls have to change something, or they are decoration. Scope
+      // narrows to the groups the viewer is actually in; period narrows to the
+      // points earned inside it.
+      const myGroupIds = this.#store.groups
+        .filter((group) => group.memberIds.includes(user.id))
+        .map((group) => group.id);
+      const inMyGroups = new Set(
+        this.#store.groups
+          .filter((group) => myGroupIds.includes(group.id))
+          .flatMap((group) => group.memberIds),
+      );
+
+      const since =
+        period === "ALL_TIME"
+          ? null
+          : period === "WEEK"
+            ? new Date(Date.now() - 7 * 86_400_000)
+            : new Date(Date.now() - 30 * 86_400_000);
+
       const candidates = this.#store.users.filter(
         (u) =>
-          u.role === "LEARNER" && u.status === "ACTIVE" && u.preferences.leaderboardOptIn,
+          u.role === "LEARNER" &&
+          u.status === "ACTIVE" &&
+          u.preferences.leaderboardOptIn &&
+          (scope === "ORGANIZATION" || inMyGroups.has(u.id)),
       );
 
       const entries = candidates
-        .map((candidate) => ({ user: candidate, points: this.#pointsFor(candidate.id) }))
+        .map((candidate) => ({
+          user: candidate,
+          points: this.#pointsFor(candidate.id, since),
+        }))
+        .filter((row) => row.points > 0)
         .sort((a, b) => b.points - a.points)
         .slice(0, 20)
         .map((row, index) => ({
@@ -1480,6 +2299,7 @@ export class MockApiClient implements ApiClient {
       if (!user) throw notFound("That person");
 
       return this.#respond(UserDetailSchema, {
+        status: user.status,
         user: {
           id: user.id,
           firstName: user.firstName,
@@ -1534,6 +2354,69 @@ export class MockApiClient implements ApiClient {
       await this.#settle();
       if (this.#emptyMode) return [];
       return this.#store.groups.map((g) => GroupSchema.parse(g));
+    },
+
+    save: async (input) => {
+      await this.#settle();
+
+      if (input.groupId === null) {
+        const created = GroupSchema.parse({
+          id: `grp_${String(Date.now())}`,
+          tenantId: this.#store.tenant.id,
+          name: input.name,
+          description: input.description,
+          memberIds: [],
+          autoEnrollCourseIds: input.autoEnrollCourseIds,
+          autoEnrollPathIds: input.autoEnrollPathIds,
+          createdAt: new Date().toISOString(),
+        });
+        this.#store.groups.push(created);
+        this.#commit();
+        return created;
+      }
+
+      const index = this.#store.groups.findIndex((g) => g.id === input.groupId);
+      const existing = this.#store.groups[index];
+      if (index === -1 || !existing) throw notFound("That group");
+
+      const updated = GroupSchema.parse({
+        ...existing,
+        name: input.name,
+        description: input.description,
+        autoEnrollCourseIds: input.autoEnrollCourseIds,
+        autoEnrollPathIds: input.autoEnrollPathIds,
+      });
+      this.#store.groups[index] = updated;
+
+      // Changing what a group auto-enrols on applies to the people already in
+      // it. Otherwise "everyone in Field Engineers takes Safety" would only be
+      // true for whoever joined after the setting was saved.
+      this.#applyAutoEnrolment(updated, updated.memberIds);
+      this.#commit();
+      return updated;
+    },
+
+    setMembers: async (input) => {
+      await this.#settle();
+      const index = this.#store.groups.findIndex((g) => g.id === input.groupId);
+      const existing = this.#store.groups[index];
+      if (index === -1 || !existing) throw notFound("That group");
+
+      const joining = input.userIds.filter((id) => !existing.memberIds.includes(id));
+      const updated = GroupSchema.parse({ ...existing, memberIds: input.userIds });
+      this.#store.groups[index] = updated;
+
+      // Leaving a group does not unenrol anyone: people keep the courses they
+      // were given, and their progress with them.
+      this.#applyAutoEnrolment(updated, joining);
+      this.#commit();
+      return updated;
+    },
+
+    remove: async (groupId) => {
+      await this.#settle();
+      this.#store.groups = this.#store.groups.filter((g) => g.id !== groupId);
+      this.#commit();
     },
 
     get: async (groupId) => {
@@ -1636,14 +2519,20 @@ export class MockApiClient implements ApiClient {
         .sort((a, b) => b.enrolled - a.enrolled)
         .slice(0, 5);
 
+      const learners = this.#store.users.filter((u) => u.role === "LEARNER");
+
       return this.#respond(AdminDashboardSchema, {
         actions: this.#emptyMode ? [] : actions,
-        activeLearners30Days: this.#store.users.filter(
+        // Both counts are over the same population. Counting activity across
+        // every user while dividing by the learners produced "38 of 35
+        // learned something this month", which is a number the screen cannot
+        // draw and nobody can believe.
+        activeLearners30Days: learners.filter(
           (u) =>
             u.lastActiveAt !== null &&
             Date.now() - new Date(u.lastActiveAt).getTime() < 30 * 86_400_000,
         ).length,
-        totalLearners: this.#store.users.filter((u) => u.role === "LEARNER").length,
+        totalLearners: learners.length,
         completions30Days,
         topCourses: this.#emptyMode ? [] : topCourses,
         recentActivity: this.#emptyMode ? [] : this.#store.activity,
@@ -1706,6 +2595,22 @@ export class MockApiClient implements ApiClient {
   };
 
   readonly settings: ApiClient["settings"] = {
+    updateTenant: async (input) => {
+      await this.#settle();
+      const updated = TenantSchema.parse({
+        ...this.#store.tenant,
+        ...(input.name === undefined ? {} : { name: input.name }),
+        ...(input.brandColor === undefined ? {} : { brandColor: input.brandColor }),
+        ...(input.logoUrl === undefined ? {} : { logoUrl: input.logoUrl }),
+        ...(input.markUrl === undefined ? {} : { markUrl: input.markUrl }),
+        ...(input.productName === undefined ? {} : { productName: input.productName }),
+        ...(input.settings === undefined ? {} : { settings: input.settings }),
+      });
+      this.#store.tenant = updated;
+      this.#commit();
+      return updated;
+    },
+
     tenant: async () => {
       await this.#settle();
       return TenantSchema.parse(this.#store.tenant);
@@ -1720,6 +2625,32 @@ export class MockApiClient implements ApiClient {
   replaceStore(store: MockStore): void {
     this.#store = store;
     this.#commit();
+  }
+}
+
+/**
+ * True while a unit still holds exactly what `units.create` gave it.
+ *
+ * Matching on the placeholder values rather than on emptiness is what lets a
+ * deliberately short lesson through while catching one nobody has opened. The
+ * check is the mock's stand-in for what phase 2 will do with a `draft` flag
+ * set at creation and cleared on first edit.
+ */
+function isPlaceholder(unit: Unit): boolean {
+  switch (unit.content.type) {
+    case "TEXT":
+      return unit.content.html === PLACEHOLDER_HTML;
+    case "VIDEO":
+      return unit.content.playbackUrl === PLACEHOLDER_VIDEO_URL;
+    case "EMBED":
+      return unit.content.embedUrl === PLACEHOLDER_EMBED_URL;
+    case "PDF":
+    case "AUDIO":
+    case "QUIZ":
+    case "ASSIGNMENT":
+      // These carry no text of their own — a quiz with no questions and an
+      // assignment with placeholder instructions are caught on their own terms.
+      return false;
   }
 }
 
@@ -1799,6 +2730,75 @@ function shuffleBySeed<T>(items: readonly T[], seed: string): T[] {
   }
 
   return out;
+}
+
+/**
+ * A URL-safe slug.
+ *
+ * Only used for paths created in the builder. Existing slugs are never
+ * recomputed on rename — they are in links people have already shared.
+ */
+function slugify(title: string): string {
+  const base = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return base.length > 0 ? base : `path-${String(Date.now())}`;
+}
+
+/**
+ * Whether this answer has to wait for a person.
+ *
+ * Only a written answer, and only one that says something: a blank is a miss
+ * like any other, and putting it in the marking queue would ask somebody to
+ * read an empty box.
+ */
+function awaitsMarker(
+  question: Quiz["questions"][number],
+  answer: QuizAnswer | undefined,
+): boolean {
+  if (question.type !== "FREE_TEXT") return false;
+  return answer?.type === "FREE_TEXT" && answer.text.trim().length > 0;
+}
+
+/**
+ * The percentage, and whether anything is still waiting.
+ *
+ * A written answer stays out of the denominator until somebody has read it.
+ * Counting it as zero marks a learner down for work nobody has looked at yet,
+ * and on a quiz whose pass mark is 80 with one written question in five it
+ * makes the quiz impossible to pass. Once every one has been marked the score
+ * is worked out over the whole quiz, so the mark a person gave it counts.
+ *
+ * `passed` uses the other denominator on purpose. While something is still
+ * waiting it is true only when the pass mark is already cleared whatever the
+ * marker decides — because the alternative is telling somebody they passed on
+ * Monday and taking it back on Thursday, and a pass that can be withdrawn is
+ * not a pass.
+ */
+function scoreAttempt(
+  quiz: Quiz,
+  results: readonly QuestionResult[],
+): { score: number; passed: boolean; awaitingMarking: boolean } {
+  const isWaiting = (questionId: string) =>
+    results.find((result) => result.questionId === questionId)?.needsMarking === true;
+
+  const marked = quiz.questions
+    .filter((question) => !isWaiting(question.id))
+    .reduce((sum, question) => sum + question.points, 0);
+  const everything = quiz.questions.reduce((sum, question) => sum + question.points, 0);
+  const earned = results
+    .filter((result) => !result.needsMarking)
+    .reduce((sum, result) => sum + result.pointsAwarded, 0);
+
+  const score = marked === 0 ? 0 : Math.round((earned / marked) * 100);
+  const guaranteed = everything === 0 ? 0 : Math.round((earned / everything) * 100);
+
+  return {
+    score,
+    passed: guaranteed >= quiz.passMark,
+    awaitingMarking: results.some((result) => result.needsMarking),
+  };
 }
 
 /** Grades one answer against its question. Free text is always manual. */

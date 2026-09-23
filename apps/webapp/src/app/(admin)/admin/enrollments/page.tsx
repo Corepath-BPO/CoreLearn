@@ -1,18 +1,12 @@
 import type { Metadata } from "next";
 
-import { PlannedScreen } from "@/components/planned-screen";
+import { AdminEnrollments } from "@/features/admin/people/admin-enrollments";
 
 export const metadata: Metadata = {
   title: "Enrollments",
-  description: "Put the right courses in front of the right people.",
+  description: "Who is on what, and how it got there.",
 };
 
-export default function Page() {
-  return (
-    <PlannedScreen
-      title="Enrollments"
-      description="Put the right courses in front of the right people."
-      milestone="M8"
-    />
-  );
+export default function AdminEnrollmentsPage() {
+  return <AdminEnrollments />;
 }

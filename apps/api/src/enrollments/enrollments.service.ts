@@ -1,0 +1,404 @@
+import { Injectable } from "@nestjs/common";
+import { type Prisma } from "@corelearn/database";
+import {
+  EnrolPreviewSchema,
+  type EnrolPreview,
+  type EnrolRequest,
+  type EnrolledCourse,
+  type Enrollment,
+  type EnrollmentListParams,
+  type Paginated,
+} from "@corelearn/contracts";
+
+import { notAllowed, notFound } from "../common/api-error.js";
+import { decodeCursor, paginate } from "../common/pagination.js";
+import { COURSE_SUMMARY_SELECT } from "../courses/course.mappers.js";
+import { PrismaService } from "../prisma/prisma.service.js";
+import { EnrollmentRollup } from "../progress/rollup.service.js";
+import { RequestContext } from "../tenancy/request-context.js";
+import {
+  ENROLLMENT_SELECT,
+  toEnrolledCourse,
+  toEnrollment,
+} from "./enrollment.mappers.js";
+
+const DAY_MS = 86_400_000;
+
+@Injectable()
+export class EnrollmentsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly context: RequestContext,
+    private readonly rollup: EnrollmentRollup,
+  ) {}
+
+  async list(params: EnrollmentListParams = {}): Promise<Paginated<Enrollment>> {
+    const page = decodeCursor(params.cursor, params.limit);
+
+    const where: Prisma.EnrollmentWhereInput = {
+      ...(params.courseId ? { courseId: params.courseId } : {}),
+      ...(params.userId ? { userId: params.userId } : {}),
+      ...(params.status ? { status: params.status } : {}),
+      ...(params.groupId
+        ? { user: { groupMemberships: { some: { groupId: params.groupId } } } }
+        : {}),
+    };
+
+    const [rows, total] = await Promise.all([
+      this.prisma.scoped.enrollment.findMany({
+        where,
+        select: ENROLLMENT_SELECT,
+        orderBy: [{ enrolledAt: "desc" }, { id: "asc" }],
+        skip: page.skip,
+        take: page.take,
+      }),
+      this.prisma.scoped.enrollment.count({ where }),
+    ]);
+
+    return paginate(rows.map(toEnrollment), total, page);
+  }
+
+  /**
+   * The viewer's own enrolment on one course, or null.
+   *
+   * Null rather than a 404: "you are not enrolled" is a normal state of the
+   * course overview page, which uses it to decide between Continue and Enrol.
+   */
+  async forCourse(courseSlug: string): Promise<EnrolledCourse | null> {
+    const session = this.context.requireSession();
+
+    const course = await this.prisma.scoped.course.findFirst({
+      where: { slug: courseSlug },
+      select: COURSE_SUMMARY_SELECT,
+    });
+
+    if (!course) throw notFound("That course");
+
+    return this.prisma.transaction(async (tx) => {
+      const enrollment = await tx.enrollment.findUnique({
+        where: { userId_courseId: { userId: session.userId, courseId: course.id } },
+        select: ENROLLMENT_SELECT,
+      });
+
+      if (!enrollment) return null;
+
+      const nextUnit = await this.rollup.nextUnit(tx, enrollment.id, course.id);
+      return toEnrolledCourse({ enrollment, course, nextUnit });
+    });
+  }
+
+  /**
+   * A learner enrolling themselves from the catalogue.
+   *
+   * Three things have to be true, and they are checked in this order because
+   * each one tells the learner something different: the organisation allows
+   * self-enrolment at all, the course is one they are allowed to see, and
+   * they are not already on it.
+   */
+  async selfEnrol(courseId: string): Promise<EnrolledCourse> {
+    const session = this.context.requireSession();
+
+    return this.prisma.transaction(async (tx) => {
+      const tenant = await tx.tenant.findUniqueOrThrow({
+        where: { id: session.tenantId },
+        select: { selfEnrolmentEnabled: true },
+      });
+
+      if (!tenant.selfEnrolmentEnabled) {
+        throw notAllowed(
+          "Your organisation enrols people on courses rather than letting them join directly.",
+        );
+      }
+
+      const course = await tx.course.findUnique({
+        where: { id: courseId },
+        select: { ...COURSE_SUMMARY_SELECT, dueInDays: true },
+      });
+
+      /*
+       * A course that is a draft, archived, or not in the catalogue is "no
+       * such course" from here rather than "you may not have that". A learner
+       * has no way to know an unpublished course exists, and an error that
+       * distinguishes the two would tell them.
+       */
+      if (course?.status !== "PUBLISHED" || course.visibility !== "CATALOG") {
+        throw notFound("That course");
+      }
+
+      const existing = await tx.enrollment.findUnique({
+        where: { userId_courseId: { userId: session.userId, courseId } },
+        select: ENROLLMENT_SELECT,
+      });
+
+      if (existing) {
+        // Not an error. Pressing Enrol twice, or on two tabs, should leave
+        // somebody enrolled once rather than showing them a failure.
+        const nextUnit = await this.rollup.nextUnit(tx, existing.id, courseId);
+        return toEnrolledCourse({ enrollment: existing, course, nextUnit });
+      }
+
+      const created = await tx.enrollment.create({
+        data: {
+          tenantId: session.tenantId,
+          userId: session.userId,
+          courseId,
+          source: "SELF",
+          status: "NOT_STARTED",
+          progressPercent: 0,
+          minutesRemaining: 0,
+          unitsRemaining: 0,
+          dueAt: dueDateFor(course.dueInDays),
+        },
+        select: ENROLLMENT_SELECT,
+      });
+
+      // Fills in minutesRemaining and unitsRemaining, which are zero above
+      // because they are the outline's business rather than this method's.
+      await this.rollup.recompute(tx, created.id);
+
+      const fresh = await tx.enrollment.findUniqueOrThrow({
+        where: { id: created.id },
+        select: ENROLLMENT_SELECT,
+      });
+
+      const nextUnit = await this.rollup.nextUnit(tx, created.id, courseId);
+      return toEnrolledCourse({ enrollment: fresh, course, nextUnit });
+    });
+  }
+
+  /** What the enrolment wizard shows before anybody presses Confirm. */
+  async preview(input: EnrolRequest): Promise<EnrolPreview> {
+    const { courseIds, learnerIds } = await this.expand(input);
+
+    const existing = await this.prisma.scoped.enrollment.count({
+      where: { courseId: { in: courseIds }, userId: { in: learnerIds } },
+    });
+
+    const combinations = courseIds.length * learnerIds.length;
+
+    return EnrolPreviewSchema.parse({
+      courseCount: input.courseIds.length,
+      pathCount: input.pathIds.length,
+      learnerCount: learnerIds.length,
+      alreadyEnrolledCount: existing,
+      newEnrollmentCount: Math.max(combinations - existing, 0),
+    });
+  }
+
+  async create(input: EnrolRequest): Promise<{ created: number }> {
+    const { courseIds, learnerIds } = await this.expand(input);
+
+    if (courseIds.length === 0 || learnerIds.length === 0) {
+      throw notAllowed("Choose at least one course and one person.");
+    }
+
+    return this.prisma.transaction(
+      async (tx) => {
+        const courses = await tx.course.findMany({
+          where: { id: { in: courseIds } },
+          select: { id: true, dueInDays: true },
+        });
+
+        const explicitDue = input.dueAt === null ? null : new Date(input.dueAt);
+
+        const rows = courses.flatMap((course) =>
+          learnerIds.map((userId) => ({
+            tenantId: this.context.tenantId(),
+            userId,
+            courseId: course.id,
+            source: "MANUAL" as const,
+            status: "NOT_STARTED" as const,
+            progressPercent: 0,
+            minutesRemaining: 0,
+            unitsRemaining: 0,
+            // An explicit date on the wizard wins; otherwise each course's
+            // own "due N days after enrolment" applies, which is why this is
+            // per course rather than one date for the batch.
+            dueAt: explicitDue ?? dueDateFor(course.dueInDays),
+          })),
+        );
+
+        /*
+         * skipDuplicates, so re-running an enrolment over a group that has
+         * grown by one person adds that person rather than failing on the
+         * unique constraint for everybody else. That is the normal way this
+         * screen gets used.
+         */
+        const result = await tx.enrollment.createMany({
+          data: rows,
+          skipDuplicates: true,
+        });
+
+        const fresh = await tx.enrollment.findMany({
+          where: { courseId: { in: courseIds }, userId: { in: learnerIds } },
+          select: { id: true },
+        });
+
+        for (const enrollment of fresh) {
+          await this.rollup.recompute(tx, enrollment.id);
+        }
+
+        return { created: result.count };
+      },
+      // Enrolling a group of forty on six courses is 240 rows plus a rollup
+      // each; the default ten seconds is not enough for that on a cold cache.
+      { timeoutMs: 60_000, maxWaitMs: 10_000 },
+    );
+  }
+
+  /**
+   * Wipes progress and starts the course again.
+   *
+   * The attempts and submissions are left alone deliberately — they are a
+   * record of what somebody did, and a reset is "let me take this again", not
+   * "pretend I never did".
+   */
+  async resetProgress(enrollmentId: string): Promise<Enrollment> {
+    return this.prisma.transaction(async (tx) => {
+      const enrollment = await tx.enrollment.findUnique({
+        where: { id: enrollmentId },
+        select: { id: true },
+      });
+
+      if (!enrollment) throw notFound("That enrolment");
+
+      await tx.unitProgress.deleteMany({ where: { enrollmentId } });
+
+      await tx.enrollment.update({
+        where: { id: enrollmentId },
+        data: {
+          completedAt: null,
+          lastUnitId: null,
+          lastPositionSeconds: 0,
+        },
+      });
+
+      await this.rollup.recompute(tx, enrollmentId);
+
+      const fresh = await tx.enrollment.findUniqueOrThrow({
+        where: { id: enrollmentId },
+        select: ENROLLMENT_SELECT,
+      });
+
+      return toEnrollment(fresh);
+    });
+  }
+
+  /**
+   * Joins a page of enrolments to their courses and next units, in three
+   * queries rather than three per row.
+   *
+   * Home shows a dozen of these and My Learning shows a page of them. The
+   * obvious implementation — ask for the course, then walk the outline to
+   * find the next unit, for each enrolment — is the N+1 that the
+   * EnrolledCourse shape exists to avoid, and it would arrive back in the
+   * API having been designed out of the contract.
+   */
+  async hydrate(
+    tx: Prisma.TransactionClient,
+    enrollments: { id: string; courseId: string }[],
+  ): Promise<EnrolledCourse[]> {
+    if (enrollments.length === 0) return [];
+
+    const courseIds = [...new Set(enrollments.map((row) => row.courseId))];
+    const enrollmentIds = enrollments.map((row) => row.id);
+
+    const [full, courses, units, completed] = await Promise.all([
+      tx.enrollment.findMany({
+        where: { id: { in: enrollmentIds } },
+        select: ENROLLMENT_SELECT,
+      }),
+      tx.course.findMany({
+        where: { id: { in: courseIds } },
+        select: COURSE_SUMMARY_SELECT,
+      }),
+      tx.unit.findMany({
+        where: { section: { courseId: { in: courseIds } } },
+        select: {
+          id: true,
+          title: true,
+          section: { select: { courseId: true, order: true } },
+          order: true,
+        },
+        orderBy: [{ section: { order: "asc" } }, { order: "asc" }],
+      }),
+      tx.unitProgress.findMany({
+        where: { enrollmentId: { in: enrollmentIds }, status: "COMPLETED" },
+        select: { enrollmentId: true, unitId: true },
+      }),
+    ]);
+
+    const courseById = new Map(courses.map((course) => [course.id, course]));
+    const enrollmentById = new Map(full.map((row) => [row.id, row]));
+
+    const unitsByCourse = new Map<string, { id: string; title: string }[]>();
+    for (const unit of units) {
+      const list = unitsByCourse.get(unit.section.courseId) ?? [];
+      list.push({ id: unit.id, title: unit.title });
+      unitsByCourse.set(unit.section.courseId, list);
+    }
+
+    const doneByEnrollment = new Map<string, Set<string>>();
+    for (const row of completed) {
+      const set = doneByEnrollment.get(row.enrollmentId) ?? new Set<string>();
+      set.add(row.unitId);
+      doneByEnrollment.set(row.enrollmentId, set);
+    }
+
+    // Built in the order given, so a caller that sorted by due date keeps it.
+    return enrollments.flatMap((row) => {
+      const enrollment = enrollmentById.get(row.id);
+      const course = courseById.get(row.courseId);
+      if (!enrollment || !course) return [];
+
+      const done = doneByEnrollment.get(row.id) ?? new Set<string>();
+      const nextUnit =
+        unitsByCourse.get(row.courseId)?.find((unit) => !done.has(unit.id)) ?? null;
+
+      return [toEnrolledCourse({ enrollment, course, nextUnit })];
+    });
+  }
+
+  /**
+   * Turns "these courses, these paths, these people, these groups" into a
+   * flat pair of lists.
+   *
+   * De-duplicated on both sides, because a person can be in two of the chosen
+   * groups and a course can be in two of the chosen paths — and the wizard's
+   * count has to be the number of enrolments that will exist, not the number
+   * of selections that were made.
+   */
+  private async expand(
+    input: EnrolRequest,
+  ): Promise<{ courseIds: string[]; learnerIds: string[] }> {
+    const [pathCourses, groupMembers] = await Promise.all([
+      input.pathIds.length > 0
+        ? this.prisma.scoped.pathCourse.findMany({
+            where: { pathId: { in: input.pathIds } },
+            select: { courseId: true },
+          })
+        : [],
+      input.groupIds.length > 0
+        ? this.prisma.scoped.groupMember.findMany({
+            where: { groupId: { in: input.groupIds } },
+            select: { userId: true },
+          })
+        : [],
+    ]);
+
+    const courseIds = [
+      ...new Set([...input.courseIds, ...pathCourses.map((row) => row.courseId)]),
+    ];
+
+    const learnerIds = [
+      ...new Set([...input.userIds, ...groupMembers.map((row) => row.userId)]),
+    ];
+
+    return { courseIds, learnerIds };
+  }
+}
+
+/** "Due N days after enrolment", resolved to a date at the moment of enrolling. */
+function dueDateFor(dueInDays: number | null): Date | null {
+  return dueInDays === null ? null : new Date(Date.now() + dueInDays * DAY_MS);
+}

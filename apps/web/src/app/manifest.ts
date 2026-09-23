@@ -1,8 +1,11 @@
 import type { MetadataRoute } from "next";
 
 /**
- * The marketing site's manifest. It exists mainly so the icons copied here are
- * referenced by something; the real site is M9. Colours are from
+ * The marketing site's manifest.
+ *
+ * `display: "browser"` rather than `standalone`: this is a website somebody
+ * reads once before deciding, not an app they install. The app itself is on a
+ * different origin and has its own manifest. Colours are from
  * `brand/README.md`.
  */
 export default function manifest(): MetadataRoute.Manifest {

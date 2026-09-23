@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "display": "CoreLearn Node library",
+  "extends": "./base.json",
+  "compilerOptions": {
+    /*
+     * For packages that run under Node rather than through a bundler.
+     *
+     * The base config targets bundlers: `module: preserve` with bundler
+     * resolution, which is right for everything the Next apps import and
+     * wrong for anything Node loads directly. Node cannot read TypeScript,
+     * and cannot resolve an extensionless relative import in an ES module.
+     *
+     * So these packages emit CommonJS, which is what makes the extensionless
+     * relative imports the whole repo is written with resolve at runtime
+     * without rewriting every one of them. Consumers must therefore declare
+     * "type": "commonjs" in their package.json — that is what puts these
+     * files in the CommonJS mode this config assumes.
+     *
+     * node16 resolution, specifically, and not the older node10: node10
+     * predates the `exports` field and ignores it. Every workspace package
+     * here is exports-only, so under node10 they resolve to nothing — and the
+     * failure is quiet in an unhelpful way. The import errors, everything
+     * downstream of it degrades to `any`, and a `tsc` run that appears to
+     * have passed has silently stopped checking the file.
+     */
+    "module": "node16",
+    "moduleResolution": "node16",
+
+    /*
+     * Both are incompatible with a CommonJS emit: verbatim module syntax means
+     * import statements survive untransformed, which is the opposite of what
+     * `require` output is. Type-only imports are still written explicitly
+     * everywhere — the lint rule enforces that, not the compiler.
+     */
+    "verbatimModuleSyntax": false,
+    "isolatedModules": false,
+
+    "types": ["node"]
+  }
+}

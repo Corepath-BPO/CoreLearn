@@ -8,13 +8,482 @@ Updated at the end of every milestone.
 | M1  | Design system              | ✅ Complete                   |
 | M2  | Contracts and mock layer   | ✅ Complete                   |
 | M3  | Shells and auth            | ✅ Complete                   |
-| M4  | Learner core               | ✅ Complete — awaiting review |
-| M5  | Assessment and completion  | Next                          |
-| M6  | Learner engagement         | Not started                   |
-| M7  | Admin core                 | Not started                   |
-| M8  | Admin people and reporting | Not started                   |
-| M9  | Marketing site             | Not started                   |
-| M10 | Polish and QA              | Not started                   |
+| M4  | Learner core               | ✅ Complete                   |
+| M5  | Assessment and completion  | ✅ Complete                   |
+| M6  | Learner engagement         | ✅ Complete                   |
+| M7  | Admin core                 | ✅ Complete                   |
+| M8  | Admin people and reporting | ✅ Complete                   |
+| M9  | Marketing site             | ✅ Complete                   |
+| M10 | Polish and QA              | ✅ Complete — awaiting review |
+
+---
+
+## M10 — Polish and QA ✅
+
+The milestone for the things every earlier one left behind: a shortcut nobody could
+switch off, a sheet that threw work away without asking, a textarea where an author
+was expected to type HTML, a queue that never showed written answers, and no
+end-to-end tests at all.
+
+### Exit criteria
+
+| Criterion                              | Result                                                    |
+| -------------------------------------- | --------------------------------------------------------- |
+| Single-key shortcuts switchable off    | ✅ a switch on the shortcut sheet, remembered per browser |
+| Unsaved work is not discarded silently | ✅ sheets ask; page forms warn before the tab closes      |
+| Rich text where HTML was being typed   | ✅ Tiptap on lesson text and the course description       |
+| Written quiz answers can be marked     | ✅ one queue, both kinds; the attempt is rescored         |
+| End-to-end tests                       | ✅ Playwright, 52 tests across both apps                  |
+| Accessibility sweep                    | ✅ axe on 18 screens plus 375-wide checks, all clean      |
+| `pnpm lint` / `typecheck` / `test`     | ✅ all green, 631 unit tests                              |
+
+### What changed
+
+**Keyboard shortcuts can be turned off** (DECISIONS 077). WCAG 2.2 SC 2.1.4 asks for
+single-character shortcuts to be switchable off, remappable, or active only on focus.
+The player binds `j`, `k`, `n`, `f` and `?` at the document, so the first applies. The
+switch sits on the sheet that lists them, reachable from a visible button in the header
+as well as from `?`, and it is stored as the _off_ state so the server-rendered default
+is "on" and nobody loses their shortcuts to a hydration flash.
+
+**Closing a sheet with unsaved edits asks first** (078). The lesson editor and the quiz
+editor intercept every way out — Escape, the X, a click outside — and offer Save,
+Keep editing, or Throw them away. The page-level forms (course settings, the path
+builder, the group form) additionally warn on `beforeunload`. App Router has no
+supported way to block a client-side navigation, so an in-app link away from a dirty
+form still loses it; those screens say "Unsaved changes" on the page as well.
+
+**Lesson text and course descriptions are edited as rich text** (079). The lazy Tiptap
+editor built in M1 was never wired up, so both were raw HTML in a monospaced textarea.
+Tiptap only emits nodes in its schema, so this also closes the small hole where an
+author could paste a `<script>` into a field that is rendered with
+`dangerouslySetInnerHTML`.
+
+**Written quiz answers are marked in the grading queue** (080, 081). M5 kept free-text
+questions out of the score because counting them as zero made a quiz with a pass mark
+of 70 and one written question in three impossible to pass. That fixed the arithmetic
+and left the learner without the marks. Now a written answer waits, appears in the
+grading queue beside assignment submissions, and the attempt is rescored over the whole
+quiz once it has been read — including finishing the lesson if the pass only arrives
+with the mark. A pass is claimed only when it cannot be withdrawn (081).
+
+**Past attempts can be reopened.** A trainer's comment lands after the fact, so without
+this it would only ever have existed on a screen the learner had already left.
+
+**Playwright, with axe** (082, 083). 31 tests: the learner path, the builder, the
+grading queue, the shortcut switch, the discard guard, the marketing pages and the
+contact form, plus an axe scan of 18 screens and a no-sideways-scroll check at 375.
+
+**`next typegen` runs before lint and typecheck** (084).
+
+### Found by the sweep, and fixed
+
+- **Three buttons in the player had no accessible name below 640px.** Outline, Notes
+  and Previous hide their labels to fit a phone, which left icon-only buttons with
+  nothing to announce. axe called it critical, correctly.
+- **`@tiptap/extension-placeholder` is deprecated** in Tiptap 3 — it is published from
+  `packages-deprecated`. Placeholder now comes from `@tiptap/extensions`.
+- **The Tiptap editor rebuilt its options on every keystroke.** `useEditor` compares
+  non-callback options by identity and pushes changed ones into the view, and the hook
+  re-renders on every transaction so the toolbar can show what is active.
+- **Two screens still promised a milestone.** The lesson editor said assignment
+  authoring "lands with the grading queue in M8" (it did not), and organisation
+  settings promised tenant theming "in M10".
+- **The seeded attempts answered only the written question**, so a results screen
+  showed "You skipped this one" beside a tick.
+
+### Tenant colour theming
+
+Added after the milestone review, on request.
+
+One hex from an organisation now drives `--primary` and its whole family. Each derived
+token is searched for rather than calculated: lightness walks away from the brand until
+the pair it belongs to clears AA, chroma tapers with it and is held inside sRGB, and
+the check is made on the rounded hex because that is what ships (DECISIONS 085).
+
+The default green is left to the stylesheet (086), only the primary family moves (087),
+and the colour is painted from a localStorage cache by an inline `<head>` script before
+the first frame — which `next/script` cannot do (088). The settings screen previews the
+result and names the adjustment it made (089).
+
+Proved rather than asserted: 158 unit tests over fourteen awkward inputs, including
+pure yellow and a grey with no hue, plus an e2e test that sets a colour an organisation
+might really pick and runs axe over two themed screens.
+
+### The tenant logo slot
+
+An organisation's logo now stands in for the CoreLearn mark in both shell headers, on
+the sign-in screen and on certificates (DECISIONS 090). It falls back to our mark
+silently when there is no logo or the address loads nothing — a broken-image icon in
+every header is worse than the wrong mark — and the settings screen, which is the only
+place it can be fixed, previews it on both surfaces and says when it failed.
+
+A plain `<img>` (091). The logo is decorative wherever words already name the
+organisation (092), and the public certificate check deliberately keeps our mark (093).
+
+A logo can be uploaded or pointed at, and both stay, because an organisation with a
+hosted logo wants the address and one without wants the file picker (108). Phase 1
+carries an uploaded file as a data URL, which is still a URL, so nothing that renders a
+logo knows the difference — phase 2 changes one function. SVG is accepted because that
+is what logos are, and the reason it is safe is that every logo renders in an `<img>`
+(109). An uploaded file never appears in the address box, because forty thousand
+characters of base64 in a text input is a form that looks broken when it has just
+worked (110).
+
+A square mark sits beside the logo for slots a wordmark cannot fit — the collapsed
+sidebar — falling back to shrinking the logo when none is given (111). Pasting the wide
+logo into it is advice rather than an error, because letterboxing is a reasonable thing
+to want and a rule refusing it would be wrong more often than right (112).
+
+### The product name
+
+The organisation's name is now the product name everywhere one is shown: the header,
+the welcome screen, notifications, the sign-in screen and the browser tab
+(DECISIONS 095) — unless the organisation has named its platform, in which case that
+name is used instead (100). `Tenant.productName` is nullable and falls back to the
+organisation's own name.
+
+The two are deliberately not interchangeable. `name` is the legal entity and stays on
+certificates and the public verification page, where an auditor has to be able to match
+it against the company; `productName` is what somebody signs in to. The settings screen
+explains which is which rather than leaving it to be discovered on a certificate (101).
+
+Not every mention became a name. Where the product is a place you are in, the name goes
+in; where it is a system that behaves, it comes out and nothing replaces it (096).
+Without a logo the header shows the organisation's monogram rather than our mark (097),
+and the tab is patched by a client component that watches `<head>`, because setting it
+once loses a race with hydration (098).
+
+Three things stay ours: the public certificate check, the `SUPER_ADMIN` label, and the
+settings copy that describes what the fallback mark is (099).
+
+The installed app is theirs too (102). A manifest is fetched by the browser outside the
+page, so it is served from a route handler that reads a cookie the client writes, with
+a hand-written `<link>` that asks for credentials — Next's own link does not, outside a
+Vercel preview, and without it the cookie never arrives and everybody gets our name.
+What comes back from that cookie is treated as something somebody could have typed
+(103), which is also why `apps/webapp` has unit tests now (104).
+
+Page descriptions name nobody rather than naming the tenant (106), because injecting
+the tenant would make thirty-three prerendered pages dynamic for text no screen shows
+— and would still say "CoreLearn" to the stranger whose link preview is the one place
+it would be read. A test walks the app directory to keep it that way (107). The root
+`title` is now the only vendor default left, and it is what the server says to somebody
+it cannot identify; the browser rewrites it as soon as it can.
+
+### The dark theme
+
+theme.css predicted in M1 that a dark theme would be "the same `:root` block redeclared
+under `[data-theme=\"dark\"]`, and nothing in `@theme` has to change". It held
+(DECISIONS 114). Every contrast pair the light palette is held to, the dark one is held
+to by the same test, reading the same file.
+
+The generator had to learn that "more contrast" means darker on a light page and
+lighter on a dark one (115) — the part that would otherwise have failed quietly, since
+searching the wrong way returns the end of the ramp rather than an error. The brand
+tests now run all fourteen awkward colours against both palettes.
+
+The choice is a preference on the person, not a media query, so somebody whose laptop
+is dark but who wants CoreLearn light can say so (116); it is painted before the first
+frame by the same script that paints the brand colour. The toaster now reads the page's
+own attribute instead of a theme library nothing was providing, which retired
+next-themes (117).
+
+### Known gaps
+
+- **A tenant logo drawn for a light background is dim on the dark theme.** The settings
+  screen previews it on dark so an administrator can see that, but with one logo field
+  there is nothing they can do about it. The fix is a dark-variant logo, which is a
+  fourth image field and a decision rather than an implication.
+- **The marketing site is always light.** It has no session and no switcher; following
+  `prefers-color-scheme` there is a separate call.
+- **No assignment authoring.** The brief and the accepted file types are on the
+  assignment record with no editor; what is seeded is what learners see.
+- **A client-side navigation away from a dirty form still loses it.** `beforeunload`
+  covers leaving the page; App Router has no supported navigation guard.
+- **Answers are held locally until a quiz is submitted.** Unchanged from M5 — it needs
+  a per-answer endpoint.
+- **axe is a floor, not a finish line.** It catches perhaps a third of what an audit
+  would. Contrast, focus order and the keyboard paths are still checked by hand.
+- **The e2e suite runs against `pnpm dev`.** It reuses a running server outside CI
+  because `next dev` refuses to start a second one from the same directory.
+
+---
+
+## M9 — Marketing site ✅
+
+`apps/web` had been the M0 wiring check since the start: one placeholder page proving
+the shared UI rendered in both apps.
+
+### Exit criteria
+
+| Criterion                                    | Result                                                         |
+| -------------------------------------------- | -------------------------------------------------------------- |
+| Landing page                                 | ✅ hero, the problem, how it works, features, pricing, CTA     |
+| Features                                     | ✅ grouped by who is using it — learner, author, administrator |
+| Pricing                                      | ✅ three plans with real numbers, plus an FAQ                  |
+| Contact                                      | ✅ validated form, real addresses, response expectations       |
+| Header and footer                            | ✅ nav, mobile disclosure, no dead links                       |
+| SEO                                          | ✅ per-page metadata, Open Graph, canonicals, sitemap, robots  |
+| Responsive at 375 / 768 / 1280               | ✅ no horizontal overflow on any page                          |
+| `pnpm lint` / `typecheck` / `test` / `build` | ✅ all green, 184 tests, 8 static routes                       |
+
+### What exists
+
+**Four pages, all statically rendered.** The marketing site depends only on
+`@corelearn/ui` — there is no ApiClient here and no data layer, so the content is
+written in the app and the whole site prerenders.
+
+**The contact form composes an email** rather than posting into nothing (DECISIONS 072).
+
+**Every footer link goes somewhere that exists** (073), and the copyright line says
+plainly that this is a demonstration product.
+
+**URLs come from the environment** (074), and the sitemap is generated from the same
+nav the header renders (075).
+
+### Known gaps
+
+- **No Open Graph image.** The metadata declares `summary_large_image` but there is no
+  picture to go with it; that needs a designed asset, not a code change.
+- **No legal pages.** Privacy and terms are real obligations for a real company, and
+  writing fake ones would be worse than linking to none.
+- **Pricing is not wired to anything.** "Start free" goes to the app's sign-in, because
+  billing is well outside phase 1.
+- **No analytics.** Deliberate until there is a cookie decision to make.
+
+---
+
+## M8 — Admin people and reporting ✅
+
+Every `PlannedScreen` marker in the app is now gone.
+
+### Exit criteria
+
+| Criterion                                    | Result                                                         |
+| -------------------------------------------- | -------------------------------------------------------------- |
+| Users list and detail                        | ✅ filters, invite, activate/deactivate, per-person enrolments |
+| Groups list and detail                       | ✅ create, rename, membership, auto-enrolment, delete          |
+| Enrollments                                  | ✅ table plus a wizard with a review step that matches reality |
+| Grading queue                                | ✅ oldest first, mark or send back, submission history         |
+| Certificates                                 | ✅ expiry filters, verification links, revoke                  |
+| Learning paths list and builder              | ✅ create, reorder steps, delete                               |
+| Gamification                                 | ✅ badge CRUD, master switches, read-only levels               |
+| Organisation settings                        | ✅ name, brand colour, four org-wide settings                  |
+| Reports                                      | ✅ by course and by person, four ranges, real CSV export       |
+| `pnpm lint` / `typecheck` / `test` / `build` | ✅ all green, 184 tests, 41 routes                             |
+
+### What exists
+
+**The API underneath.** Groups had `list` and `get`; certificates had no admin list;
+paths and gamification had no authoring at all; settings could not be saved. M8 adds
+all of it, plus the `#enrol` helper that self-enrolment, the wizard and group
+auto-enrolment now share.
+
+**The enrolment wizard** previews and then does exactly what it previewed —
+see DECISIONS 065.
+
+**Groups set membership wholesale** and apply their auto-enrol list to people already
+in the group; leaving never unenrols (066).
+
+**Reports export a real CSV**, BOM included so Excel does not mangle names (071).
+
+### Fixed along the way
+
+1. **`enrollments.create` enrolled nobody** — it returned the preview's count.
+2. **`UserDetail` could not say whether an account was deactivated**, so the profile
+   screen could not offer the right button.
+3. **The `role="switch"` toggle existed twice**; it is now one component in the kit.
+
+### Known gaps
+
+- **Free-text quiz answers still cannot be marked.** The grading queue is built on
+  `Submission`, which is an assignment record; quiz attempts have no equivalent queue
+  and `QuizAttempt.results` has no per-question override. It needs contract work, not a
+  screen — flagged rather than quietly widened.
+- **Badge criteria are a promise, not a trigger.** Awarding needs a rule engine, which
+  is phase 2.
+- **Brand colour is stored but not applied** to the interface; theming from it is M10.
+- **Logo upload, custom fields and level thresholds** are not editable — all need
+  storage or a migration rather than a form.
+- **Bulk actions on users** are deliberately absent; deactivating the wrong person is
+  not a mistake worth making fast.
+
+---
+
+## M7 — Admin core ✅
+
+### Exit criteria
+
+| Criterion                                    | Result                                                              |
+| -------------------------------------------- | ------------------------------------------------------------------- |
+| Admin dashboard                              | ✅ action cards, completions chart, people, top courses, activity   |
+| Course list                                  | ✅ search, status and category filters, sortable, create            |
+| Course builder — sections                    | ✅ add, rename in place, delete with its units, reorder             |
+| Course builder — units                       | ✅ add of all seven types, edit, delete, reorder, move sections     |
+| Drag to reorder                              | ✅ within a section and across sections, with a keyboard equivalent |
+| Per-type content editors                     | ✅ text, video, audio, PDF, embed; quiz and assignment own screens  |
+| Quiz authoring                               | ✅ all seven question types with their answer keys                  |
+| Publish checks                               | ✅ blocking and non-blocking, flagged on the lesson they concern    |
+| Course settings                              | ✅ visibility, completion rule, due date, category, copy            |
+| `pnpm lint` / `typecheck` / `test` / `build` | ✅ all green, 172 tests, 41 routes                                  |
+
+### What exists
+
+**The API the builder needed.** `ApiClient` had no way to create a section, add a
+lesson or reorder anything — `courses.update` covers metadata only. M7 adds
+`sections.*`, `units.*`, `courses.byId` and quiz authoring, all returning the whole
+`CourseDetail` so the builder writes the answer into the cache rather than refetching
+(DECISIONS 059).
+
+**Reordering is one operation.** `units.reorder({ sectionId, unitIds })` — the units
+named belong to that section afterwards. A cross-section drag, a within-section drag
+and the "Move to section" menu are the same call (060).
+
+**New units are placeholders, not blanks.** The content union has no empty case by
+design, so `units.create` seeds recognisable placeholder content and the publish check
+blocks on it until an author replaces it (061).
+
+**Drag has a keyboard equivalent everywhere.** dnd-kit's keyboard sensor cannot cross
+containers, so every drag is also a menu item (063).
+
+### Fixed along the way
+
+1. **The dashboard divided by the wrong population**, and said "38 of 35 learned
+   something this month".
+2. **`EMPTY_UNIT` was in the contract's enum and never raised** — nothing checked for a
+   unit nobody had written.
+3. **dnd-kit announced raw item ids** in the new nested list, as it had in the flat one.
+
+### Known gaps
+
+- **Cover images cannot be set.** `NO_COVER_IMAGE` is a non-blocking check with no way
+  to answer it; uploads need storage, which is phase 2.
+- **Assignment briefs are not editable** — the instructions, accepted file types and
+  size limit belong with the grading queue in M8.
+- **`shuffleQuestions` and a quiz time limit** are stored and honoured but not exposed
+  in the quiz editor.
+- **No unsaved-changes guard.** Closing the unit sheet with edits in it discards them
+  without asking.
+- **Rich text is a textarea of HTML.** The stored shape is right; the editor is M10.
+
+---
+
+## M6 — Learner engagement ✅
+
+### Exit criteria
+
+| Criterion                                    | Result                                                            |
+| -------------------------------------------- | ----------------------------------------------------------------- |
+| Catalog                                      | ✅ search, category, length and certificate filters, self-enrol   |
+| Paths list and detail                        | ✅ step journey with complete, current, available and locked      |
+| Achievements                                 | ✅ level, points, weekly streak, badge grid, points history       |
+| Leaderboard                                  | ✅ scope and period both filter, viewer pinned, opted-out state   |
+| Notes                                        | ✅ grouped by course, edit and delete, deep-link to the timestamp |
+| Notifications                                | ✅ unread state, mark read on follow, mark all read               |
+| Settings                                     | ✅ reduce motion, leaderboard opt-in, six notification toggles    |
+| No `PlannedScreen` markers left for M6       | ✅ all eight replaced                                             |
+| `pnpm lint` / `typecheck` / `test` / `build` | ✅ all green, 159 tests, 41 routes                                |
+
+### What exists
+
+**Catalog.** Search is deferred rather than debounced, and every filter is a query
+param rather than client-side work, so the screen does not need rewriting when the real
+API starts paging. Enrolling succeeds into "Open it" — the useful next move after
+adding a course is opening it.
+
+**Paths.** The detail view is the journey: a marker per step, a line that goes green
+behind you, and the order stated in words ("Step 2 of 3") as well as drawn, because a
+path made of dots and a line is one a screen reader cannot walk. Paths that do not
+enforce order say so rather than implying a rule that is not there.
+
+**Achievements.** Level and points, the weekly streak with its freeze state, badges
+with earned first and locked ones still legible as goals, and where the last points came
+from. `iconKey` maps to a Phosphor component in exactly one place, so the API never
+names a component.
+
+**Leaderboard.** Scope and period now filter — see DECISIONS 053. Someone who has not
+opted in sees the whole board with a panel explaining that their points still count and
+offering to join; the switch is here as well as in settings, where the consequence is
+visible.
+
+**Notes.** Grouped by course, editing in place, deleting behind an inline confirm. A
+note taken at 1:35 of a video links to 1:35.
+
+**Settings.** Toggles save on the spot with a live-region confirmation; profile fields
+are read-only and say why. "Reduce motion" now does something — see DECISIONS 054.
+
+### Fixed along the way
+
+1. **The leaderboard's two controls did nothing.** Both arguments were accepted and
+   ignored.
+2. **"Reduce motion" had never been wired.** The CSS honoured it, the hook read it,
+   nothing set it.
+3. **The note timestamp was captured and discarded.** The player now honours `?t=`.
+4. **The viewer's leaderboard row identified itself by colour alone on a phone**, where
+   the name truncated away the "you" marker.
+5. **Four client methods had no hooks** — `notes.update`, `notes.remove`,
+   `notifications.markRead` and `me.updatePreferences` were unreachable from the UI.
+
+### Known gaps
+
+- **Search in the command palette is still a destination list, not search.** Now that
+  there are screens with content to search, it is worth doing — M7 or M10.
+- **Abandoned quiz attempts** still accumulate in the mock store (carried from M5).
+- **WCAG 2.2 SC 2.1.4** — the player's single-key shortcuts are still not switchable
+  off (carried from M5, DECISIONS 049).
+- **No component tests for the new screens.** Verified in the browser; the mock
+  behaviours behind them are covered by 56 api-client tests. Playwright is M10.
+
+---
+
+## M5 — Assessment and completion ✅
+
+### Exit criteria
+
+| Criterion                                    | Result                                                               |
+| -------------------------------------------- | -------------------------------------------------------------------- |
+| Quiz, all seven question types               | ✅ single, multiple, true/false, fill, matching, ordering, free text |
+| Quiz flow                                    | ✅ intro, one question per screen, review, results                   |
+| Timer                                        | ✅ derived from `startedAt`, survives a reload, auto-submits         |
+| Instant and held-back feedback               | ✅ both, chosen per quiz                                             |
+| Retry what you missed                        | ✅ carries the correct answers into a new attempt                    |
+| Assignment                                   | ✅ brief, dropzone, timeline, feedback, resubmit                     |
+| Course completion celebration                | ✅ time, points, badge, certificate, next course                     |
+| Certificates list and detail                 | ✅ print-to-PDF, copy the check link                                 |
+| Public `/verify/[code]`                      | ✅ valid, expired and not-found                                      |
+| `pnpm lint` / `typecheck` / `test` / `build` | ✅ all green, 152 tests                                              |
+
+### What exists
+
+**Quiz.** The attempt lives on the server from the moment it starts, so a timed quiz
+cannot be reset by reloading — an unfinished attempt is resumed, clock included. Which
+phase to show is derived from whether such an attempt exists, so nothing races the
+query. Answers are held locally until submit, which is the one thing a reload loses.
+
+**Assignment.** A submission is a thread rather than a row: `history` keeps the note
+that sent work back, so it is still readable after the work has been replaced.
+
+**Certificates.** One fixed landscape-A4 layout drawn in container units, so the same
+component is a thumbnail in the list and a document on the detail page. "Download" is
+`window.print()`, because that genuinely produces a PDF.
+
+### Fixed along the way
+
+1. **Ordering questions arrived in the correct order** — already answered.
+2. **Free text scored zero against the total**, making one quiz impossible to pass.
+3. **`assignments.submit` pushed a row `mySubmission` never returned.**
+4. **`SubmissionFile.url` rejected the mock's own download** and threw.
+5. **`Celebration` hid the score panel** from anyone who had just failed.
+6. **The player claimed Space document-wide**, breaking every focused button.
+7. **Play/pause queried `"video"`**, which never matches `hls-video`'s shadow DOM.
+
+### Known gaps
+
+- Quiz answers are local until submit.
+- Abandoned attempts accumulate and do not count against the attempt limit.
+- The certificate designer (`CertificateTemplate` fields) is M8.
+- Free-text answers are never marked — the grading queue is M7.
 
 ---
 

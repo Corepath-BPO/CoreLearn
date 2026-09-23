@@ -10,7 +10,7 @@ import { Button } from "@corelearn/ui/components/button";
 import { KbdHint } from "@corelearn/ui/components/kbd-hint";
 import { Skeleton } from "@corelearn/ui/components/skeleton";
 import { StreakChip } from "@corelearn/ui/components/streak-chip";
-import { BrandMark } from "@corelearn/ui/components/brand";
+import { TenantWordmark } from "@/components/tenant-logo";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { cn } from "@corelearn/ui/lib/utils";
 
@@ -31,13 +31,8 @@ import { LEARNER_MOBILE_NAV, LEARNER_NAV, isActive } from "@/lib/navigation";
 
 function Wordmark() {
   return (
-    <Link
-      href="/"
-      className="flex items-center gap-2 rounded-control"
-      aria-label="CoreLearn home"
-    >
-      <BrandMark size={32} />
-      <span className="font-display text-lg">CoreLearn</span>
+    <Link href="/" className="flex items-center gap-2 rounded-control">
+      <TenantWordmark nameClassName="text-lg" />
     </Link>
   );
 }

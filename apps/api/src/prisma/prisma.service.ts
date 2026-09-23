@@ -1,0 +1,102 @@
+import {
+  Inject,
+  Injectable,
+  Logger,
+  type OnApplicationShutdown,
+  type OnModuleInit,
+} from "@nestjs/common";
+import {
+  assertNotPrivileged,
+  createAppClient,
+  forTenant,
+  resolveTenantBySlug,
+  verifyCertificateByCode,
+  withTenantTransaction,
+  type CertificateVerificationRow,
+  type PrismaClient,
+  type TenantClient,
+} from "@corelearn/database";
+
+import { ENV } from "../config/config.module.js";
+import { type Env } from "../config/env.js";
+import { RequestContext } from "../tenancy/request-context.js";
+
+/**
+ * The database, as the rest of the API sees it.
+ *
+ * There is deliberately no way to get an unscoped client out of this. The
+ * property services reach for is `scoped`, which reads the tenant from the
+ * request context and hands back a client that physically cannot see anyone
+ * else's rows — the policy is in PostgreSQL, so this is a convenience over a
+ * guarantee rather than the guarantee itself.
+ *
+ * The two genuinely tenant-less operations are named methods with their own
+ * justification, and they go through SECURITY DEFINER functions that return
+ * fixed columns. Adding a third should feel like a decision.
+ */
+@Injectable()
+export class PrismaService implements OnModuleInit, OnApplicationShutdown {
+  private readonly logger = new Logger(PrismaService.name);
+  private readonly client: PrismaClient;
+
+  constructor(
+    @Inject(ENV) env: Env,
+    private readonly context: RequestContext,
+  ) {
+    this.client = createAppClient({
+      connectionString: env.APP_DATABASE_URL,
+      logQueries: env.NODE_ENV === "development" && process.env.LOG_SQL === "true",
+    });
+  }
+
+  async onModuleInit(): Promise<void> {
+    /*
+     * The check that cannot be a test, because what it verifies is a property
+     * of the environment rather than of the code: pointing APP_DATABASE_URL at
+     * the owner role produces no error, no failing test and no log line —
+     * only the silent disappearance of tenant isolation.
+     *
+     * So it is checked here, on the way up, and the API does not start.
+     */
+    await assertNotPrivileged(this.client);
+    this.logger.log("Database connection verified as subject to row-level security");
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    await this.client.$disconnect();
+  }
+
+  /**
+   * A view of the database limited to the tenant this request is for.
+   *
+   * Each operation runs in its own transaction that sets `app.tenant_id`
+   * first. For several statements that must be atomic, use `transaction`.
+   */
+  get scoped(): TenantClient {
+    return forTenant(this.client, this.context.tenantId());
+  }
+
+  /** Several statements, one transaction, one tenant. */
+  transaction<T>(
+    work: Parameters<typeof withTenantTransaction<T>>[2],
+    options?: Parameters<typeof withTenantTransaction<T>>[3],
+  ): Promise<T> {
+    return withTenantTransaction(this.client, this.context.tenantId(), work, options);
+  }
+
+  /**
+   * The bootstrap. Which organisation a hostname belongs to — the one question
+   * that by definition cannot be asked from inside a tenant.
+   */
+  resolveTenant(slug: string): Promise<{ id: string; slug: string; name: string } | null> {
+    return resolveTenantBySlug(this.client, slug);
+  }
+
+  /**
+   * Certificate verification, which is a public page. The visitor has a code
+   * and nothing else: no account, no organisation, no session.
+   */
+  verifyCertificate(code: string): Promise<CertificateVerificationRow | null> {
+    return verifyCertificateByCode(this.client, code);
+  }
+}

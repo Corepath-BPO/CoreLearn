@@ -1,18 +1,17 @@
 import type { Metadata } from "next";
 
-import { PlannedScreen } from "@/components/planned-screen";
+import { PathBuilder } from "@/features/admin/delivery/path-builder";
 
 export const metadata: Metadata = {
   title: "Path builder",
-  description: "Order the courses in a path.",
+  description: "Which courses, in what order.",
 };
 
-export default function Page() {
-  return (
-    <PlannedScreen
-      title="Path builder"
-      description="Order the courses in a path."
-      milestone="M8"
-    />
-  );
+export default async function AdminPathPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+  return <PathBuilder pathId={id} />;
 }

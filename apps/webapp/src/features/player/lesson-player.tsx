@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useMemo, useState } from "react";
 import {
   ArrowLeft,
   CaretLeft,
   CaretRight,
   CheckCircle,
+  Keyboard,
   Lock,
   NotePencil,
   TextColumns,
@@ -46,6 +47,16 @@ import { useStoredFlag } from "@/lib/use-stored-flag";
 
 const FOCUS_KEY = "corelearn.player.focus";
 
+/**
+ * Off by choice, not by default.
+ *
+ * WCAG 2.2 SC 2.1.4 wants single-character shortcuts switchable off. The flag
+ * stores the *off* state rather than the on state so the hook's `false`
+ * default — which is also what the server renders before storage is read —
+ * means "shortcuts on", and nobody loses them to a hydration flash.
+ */
+const SHORTCUTS_OFF_KEY = "corelearn.player.shortcutsOff";
+
 function PlayerSkeleton() {
   return (
     <div className="grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)]" aria-busy>
@@ -67,12 +78,14 @@ export function LessonPlayer({
   unitId: string;
 }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const player = usePlayerUnit(courseSlug, unitId);
   const courseId = player.data?.courseId ?? "";
   const outline = useCourseOutline(courseId);
   const completeUnit = useCompleteUnit(courseSlug);
 
   const [focusMode, setFocusMode] = useStoredFlag(FOCUS_KEY);
+  const [shortcutsOff, setShortcutsOff] = useStoredFlag(SHORTCUTS_OFF_KEY);
   const [notesOpen, setNotesOpen] = useState(false);
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -159,7 +172,7 @@ export function LessonPlayer({
       }),
       [focusMode, goTo, nextId, previousId, setFocusMode, togglePlay],
     ),
-    !player.isPending,
+    !player.isPending && !shortcutsOff,
   );
 
   if (player.isPending) return <PlayerSkeleton />;
@@ -195,6 +208,13 @@ export function LessonPlayer({
       ? unit.completionCriteria.percent
       : 90;
 
+  // `?t=` is how a timestamped note links back to its moment. It wins over the
+  // saved position, because someone who followed that link asked for that
+  // second specifically.
+  const seekTo = Number(searchParams.get("t"));
+  const resumeAt =
+    Number.isFinite(seekTo) && seekTo > 0 ? seekTo : progress.positionSeconds;
+
   function renderUnit() {
     if (unit.isLocked) {
       return (
@@ -216,7 +236,7 @@ export function LessonPlayer({
         return (
           <UnitVideo
             content={unit.content}
-            resumeAt={progress.positionSeconds}
+            resumeAt={resumeAt}
             completeAtPercent={watchPercent}
             onPosition={onPosition}
             onComplete={onComplete}
@@ -254,7 +274,7 @@ export function LessonPlayer({
           <UnitAudio
             content={unit.content}
             title={unit.title}
-            resumeAt={progress.positionSeconds}
+            resumeAt={resumeAt}
             completeAtPercent={watchPercent}
             onPosition={onPosition}
             onComplete={onComplete}
@@ -306,10 +326,19 @@ export function LessonPlayer({
             />
           </div>
 
+          {/*
+            Every one of these keeps its name when its label goes.
+            The labels are hidden below `sm` to fit a phone, which left three
+            icon-only buttons with no accessible name at all — axe called it,
+            correctly, critical. The `aria-label` always contains whatever text
+            is on screen at any width, so SC 2.5.3 holds as the labels come and
+            go.
+          */}
           <div className="ml-auto flex items-center gap-1">
             <Button
               variant="ghost"
               size="sm"
+              aria-label="Outline"
               className="lg:hidden"
               onClick={() => {
                 setOutlineOpen(true);
@@ -321,6 +350,7 @@ export function LessonPlayer({
             <Button
               variant={notesOpen ? "secondary" : "ghost"}
               size="sm"
+              aria-label="Notes"
               onClick={() => {
                 setNotesOpen((open) => !open);
               }}
@@ -332,6 +362,7 @@ export function LessonPlayer({
             <Button
               variant={focusMode ? "secondary" : "ghost"}
               size="sm"
+              aria-label="Focus"
               onClick={() => {
                 setFocusMode(!focusMode);
               }}
@@ -339,6 +370,20 @@ export function LessonPlayer({
             >
               <span className="hidden sm:inline">Focus</span>
               <span className="sm:hidden">F</span>
+            </Button>
+
+            {/* A visible way in, because the switch that turns the shortcuts
+                off lives on this sheet — and reaching it only by pressing "?"
+                would strand anyone who had just used it. */}
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Keyboard shortcuts"
+              onClick={() => {
+                setShortcutsOpen(true);
+              }}
+            >
+              <Keyboard weight={ICON_WEIGHT} />
             </Button>
           </div>
         </div>
@@ -394,6 +439,7 @@ export function LessonPlayer({
         <div className="mx-auto flex h-16 max-w-400 items-center justify-between gap-3 px-4">
           <Button
             variant="outline"
+            aria-label="Previous lesson"
             onClick={() => {
               goTo(previousId);
             }}
@@ -523,6 +569,10 @@ export function LessonPlayer({
         open={shortcutsOpen}
         onOpenChange={setShortcutsOpen}
         groups={PLAYER_SHORTCUTS}
+        enabled={!shortcutsOff}
+        onEnabledChange={(enabled) => {
+          setShortcutsOff(!enabled);
+        }}
       />
 
       {completion ? (

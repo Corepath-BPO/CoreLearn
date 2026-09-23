@@ -81,6 +81,10 @@ describe("quizzes", () => {
    * Free text is marked by a person, so it scores zero at submit time. Leaving
    * it in the denominator made "Check your thinking" — pass mark 70, one free
    * text question in three — impossible to pass however well you did.
+   *
+   * The pass itself is a separate question, and deliberately not decided yet:
+   * see marking.test.ts. Twenty of thirty points is 67%, under the mark, so
+   * until somebody reads the written answer this learner might still fail.
    */
   it("leaves questions a person has to mark out of the score", async () => {
     const api = client();
@@ -139,7 +143,11 @@ describe("quizzes", () => {
 
     const graded = await api.quizzes.submit(attempt.id, answers);
     expect(graded.score, "every auto-marked answer correct").toBe(100);
-    expect(graded.passed).toBe(true);
+    expect(graded.awaitingMarking).toBe(true);
+    expect(
+      graded.passed,
+      "not claimed while a mark that could sink it is outstanding",
+    ).toBe(false);
   });
 
   it("grades one answer at a time for instant feedback", async () => {

@@ -1,0 +1,54 @@
+# Postgres for local development.
+#
+# Two roles, not one, and that is the whole point of this file.
+#
+# Row-level security is bypassed by the table owner and by any superuser. An
+# application that connects as the role that owns its tables has RLS policies
+# that look right, test green against a single tenant, and silently protect
+# nothing. So `corelearn` owns the schema and runs migrations and the seeder,
+# and `corelearn_app` — which owns nothing and has BYPASSRLS off — is what the
+# API connects as.
+#
+# `docker compose up -d` and then `pnpm db:setup`.
+
+name: corelearn
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: corelearn
+      POSTGRES_PASSWORD: corelearn_dev_password
+      POSTGRES_DB: corelearn
+      # Deterministic collation, so ORDER BY on a name sorts the same on a
+      # developer's laptop as it does on the server.
+      POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=en-GB --encoding=UTF8"
+    ports:
+      # Host port is configurable: 5432 is very often already taken by a
+      # system Postgres or another project's container.
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      # /var/lib/postgresql, NOT /var/lib/postgresql/data. The 18 images store
+      # data in a major-version-specific subdirectory so that `pg_upgrade
+      # --link` does not have to cross a mount boundary; mounting the old path
+      # makes the container refuse to start.
+      - postgres-data:/var/lib/postgresql
+      # Runs once, on an empty data directory, before anything connects.
+      - ./packages/database/docker/init-roles.sql:/docker-entrypoint-initdb.d/10-init-roles.sql:ro
+    healthcheck:
+      # `pg_isready` alone returns true while the init scripts are still
+      # running, which is long enough for a migration to start and fail.
+      # Asking for the app role proves initialisation actually finished.
+      test:
+        [
+          "CMD-SHELL",
+          "psql -U corelearn -d corelearn -tAc \"SELECT 1 FROM pg_roles WHERE rolname='corelearn_app'\" | grep -q 1",
+        ]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+volumes:
+  postgres-data:

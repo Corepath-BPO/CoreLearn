@@ -1,18 +1,12 @@
 import type { Metadata } from "next";
 
-import { PlannedScreen } from "@/components/planned-screen";
+import { AdminGroups } from "@/features/admin/people/admin-groups";
 
 export const metadata: Metadata = {
   title: "Groups",
-  description: "Teams, and what they are enrolled on automatically.",
+  description: "How people are organised, and what that puts them on.",
 };
 
-export default function Page() {
-  return (
-    <PlannedScreen
-      title="Groups"
-      description="Teams, and what they are enrolled on automatically."
-      milestone="M8"
-    />
-  );
+export default function AdminGroupsPage() {
+  return <AdminGroups />;
 }

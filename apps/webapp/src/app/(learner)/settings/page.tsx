@@ -1,18 +1,12 @@
 import type { Metadata } from "next";
 
-import { PlannedScreen } from "@/components/planned-screen";
+import { Settings } from "@/features/settings/settings";
 
 export const metadata: Metadata = {
   title: "Settings",
-  description: "Your profile, password, notifications and motion preferences.",
+  description: "How this behaves for you.",
 };
 
-export default function Page() {
-  return (
-    <PlannedScreen
-      title="Settings"
-      description="Your profile, password, notifications and motion preferences."
-      milestone="M6"
-    />
-  );
+export default function SettingsPage() {
+  return <Settings />;
 }

@@ -1,18 +1,17 @@
 import type { Metadata } from "next";
 
-import { PlannedScreen } from "@/components/planned-screen";
+import { UserDetailView } from "@/features/admin/people/user-detail";
 
 export const metadata: Metadata = {
   title: "Person",
-  description: "One person's enrolments, certificates and activity.",
+  description: "What this person is on, and how far through.",
 };
 
-export default function Page() {
-  return (
-    <PlannedScreen
-      title="Person"
-      description="One person's enrolments, certificates and activity."
-      milestone="M8"
-    />
-  );
+export default async function AdminUserPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+  return <UserDetailView userId={id} />;
 }

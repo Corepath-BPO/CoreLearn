@@ -11,6 +11,8 @@ import { NoCoursesIllustration } from "@corelearn/ui/components/illustrations";
 import { formatDuration } from "@corelearn/ui/lib/format";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 
+import { useProductName } from "@/lib/use-product-name";
+
 /**
  * What a brand-new learner sees instead of the normal home.
  *
@@ -19,6 +21,7 @@ import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
  * the catalog is one link away for anyone who wants to browse.
  */
 export function WelcomeState({ recommended }: { recommended: readonly CourseSummary[] }) {
+  const productName = useProductName();
   const first = recommended[0];
 
   if (!first) {
@@ -34,7 +37,7 @@ export function WelcomeState({ recommended }: { recommended: readonly CourseSumm
   return (
     <div className="mx-auto max-w-3xl py-6">
       <div className="text-center">
-        <h1 className="font-display text-4xl text-balance">Welcome to CoreLearn</h1>
+        <h1 className="font-display text-4xl text-balance">Welcome to {productName}</h1>
         <p className="mx-auto mt-3 max-w-reading text-base text-pretty text-muted-foreground">
           Nothing has been assigned to you yet. Here is a good place to start — it takes
           about {formatDuration(first.estimatedMinutes)}.

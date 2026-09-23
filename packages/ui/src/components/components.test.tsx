@@ -9,6 +9,7 @@ import { DueBadge } from "./due-badge";
 import { EmptyState } from "./empty-state";
 import { ProgressBar } from "./progress-bar";
 import { ProgressRing } from "./progress-ring";
+import { initialsOf, OrgInitials } from "./org-initials";
 import { SegmentedControl } from "./segmented-control";
 import { StreakChip } from "./streak-chip";
 import { UnitStatusIcon } from "./unit-status-icon";
@@ -193,5 +194,32 @@ describe("SegmentedControl", () => {
 
     await user.click(screen.getByRole("radio", { name: "Grid" }));
     expect(onValueChange).toHaveBeenCalledWith("grid");
+  });
+});
+
+/**
+ * A monogram is what somebody sees where their logo would be, so it has to
+ * look chosen rather than truncated. "NO" for Northwind Group looks like a
+ * string that ran out.
+ */
+describe("OrgInitials", () => {
+  it.each([
+    ["Northwind Group", "NG"],
+    ["Northwind", "NO"],
+    ["northwind group", "NG"],
+    ["  Northwind   Group  ", "NG"],
+    ["Acme Widgets International", "AW"],
+    ["X", "X"],
+    ["", "?"],
+    ["   ", "?"],
+  ])("turns %o into %o", (name, expected) => {
+    expect(initialsOf(name)).toBe(expected);
+  });
+
+  it("is hidden from assistive tech, because the name is beside it", () => {
+    const { container } = render(<OrgInitials name="Northwind Group" />);
+    const badge = container.firstElementChild;
+    expect(badge?.getAttribute("aria-hidden")).toBe("true");
+    expect(badge?.textContent).toBe("NG");
   });
 });

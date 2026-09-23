@@ -1,9 +1,12 @@
 import type {
   AcceptInviteRequest,
   AdminDashboard,
+  Badge,
   Assignment,
   CatalogParams,
   Certificate,
+  CertificateListParams,
+  CertificateRow,
   CertificateVerification,
   Course,
   CourseCompletion,
@@ -13,7 +16,10 @@ import type {
   CourseOutline,
   CourseSummary,
   CreateCourseRequest,
+  CursorParams,
   CreateNoteRequest,
+  CreateSectionRequest,
+  CreateUnitRequest,
   EnrolPreview,
   EnrolRequest,
   EnrolledCourse,
@@ -29,30 +35,43 @@ import type {
   Leaderboard,
   LeaderboardPeriod,
   LeaderboardScope,
+  Level,
   LearnerHome,
   LearnerProgressRow,
   LearningPath,
   LoginRequest,
+  MarkQuizAnswerRequest,
   MyLearningParams,
   Note,
   NoteWithContext,
   Notification,
   Paginated,
+  PendingAnswer,
   PathDetail,
   PlayerUnit,
   PublishCheck,
+  Quiz,
   QuizAnswer,
   QuestionResult,
   QuizAttempt,
   QuizForLearner,
+  ReorderSectionsRequest,
+  ReorderUnitsRequest,
+  SaveQuizRequest,
   RecordProgressRequest,
   ReportRange,
+  SaveBadgeRequest,
+  SaveGroupRequest,
+  SavePathRequest,
+  SetGroupMembersRequest,
   ResetPasswordRequest,
   Session,
   Submission,
   SubmitAssignmentRequest,
   Tenant,
   UpdateCourseRequest,
+  UpdateTenantRequest,
+  UpdateUnitRequest,
   User,
   UserDetail,
   UserListParams,
@@ -93,12 +112,38 @@ export interface ApiClient {
     catalog(params?: CatalogParams): Promise<Paginated<CourseSummary>>;
     categories(): Promise<string[]>;
     bySlug(slug: string): Promise<CourseDetail>;
+    /** The admin side works in ids; slugs are a learner-facing thing. */
+    byId(courseId: string): Promise<CourseDetail>;
     outline(courseId: string): Promise<CourseOutline>;
     create(input: CreateCourseRequest): Promise<Course>;
     update(courseId: string, input: UpdateCourseRequest): Promise<Course>;
     publishCheck(courseId: string): Promise<PublishCheck>;
     publish(courseId: string): Promise<Course>;
     archive(courseId: string): Promise<Course>;
+  };
+
+  /**
+   * Section authoring.
+   *
+   * Every mutation returns the whole `CourseDetail` rather than the thing it
+   * touched. The builder's state is the outline, and a rename that shifted a
+   * unit's numbering while returning only the section would leave the screen
+   * subtly wrong until the next refetch.
+   */
+  readonly sections: {
+    create(input: CreateSectionRequest): Promise<CourseDetail>;
+    rename(sectionId: string, title: string): Promise<CourseDetail>;
+    remove(sectionId: string): Promise<CourseDetail>;
+    reorder(input: ReorderSectionsRequest): Promise<CourseDetail>;
+  };
+
+  readonly units: {
+    /** Seeded with placeholder content — the content union has no empty case. */
+    create(input: CreateUnitRequest): Promise<CourseDetail>;
+    update(unitId: string, input: UpdateUnitRequest): Promise<CourseDetail>;
+    remove(unitId: string): Promise<CourseDetail>;
+    /** Also how a unit moves between sections. */
+    reorder(input: ReorderUnitsRequest): Promise<CourseDetail>;
   };
 
   readonly enrollments: {
@@ -133,6 +178,18 @@ export interface ApiClient {
      */
     checkAnswer(quizId: string, answer: QuizAnswer): Promise<QuestionResult>;
     submit(attemptId: string, answers: QuizAnswer[]): Promise<QuizAttempt>;
+    /** The authoring side: the quiz with its answer key, for an instructor. */
+    forAuthor(quizId: string): Promise<Quiz>;
+    save(input: SaveQuizRequest): Promise<Quiz>;
+    /**
+     * Written answers nobody has read yet, oldest first.
+     *
+     * One row per answer rather than per attempt: a marker works through
+     * answers, and an attempt with two written questions is two decisions.
+     */
+    markingQueue(params?: CursorParams): Promise<Paginated<PendingAnswer>>;
+    /** Marks one written answer and rescores the attempt it belongs to. */
+    markAnswer(input: MarkQuizAnswerRequest): Promise<QuizAttempt>;
   };
 
   readonly assignments: {
@@ -146,17 +203,31 @@ export interface ApiClient {
   readonly paths: {
     list(): Promise<LearningPath[]>;
     bySlug(slug: string): Promise<PathDetail>;
+    byId(pathId: string): Promise<PathDetail>;
+    save(input: SavePathRequest): Promise<LearningPath>;
+    remove(pathId: string): Promise<void>;
   };
 
   readonly certificates: {
     mine(): Promise<Certificate[]>;
     get(certificateId: string): Promise<Certificate>;
     verify(code: string): Promise<CertificateVerification>;
+    /** Every certificate the organisation has issued, for admins. */
+    list(params?: CertificateListParams): Promise<Paginated<CertificateRow>>;
+    /**
+     * Withdraws one. There is no undo: a revoked certificate stops verifying,
+     * which is the whole point of revoking it.
+     */
+    revoke(certificateId: string): Promise<void>;
   };
 
   readonly gamification: {
     summary(): Promise<GamificationSummary>;
     leaderboard(scope: LeaderboardScope, period: LeaderboardPeriod): Promise<Leaderboard>;
+    badges(): Promise<Badge[]>;
+    saveBadge(input: SaveBadgeRequest): Promise<Badge>;
+    removeBadge(badgeId: string): Promise<void>;
+    levels(): Promise<Level[]>;
   };
 
   readonly notes: {
@@ -185,6 +256,10 @@ export interface ApiClient {
   readonly groups: {
     list(): Promise<Group[]>;
     get(groupId: string): Promise<Group>;
+    save(input: SaveGroupRequest): Promise<Group>;
+    /** Sets the whole membership rather than adding to it. */
+    setMembers(input: SetGroupMembersRequest): Promise<Group>;
+    remove(groupId: string): Promise<void>;
   };
 
   readonly reports: {
@@ -195,5 +270,6 @@ export interface ApiClient {
 
   readonly settings: {
     tenant(): Promise<Tenant>;
+    updateTenant(input: UpdateTenantRequest): Promise<Tenant>;
   };
 }

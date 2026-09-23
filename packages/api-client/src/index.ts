@@ -23,5 +23,5 @@ export {
   type MockConfig,
   type Persona,
 } from "./mock/config";
-export { buildSeed, type MockStore } from "./mock/seed";
+export { buildSeed, SEED_LEVELS, type MockStore } from "./mock/seed";
 export { resetStore } from "./mock/store";

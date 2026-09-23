@@ -60,6 +60,32 @@ export const AssetPathSchema = z
   });
 export type AssetPath = z.infer<typeof AssetPathSchema>;
 
+/**
+ * Where a logo lives: an address, or the picture itself.
+ *
+ * An organisation either has its logo hosted somewhere already, or it hands
+ * us a file. Phase 1 has no file storage, so a handed-over file becomes a
+ * data URL and is carried in the record — which is still a URL, so nothing
+ * that renders it has to know the difference. Phase 2 puts the bytes in
+ * object storage and stores the address it gets back, and only the code that
+ * reads the file changes.
+ *
+ * The media type is part of the pattern rather than a separate check: a data
+ * URL that is not an image is not a logo, whatever it claims to be, and the
+ * shortest place to say so is here.
+ */
+export const LogoSourceSchema = z
+  .string()
+  .min(1)
+  .refine(
+    (value) =>
+      value.startsWith("/") ||
+      /^https?:\/\/\S+$/i.test(value) ||
+      /^data:image\/(png|jpeg|svg\+xml|webp);base64,[A-Za-z0-9+/=]+$/.test(value),
+    { message: "Must be a web address, a path starting with /, or an image file" },
+  );
+export type LogoSource = z.infer<typeof LogoSourceSchema>;
+
 /** Cursor-paginated list. Every list endpoint in the API returns this shape. */
 export function paginated<TItem extends z.ZodTypeAny>(item: TItem) {
   return z.object({

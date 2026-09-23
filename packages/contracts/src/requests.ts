@@ -1,13 +1,20 @@
 import { z } from "zod";
 
-import { IdSchema, IsoDateTimeSchema } from "./primitives";
+import { IdSchema, IsoDateTimeSchema, LogoSourceSchema } from "./primitives";
 import {
   CourseStatusSchema,
   EnrollmentStatusSchema,
+  FeedbackModeSchema,
   RoleSchema,
   SubmissionStatusSchema,
+  BadgeIconKeySchema,
+  UnitTypeSchema,
   UserStatusSchema,
 } from "./enums";
+import { CompletionCriteriaSchema, UnitContentSchema } from "./course";
+import { CertificateSchema } from "./enrollment";
+import { TenantSettingsSchema, UserSummarySchema } from "./org";
+import { QuestionSchema } from "./assessment";
 
 /**
  * Request shapes.
@@ -82,6 +89,68 @@ export const CreateCourseRequestSchema = z.object({
 });
 export type CreateCourseRequest = z.infer<typeof CreateCourseRequestSchema>;
 
+/**
+ * Section and unit authoring.
+ *
+ * Reordering takes the whole list of ids rather than a from/to pair. A drag
+ * that crosses sections is the same call as a drag inside one — the units
+ * named are the units that section now holds, in that order — which means the
+ * builder has one mutation to reason about instead of two plus a move.
+ */
+export const CreateSectionRequestSchema = z.object({
+  courseId: IdSchema,
+  title: z.string().min(1, "Give the section a title"),
+});
+export type CreateSectionRequest = z.infer<typeof CreateSectionRequestSchema>;
+
+export const ReorderSectionsRequestSchema = z.object({
+  courseId: IdSchema,
+  sectionIds: z.array(IdSchema),
+});
+export type ReorderSectionsRequest = z.infer<typeof ReorderSectionsRequestSchema>;
+
+export const CreateUnitRequestSchema = z.object({
+  sectionId: IdSchema,
+  title: z.string().min(1, "Give the lesson a title"),
+  type: UnitTypeSchema,
+});
+export type CreateUnitRequest = z.infer<typeof CreateUnitRequestSchema>;
+
+export const UpdateUnitRequestSchema = z.object({
+  title: z.string().min(1, "A lesson needs a title").optional(),
+  estimatedMinutes: z.number().int().positive().optional(),
+  /** Must stay the same variant as the unit's type. */
+  content: UnitContentSchema.optional(),
+  completionCriteria: CompletionCriteriaSchema.optional(),
+});
+export type UpdateUnitRequest = z.infer<typeof UpdateUnitRequestSchema>;
+
+export const ReorderUnitsRequestSchema = z.object({
+  /** The section the listed units belong to afterwards. */
+  sectionId: IdSchema,
+  unitIds: z.array(IdSchema),
+});
+export type ReorderUnitsRequest = z.infer<typeof ReorderUnitsRequestSchema>;
+
+/**
+ * Replaces a quiz's questions wholesale.
+ *
+ * A per-question endpoint would need its own ordering and id allocation, and
+ * the builder edits the whole set on one screen anyway. Sending the list is
+ * both simpler and atomic — a half-saved quiz is not a state worth supporting.
+ */
+export const SaveQuizRequestSchema = z.object({
+  quizId: IdSchema,
+  title: z.string().min(1, "Give the quiz a title"),
+  passMark: z.number().int().min(1).max(100),
+  timeLimitSeconds: z.number().int().positive().nullable(),
+  attemptsAllowed: z.number().int().positive().nullable(),
+  shuffleQuestions: z.boolean(),
+  feedbackMode: FeedbackModeSchema,
+  questions: z.array(QuestionSchema),
+});
+export type SaveQuizRequest = z.infer<typeof SaveQuizRequestSchema>;
+
 export const UpdateCourseRequestSchema = z.object({
   title: z.string().min(1).optional(),
   summary: z.string().optional(),
@@ -146,6 +215,87 @@ export const EnrolPreviewSchema = z.object({
 });
 export type EnrolPreview = z.infer<typeof EnrolPreviewSchema>;
 
+/* ---- People and delivery administration --------------------------------- */
+
+export const SaveGroupRequestSchema = z.object({
+  /** Null creates; an id renames the group it names. */
+  groupId: IdSchema.nullable(),
+  name: z.string().min(1, "Give the group a name"),
+  description: z.string(),
+  autoEnrollCourseIds: z.array(IdSchema),
+  autoEnrollPathIds: z.array(IdSchema),
+});
+export type SaveGroupRequest = z.infer<typeof SaveGroupRequestSchema>;
+
+/**
+ * Membership is set, not added to.
+ *
+ * The same reasoning as reordering a section's units: sending the list the
+ * group holds afterwards makes "add three and remove one" a single edit
+ * instead of four calls that can half-fail.
+ */
+export const SetGroupMembersRequestSchema = z.object({
+  groupId: IdSchema,
+  userIds: z.array(IdSchema),
+});
+export type SetGroupMembersRequest = z.infer<typeof SetGroupMembersRequestSchema>;
+
+export const SavePathRequestSchema = z.object({
+  pathId: IdSchema.nullable(),
+  title: z.string().min(1, "Give the path a title"),
+  description: z.string(),
+  /** Ordered. Position in this array is the step number. */
+  courseIds: z.array(IdSchema),
+  enforceOrder: z.boolean(),
+  certificateTemplateId: IdSchema.nullable(),
+});
+export type SavePathRequest = z.infer<typeof SavePathRequestSchema>;
+
+export const CertificateListParamsSchema = CursorParamsSchema.extend({
+  search: z.string().optional(),
+  courseId: IdSchema.optional(),
+  /** "expiring" is within the tenant's reminder window; "expired" has lapsed. */
+  state: z.enum(["valid", "expiring", "expired"]).optional(),
+});
+export type CertificateListParams = z.infer<typeof CertificateListParamsSchema>;
+
+/** A certificate with the person attached, for the admin list. */
+export const CertificateRowSchema = z.object({
+  certificate: CertificateSchema,
+  user: UserSummarySchema,
+  courseTitle: z.string().min(1),
+});
+export type CertificateRow = z.infer<typeof CertificateRowSchema>;
+
+export const SaveBadgeRequestSchema = z.object({
+  badgeId: IdSchema.nullable(),
+  name: z.string().min(1, "Give the badge a name"),
+  description: z.string().min(1, "Say what it is for"),
+  iconKey: BadgeIconKeySchema,
+  criteria: z.string().min(1, "Say what earns it"),
+});
+export type SaveBadgeRequest = z.infer<typeof SaveBadgeRequestSchema>;
+
+export const UpdateTenantRequestSchema = z.object({
+  name: z.string().min(1, "The organisation needs a name").optional(),
+  brandColor: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/, "A six-digit hex colour, like #4a7a25")
+    .optional(),
+  /** Null goes back to the organisation's own name. */
+  productName: z.string().min(1).nullable().optional(),
+  /**
+   * Null clears it, which is why this is nullable rather than only optional:
+   * leaving a field out means "unchanged", and an organisation has to be able
+   * to take its logo down as well as put one up.
+   */
+  logoUrl: LogoSourceSchema.nullable().optional(),
+  /** Null goes back to shrinking the full logo. */
+  markUrl: LogoSourceSchema.nullable().optional(),
+  settings: TenantSettingsSchema.optional(),
+});
+export type UpdateTenantRequest = z.infer<typeof UpdateTenantRequestSchema>;
+
 export const GradeSubmissionRequestSchema = z.object({
   submissionId: IdSchema,
   grade: z.number().int().min(0).max(100),
@@ -153,6 +303,21 @@ export const GradeSubmissionRequestSchema = z.object({
   requestRevision: z.boolean(),
 });
 export type GradeSubmissionRequest = z.infer<typeof GradeSubmissionRequestSchema>;
+
+/**
+ * Marking one written quiz answer.
+ *
+ * Points rather than a percentage: the marker is judging this answer against
+ * what it was worth, and the attempt's percentage is worked out from every
+ * question once none are left waiting.
+ */
+export const MarkQuizAnswerRequestSchema = z.object({
+  attemptId: IdSchema,
+  questionId: IdSchema,
+  pointsAwarded: z.number().int().nonnegative(),
+  comment: z.string().min(1, "Say what earned the mark"),
+});
+export type MarkQuizAnswerRequest = z.infer<typeof MarkQuizAnswerRequestSchema>;
 
 export const SubmitAssignmentRequestSchema = z.object({
   assignmentId: IdSchema,

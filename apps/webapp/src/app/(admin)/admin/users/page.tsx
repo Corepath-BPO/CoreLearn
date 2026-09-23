@@ -1,18 +1,12 @@
 import type { Metadata } from "next";
 
-import { PlannedScreen } from "@/components/planned-screen";
+import { AdminUsers } from "@/features/admin/people/admin-users";
 
 export const metadata: Metadata = {
   title: "Users",
-  description: "Everyone in the organization, and how they are doing.",
+  description: "Everyone with an account, and what they can reach.",
 };
 
-export default function Page() {
-  return (
-    <PlannedScreen
-      title="Users"
-      description="Everyone in the organization, and how they are doing."
-      milestone="M8"
-    />
-  );
+export default function AdminUsersPage() {
+  return <AdminUsers />;
 }

@@ -18,7 +18,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
           {children}
         </div>
         <p className="mt-6 text-center text-xs text-muted-foreground">
-          Having trouble? Ask your organization&rsquo;s CoreLearn admin.
+          Having trouble? Ask your organisation&rsquo;s administrator.
         </p>
       </div>
     </div>

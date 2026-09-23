@@ -18,7 +18,7 @@ import { EmptyState } from "@corelearn/ui/components/empty-state";
 import { KbdHint } from "@corelearn/ui/components/kbd-hint";
 import { Skeleton } from "@corelearn/ui/components/skeleton";
 import { ErrorIllustration } from "@corelearn/ui/components/illustrations";
-import { BrandMark } from "@corelearn/ui/components/brand";
+import { TenantWordmark } from "@/components/tenant-logo";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { cn } from "@corelearn/ui/lib/utils";
 
@@ -140,8 +140,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           )}
         >
           <Link href="/admin" className="flex items-center gap-2 rounded-control">
-            <BrandMark size={32} />
-            {!collapsed ? <span className="font-display">CoreLearn</span> : null}
+            <TenantWordmark showName={!collapsed} />
           </Link>
         </div>
 
@@ -185,8 +184,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           <div className="absolute inset-y-0 left-0 flex w-64 flex-col bg-card shadow-overlay">
             <div className="flex h-16 items-center justify-between border-b border-border px-3">
               <span className="flex items-center gap-2">
-                <BrandMark size={32} />
-                <span className="font-display">CoreLearn</span>
+                <TenantWordmark />
               </span>
               <Button
                 variant="ghost"

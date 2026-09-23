@@ -12,46 +12,72 @@ import type {
   AcceptInviteRequest,
   AdminDashboard,
   Assignment,
+  Badge,
   CatalogParams,
   Certificate,
+  CertificateListParams,
   CertificateVerification,
+  Course,
   CourseDetail,
   CourseListParams,
   CourseOutline,
   CourseSummary,
+  CreateCourseRequest,
   CreateNoteRequest,
+  CreateUnitRequest,
   EnrolledCourse,
   Enrollment,
+  EnrollmentListParams,
+  EnrolPreview,
+  EnrolRequest,
   ForgotPasswordRequest,
   GamificationSummary,
   GradeSubmissionRequest,
   Group,
   InvitePreview,
+  InviteUsersRequest,
   LeaderboardPeriod,
   LeaderboardScope,
   LearnerHome,
   LearningPath,
+  Level,
   LoginRequest,
+  MarkQuizAnswerRequest,
   MyLearningParams,
   Note,
   NoteWithContext,
   Notification,
   Paginated,
   PathDetail,
+  PendingAnswer,
   PlayerUnit,
+  PublishCheck,
   QuestionResult,
+  Quiz,
   QuizAnswer,
   QuizAttempt,
   QuizForLearner,
   RecordProgressRequest,
   ReportRange,
   ResetPasswordRequest,
+  SaveBadgeRequest,
+  SaveGroupRequest,
+  SavePathRequest,
+  SaveQuizRequest,
   Session,
+  SetGroupMembersRequest,
   Submission,
   SubmitAssignmentRequest,
   Tenant,
+  UpdateCourseRequest,
+  UpdateTenantRequest,
+  UpdateUnitRequest,
+  User,
+  UserDetail,
   UserListParams,
+  UserPreferences,
 } from "@corelearn/contracts";
+import { toId } from "@corelearn/contracts";
 
 import { useApiClient } from "./provider";
 import { QUERY_KEY_ROOT, queryKeys } from "./query-keys";
@@ -460,6 +486,44 @@ export function useGradeSubmission(): UseMutationResult<
   });
 }
 
+/**
+ * Written quiz answers waiting to be read.
+ *
+ * A sibling of the grading queue rather than part of it: they are different
+ * records with different shapes, and the one screen that shows both is where
+ * they are put side by side.
+ */
+export function useMarkingQueue(): UseQueryResult<Paginated<PendingAnswer>> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.quizzes.markingQueue(),
+    queryFn: () => api.quizzes.markingQueue(),
+  });
+}
+
+export function useMarkQuizAnswer(): UseMutationResult<
+  QuizAttempt,
+  Error,
+  MarkQuizAnswerRequest
+> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: MarkQuizAnswerRequest) => api.quizzes.markAnswer(input),
+    onSuccess: async (attempt) => {
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.quizzes.markingQueue(),
+      });
+      // The learner's own view of the attempt now has a different score.
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.quizzes.attempts(attempt.quizId),
+      });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.reports.dashboard() });
+    },
+  });
+}
+
 /* ---- engagement --------------------------------------------------------- */
 
 export function usePaths(): UseQueryResult<LearningPath[]> {
@@ -541,6 +605,46 @@ export function useCreateNote(): UseMutationResult<Note, Error, CreateNoteReques
   });
 }
 
+export function useUpdateNote(): UseMutationResult<
+  Note,
+  Error,
+  { noteId: string; body: string }
+> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ noteId, body }) => api.notes.update(noteId, body),
+    onSuccess: async (note) => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.notes.list() });
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.notes.forUnit(note.unitId),
+      });
+    },
+  });
+}
+
+/**
+ * Deleting takes the whole note, not just its id.
+ *
+ * The unit key can only be invalidated if we know which unit the note belonged
+ * to, and after the delete there is nothing left to ask.
+ */
+export function useDeleteNote(): UseMutationResult<void, Error, Note> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (note: Note) => api.notes.remove(note.id),
+    onSuccess: async (_result, note) => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.notes.list() });
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.notes.forUnit(note.unitId),
+      });
+    },
+  });
+}
+
 export function useNotifications(): UseQueryResult<Notification[]> {
   const api = useApiClient();
   return useQuery({
@@ -557,6 +661,21 @@ export function useUnreadNotificationCount(): UseQueryResult<number> {
   });
 }
 
+export function useMarkNotificationRead(): UseMutationResult<Notification, Error, string> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (notificationId: string) => api.notifications.markRead(notificationId),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: queryKeys.notifications.list() });
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.notifications.unreadCount(),
+      });
+    },
+  });
+}
+
 export function useMarkAllNotificationsRead() {
   const api = useApiClient();
   const queryClient = useQueryClient();
@@ -568,6 +687,552 @@ export function useMarkAllNotificationsRead() {
       await queryClient.invalidateQueries({
         queryKey: queryKeys.notifications.unreadCount(),
       });
+    },
+  });
+}
+
+/**
+ * Saves preferences and refreshes the session they came from.
+ *
+ * `/auth/me` is what every screen reads the current user out of, so a
+ * preference saved without invalidating it is a preference that reverts on the
+ * next render. The leaderboard is invalidated too, because opting in or out
+ * changes who is on it.
+ */
+export function useUpdatePreferences(): UseMutationResult<User, Error, UserPreferences> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (preferences: UserPreferences) => api.me.updatePreferences(preferences),
+    onSuccess: async () => {
+      await Promise.all(
+        [queryKeys.auth.session(), [QUERY_KEY_ROOT, "gamification"]].map((queryKey) =>
+          queryClient.invalidateQueries({ queryKey }),
+        ),
+      );
+    },
+  });
+}
+
+/* ---- authoring ---------------------------------------------------------- */
+
+export function useAdminCourse(courseId: string): UseQueryResult<CourseDetail> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.courses.byId(courseId),
+    queryFn: () => api.courses.byId(courseId),
+    enabled: courseId.length > 0,
+  });
+}
+
+export function usePublishCheck(courseId: string): UseQueryResult<PublishCheck> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.courses.publishCheck(courseId),
+    queryFn: () => api.courses.publishCheck(courseId),
+    enabled: courseId.length > 0,
+  });
+}
+
+/**
+ * Every authoring mutation goes through here.
+ *
+ * All of them answer with the whole `CourseDetail`, so the builder writes that
+ * straight into the cache instead of refetching — which is what keeps a drag
+ * from flickering back to its old position while a round trip lands. The
+ * learner-facing views of the same course are invalidated rather than
+ * written, because they are shaped differently and nobody is looking at them.
+ */
+function useAuthoringMutation<TInput>(
+  courseId: string,
+  mutationFn: (input: TInput) => Promise<CourseDetail>,
+): UseMutationResult<CourseDetail, Error, TInput> {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn,
+    onSuccess: async (course) => {
+      queryClient.setQueryData(queryKeys.courses.byId(courseId), course);
+      await Promise.all(
+        [
+          queryKeys.courses.publishCheck(courseId),
+          queryKeys.courses.detail(course.slug),
+          queryKeys.courses.outline(courseId),
+          [QUERY_KEY_ROOT, "courses", "list"],
+          [QUERY_KEY_ROOT, "courses", "catalog"],
+          [QUERY_KEY_ROOT, "progress"],
+          queryKeys.me.home(),
+          queryKeys.me.learning(),
+        ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      );
+    },
+  });
+}
+
+export function useCreateSection(courseId: string) {
+  const api = useApiClient();
+  return useAuthoringMutation(courseId, (title: string) =>
+    api.sections.create({ courseId: toId(courseId), title }),
+  );
+}
+
+export function useRenameSection(courseId: string) {
+  const api = useApiClient();
+  return useAuthoringMutation(
+    courseId,
+    ({ sectionId, title }: { sectionId: string; title: string }) =>
+      api.sections.rename(sectionId, title),
+  );
+}
+
+export function useRemoveSection(courseId: string) {
+  const api = useApiClient();
+  return useAuthoringMutation(courseId, (sectionId: string) =>
+    api.sections.remove(sectionId),
+  );
+}
+
+export function useReorderSections(courseId: string) {
+  const api = useApiClient();
+  return useAuthoringMutation(courseId, (sectionIds: string[]) =>
+    api.sections.reorder({ courseId: toId(courseId), sectionIds: sectionIds.map(toId) }),
+  );
+}
+
+export function useCreateUnit(courseId: string) {
+  const api = useApiClient();
+  return useAuthoringMutation(courseId, (input: CreateUnitRequest) =>
+    api.units.create(input),
+  );
+}
+
+export function useUpdateUnit(courseId: string) {
+  const api = useApiClient();
+  return useAuthoringMutation(
+    courseId,
+    ({ unitId, input }: { unitId: string; input: UpdateUnitRequest }) =>
+      api.units.update(unitId, input),
+  );
+}
+
+export function useRemoveUnit(courseId: string) {
+  const api = useApiClient();
+  return useAuthoringMutation(courseId, (unitId: string) => api.units.remove(unitId));
+}
+
+export function useReorderUnits(courseId: string) {
+  const api = useApiClient();
+  return useAuthoringMutation(
+    courseId,
+    ({ sectionId, unitIds }: { sectionId: string; unitIds: string[] }) =>
+      api.units.reorder({ sectionId: toId(sectionId), unitIds: unitIds.map(toId) }),
+  );
+}
+
+export function useAuthoredQuiz(quizId: string): UseQueryResult<Quiz> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.quizzes.forAuthor(quizId),
+    queryFn: () => api.quizzes.forAuthor(quizId),
+    enabled: quizId.length > 0,
+  });
+}
+
+export function useSaveQuiz(
+  courseId: string,
+): UseMutationResult<Quiz, Error, SaveQuizRequest> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: SaveQuizRequest) => api.quizzes.save(input),
+    onSuccess: async (quiz) => {
+      queryClient.setQueryData(queryKeys.quizzes.forAuthor(quiz.id), quiz);
+      await Promise.all(
+        [
+          queryKeys.quizzes.forLearner(quiz.id),
+          queryKeys.quizzes.attempts(quiz.id),
+          queryKeys.courses.publishCheck(courseId),
+        ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      );
+    },
+  });
+}
+
+export function useCreateCourse(): UseMutationResult<Course, Error, CreateCourseRequest> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: CreateCourseRequest) => api.courses.create(input),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: [QUERY_KEY_ROOT, "courses", "list"],
+      });
+    },
+  });
+}
+
+export function useUpdateCourse(
+  courseId: string,
+): UseMutationResult<Course, Error, UpdateCourseRequest> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: UpdateCourseRequest) => api.courses.update(courseId, input),
+    onSuccess: async () => {
+      await Promise.all(
+        [
+          queryKeys.courses.byId(courseId),
+          queryKeys.courses.publishCheck(courseId),
+          [QUERY_KEY_ROOT, "courses", "list"],
+          [QUERY_KEY_ROOT, "courses", "detail"],
+        ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      );
+    },
+  });
+}
+
+/** Publish and archive both move the course between states the list filters on. */
+function useCourseStatusMutation(
+  courseId: string,
+  mutationFn: () => Promise<Course>,
+): UseMutationResult<Course, Error, void> {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn,
+    onSuccess: async () => {
+      await Promise.all(
+        [
+          queryKeys.courses.byId(courseId),
+          queryKeys.courses.publishCheck(courseId),
+          [QUERY_KEY_ROOT, "courses"],
+          queryKeys.reports.dashboard(),
+        ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      );
+    },
+  });
+}
+
+export function usePublishCourse(courseId: string) {
+  const api = useApiClient();
+  return useCourseStatusMutation(courseId, () => api.courses.publish(courseId));
+}
+
+export function useArchiveCourse(courseId: string) {
+  const api = useApiClient();
+  return useCourseStatusMutation(courseId, () => api.courses.archive(courseId));
+}
+
+/* ---- people and delivery administration --------------------------------- */
+
+export function useUser(userId: string): UseQueryResult<UserDetail> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.users.detail(userId),
+    queryFn: () => api.users.get(userId),
+    enabled: userId.length > 0,
+  });
+}
+
+export function useInviteUsers(): UseMutationResult<
+  { invited: number },
+  Error,
+  InviteUsersRequest
+> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: InviteUsersRequest) => api.users.invite(input),
+    onSuccess: async () => {
+      await Promise.all(
+        [[QUERY_KEY_ROOT, "users"], queryKeys.reports.dashboard()].map((queryKey) =>
+          queryClient.invalidateQueries({ queryKey }),
+        ),
+      );
+    },
+  });
+}
+
+/**
+ * Deactivating and reactivating, as one hook.
+ *
+ * They are the same edit in opposite directions and invalidate the same
+ * things; splitting them would mean keeping two identical invalidation lists
+ * in step.
+ */
+export function useSetUserActive(): UseMutationResult<
+  User,
+  Error,
+  { userId: string; active: boolean }
+> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ userId, active }) =>
+      active ? api.users.reactivate(userId) : api.users.deactivate(userId),
+    onSuccess: async (user) => {
+      await Promise.all(
+        [
+          [QUERY_KEY_ROOT, "users"],
+          queryKeys.users.detail(user.id),
+          [QUERY_KEY_ROOT, "gamification"],
+          queryKeys.reports.dashboard(),
+        ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      );
+    },
+  });
+}
+
+export function useGroup(groupId: string): UseQueryResult<Group> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.groups.detail(groupId),
+    queryFn: () => api.groups.get(groupId),
+    enabled: groupId.length > 0,
+  });
+}
+
+/**
+ * Anything that changes a group.
+ *
+ * Saving and setting members both invalidate enrolments, because a group
+ * carries an auto-enrol list: joining one, or adding a course to one, puts
+ * people on courses.
+ */
+function useGroupMutation<TInput>(
+  mutationFn: (input: TInput) => Promise<Group>,
+): UseMutationResult<Group, Error, TInput> {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn,
+    onSuccess: async (group) => {
+      await Promise.all(
+        [
+          [QUERY_KEY_ROOT, "groups"],
+          queryKeys.groups.detail(group.id),
+          [QUERY_KEY_ROOT, "enrollments"],
+          [QUERY_KEY_ROOT, "users"],
+          queryKeys.me.home(),
+          queryKeys.me.learning(),
+          queryKeys.reports.dashboard(),
+        ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      );
+    },
+  });
+}
+
+export function useSaveGroup() {
+  const api = useApiClient();
+  return useGroupMutation((input: SaveGroupRequest) => api.groups.save(input));
+}
+
+export function useSetGroupMembers() {
+  const api = useApiClient();
+  return useGroupMutation((input: SetGroupMembersRequest) =>
+    api.groups.setMembers(input),
+  );
+}
+
+export function useRemoveGroup(): UseMutationResult<void, Error, string> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (groupId: string) => api.groups.remove(groupId),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: [QUERY_KEY_ROOT, "groups"] });
+    },
+  });
+}
+
+export function useEnrollments(params?: EnrollmentListParams) {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.enrollments.list(params),
+    queryFn: () => api.enrollments.list(params),
+  });
+}
+
+export function useEnrolPreview(
+  input: EnrolRequest,
+  enabled: boolean,
+): UseQueryResult<EnrolPreview> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: [QUERY_KEY_ROOT, "enrollments", "preview", input] as const,
+    queryFn: () => api.enrollments.preview(input),
+    enabled,
+  });
+}
+
+export function useCreateEnrollments(): UseMutationResult<
+  { created: number },
+  Error,
+  EnrolRequest
+> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: EnrolRequest) => api.enrollments.create(input),
+    onSuccess: async () => {
+      await Promise.all(
+        [
+          [QUERY_KEY_ROOT, "enrollments"],
+          [QUERY_KEY_ROOT, "users"],
+          queryKeys.me.home(),
+          queryKeys.me.learning(),
+          queryKeys.reports.dashboard(),
+        ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      );
+    },
+  });
+}
+
+export function useResetProgress(): UseMutationResult<Enrollment, Error, string> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (enrollmentId: string) => api.enrollments.resetProgress(enrollmentId),
+    onSuccess: async () => {
+      await Promise.all(
+        [
+          [QUERY_KEY_ROOT, "enrollments"],
+          [QUERY_KEY_ROOT, "users"],
+          [QUERY_KEY_ROOT, "progress"],
+          queryKeys.me.home(),
+          queryKeys.me.learning(),
+        ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      );
+    },
+  });
+}
+
+export function useAdminCertificates(params?: CertificateListParams) {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.certificates.list(params),
+    queryFn: () => api.certificates.list(params),
+  });
+}
+
+export function useRevokeCertificate(): UseMutationResult<void, Error, string> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (certificateId: string) => api.certificates.revoke(certificateId),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: [QUERY_KEY_ROOT, "certificates"],
+      });
+    },
+  });
+}
+
+export function useAdminPath(pathId: string): UseQueryResult<PathDetail> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.paths.byId(pathId),
+    queryFn: () => api.paths.byId(pathId),
+    enabled: pathId.length > 0,
+  });
+}
+
+export function useSavePath(): UseMutationResult<LearningPath, Error, SavePathRequest> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: SavePathRequest) => api.paths.save(input),
+    onSuccess: async (path) => {
+      await Promise.all(
+        [[QUERY_KEY_ROOT, "paths"], queryKeys.paths.byId(path.id)].map((queryKey) =>
+          queryClient.invalidateQueries({ queryKey }),
+        ),
+      );
+    },
+  });
+}
+
+export function useRemovePath(): UseMutationResult<void, Error, string> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (pathId: string) => api.paths.remove(pathId),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: [QUERY_KEY_ROOT, "paths"] });
+    },
+  });
+}
+
+export function useBadges(): UseQueryResult<Badge[]> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.gamification.badges(),
+    queryFn: () => api.gamification.badges(),
+  });
+}
+
+export function useLevels(): UseQueryResult<Level[]> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.gamification.levels(),
+    // Levels are fixed configuration in phase 1, so this never goes stale.
+    staleTime: Infinity,
+    queryFn: () => api.gamification.levels(),
+  });
+}
+
+export function useSaveBadge(): UseMutationResult<Badge, Error, SaveBadgeRequest> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: SaveBadgeRequest) => api.gamification.saveBadge(input),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: [QUERY_KEY_ROOT, "gamification"],
+      });
+    },
+  });
+}
+
+export function useRemoveBadge(): UseMutationResult<void, Error, string> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (badgeId: string) => api.gamification.removeBadge(badgeId),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: [QUERY_KEY_ROOT, "gamification"],
+      });
+    },
+  });
+}
+
+export function useUpdateTenant(): UseMutationResult<
+  Tenant,
+  Error,
+  UpdateTenantRequest
+> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: UpdateTenantRequest) => api.settings.updateTenant(input),
+    onSuccess: (tenant) => {
+      queryClient.setQueryData(queryKeys.settings.tenant(), tenant);
     },
   });
 }

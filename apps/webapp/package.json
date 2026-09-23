@@ -6,9 +6,11 @@
   "scripts": {
     "dev": "next dev --port 3001",
     "build": "next build",
+    "typegen": "next typegen",
     "start": "next start --port 3001",
-    "lint": "eslint .",
-    "typecheck": "tsc --noEmit",
+    "lint": "next typegen && eslint .",
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "vitest run",
     "clean": "rm -rf .next .turbo node_modules *.tsbuildinfo"
   },
   "dependencies": {
@@ -32,6 +34,7 @@
   "devDependencies": {
     "@corelearn/config": "workspace:*",
     "@tailwindcss/postcss": "catalog:",
+    "@tanstack/react-query-devtools": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
@@ -39,6 +42,6 @@
     "postcss": "catalog:",
     "tailwindcss": "catalog:",
     "typescript": "catalog:",
-    "@tanstack/react-query-devtools": "catalog:"
+    "vitest": "catalog:"
   }
 }

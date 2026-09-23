@@ -5,9 +5,10 @@ import {
   IdSchema,
   IsoDateTimeSchema,
   SlugSchema,
+  LogoSourceSchema,
   UrlSchema,
 } from "./primitives";
-import { RoleSchema, UserStatusSchema } from "./enums";
+import { RoleSchema, ThemePreferenceSchema, UserStatusSchema } from "./enums";
 
 /** Tenant, user and group — the organization side of the domain. */
 
@@ -26,7 +27,31 @@ export const TenantSchema = z.object({
   id: IdSchema,
   name: z.string().min(1),
   slug: SlugSchema,
-  logoUrl: UrlSchema.nullable(),
+  /**
+   * What the organisation calls its learning platform — "Northwind Academy"
+   * rather than "Northwind Group". Null means it has not renamed it, and the
+   * organisation's own name is used.
+   *
+   * Separate from `name` because they are used for different things: this is
+   * the product somebody signs in to, `name` is the legal entity that issues
+   * a certificate. Merging them would put "Northwind Academy" on a document
+   * an auditor checks against Companies House.
+   */
+  productName: z.string().min(1).nullable(),
+  /**
+   * The organisation's own logo, shown wherever the product's mark otherwise
+   * would be. An AssetPath rather than a URL: phase 1 has no file storage, so
+   * a logo is either something the organisation already hosts or a bundled
+   * demo asset served from the app, and the second has no origin to validate.
+   */
+  logoUrl: LogoSourceSchema.nullable(),
+  /**
+   * The square cut of the logo, for slots too small for a wordmark — the
+   * collapsed admin rail is 64px, where "NORTHWIND GROUP" scaled to fit is a
+   * smudge. Null falls back to shrinking the full logo, which is better than
+   * nothing and worse than a mark drawn for the size.
+   */
+  markUrl: LogoSourceSchema.nullable(),
   brandColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
   settings: TenantSettingsSchema,
 });
@@ -57,6 +82,8 @@ export type NotificationPreferences = z.infer<typeof NotificationPreferencesSche
 export const UserPreferencesSchema = z.object({
   /** Mirrors the in-app "Reduce motion" setting onto data-reduce-motion. */
   reduceMotion: z.boolean(),
+  /** Mirrors onto data-theme. Follows the operating system by default. */
+  theme: ThemePreferenceSchema,
   leaderboardOptIn: z.boolean(),
   notifications: NotificationPreferencesSchema,
 });

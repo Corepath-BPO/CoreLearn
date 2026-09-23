@@ -1,0 +1,46 @@
+{
+  "name": "@corelearn/database",
+  "version": "0.0.0",
+  "private": true,
+  "type": "commonjs",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "prisma generate && tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
+    "generate": "prisma generate",
+    "migrate": "prisma migrate dev",
+    "migrate:deploy": "prisma migrate deploy",
+    "db:push": "prisma db push",
+    "db:reset": "prisma migrate reset --force",
+    "db:seed": "tsx prisma/seed.ts",
+    "db:studio": "prisma studio",
+    "lint": "eslint .",
+    "typecheck": "prisma generate && tsc --noEmit && tsc --noEmit -p prisma/tsconfig.json",
+    "test": "vitest run",
+    "clean": "rm -rf .turbo dist node_modules *.tsbuildinfo .tsbuildinfo-build"
+  },
+  "dependencies": {
+    "@prisma/client": "catalog:",
+    "@corelearn/contracts": "workspace:*",
+    "@prisma/adapter-pg": "catalog:",
+    "pg": "catalog:",
+    "argon2": "catalog:"
+  },
+  "devDependencies": {
+    "@corelearn/api-client": "workspace:*",
+    "@corelearn/config": "workspace:*",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "prisma": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "@types/pg": "catalog:",
+    "dotenv": "catalog:"
+  }
+}

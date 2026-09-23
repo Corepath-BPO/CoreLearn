@@ -1,8 +1,11 @@
 "use client";
 
+import { useMemo } from "react";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import Placeholder from "@tiptap/extension-placeholder";
+// Placeholder moved into @tiptap/extensions in Tiptap 3; the old
+// @tiptap/extension-placeholder package is published from packages-deprecated.
+import { Placeholder } from "@tiptap/extensions";
 import {
   ListBullets,
   ListNumbers,
@@ -69,6 +72,22 @@ const ACTIONS: readonly ToolbarAction[] = [
   },
 ];
 
+/** How the document itself is set, inside the editing surface. */
+const PROSE_CLASS = cn(
+  "min-h-40 max-w-reading px-4 py-3 text-reading outline-none",
+  "[&_h1]:mt-6 [&_h1]:mb-2 [&_h1]:font-display [&_h1]:text-3xl",
+  "[&_h2]:mt-5 [&_h2]:mb-2 [&_h2]:font-display [&_h2]:text-2xl",
+  "[&_p]:my-3",
+  "[&_ul]:my-3 [&_ul]:list-disc [&_ul]:pl-6",
+  "[&_ol]:my-3 [&_ol]:list-decimal [&_ol]:pl-6",
+  "[&_blockquote]:border-l-2 [&_blockquote]:border-primary [&_blockquote]:pl-4 [&_blockquote]:text-muted-foreground",
+  "[&_p.is-editor-empty:first-child::before]:pointer-events-none",
+  "[&_p.is-editor-empty:first-child::before]:float-left",
+  "[&_p.is-editor-empty:first-child::before]:h-0",
+  "[&_p.is-editor-empty:first-child::before]:text-muted-foreground",
+  "[&_p.is-editor-empty:first-child::before]:content-[attr(data-placeholder)]",
+);
+
 /**
  * The actual Tiptap editor. Only ever reached through the lazy wrapper in
  * rich-text-editor.tsx, so ProseMirror stays out of the initial bundle.
@@ -81,32 +100,32 @@ export default function RichTextEditorImpl({
   editable = true,
   className,
 }: RichTextEditorProps) {
+  /*
+   * `useEditor` compares its non-callback options by identity on every render
+   * and calls `editor.setOptions` when any of them changed. A fresh extensions
+   * array and a fresh `editorProps` object would therefore be rebuilt, and
+   * pushed into the view, on every keystroke — the hook re-renders on each
+   * transaction so the toolbar can show what is active. Memoising both leaves
+   * the editor alone between renders. Callbacks are exempt from that
+   * comparison and always read fresh, so `onChange` does not belong here.
+   */
+  const extensions = useMemo(
+    () => [StarterKit, Placeholder.configure({ placeholder })],
+    [placeholder],
+  );
+  const editorProps = useMemo(
+    () => ({ attributes: { class: PROSE_CLASS, "aria-label": label } }),
+    [label],
+  );
+
   const editor = useEditor({
-    extensions: [StarterKit, Placeholder.configure({ placeholder })],
+    extensions,
     content,
     editable,
     // Tiptap renders on the client only; rendering immediately would mismatch
     // the server HTML during hydration.
     immediatelyRender: false,
-    editorProps: {
-      attributes: {
-        class: cn(
-          "min-h-40 max-w-reading px-4 py-3 text-reading outline-none",
-          "[&_h1]:mt-6 [&_h1]:mb-2 [&_h1]:font-display [&_h1]:text-3xl",
-          "[&_h2]:mt-5 [&_h2]:mb-2 [&_h2]:font-display [&_h2]:text-2xl",
-          "[&_p]:my-3",
-          "[&_ul]:my-3 [&_ul]:list-disc [&_ul]:pl-6",
-          "[&_ol]:my-3 [&_ol]:list-decimal [&_ol]:pl-6",
-          "[&_blockquote]:border-l-2 [&_blockquote]:border-primary [&_blockquote]:pl-4 [&_blockquote]:text-muted-foreground",
-          "[&_p.is-editor-empty:first-child::before]:pointer-events-none",
-          "[&_p.is-editor-empty:first-child::before]:float-left",
-          "[&_p.is-editor-empty:first-child::before]:h-0",
-          "[&_p.is-editor-empty:first-child::before]:text-muted-foreground",
-          "[&_p.is-editor-empty:first-child::before]:content-[attr(data-placeholder)]",
-        ),
-        "aria-label": label,
-      },
-    },
+    editorProps,
     onUpdate: ({ editor: instance }) => {
       onChange?.(instance.getHTML());
     },

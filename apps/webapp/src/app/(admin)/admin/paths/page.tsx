@@ -1,18 +1,12 @@
 import type { Metadata } from "next";
 
-import { PlannedScreen } from "@/components/planned-screen";
+import { AdminPaths } from "@/features/admin/delivery/admin-paths";
 
 export const metadata: Metadata = {
   title: "Learning paths",
-  description: "Group courses into a route worth following.",
+  description: "Courses in a deliberate order.",
 };
 
-export default function Page() {
-  return (
-    <PlannedScreen
-      title="Learning paths"
-      description="Group courses into a route worth following."
-      milestone="M8"
-    />
-  );
+export default function AdminPathsPage() {
+  return <AdminPaths />;
 }

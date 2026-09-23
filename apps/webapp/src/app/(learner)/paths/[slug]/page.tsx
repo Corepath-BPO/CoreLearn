@@ -1,18 +1,17 @@
 import type { Metadata } from "next";
 
-import { PlannedScreen } from "@/components/planned-screen";
+import { PathDetailView } from "@/features/paths/path-detail";
 
 export const metadata: Metadata = {
-  title: "Learning path",
-  description: "The journey through a path, step by step.",
+  title: "Path",
+  description: "Where you are on this path, and what comes next.",
 };
 
-export default function Page() {
-  return (
-    <PlannedScreen
-      title="Learning path"
-      description="The journey through a path, step by step."
-      milestone="M6"
-    />
-  );
+export default async function PathPage({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}) {
+  const { slug } = await params;
+  return <PathDetailView slug={slug} />;
 }

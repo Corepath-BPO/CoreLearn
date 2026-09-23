@@ -1,18 +1,12 @@
 import type { Metadata } from "next";
 
-import { PlannedScreen } from "@/components/planned-screen";
+import { AdminReports } from "@/features/admin/admin-reports";
 
 export const metadata: Metadata = {
   title: "Reports",
-  description: "Completion, progress and groups — with somewhere to go next.",
+  description: "Completion and progress, for a period you choose.",
 };
 
-export default function Page() {
-  return (
-    <PlannedScreen
-      title="Reports"
-      description="Completion, progress and groups — with somewhere to go next."
-      milestone="M8"
-    />
-  );
+export default function AdminReportsPage() {
+  return <AdminReports />;
 }

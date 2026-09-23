@@ -696,13 +696,13 @@ than the edge one.
 yet. That zero was counted against the total, which made "Check your thinking" — pass
 mark 70, one free-text question in three — impossible to pass however well you did.
 
-**Decision.** The score is earned points over *auto-markable* points. A written answer
+**Decision.** The score is earned points over _auto-markable_ points. A written answer
 is recorded, shown on the results screen as "With your trainer", and named in the score
 panel as not counted.
 
 **Consequence.** A provisional score that can move when a person marks the rest. That is
 the honest reading — the alternative is telling a learner they scored 67% on work that
-nobody has looked at. A quiz whose questions are *all* free text scores 0 out of 0 and
+nobody has looked at. A quiz whose questions are _all_ free text scores 0 out of 0 and
 does not pass, which is right: there is nothing to pass yet.
 
 ---
@@ -804,7 +804,7 @@ lesson contained a control worth pressing Space on. Worth noting what it cost to
 nothing in the code looked wrong, and the automation tool's key events are keyless, so
 the proof came from dispatching a properly-formed KeyboardEvent by hand.
 
-*Still open:* WCAG 2.2 SC 2.1.4 wants single-character shortcuts to be switchable off,
+_Still open:_ WCAG 2.2 SC 2.1.4 wants single-character shortcuts to be switchable off,
 remappable, or focus-scoped. `j`/`k`/`n`/`f`/`?` are none of those. A toggle in the
 shortcut sheet is the cheap fix and belongs with the next player work.
 
@@ -856,3 +856,1546 @@ it not working when it should — and neither was visible without pressing the k
 real page. Reaching into the document from the orchestrator is what made both possible;
 when the player next gets attention, the unit components should own their own media and
 hand the player a callback.
+
+---
+
+## 053 — The leaderboard's controls have to change something
+
+**Context.** `gamification.leaderboard(scope, period)` took both arguments and used
+neither: it always ranked every opted-in learner by lifetime points. Two segmented
+controls sat above a list that never moved.
+
+**Decision.** Scope narrows to the groups the viewer is in; period sums only the points
+events inside it. Anyone on zero for the period is left off rather than padding the
+board with ties at the bottom.
+
+**Consequence.** "My team" and "This week" now answer different questions, which is the
+only reason to offer them. A control that does nothing is worse than no control — it
+teaches people the app is lying to them, and they stop trusting the ones that work.
+
+---
+
+## 054 — Reduce motion was a setting that did nothing
+
+**Context.** `theme.css` honours `data-reduce-motion="true"`, `useReducedMotion` reads
+it, and `UserPreferences.reduceMotion` has been in the contract since M2. Nothing ever
+set the attribute.
+
+**Decision.** `MotionPreference` mounts inside the providers, watches the session and
+mirrors the preference onto `<html>`. It only ever sets the attribute — a false
+preference deletes it rather than writing `"false"`, so the OS-level
+`prefers-reduced-motion` media query keeps working on its own.
+
+**Consequence.** Three correct pieces that had never been connected. Worth remembering
+that "the contract has a field for it" and "the app does it" are different claims, and
+only one of them is visible on screen.
+
+---
+
+## 055 — Opting out hides you from the board, not the board from you
+
+**Context.** The leaderboard needed a state for someone who has not opted in.
+
+**Decision.** The board renders in full; a panel above it explains that their points
+still count towards level and badges, and offers to join. Opting in or out is available
+from the leaderboard itself as well as from settings.
+
+**Consequence.** The setting is about being ranked in front of colleagues, which is a
+real thing to be uneasy about — it is not a request to be denied a page. Putting the
+switch where the consequence is visible means nobody has to go hunting in settings to
+undo a decision they just regretted.
+
+---
+
+## 056 — A timestamped note links to its second
+
+**Context.** Notes store `positionSeconds`, and the Notes page wanted to link back to
+the moment. The player only ever resumed from saved progress.
+
+**Decision.** The note links to `?t=<seconds>`, and the player prefers that over the
+saved position.
+
+**Consequence.** The timestamp was being captured and thrown away, which made the
+capture pointless. Someone who followed a link asking for 1:35 gets 1:35, not wherever
+they happened to stop last time.
+
+---
+
+## 057 — Settings save on the spot, and the profile does not pretend
+
+**Context.** A page of toggles needs a save model.
+
+**Decision.** Each toggle saves immediately; the header announces "Saving…" then
+"Saved" in a live region. Name, email and organisation are read-only, with a line
+saying they come from the organisation.
+
+**Consequence.** No Save button means no way to lose work by navigating away. The
+read-only profile is the honest version — those fields come from the identity provider
+in phase 2, and an input that cannot save is worse than a value that says why.
+
+---
+
+## 058 — Earned badges lead, locked badges follow
+
+**Context.** The first build put locked badges first, on the theory that a goal is more
+actionable than a souvenir.
+
+**Decision.** Reversed after looking at it. Earned first.
+
+**Consequence.** Achievements is the page you open to see what you have done; opening it
+to a wall of locks answers a question nobody came with. The locked ones stay fully
+legible below, with their criteria visible, which is what the brief actually asked for.
+
+---
+
+## 059 — Authoring mutations answer with the whole course
+
+**Context.** M7 needed section and unit CRUD, which the ApiClient had none of:
+`courses.update` covers metadata and nothing else. Every builder edit changes something
+outside the thing it touched — renaming a section shifts no lesson, but deleting one
+renumbers everything after it, and adding a lesson changes the course's own
+`unitCount` and `estimatedMinutes`.
+
+**Decision.** `sections.*` and `units.*` all return `CourseDetail`. The hooks write that
+straight into the cache with `setQueryData` and invalidate only the learner-facing
+views, which are shaped differently and which nobody is looking at.
+
+**Consequence.** A drag does not flicker back to its old position while a round trip
+lands, and no screen can end up showing a stale count. The cost is a bigger response
+than the edit warranted; at this size that is cheaper than the refetch it replaces.
+
+---
+
+## 060 — Reordering takes the whole list, and a move is a reorder
+
+**Context.** A builder needs four operations that all look different: reorder inside a
+section, move to another section, move up, move down.
+
+**Decision.** One call — `units.reorder({ sectionId, unitIds })`. The units named belong
+to that section afterwards, wherever they were before.
+
+**Consequence.** Cross-section drag and within-section drag are the same mutation, so
+there is one code path to get right rather than three. The "Move to section" menu and
+the "Move up/down" items are the same call with a different list, which is what makes
+the keyboard path free rather than a second implementation.
+
+---
+
+## 061 — A new unit is a placeholder, not an empty one
+
+**Context.** Unit content is a strict discriminated union, and `course.ts` says why in
+its own docblock: a VIDEO unit cannot be constructed without a playback URL. So
+`units.create` cannot produce an empty unit.
+
+**Decision.** New units are seeded with real, deliberately recognisable placeholder
+content, and `publishCheck` emits `EMPTY_UNIT` — already in the contract's enum,
+previously never raised — while the content still matches those exact values.
+
+**Consequence.** The guarantee the union exists for survives, and a half-built course
+cannot be published by accident. Matching on the placeholder rather than on emptiness
+is what lets a deliberately short lesson through. Phase 2 does this with a `draft` flag
+set at creation and cleared on first edit; the sentinel is the mock's stand-in and the
+comment says so.
+
+---
+
+## 062 — Saving a quiz throws away its attempts
+
+**Context.** Editing a quiz's questions invalidates every mark ever produced against it.
+
+**Decision.** `quizzes.save` deletes the attempts, and the editor says so — in the
+footer, next to the button, and only once there is an unsaved change to warn about.
+
+**Consequence.** The alternative is showing a learner a score against questions that no
+longer exist, which is worse than losing the record. It also makes `save` a heavier
+action than it looks, which is exactly why the warning is next to the button rather
+than in a tooltip.
+
+---
+
+## 063 — Drag is the fast path, never the only one
+
+**Context.** dnd-kit's keyboard sensor reorders within a container. It has no concept of
+a neighbouring one, so a lesson cannot be moved between sections by keyboard.
+
+**Decision.** `SortableGroups` says so in its own docblock and requires callers to
+provide another route. The builder's lesson menu carries "Move to section" and the
+section menu carries "Move up" and "Move down".
+
+**Consequence.** Every drag has a keyboard equivalent that is not a drag. The
+announcements were rewritten to say positions — "lesson 3 of 5 in section 2" — because
+the default reads the raw item id aloud.
+
+---
+
+## 064 — The dashboard was dividing by the wrong population
+
+**Context.** `activeLearners30Days` counted every user with recent activity, including
+admins and instructors. `totalLearners` counted only learners.
+
+**Decision.** Both over learners.
+
+**Consequence.** The screen said "38 of 35 learned something this month" — a number it
+cannot draw and nobody can believe. Found by looking at the page rather than the code,
+which is the same way the last four of these were found. It is now a test.
+
+---
+
+## 065 — The enrolment wizard enrolled nobody
+
+**Context.** `enrollments.create` called `preview` and returned its count. It created no
+enrolments and no progress rows.
+
+**Decision.** A shared `#enrol` helper builds the enrolment and its per-unit progress,
+and is used by self-enrolment, the admin wizard and a group's auto-enrol list. `create`
+returns what it actually created, not what it was asked for.
+
+**Consequence.** This is the worst shape a bug can take: the screen said "42 enrolled"
+and it was a lie that nobody would notice until somebody asked why their team had no
+courses. It is now three tests — the count matches the preview, the rows exist, and a
+second pass creates nothing.
+
+---
+
+## 066 — Membership and auto-enrolment are set, not accumulated
+
+**Context.** Groups needed create, rename, membership and an auto-enrol list.
+
+**Decision.** `setMembers` takes the whole membership, the same way `units.reorder`
+takes a whole section. Saving a group's auto-enrol list applies it to the people
+already in the group, not only to whoever joins next. Leaving a group unenrols nobody.
+
+**Consequence.** "Everyone in Field Engineers takes Safety" is true of everyone in
+Field Engineers, which is what the sentence says. The asymmetry — joining enrols,
+leaving does not unenrol — is deliberate: somebody part-way through a course should not
+lose it because their team was reorganised, and it is stated on the screen rather than
+left to be discovered.
+
+---
+
+## 067 — UserDetail carries status; UserSummary does not
+
+**Context.** The admin profile screen needs to offer Deactivate or Reactivate, and
+`UserSummary` — which `UserDetail` wrapped — has no status field.
+
+**Decision.** `status` went on `UserDetail`, not on `UserSummary`.
+
+**Consequence.** `UserSummary` is shared with leaderboard rows and activity lines,
+which have no business knowing whether an account is disabled. Widening the shared type
+to serve one admin screen would have leaked it into every learner-facing list.
+
+---
+
+## 068 — Revoking is a real deletion, and says so
+
+**Context.** Admins need to withdraw a certificate that should not have been issued.
+
+**Decision.** `certificates.revoke` removes it, so `/verify/[code]` returns NOT_FOUND.
+The screen asks first and states the consequence in the confirmation.
+
+**Consequence.** A revoked certificate that still verified would be a certificate that
+was not revoked. There is no undo, which is why the confirmation says what happens
+rather than just asking whether you are sure.
+
+---
+
+## 069 — A path keeps its slug when it is renamed
+
+**Context.** `paths.save` could recompute the slug from the title on every rename.
+
+**Decision.** It does not. Slugs are generated once, at creation.
+
+**Consequence.** A path's URL is in links people have already sent each other, and
+renaming "First 30 Days" to "Your First Month" should not break them. The builder says
+so next to the title field rather than leaving it as a surprise.
+
+---
+
+## 070 — The setting toggle moved into the design system
+
+**Context.** The learner settings screen had a `role="switch"` toggle defined inline.
+The admin gamification and settings screens needed the same control.
+
+**Decision.** `SettingToggle` lives in `packages/ui`, and both sides use it.
+
+**Consequence.** One implementation of the switch semantics rather than three that
+drift. Found while building the second copy, which is the right time to notice.
+
+---
+
+## 071 — Export writes a real CSV, with a byte-order mark
+
+**Context.** Reports needed an export. The data is already in the page.
+
+**Decision.** A Blob download built in the browser. Values are quoted and internal
+quotes doubled, and the file starts with a UTF-8 BOM.
+
+**Consequence.** Excel reads a BOM-less UTF-8 CSV as Latin-1 and turns every accented
+name into mojibake, which on a staff list is most of them. The BOM is built with
+`String.fromCharCode(0xfeff)` rather than written literally — an invisible character in
+the source is one an editor or a tool will eventually eat, and this one did twice.
+
+---
+
+## 072 — The contact form composes an email instead of posting
+
+**Context.** The marketing site has no API to post to. Phase 2 is where that lands.
+
+**Decision.** A real, validated, accessible form whose submit opens the visitor's mail
+client with the fields filled in. The button says "Compose the email", and the address
+is on the page as plain text for anyone whose browser has no mail handler.
+
+**Consequence.** The three dishonest options were a form that swallows the message, a
+disabled button labelled "coming soon", and a fake success screen. This one works
+today. It is also the reason the address appears twice — a mailto that does nothing on
+a locked-down machine needs an escape hatch, not a shrug.
+
+---
+
+## 073 — Every footer link goes somewhere that exists
+
+**Context.** A marketing footer conventionally carries Careers, Blog, Status, Changelog.
+
+**Decision.** Four pages exist, so the footer has four links.
+
+**Consequence.** A footer padded with 404s is the oldest tell that a site is a mock-up.
+The copyright line says what this is — "a demonstration product, not a real company" —
+rather than implying a company behind it.
+
+---
+
+## 074 — The app's URL comes from the environment
+
+**Context.** The M0 placeholder hardcoded `http://localhost:3001` for "Open the app".
+
+**Decision.** `NEXT_PUBLIC_APP_URL` and `NEXT_PUBLIC_SITE_URL` in `lib/site.ts`, with
+localhost defaults and a committed `.env.example`.
+
+**Consequence.** One build works in development and in production. `SITE_URL` also
+drives `metadataBase`, the canonicals and the sitemap, so those cannot point somewhere
+different from the site they are on.
+
+---
+
+## 075 — The sitemap is generated from the nav
+
+**Context.** A sitemap is a second list of the site's pages, and second lists rot.
+
+**Decision.** `sitemap.ts` maps over the same `NAV_LINKS` the header and footer render.
+
+**Consequence.** Adding a page to the nav adds it to the index. The only way to have a
+page missing from the sitemap now is to have it missing from the navigation too, which
+is a different and more visible bug.
+
+---
+
+## 076 — Sign in stays visible at every width
+
+**Context.** The mobile header had room for the brand, one action and a menu button.
+
+**Decision.** "Sign in" stays out of the menu; "Start free" and the nav collapse into it.
+
+**Consequence.** The commonest reason somebody arrives here already knowing what
+CoreLearn is, is to get into it. Burying that behind a hamburger costs more than the
+space it saves. The mobile panel is a disclosure rather than a modal — for four links,
+a focus trap and an escape key are ceremony.
+
+---
+
+## 077 — The single-key shortcuts have an off switch, and it stores "off"
+
+**Context.** The player binds `j`, `k`, `n`, `f` and `?` at the document. WCAG 2.2
+SC 2.1.4 gives three ways to satisfy this: switch them off, remap them, or make them
+active only while a component has focus. Document-level binding rules out the third.
+
+**Decision.** A switch on the shortcut sheet, reachable from a visible keyboard button
+in the header as well as from `?`. The flag stores the _off_ state, in
+`corelearn.player.shortcutsOff`.
+
+**Consequence.** Remapping is the better answer and a much larger one — a key-capture
+UI, a stored map, conflict detection. Switching off is the smallest thing that meets
+the criterion. Storing "off" rather than "on" means the hook's `false` default, which
+is also what the server renders before storage is read, means "shortcuts on", so nobody
+loses them to a hydration flash. The visible button matters more than it looks: the
+switch lives on the sheet, and reaching it only by pressing `?` would strand exactly
+the person who had just been surprised by a shortcut.
+
+---
+
+## 078 — Discarding unsaved work is a question, not a side effect
+
+**Context.** The lesson and quiz editors are sheets. Escape, the X and a click outside
+all closed them, and every one threw the draft away without a word.
+
+**Decision.** `onOpenChange(false)` is intercepted when the form is dirty and shows an
+inline bar inside the sheet: Save them, Keep editing, Throw them away. Page-level forms
+(course settings, path builder, group detail) attach a `beforeunload` listener while
+dirty, via `useUnsavedChangesWarning`.
+
+**Consequence.** Consistent with the destructive confirmations elsewhere — there is
+still no `window.confirm` anywhere in this codebase. The listener is only attached while
+there is something to lose, because a page that always has one may be treated as
+ineligible for the back-forward cache. This does not cover an in-app link away from a
+dirty form: Next's client router does not fire `beforeunload` and App Router has no
+supported way to block a navigation, so those screens also say "Unsaved changes" on the
+page rather than relying on the browser.
+
+---
+
+## 079 — Rich text is edited as rich text
+
+**Context.** Lesson content and the course description are stored as HTML and rendered
+with `dangerouslySetInnerHTML`. Authors were typing raw HTML into a monospaced textarea,
+under a note promising an editor "in M10".
+
+**Decision.** The lazy Tiptap editor built in M1 is wired into both. `Placeholder` now
+comes from `@tiptap/extensions`; `@tiptap/extension-placeholder` is published from
+`packages-deprecated` in Tiptap 3.
+
+**Consequence.** The stored shape does not change, so nothing else had to move. Tiptap
+only serialises nodes in its schema, which closes the hole where an author could paste
+a `<script>` into a field that is injected as HTML — a side effect worth naming, not a
+substitute for sanitising on the server in phase 2. The visible label is a `<span>`
+rather than a `<label>`: the editing surface is a contenteditable div, `for` only binds
+to form controls, and an association that silently is not one is worse than none. The
+editor carries the same words as its accessible name.
+
+---
+
+## 080 — Written quiz answers go in the grading queue, beside assignments
+
+**Context.** M5 left free-text questions out of the score, because counting them as
+zero made "Check your thinking" — pass mark 70, one written question in three —
+impossible to pass. Correct arithmetic, and the learner never got the marks either.
+
+**Decision.** `QuestionResult` gains `needsMarking` and `markerComment`; `QuizAttempt`
+gains `awaitingMarking`. `quizzes.markingQueue()` returns one row per waiting answer,
+and `quizzes.markAnswer()` rescores the attempt. The grading screen shows both kinds in
+one list, oldest first, with a different sheet behind each.
+
+**Consequence.** One queue because the person marking has one question — what is still
+waiting — and two screens would mean checking both to answer it. A row per answer, not
+per attempt, because an attempt with two written questions is two decisions. A blank
+written answer is _not_ queued: there is nothing to read, so it counts as a miss like
+any other, which also stops leaving it blank being free. Marking uses points rather
+than a percentage — that is the unit the question was written in — and the box starts
+empty, because a box pre-filled with full marks is a box an inattentive marker submits.
+
+---
+
+## 081 — A pass is only claimed when it cannot be withdrawn
+
+**Context.** With the written question out of the denominator, a learner who got every
+automatic answer right scored 100% on submit. On "Check your thinking" a zero from the
+marker lands the same attempt at 67%, under the pass mark.
+
+**Decision.** While anything is waiting, `score` is the marked part over the marked
+points, but `passed` is computed over _every_ point — so it is true only when the pass
+mark is already cleared whatever the marker decides. The results screen says "Waiting on
+your trainer" rather than passed or failed, and the attempt list says "Being marked".
+
+**Consequence.** Telling somebody they passed on Monday and taking it back on Thursday
+is worse than making them wait. It also means the pass can arrive late, so marking the
+last answer completes the lesson through the enrolment rather than the signed-in user —
+the person marking is not the person who sat it.
+
+---
+
+## 082 — Playwright runs against the dev servers, Chromium only
+
+**Context.** End-to-end tests need the app running. `next dev` refuses to start a
+second server from the same directory, so a config that insisted on its own ports could
+not run while anybody had the app open.
+
+**Decision.** One config, two projects, on the ports `pnpm dev` already uses, with
+`reuseExistingServer` outside CI. Chromium only.
+
+`WEB_PORT` and `WEBAPP_PORT` move the ports, for a machine where something else has
+3000 — Docker Desktop, in the case that prompted it. The servers are started by calling
+`next dev` directly rather than the apps' `dev` scripts, because those pin `--port` and
+a second `--port` on the command line loses to the first.
+
+**Consequence.** A developer with the app open just runs the tests. These cover flows,
+not rendering — the four designed states of each screen are reviewed by eye — so two
+more engines would triple the run for no extra information about whether enrolling
+somebody works. Signing in is one helper writing the dev toolbar's sessionStorage key
+before the first script runs; when the API lands, that is the only function that changes.
+
+---
+
+## 083 — axe runs on one screen of each shape, not on every route
+
+**Context.** An accessibility sweep can be a checkbox or a list nobody reads.
+
+**Decision.** 18 screens: home, a list, a detail, the player, a builder, a table, a
+form, a report, on both shells, plus the four marketing pages, plus 375-wide runs of
+the player and the pricing page. Limited to the WCAG 2.2 A and AA rule tags.
+
+**Consequence.** The shells and components are shared, so a violation in the sidebar
+would otherwise appear forty times. It found three buttons in the player with no
+accessible name below 640px, where the labels are hidden to fit a phone. axe catches
+perhaps a third of what an audit would, so a green run is a floor: contrast, focus
+order and the keyboard paths are still checked by hand.
+
+---
+
+## 084 — `next typegen` runs before lint and typecheck
+
+**Context.** `typedRoutes` writes `.next/types` as routes are compiled, so after a
+cleared cache the generated route map covered only the pages the dev server had
+happened to serve. Four `as never` casts were then reported as unnecessary assertions,
+and would have been reported as necessary again on the next run.
+
+**Decision.** A `typegen` task in both Next apps, which `lint` and `typecheck` depend
+on in `turbo.json`.
+
+**Consequence.** Lint and typecheck no longer depend on what somebody has browsed.
+`next typegen` generates the definitions without a full build, so the cost is a few
+seconds and turbo caches it.
+
+---
+
+## 085 — A brand colour is a hue to keep, not a palette to obey
+
+**Context.** An organisation gives us one hex. Everything green in the interface has to
+become it, and no text-on-colour pair may drop below AA — but a single colour cannot
+serve as a button fill, a link and a tinted row at once. A pale yellow is a fine fill
+and an illegible link.
+
+**Decision.** `deriveBrandTokens` in `packages/ui/src/lib/brand.ts` searches for each
+derived token instead of computing it. Lightness walks away from the brand, in 0.004
+steps, until the pair it belongs to clears its threshold; chroma tapers with the
+distance travelled and is pulled back at each step to stay inside sRGB. The search
+measures the _rounded_ hex, because eight bits per channel is what ships — a teal that
+passes at 4.502:1 in full precision lands at 4.487:1 once written down.
+
+**Consequence.** The hue survives, which is what people recognise as their colour;
+lightness is given up, which nobody remembers. The fill is the brand hex exactly, since
+a fill has no contrast requirement of its own — only what sits on it does. Every
+guarantee is a test: `brand.test.ts` runs the same thresholds `theme.test.ts` holds the
+hand-built palette to, over fourteen inputs picked to be awkward rather than
+representative, including pure yellow, near-black and a grey with no hue at all.
+
+---
+
+## 086 — The default green is not generated
+
+**Context.** The generator handles `#7bc043` as well as anything else, and produces a
+palette near — but not equal to — the one in theme.css.
+
+**Decision.** On the default colour, `BrandTheme` clears its properties and leaves the
+stylesheet alone. `DEFAULT_BRAND` is asserted against `--primary` by the theme test.
+
+**Consequence.** A designer picked those values and nudged them; regenerating them
+would make the tokens in theme.css decorative and the contrast test that reads them
+would stop describing what anybody sees. It also means the common case — nobody has
+changed the colour — does no client-side work and cannot flash.
+
+---
+
+## 087 — Only the primary family moves
+
+**Context.** "Tenant theming" could mean the whole palette.
+
+**Decision.** The brand colour drives `--primary` and its family, the ring, the accent
+and the numbered scale. Surfaces, text, status colours and the chart series stay.
+
+**Consequence.** Surfaces are what the derivation measures against; letting an
+organisation set those too would mean re-deriving everything against everything, and
+nothing in the brief asks for a white-label product. The chart series are a categorical
+palette chosen to be mutually distinguishable, and rebinding chart-1 to an arbitrary
+hex could make two series read as the same colour — a guarantee the theme test makes
+about the default palette and could not make about a generated one. The CoreLearn mark
+stays CoreLearn's, for the reasons already in `brand.tsx`; an organisation's own logo is
+a separate slot that is not built.
+
+---
+
+## 088 — The colour is painted from a cache before the first frame
+
+**Context.** In phase 1 the tenant is fetched by the client, so the palette cannot be
+known at render time. Every load would start green and turn, on every page, forever.
+
+**Decision.** `BrandTheme` caches the derived tokens in localStorage; a small inline
+script in `<head>` applies them before the body is parsed.
+
+**Consequence.** `next/script` cannot do this. A `beforeInteractive` script is not
+inlined at all: Next pushes it onto a `self.__next_s` queue drained by its own runtime,
+which is long after first paint — the e2e test that loads a page at the mock's slowest
+latency and reads the token right after DOMContentLoaded is what told the two apart.
+The script also has to sit in `<head>`; from `<body>` React warns on every client
+render that scripts created that way never execute. Phase 2 renders a `<style>` from
+the request's tenant and deletes both this and the component.
+
+---
+
+## 089 — The brand field shows what it is going to do
+
+**Context.** An administrator picks a hex from a brand guideline, and the guideline has
+nothing to say about contrast. The derivation will darken a pale colour for text.
+
+**Decision.** The settings screen previews a button, a link and a selected row in the
+derived colours, and names the adjustment: "Text and focus rings use #8b6f00 — the
+closest shade of it that stays readable, at 4.5:1 against the page."
+
+**Consequence.** Somebody who is not told will report it as a bug, or keep nudging the
+hex until the _text_ looks right and the buttons come out wrong. The measured ratio is
+computed against the same surface constant the derivation used, so the number shown is
+the number that was guaranteed rather than a second opinion about it.
+
+---
+
+## 090 — A logo replaces the product's mark rather than sitting beside it
+
+**Context.** `Tenant.logoUrl` had been in the contract since M2 with nothing rendering
+it, so every screen wore the CoreLearn mark whoever was using it.
+
+**Decision.** `TenantLogo` renders the organisation's logo wherever the product mark
+would otherwise go, falling back to the mark when there is no logo or it fails to load.
+In a shell header the logo stands alone; without one, nothing changes.
+
+**Consequence.** A logo almost always contains the organisation's name, and setting the
+two side by side reads as a mistake. The fallback is silent on purpose: a logo that
+404s would otherwise leave a broken-image icon in the header of every screen, and the
+settings screen — the only place it can be fixed — says so instead.
+
+The product name in the header is a different question and is left alone: an
+organisation with a logo still sees "CoreLearn" nowhere in the shell, but one without
+sees it exactly as before. Renaming the product for a tenant is white-labelling, which
+is a decision rather than an implication of a logo slot.
+
+---
+
+## 091 — The logo is a plain `<img>`, and an address rather than an upload
+
+**Context.** `next/image` is the default for images in this app, and `logoUrl` was
+typed as an absolute URL.
+
+**Decision.** A plain `<img>`, with the lint rule disabled and the reason written down.
+`logoUrl` widened to `AssetPathSchema`, the same precedent as `SubmissionFile.url` in
+M5. The settings field takes an address and says plainly that uploading one needs file
+storage, which arrives with the API.
+
+**Consequence.** `next/image` would either refuse a remote host that is not listed in
+`remotePatterns` — and an administrator's logo is by definition not listed — or proxy
+it through our own server, which means fetching an arbitrary address on their behalf.
+Neither is worth it for one small image that is already the size it needs to be. The
+widened type is what lets the seed ship a bundled stand-in logo, so the slot has
+something in it without a reviewer having to find a URL.
+
+---
+
+## 092 — The logo is decorative wherever words already name the organisation
+
+**Context.** An `<img>` with alt text next to a heading saying the same thing is a
+stutter for anyone listening rather than looking.
+
+**Decision.** `TenantLogo` takes `decorative`. The sign-in screen and the certificate
+pass it, because both name the organisation in text beside the logo. The shell header
+does not, because there the logo is the only thing that says whose product this is —
+and the link around it takes that as its own name, which is why the hardcoded
+`aria-label` came off.
+
+**Consequence.** Every surface names the organisation exactly once.
+
+---
+
+## 093 — The verification page keeps CoreLearn's mark
+
+**Context.** Everywhere else the organisation's logo replaces ours. The public
+certificate check is the exception.
+
+**Decision.** It keeps the CoreLearn mark. The issuer is named in the result.
+
+**Consequence.** An auditor on that page is checking a claim the organisation made, and
+a verification page wearing the organisation's own logo is the organisation vouching
+for itself. The whole value of the page is that it is not them.
+
+---
+
+## 094 — `next typegen` belongs in the scripts, not only in the pipeline
+
+**Context.** 084 made `lint` and `typecheck` depend on a turbo `typegen` task. Running
+`pnpm --filter @corelearn/webapp lint` directly skips turbo, and so skips typegen, and
+so reports four `as never` route assertions as unnecessary — which they are not.
+
+**Decision.** `next typegen &&` moved into the apps' own lint and typecheck scripts.
+
+**Consequence.** The guarantee no longer depends on which command somebody typed. The
+turbo task stays for anyone who wants the types without the check.
+
+---
+
+## 095 — The organisation's name is the product name, and there is no second field
+
+**Context.** "CoreLearn" was written into the header, the welcome screen, the settings
+descriptions, the notification copy and the browser tab. Somebody signing in at
+Northwind is at Northwind, and being told about a company they have no relationship
+with is the vendor talking over them.
+
+**Decision.** `useOrgName()` returns `tenant.name`, and every user-facing mention of the
+product uses it. No separate `productName` field.
+
+**Consequence.** Plenty of organisations would call theirs "Northwind Academy" rather
+than "Northwind Group", and that is a real feature — a second field, a second thing to
+keep current, a second thing to get wrong. Nobody has asked for it, and the
+organisation's name is the honest default until they do. Adding it later changes one
+hook.
+
+The vendor's name stays as the fallback, because the only moment it shows is before the
+tenant has loaded, and on a failed shell or a sign-in screen "CoreLearn could not load"
+is the truthful thing to say: the tenant is exactly what we failed to fetch.
+
+---
+
+## 096 — Which mentions become a name, and which just go
+
+**Context.** Substituting the organisation's name into every sentence makes some of
+them worse. "How Northwind Group behaves for you" is not an improvement on "How
+CoreLearn behaves for you"; it is the same awkwardness with a different noun.
+
+**Decision.** Two rules. Where the product is a _place you are in_ — "Welcome to
+Northwind Group", "Everything Northwind Group has told you" — the name goes in. Where
+it is a _system that behaves_ — "How this behaves for you", "How this works for
+everyone in this organisation" — the name comes out and nothing replaces it.
+
+**Consequence.** Shorter copy in several places, and no sentence that reads like a mail
+merge. The admin dashboard's "five things that turn an empty CoreLearn into a working
+one" became "five things that take this from empty to running", which is better English
+than either version with a name in it.
+
+---
+
+## 097 — Without a logo, a monogram rather than our mark
+
+**Context.** The logo slot fell back to the CoreLearn mark. Once the wordmark beside it
+said "Northwind Group", the header showed our mark next to their name — two identities
+in one header, and the one it flattered was not theirs.
+
+**Decision.** `OrgInitials`: two letters in the brand colour, the same badge the
+sign-in screen already used, now shared. Our mark appears only before the tenant has
+loaded, which is the one moment whose product this is has not been established.
+
+**Consequence.** The sign-in screen, the header and the collapsed rail step down the
+same three states in the same order. Sharing the badge also fixed it: it took the first
+two characters, so "Northwind Group" came out "NO", which reads as a string that ran
+out rather than a monogram. It now takes the first letter of each of the first two
+words.
+
+---
+
+## 098 — The browser tab is patched, and watched
+
+**Context.** Titles come from Next's `metadata`, evaluated on the server, and in phase 1
+the tenant lives in the browser — so the server does not know whose product it is
+rendering. The tab said "Settings · CoreLearn" to everybody.
+
+**Decision.** A client component rewrites the known suffix, and keeps a MutationObserver
+on `<head>` to put it back.
+
+**Consequence.** Setting it once is a race, and not a theoretical one: on the first load
+hydration can write the title _after_ the effect has run, leaving the substitution
+undone with nothing to re-render and try again. It passed by hand and failed in the
+e2e suite, where everything is faster. The observer is the only version that is not a
+race. The substitution is narrow and idempotent — it rewrites the exact suffix the root
+template produces, so it cannot double up and cannot loop.
+
+Phase 2 renders the title from the request's tenant and deletes this, along with the
+brand script in the layout.
+
+---
+
+## 099 — Three things stay CoreLearn's
+
+**Context.** White-labelling is not the same as disappearing.
+
+**Decision.** The public certificate verification page (093), the `SUPER_ADMIN` role
+label — which is vendor staff, not an organisation role — and the settings copy
+describing what the fallback mark is. The marketing site is CoreLearn's own and is not
+tenanted at all.
+
+**Consequence.** Each one is a place where saying the organisation's name would be
+untrue rather than polite.
+
+---
+
+## 100 — The platform's name and the organisation's are two fields
+
+**Context.** 095 used `tenant.name` as the product name and said a separate field was a
+decision nobody had asked for. Asked for.
+
+**Decision.** `Tenant.productName`, nullable, falling back to `name`.
+`useProductName()` replaces `useOrgName()` and is what every surface that names the
+_product_ now reads: the header, the sign-in screen, the browser tab, the welcome
+screen, notifications, the failed shell.
+
+**Consequence.** The two are not interchangeable, which is the reason they are separate
+rather than an argument against it. `name` is the legal entity and stays on the
+certificate and the public verification page — an auditor checking an award against
+Companies House will not find "Northwind Academy" there, and a test now says so. A
+learner who has only ever been told to go to "the Academy" sees the Academy.
+
+Null rather than a copy of the name, so an organisation that renames itself does not
+find its platform still called the old thing. The settings field sends null when it is
+blank, and shows the organisation's name as its placeholder, so what "blank" means is
+visible without reading the help text.
+
+---
+
+## 101 — The two fields explain themselves on the screen
+
+**Context.** Two name fields next to each other is a question waiting to be asked
+wrongly, and the wrong answer ends up printed on a certificate.
+
+**Decision.** "Name" is described as "the organisation itself — shown on certificates
+and on the public verification page, where it has to match who you actually are".
+"What people call it" is described as "the name in the header, on the sign-in screen
+and in the browser tab", with both example names in the sentence.
+
+**Consequence.** An administrator should not have to discover the difference by putting
+"Northwind Academy" on a document somebody audits.
+
+---
+
+## 102 — The manifest is served from a route handler, so the link can ask for credentials
+
+**Context.** Installed to a home screen, the manifest's name and colour are what
+somebody lives with. A manifest is fetched by the browser itself, outside the page, so
+no client component can reach it — and in phase 1 the tenant lives in the browser, so
+the server cannot look it up either.
+
+**Decision.** `BrandTheme` writes a cookie; a route handler at
+`app/manifest.webmanifest/route.ts` reads it. The `<link rel="manifest">` is written by
+hand in the layout with `crossOrigin="use-credentials"`, replacing Next's `manifest.ts`
+file convention.
+
+**Consequence.** The convention had to go because of the _link_, not the response.
+Next emits it with `crossOrigin` set only when `VERCEL_ENV === 'preview'` — it is a
+literal check in `next/dist/lib/metadata/metadata.js` — and a manifest fetched without
+credentials carries no cookie, so every organisation would have got ours. The e2e test
+fetches the manifest both ways and asserts both answers, because a feature that
+silently falls back to the vendor is one that looks finished.
+
+This is the shape phase 2 uses for real, where the tenant comes off the request; the
+only line that changes is where the name is looked up. The response is
+`private, no-store` and `Vary: Cookie`, because it belongs to whoever asked for it.
+
+---
+
+## 103 — What comes back from the cookie is treated as typed, not as sent
+
+**Context.** The cookie is the one thing in phase 1 the server takes on the browser's
+word, and it is not httpOnly, because the client is what writes it.
+
+**Decision.** `readBrandCookie` strips control characters, caps the name at 60
+characters, matches the colour against an anchored hex pattern, and falls back to ours
+on anything it does not recognise — including malformed JSON.
+
+**Consequence.** The failure mode to avoid is an installed app called anything at all,
+in a colour that is not one. The colour is capped well above a hex triple and then
+matched whole: trimming to seven characters first turned
+`#2f4fb8; background: red` into a colour nobody asked for instead of rejecting it —
+safe either way, because the pattern is anchored, but quietly wrong. A test found that,
+which is the argument for the tests.
+
+`short_name` is derived rather than stored: a home screen shows about a dozen
+characters under an icon, so a long name becomes its first word. An explicit one would
+be another field to fill in and keep current, for one label.
+
+---
+
+## 104 — The webapp has unit tests now, for the things underneath the screens
+
+**Context.** `packages/*` have vitest; the app had nothing, and was covered end to end.
+That was right while everything in it was a screen.
+
+**Decision.** A node-environment vitest config in `apps/webapp`, no jsdom and no setup
+file, matching `src/**/*.test.ts` only.
+
+**Consequence.** Screens stay end-to-end: mounting one in jsdom means mounting the data
+layer, the shell and the router to assert what Playwright asserts against the real
+thing. What this is for is the handful of pure modules underneath them — cookie
+parsing first, where the branches that matter are the ones a browser test cannot reach.
+
+---
+
+## 105 — The whole suite gets a longer clock
+
+_(Superseded in scope by the dark-theme work: what started as one file's
+timeout is now the config's, for the reason below.)_
+
+**Context.** "reports has no axe violations" failed twice in a full local run and passed
+alone both times. Fourteen of those tests hit fourteen different routes at once, and in
+dev each may be the first request that route has ever had.
+
+**Decision.** `test.describe.configure({ timeout: 60_000 })` on that file.
+
+**Consequence.** A queue behind somebody else's first compile is not a finding. A page
+that is genuinely broken still fails on the assertion rather than the clock, and CI
+already runs one worker with retries.
+
+---
+
+## 106 — Page descriptions lose the name rather than gain the tenant's
+
+**Context.** Three page descriptions still said "CoreLearn": sign in, reset password
+and notifications. The cookie from 102 means the server _could_ read the tenant and
+write their name instead.
+
+**Decision.** It does not. The three were reworded to name nobody, which is what the
+other thirty already did — "Who is on what, and how it got there", "What needs you, and
+how it is going". They were the anomalies, not the rule.
+
+**Consequence.** Injecting the tenant's name would make every page dynamically
+rendered, and right now thirty-three of them prerender. That is a real cost for text
+no screen displays. It would also still be wrong for the case that actually matters:
+somebody who has never visited has no cookie, so a link preview of a sign-in page — the
+one description a stranger might see — would say "CoreLearn" anyway. Phase 2 resolves
+the tenant from the host and gets it right for everyone, including strangers.
+
+The root `title` stays the vendor's for the same reason, and it is now the only default
+in the app that does. DocumentTitle rewrites it in the browser the moment the tenant is
+known, so nobody using the product sees it; what is left is what the server says to
+somebody it cannot identify, and for them it is the truthful answer.
+
+---
+
+## 107 — A test walks the app directory rather than listing it
+
+**Context.** Metadata is the easiest place to reintroduce the vendor's name without
+noticing: a static export the server renders, that no screen displays, seen for the
+first time in somebody else's link preview.
+
+**Decision.** `metadata.test.ts` walks `src/app` for every `page.tsx`, reads the title
+and description out of each, and fails on the product name. `verify` and `dev` are
+excluded by route segment, each for a reason written down beside the list.
+
+**Consequence.** A page added next year is covered without anybody remembering the test
+exists. It asserts it found more than twenty pages first, so a refactor that moves the
+directory fails loudly instead of quietly checking nothing — and it was confirmed by
+putting a name back and watching it fail, which is the only way to know a guard guards.
+
+---
+
+## 108 — An uploaded logo is carried as a data URL
+
+**Context.** 091 said a logo had to be an address because phase 1 has no file storage,
+and the screen said so rather than implying a file picker was coming. The picker is
+now wanted.
+
+**Decision.** `readLogoFile` reads the chosen file into a data URL and it is stored in
+the tenant record. `LogoSourceSchema` accepts an address, a path, or a base64 image
+data URL.
+
+**Consequence.** A data URL is still a URL, so nothing that renders a logo has to know
+which kind it got — the header, the certificate and the preview are untouched. Phase 2
+POSTs the bytes to object storage and stores the address it gets back, and the only
+function that changes is the one that reads the file. The record always held "where to
+find the image", and it still does.
+
+Both ways of setting it stay. An organisation whose logo is on its own CDN wants to
+point at it, because then it stays current when they change the file behind it; one
+without wants to hand over a file. The old screen offered only the second and asked an
+administrator to go and find somewhere to host a PNG first.
+
+---
+
+## 109 — SVG is accepted, and the reason is the `<img>` tag
+
+**Context.** Logos are usually SVG, and an SVG can contain a script.
+
+**Decision.** Accepted, with the reason written next to the list: every place a logo
+renders uses `<img>`, and an SVG in an `<img>` is drawn in a restricted mode with no
+scripting and no external fetches.
+
+**Consequence.** That guarantee is load-bearing rather than incidental, so it is worth
+saying out loud that it ends the moment somebody inlines one instead. The check also
+runs on the machine of the person doing the uploading, which means it is a courtesy and
+not a defence: a real backend has to sanitise on the way in regardless. Refusing SVG
+outright would have been the other defensible answer, at the cost of the format most
+logos actually arrive in.
+
+---
+
+## 110 — An uploaded file never goes in the address box
+
+**Context.** One value, two very different things behind it: a short address somebody
+typed, or forty thousand characters of base64.
+
+**Decision.** The control shows an address field when the value is an address, and
+"A file you uploaded" when it is not. The upload button says "Replace the file" in that
+state, and the help text changes with it.
+
+**Consequence.** A data URL in a text input is a field nobody can read, edit or select
+out of, and it would make the form look broken at the exact moment it had worked. The
+help text moves too, because "or paste an address" while the address box is not on
+screen is advice about a control somebody cannot see.
+
+---
+
+## 111 — A second picture for the slots a wordmark cannot fit
+
+**Context.** 110 shipped one logo and capped it to fit the 64px collapsed rail, where
+"NORTHWIND GROUP" scaled down is a texture rather than a logo. The gap was written down
+as the honest outcome of storing one picture and asking it to work at two sizes.
+
+**Decision.** `Tenant.markUrl`, nullable, preferred by any slot that asks for `square`.
+Null falls back to shrinking the full logo, which is what happened before.
+
+**Consequence.** The fallback matters as much as the field: an organisation that has not
+supplied a mark is no worse off than yesterday, and one that has gets something drawn
+for the size. Neither ever shows our mark, which is the line the whole white-labelling
+effort has held.
+
+`LogoField` was parameterised rather than copied — label, description and id in,
+one control for both pictures. A second copy would have been a hundred and sixty lines
+where the upload, the validation, the two-surface preview and the uploaded-file state
+all had to stay in step by hand.
+
+---
+
+## 112 — A mark that is not square is advice, not an error
+
+**Context.** The field exists because a wide picture does not work in a square slot, so
+pasting the wide logo into it is the obvious mistake.
+
+**Decision.** The preview measures the loaded image and says so when it is more than a
+fifth off square. It does not block the save.
+
+**Consequence.** Letterboxing a wide mark into a square slot is a perfectly ordinary
+thing to want, and a rule that refused it would be wrong more often than the mistake it
+caught. A fifth is wide enough to let a mark with a little padding through and narrow
+enough to catch a wordmark. An SVG with no intrinsic size reports zero, and then there
+is nothing to judge and nothing is said.
+
+---
+
+## 113 — Tests hide the dev toolbar rather than click around it
+
+**Context.** The toolbar is pinned bottom-left at `z-50` and sits on top of the admin
+sidebar's collapse button. Playwright refuses the click and says so, correctly.
+
+**Decision.** `hideDevToolbar` adds a stylesheet that hides `[data-slot="dev-toolbar"]`.
+Hidden, not removed, so a test that wants the toolbar can still find it.
+
+**Consequence.** Forcing the click would have hidden a genuine overlap the next time one
+appeared, and an app-level switch would be a product control that exists only for tests.
+The overlap itself is real and pre-existing: a developer collapsing that sidebar has to
+work around it too. Moving the toolbar is a change to where a deliberate thing lives,
+so it is written down here rather than made in passing.
+
+---
+
+## 114 — The dark palette is a second block, not a second stylesheet
+
+**Context.** theme.css has said since M1 that a dark theme would arrive by
+"redeclaring the same `:root` block under `[data-theme=\"dark\"]` — nothing in `@theme`
+has to change". That was a prediction; this is the test of it.
+
+**Decision.** It held. `[data-theme="dark"]` redeclares only what moves — surfaces,
+text, the status colours, the charts, the elevations. The radius scale, the motion
+curves and the numbered primary ramp are untouched, because they are the same palette
+read at a different brightness rather than a different palette.
+
+**Consequence.** Surfaces climb rather than fall: on a light page a card is lighter
+than the page and a sunken area darker, and on a dark one both go up, because "nearer
+the viewer" reads as "nearer the light" either way. `color-scheme: dark` is what makes
+the scrollbars and the caret dark as well — without it the page is dark and the
+furniture is not.
+
+Elevation changes character. A shadow tinted with the foreground is a light shadow,
+and a light shadow on a dark surface is a glow, so the dark ones are near-black and
+much stronger.
+
+---
+
+## 115 — Which way is "more contrast" is a property of the page
+
+**Context.** `deriveBrandTokens` searched one direction — darker — because there was
+one theme and it was light.
+
+**Decision.** The surfaces decide. `awayFrom` compares their luminance to the midpoint
+of the WCAG range and returns the direction that gains contrast.
+
+**Consequence.** This was the part that would have failed silently. Asked for a
+readable green on a near-black page, the old search walked towards black, found
+nothing, and returned the end of the ramp — a token that passes no threshold and
+renders as a smudge. The brand tests now run all fourteen awkward colours against both
+sets of surfaces, which is 312 assertions rather than 158, and the live app shows the
+flip: `#2f4fb8` stays itself as text on white and lifts to `#6583cf` on black.
+
+The soft tint moved with it. An absolute lightness of 0.945 is a pale green on a white
+page and a white bar on a black one, so it is now placed a step away from whatever the
+page's own lightness is.
+
+---
+
+## 116 — The theme is a preference on the person, resolved in JavaScript
+
+**Context.** A `prefers-color-scheme` media query is simpler and needs no storage.
+
+**Decision.** `UserPreferences.theme` is "system", "light" or "dark", mirrored onto
+`<html data-theme>` by a component beside MotionPreference, cached for the pre-paint
+script, and re-resolved when the system preference changes.
+
+**Consequence.** A media query cannot be overridden, and somebody whose laptop is dark
+but who wants CoreLearn light has to be able to say so. Putting it on the record rather
+than in the browser means it follows them to another machine, which is the same
+argument "Reduce motion" already won.
+
+"system" is the default, because a person who has told their operating system they want
+dark should not have to tell us as well.
+
+---
+
+## 117 — The toaster reads the page, not a theme library
+
+**Context.** `sonner.tsx` came from the shadcn generator calling `useTheme()` from
+next-themes. Nothing ever provided one, so it always said "system" and the toast
+followed the operating system while the app followed the person.
+
+**Decision.** `useDataTheme` reads the `data-theme` attribute the stylesheet actually
+obeys, through `useSyncExternalStore` and a MutationObserver. next-themes is no longer
+a dependency of anything and has been removed.
+
+**Consequence.** One source of truth for which palette is on screen. The dependency
+existed solely for that one import, so shipping the theme is what made it removable
+rather than merely unused.
+
+---
+
+## 118 — The store is checked on the way in, not only on the way out
+
+**Context.** Adding a required `theme` to `UserPreferences` invalidated every persisted
+mock store. `loadStore` cast the snapshot rather than parsing it, so the stale data
+survived `JSON.parse` intact and only failed at the far end — where a client method
+validates on the way out and the app renders "CoreLearn could not load". A refresh does
+not clear it, because the refresh restores the same snapshot.
+
+**Decision.** `MockStoreSchema` parses the snapshot on load; a snapshot that no longer
+fits is dropped and the seed rebuilt. The schema is typed `ZodType<MockStore>` so adding
+a key to the type without the schema is a compile error.
+
+**Consequence.** The cost is one session of mock edits when a contract changes. The
+alternative is a tab that cannot be opened at all, which is what this session actually
+produced — a ZodError I saw mid-way through M10 and put down to a stale dev server.
+
+---
+
+## 119 — One NestJS app is the gateway, not a gateway plus services
+
+**Context.** The brief for phase 2 asked for an API gateway, with Prisma and one
+PostgreSQL database. Those two pull in opposite directions: the point of splitting into
+services is that each owns its data, and services sharing a database is the coupling a
+split was supposed to remove.
+
+**Decision.** A single NestJS 12 application is the front door. It owns HTTP, auth,
+validation, rate limiting and versioning, and delegates to feature modules — courses,
+enrolment, assessment — behind that boundary. An edge proxy sits in front of it in phase 3. Asked, and confirmed.
+
+**Consequence.** The gateway shape without the distributed-systems cost: one deployable,
+one transaction boundary, one contract for the client. A module can be lifted out later
+without the browser noticing, because what it talks to is the gateway either way. If
+traffic ever justifies that, the honest version also splits the database.
+
+---
+
+## 120 — Sessions are rows, not tokens
+
+**Context.** The UI already calls `auth.me()` and `auth.logout()`, which is the shape of
+a server-held session rather than a self-describing token.
+
+**Decision.** An opaque 256-bit random token in an httpOnly, SameSite cookie; the row
+lives in `auth_sessions` with only a SHA-256 of the token stored. Asked, and confirmed.
+
+**Consequence.** Nothing readable by JavaScript, and revocation is a write rather than a
+denylist — which a JWT would have needed anyway, and which is most of a session table.
+SHA-256 rather than argon2 for the token: it is 256 bits of randomness, so there is
+nothing to brute force and no reason to make verification slow. The password, which a
+person chose, is the thing that needs argon2id.
+
+---
+
+## 121 — Tenant isolation is a database policy, not a WHERE clause
+
+**Context.** Phase 1 repeatedly deferred this with "phase 2 resolves the tenant from the
+host". The isolation model itself was never settled.
+
+**Decision.** `tenant_id` on every table, plus PostgreSQL row-level security. The API
+connects as `corelearn_app`, a role that owns nothing and cannot bypass RLS, and sets
+`app.tenant_id` per transaction. Asked, and confirmed.
+
+**Consequence.** A forgotten scope is an empty list rather than another customer's data.
+Two supporting decisions follow from it. The policies are applied by a loop over every
+table that has a `tenant_id` column rather than a hand-written list, because the one
+table missing from such a list is the whole breach. And `assertNotPrivileged` refuses to
+start the API against a privileged role, because pointing `APP_DATABASE_URL` at the
+owner produces no error, no failing test and no log line — only silence where the
+isolation used to be.
+
+---
+
+## 122 — Two functions may see across tenants, and they live in the database
+
+**Context.** Two things genuinely cannot know a tenant yet: resolving which organisation
+a hostname belongs to, which is the bootstrap for everything else, and verifying a
+certificate, which is a public page where the code on the document is all the visitor
+has.
+
+**Decision.** Both are `SECURITY DEFINER` functions with a pinned `search_path`, granted
+to the app role. `app_verify_certificate` returns exactly the five fields
+`CertificateVerification` renders — no user id, no course id, no tenant id.
+
+**Consequence.** The obvious alternative was a second connection as a role that can
+bypass RLS, used "only for these cases". That is a rule in a comment, and it is one
+careless injection away from being untrue everywhere. This keeps the app role unable to
+bypass anything, and makes widening the exception a migration somebody has to write on
+purpose.
+
+---
+
+## 123 — The seeder imports the mock rather than reimplementing it
+
+**Context.** `buildSeed()` is a single pure function returning the entire phase 1
+dataset, already parsed through the contract schemas. The obvious plan was to port its
+1,365 lines to Prisma.
+
+**Decision.** Don't port it — call it. `prisma/seed.ts` imports `buildSeed()` from
+`@corelearn/api-client` and writes what it returns.
+
+**Consequence.** The database comes up holding exactly the data every screen was designed
+and reviewed against, and the two cannot drift because there is only one of them. It
+also means the seeder is type-checked against the same contracts, so a schema change
+that the seed no longer fits is a compile error rather than a runtime surprise.
+
+Not everything survives the move. `Unit.isLocked` is not stored, because it depends on
+the viewer's own progress and a column could only be right for one person. `UserStreak`
+is left empty rather than invented, because the service that derives it arrives with
+gamification and a wrong number is worse than a missing one.
+
+---
+
+## 124 — Contracts now ship built JavaScript
+
+**Context.** `@corelearn/contracts` exported `./src/index.ts`. Bundlers are happy with
+that; Node is not, and the API runs compiled JavaScript under plain Node.
+
+**Decision.** The package builds to CommonJS in `dist`, with a `dist/package.json`
+carrying `{"type":"commonjs"}` so Node reads it correctly despite the package being
+`"type": "module"`. Turborepo's `dev`, `lint`, `typecheck` and `test` now depend on
+`^build` rather than `^topo`.
+
+**Consequence.** CommonJS rather than ESM for a specific reason: `index.ts` re-exports
+its siblings extensionlessly, and Node's ESM resolver rejects that while its CommonJS
+resolver does not. The alternatives were rewriting every relative import in the package
+or adding a bundler to flatten it. When TypeScript 7 removes node10 resolution the
+extensions have to be added anyway, and this override disappears with them.
+
+---
+
+## 125 — The seeder is checked against the runtime it actually has
+
+**Context.** Making the database package CommonJS broke type-checking of its own seeder,
+which imports `@corelearn/api-client` — ESM TypeScript source with extensionless
+relative imports, unimportable from a CommonJS project under node16 rules.
+
+**Decision.** `prisma/tsconfig.json` is a separate project using bundler resolution, for
+the seeder and the Prisma CLI config only. Neither is ever compiled; both are run by
+`tsx`, which resolves the way a bundler does.
+
+**Consequence.** Each file is checked against the rules that will actually apply to it.
+Worth recording how this surfaced: with node10 resolution the imports failed, everything
+downstream degraded to `any`, and `tsc` appeared to pass while checking nothing. I read
+that as a clean run because I had checked the exit code of a pipe rather than of `tsc`.
+The 614 lint errors were the honest signal.
+
+---
+
+## 126 — NestJS 12 is ESM-only, so the API is an ES module
+
+**Context.** The API was written as CommonJS, matching the rest of the Node-side
+packages. It would not compile: `@nestjs/common@12` declares `"type": "module"` with a
+single `"./index.js"` export and no CommonJS build at all. A CommonJS project cannot
+`require` it.
+
+**Decision.** `apps/api` is `"type": "module"`, built with `module: nodenext`. Relative
+imports carry explicit `.js` extensions and `__dirname` is derived from
+`import.meta.url`.
+
+**Consequence.** The workspace packages it consumes still ship CommonJS, which works:
+Node's ESM-to-CJS interop resolves their named exports, including through the
+`__exportStar` calls tsc emits for `export *`. That was verified rather than assumed
+before the pivot, because it is the one thing that would have made this plan fail late.
+
+One sharp edge found on the way. `verbatimModuleSyntax` keeps `import { type Request }
+from "express"` as `import {} from "express"` — a real module load for a type-only
+import. `express` was not a declared dependency, only a transitive one, so the built
+server failed at startup with a module-not-found. It is now declared, which is correct
+regardless: a package you import from is a package you depend on.
+
+---
+
+## 127 — SUPER_ADMIN gets every permission, unlike the mock
+
+**Context.** `PERMISSIONS_BY_ROLE` in the phase 1 mock listed `SUPER_ADMIN: []` — a
+super administrator who could do nothing at all. No persona used that role, so nothing
+ever showed it up.
+
+**Decision.** The API grants `manage all`. Faithfully reproducing a bug is not fidelity.
+
+**Consequence.** A test asserts that a super admin holds at least everything an admin
+does, which is the test that would have caught it originally.
+
+---
+
+## 128 — CASL earns its place through one conditional rule
+
+**Context.** Sixteen flat permissions do not need an authorization library; a lookup
+table would do. Decision 012 committed to CASL without saying what it was for.
+
+**Decision.** The rules are an ability, and `permissionsFor` derives the flat list from
+it. The one rule that is not flat — an instructor may edit courses they teach, and only
+those — is expressed as a condition on the subject.
+
+**Consequence.** Two readings of one definition. `can("edit", "course")` answers the
+subject-level question the UI needs to decide whether an Edit button exists;
+`can("edit", asCourse(row))` answers the specific one the API needs before saving.
+Without CASL those would be two rule sets that have to be kept in step by hand, which is
+exactly how an interface ends up offering actions that fail.
+
+---
+
+## 129 — Guarded by default, public by exception
+
+**Context.** A global guard can be opt-in (`@Auth()` on protected routes) or opt-out
+(`@Public()` on the rest).
+
+**Decision.** Opt-out. Every route needs a session unless it says otherwise.
+
+**Consequence.** An endpoint written in a hurry is protected rather than exposed, and
+the mistake surfaces as a 401 during development instead of an open door in production.
+Four routes are public: sign-in, sign-out, `/auth/me` — which has to be reachable
+without a session in order to report that there isn't one — and the invite and reset
+flows, which by definition run before there is an account.
+
+---
+
+## 130 — The cursor is opaque, and currently an offset
+
+**Context.** The contract promises `{ items, nextCursor, total }` and says nothing about
+what a cursor contains.
+
+**Decision.** Base64url of an offset, treated as hostile on the way back in.
+
+**Consequence.** Offset paging has a real flaw — a row inserted before the current
+position shifts everything down and the next page repeats an item. For a catalogue of a
+few hundred rows being scrolled for thirty seconds that is a fair trade for one
+implementation that works across every sort, including sorting by enrolment count, which
+no keyset can express without a materialised column. Because the cursor is opaque,
+switching to keyset later changes two functions and no client.
+
+Writing the tests first would not have helped; writing them at all did. `Number.parseInt`
+stops at the first character it does not understand, so the first version read "3.5" as
+3 and "1e400" as 1 — accepting input that was not an offset and silently believing part
+of it. The same class of mistake as the brand-colour truncation in decision 096. The
+pattern is now anchored.
+
+---
+
+## 131 — Tests get their own client address rather than their own rate limit
+
+**Context.** The integration tests tripped the five-a-minute sign-in limit, and the
+failure landed on whichever test happened to run sixth.
+
+**Decision.** Each request carries a distinct `X-Forwarded-For`. The limiter stays on at
+production settings.
+
+**Consequence.** Turning throttling off in tests would have hidden the thing worth
+keeping. This instead exercises `trust proxy` as well — and a misconfigured `trust proxy`
+is precisely how rate limiting dies quietly in production, with every request bucketed
+as the load balancer's address.
+
+---
+
+## 132 — vitest transforms the API with SWC
+
+**Context.** vitest transforms with esbuild, which implements `experimentalDecorators`
+but not `emitDecoratorMetadata`. NestJS resolves constructor injection from exactly that
+metadata, so a testing module fails to build with "Nest can't resolve dependencies"
+naming an argument index — which reads like a wiring mistake and is a missing compiler
+feature.
+
+**Decision.** `unplugin-swc` in the API's vitest config.
+
+**Consequence.** Two dev dependencies, and real integration tests against a real
+database instead of unit tests against mocks of the thing being tested.
+
+---
+
+## 133 — Known gap: a pg deprecation warning from inside Prisma
+
+**Context.** The API's tests emit `Calling client.query() when the client is already
+executing a query is deprecated and will be removed in pg@9.0`.
+
+**Decision.** Recorded, not worked around.
+
+**Consequence.** The stack trace is entirely inside Prisma —
+`PgTransaction.performIO` → `pg`, with no application frame — so it is
+`@prisma/adapter-pg@7.10.0` pipelining within a transaction batch rather than anything
+this codebase does. It is functionally correct today and the tenant isolation it sits
+underneath is proven by fourteen tests against the running database. It will need
+attention when pg 9 arrives, and the fix will be Prisma's.
+
+---
+
+## 134 — `completed: true` is not taken on faith
+
+**Context.** The first version of `POST /progress/complete` wrote whatever the client
+said. Marking a unit complete was a claim the API accepted.
+
+**Decision.** A unit's `completionCriteria` is enforced. `PASSED_QUIZ` needs a passing
+attempt, `SUBMITTED` needs a submission, and `WATCH_PERCENT` needs the recorded position
+to have reached that share of the media's duration. `REACHED_END` and `MANUAL` are still
+taken on trust, because reading a page has nothing a server can check and pretending
+otherwise would only invent a signal for the client to fake.
+
+**Consequence.** Found by driving the API by hand rather than by reasoning about it: a
+learner could POST `completed: true` for every unit of a course, finish it, collect the
+points and be issued a certificate having taken no quiz and submitted no work. I did
+exactly that to the seeded dataset while testing the happy path, and the tell was a
+course sitting at "100%, In progress" — which turned out to be two bugs wearing one coat.
+
+The position check takes the larger of the stored position and the one being reported,
+because a player scrubbed backwards reports a smaller number, and rewinding to re-watch
+something is not undoing having watched it.
+
+---
+
+## 135 — 100% is reserved for finished
+
+**Context.** The second half of the same symptom. Every unit of a course can be complete
+while the course is not, because `ALL_UNITS_AND_PASS_QUIZZES` also wants a passing
+attempt — and the percentage, computed from units, read 100.
+
+**Decision.** The rollup caps the figure at 99 unless the course is genuinely complete.
+
+**Consequence.** A full bar beside "In progress" tells a learner nothing about what is
+left and teaches them not to trust the number. The floor at the other end is the same
+idea: a learner who has started something never sees 0%.
+
+---
+
+## 136 — The streak is derived, and the seeded data cannot sustain one
+
+**Context.** Phase 1's mock invented both halves of the achievements screen. The streak
+came from a hash of the user id — `2 + (seed % 7)` weeks with a fixed eight-week history
+— and "minutes done this week" was the number of points events in the last seven days
+times fifteen. Neither had anything to do with what the learner had done.
+
+**Decision.** Both derive from unit completions. A week's minutes are the estimates on
+the units finished in it; the streak is the run of consecutive weeks that met the
+organisation's weekly goal. The current week is deliberately excluded from the run,
+because counting a week still in progress makes the number fall by one when it turns over.
+
+**Consequence.** The numbers now move when somebody learns something, which is the entire
+point of showing them. The cost is visible immediately: the seeded dataset contains 6–19
+minutes a week against Northwind's 90-minute goal, so the demo learner's streak is
+honestly zero and the ribbon shows six missed weeks. The feature is right and the sample
+data is thin — either the seed needs more spread-out completions, or the demo
+organisation's goal is set higher than its demo learners study.
+
+"Met the goal" rather than "did anything at all", because the ribbon's own vocabulary is
+met/missed/frozen, and a streak that ignored the goal would be a streak of trivial effort.
+
+`freezeAvailable` is reported true and no week is ever `frozen`: a freeze is something a
+person spends, and there is nowhere in the product to spend one. Both states stay in the
+contract because the feature is real, just not built.
+
+---
+
+## 137 — Returning null must send `null`, not nothing
+
+**Context.** `GET /enrollments/course/:slug` answers `EnrolledCourse | null`, and null is
+a normal state — it is how the course page decides between Continue and Enrol. It was
+answering `200 OK` with a zero-byte body.
+
+**Decision.** A global interceptor maps a null result to an object whose `toJSON` returns
+null, which Nest then serialises properly. A 204 handler is left alone.
+
+**Consequence.** Nest's response controller checks `isNil(result)` and calls
+`response.send()` rather than `response.json()`, so a client doing `await
+response.json()` fails on a syntax error instead of reading a null — and the course page
+breaks for exactly the learners who are not enrolled yet. Fixing it globally rather than
+at the two endpoints that return null today means the next nullable endpoint is already
+right.
+
+---
+
+## 138 — Raw SQL cannot be run through the scoped client, by type
+
+**Context.** `forTenant` intercepts model operations. It does not intercept `$queryRaw`,
+so a raw statement on a scoped client runs with no `app.tenant_id` at all.
+
+**Decision.** `TenantClient` omits `$queryRaw`, `$executeRaw`, their unsafe variants and
+`$transaction`. Raw SQL goes through `withTenantTransaction`, where the tenant is set on
+the connection that will run it.
+
+**Consequence.** Verified before it was relied on: the same question asked through a
+model returned forty rows and through a raw query returned zero. It does not leak — the
+policy matches nothing, which is the fail-closed behaviour working — but silently
+returning nothing is harder to debug than an error, and at the call site it reads as
+though it should work. The weekly-activity rollup in decision 136 is the first thing that
+needed raw SQL, which is how this surfaced.
+
+---
+
+## 139 — Marking is all-or-nothing per question
+
+**Context.** `QuestionResult.pointsAwarded` is a number, so partial credit was
+expressible.
+
+**Decision.** A question is worth its points or nothing. Set equality for multiple
+choice, every pair for a matching question, the exact sequence for an ordering one.
+
+**Consequence.** Part marks for a multiple-choice answer that got two of three right
+sound generous and are impossible to explain to the person who got two of three wrong.
+Two cheats are closed by the same rule: selecting every option, and sending the same
+option twice to make up the count.
+
+A written answer is the exception, and it is not partial credit — it is a person
+deciding. While one is outstanding the attempt cannot pass at any score, because passing
+somebody and then un-passing them when the answer is read is worse than making them wait.
+
+---
+
+## 140 — The learner's copy of a quiz is shuffled, not just stripped
+
+**Context.** Removing the answer key from `QuizForLearner` is the obvious half.
+
+**Decision.** Ordering items and matching pairs are shuffled before they are sent, with a
+generator seeded by learner and quiz.
+
+**Consequence.** An ORDERING question stores its items in the correct sequence, so sending
+them as stored hands the answer to anyone who opens the network tab — the key was
+stripped and the answer went out anyway. Seeded rather than random, so a page that
+refetches does not rearrange itself underneath somebody halfway through dragging an item.
+
+`checkAnswer` is refused on a quiz that gives feedback only at the end, for the matching
+reason: otherwise it is an oracle that names the right option before any answer has been
+committed.
+
+---
+
+## 141 — Write-path tests build their own organisation
+
+**Context.** These tests complete units, pass quizzes and award points. Run against the
+seeded Northwind data, each one would depend on what the last did to it — and on nobody
+having clicked around in the browser first.
+
+**Decision.** `buildLearningFixture` creates a tenant with one course shaped to exercise
+the rules: a unit of each checkable completion criterion, and a completion rule that
+needs the quiz passed as well as the units finished.
+
+**Consequence.** Deterministic, and it forced the fixture to be honest about what the
+rules are. It also means the read-path tests can keep using the seeded data, which is
+what they should be testing against.

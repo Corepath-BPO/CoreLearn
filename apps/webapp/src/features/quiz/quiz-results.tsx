@@ -53,6 +53,7 @@ export function QuizResults({
   onContinue,
   continueLabel,
   passedUnit,
+  celebrate = true,
 }: {
   quiz: QuizForLearner;
   attempt: QuizAttempt;
@@ -62,26 +63,51 @@ export function QuizResults({
   onContinue: () => void;
   continueLabel: string;
   passedUnit: boolean;
+  /**
+   * Off when an old attempt is being looked back at. Confetti for something
+   * that happened last week is a party nobody asked for, and the announcement
+   * would tell a screen reader user they had just passed something they
+   * passed days ago.
+   */
+  celebrate?: boolean;
 }) {
   const byId = new Map(quiz.questions.map((question) => [question.id, question]));
   const resultFor = new Map(attempt.results.map((result) => [result.questionId, result]));
   const answerFor = new Map(attempt.answers.map((answer) => [answer.questionId, answer]));
 
-  const awaitingMarking = quiz.questions.filter(
-    (question) => question.type === "FREE_TEXT",
-  ).length;
-  const missed = attempt.results.filter((result) => {
-    const question = byId.get(result.questionId);
-    return !result.correct && question?.type !== "FREE_TEXT";
-  });
-  const gradedCount = quiz.questions.length - awaitingMarking;
-  const correctCount = attempt.results.filter((result) => result.correct).length;
+  /*
+   * Waiting is a property of the answer, not of the question.
+   *
+   * A written question left blank has nothing for anyone to read, so it is
+   * marked like any other miss; one that was answered and has since been read
+   * carries a mark and a comment. Asking the result rather than the question
+   * type is what tells those three apart.
+   */
+  const awaitingMarking = attempt.results.filter((result) => result.needsMarking).length;
+  const missed = attempt.results.filter(
+    (result) => !result.correct && !result.needsMarking,
+  );
+  /*
+   * Points, not a count of questions.
+   *
+   * Once a person can give part marks for a written answer, "you got 3 of 3
+   * right" is a sentence that can sit above a question scored 6 out of 10.
+   * Points are what the percentage is made of, so they are what it is
+   * explained with.
+   */
+  const marked = quiz.questions.filter(
+    (question) => resultFor.get(question.id)?.needsMarking !== true,
+  );
+  const markedPoints = marked.reduce((sum, question) => sum + question.points, 0);
+  const earnedPoints = attempt.results
+    .filter((result) => !result.needsMarking)
+    .reduce((sum, result) => sum + result.pointsAwarded, 0);
   const outOfAttempts = attemptsLeft !== null && attemptsLeft <= 0;
 
   return (
     <div className="max-w-2xl space-y-6">
       <Reveal
-        passed={attempt.passed}
+        passed={attempt.passed && celebrate}
         announcement={`You passed ${quiz.title} with ${String(attempt.score)} percent.`}
       >
         <div
@@ -100,17 +126,25 @@ export function QuizResults({
           </ProgressRing>
           <div className="min-w-0">
             <h2 className="font-display text-2xl text-balance">
-              {attempt.passed ? "You passed" : "Not this time"}
+              {attempt.passed
+                ? "You passed"
+                : awaitingMarking > 0
+                  ? "Waiting on your trainer"
+                  : "Not this time"}
             </h2>
             <p className="pt-1 text-pretty">
               You scored <strong>{attempt.score}%</strong> and needed {quiz.passMark}%.
-              You got {correctCount} of {gradedCount} marked questions right.
+              That is {earnedPoints} of {markedPoints} points on the{" "}
+              {marked.length === 1 ? "question" : "questions"} marked so far.
             </p>
             {awaitingMarking > 0 ? (
-              <p className="pt-2 text-sm text-muted-foreground">
+              <p className="pt-2 text-sm text-pretty text-muted-foreground">
                 {awaitingMarking === 1
-                  ? "One written answer is with your trainer and is not counted above."
-                  : `${String(awaitingMarking)} written answers are with your trainer and are not counted above.`}
+                  ? "One written answer is with your trainer and is not counted above. "
+                  : `${String(awaitingMarking)} written answers are with your trainer and are not counted above. `}
+                {attempt.passed
+                  ? "You have already done enough to pass, whatever they give it."
+                  : "Whether you passed depends on what they give it."}
               </p>
             ) : null}
           </div>
@@ -132,8 +166,9 @@ export function QuizResults({
         {quiz.questions.map((question, index) => {
           const result = resultFor.get(question.id);
           const given = describeAnswer(question, answerFor.get(question.id));
-          const manual = question.type === "FREE_TEXT";
+          const waiting = result?.needsMarking ?? false;
           const correct = result?.correct ?? false;
+          const points = byId.get(question.id)?.points ?? 0;
 
           return (
             <div
@@ -144,14 +179,14 @@ export function QuizResults({
                 aria-hidden
                 className={cn(
                   "mt-0.5 shrink-0",
-                  manual
+                  waiting
                     ? "text-muted-foreground"
                     : correct
                       ? "text-primary-strong"
                       : "text-destructive",
                 )}
               >
-                {manual ? (
+                {waiting ? (
                   <Info size={20} weight={ICON_WEIGHT} />
                 ) : correct ? (
                   <CheckCircle size={20} weight="fill" />
@@ -166,21 +201,34 @@ export function QuizResults({
                   <span
                     className={cn(
                       "font-medium",
-                      manual
+                      waiting
                         ? "text-muted-foreground"
                         : correct
                           ? "text-primary-strong"
                           : "text-destructive",
                     )}
                   >
-                    {manual ? "With your trainer" : correct ? "Correct" : "Incorrect"}
+                    {waiting
+                      ? "With your trainer"
+                      : correct
+                        ? "Correct"
+                        : "Incorrect"}
                   </span>
+                  {result?.markerComment !== null && result?.markerComment !== undefined
+                    ? ` · ${String(result.pointsAwarded)} of ${String(points)}`
+                    : ""}
                 </p>
                 <p className="font-medium text-pretty">{question.prompt}</p>
                 <p className="text-sm text-muted-foreground">
                   <span className="text-foreground">Your answer: </span>
                   {given ?? "You skipped this one."}
                 </p>
+                {result?.markerComment !== null && result?.markerComment !== undefined ? (
+                  <p className="max-w-reading pt-1 text-sm text-pretty">
+                    <span className="text-muted-foreground">From your trainer: </span>
+                    {result.markerComment}
+                  </p>
+                ) : null}
                 {result?.explanation !== null && result?.explanation !== undefined ? (
                   <p className="max-w-reading pt-1 text-sm text-pretty text-muted-foreground">
                     {result.explanation}

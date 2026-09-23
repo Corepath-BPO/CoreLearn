@@ -1,18 +1,12 @@
 import type { Metadata } from "next";
 
-import { PlannedScreen } from "@/components/planned-screen";
+import { AdminDashboard } from "@/features/admin/admin-dashboard";
 
 export const metadata: Metadata = {
   title: "Dashboard",
-  description: "What needs attention today, and how the organization is doing.",
+  description: "What needs you, and how it is going.",
 };
 
-export default function Page() {
-  return (
-    <PlannedScreen
-      title="Dashboard"
-      description="What needs attention today, and how the organization is doing."
-      milestone="M7"
-    />
-  );
+export default function AdminDashboardPage() {
+  return <AdminDashboard />;
 }

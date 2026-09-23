@@ -1,6 +1,14 @@
 import { z } from "zod";
 
 /** A user has exactly one role per organization. */
+/**
+ * Which palette to draw. "system" follows the operating system, which is what
+ * somebody who has never touched this setting should get — a person who has
+ * told their machine they want dark should not have to tell us as well.
+ */
+export const ThemePreferenceSchema = z.enum(["system", "light", "dark"]);
+export type ThemePreference = z.infer<typeof ThemePreferenceSchema>;
+
 export const RoleSchema = z.enum(["SUPER_ADMIN", "ADMIN", "INSTRUCTOR", "LEARNER"]);
 export type Role = z.infer<typeof RoleSchema>;
 
@@ -27,6 +35,24 @@ export const UnitTypeSchema = z.enum([
   "ASSIGNMENT",
 ]);
 export type UnitType = z.infer<typeof UnitTypeSchema>;
+
+/**
+ * The icon set a badge can pick from.
+ *
+ * A key rather than a component name: the API never names a React component,
+ * which is what lets the icon set change without a migration.
+ */
+export const BadgeIconKeySchema = z.enum([
+  "rocket",
+  "medal",
+  "fire",
+  "certificate",
+  "target",
+  "lightning",
+  "crown",
+  "handshake",
+]);
+export type BadgeIconKey = z.infer<typeof BadgeIconKeySchema>;
 
 export const QuestionTypeSchema = z.enum([
   "SINGLE",

@@ -1,5 +1,6 @@
 import type {
   CatalogParams,
+  CertificateListParams,
   CourseListParams,
   EnrollmentListParams,
   GradingQueueParams,
@@ -46,6 +47,7 @@ export const queryKeys = {
       [QUERY_KEY_ROOT, "courses", "catalog", params ?? {}] as const,
     categories: () => [QUERY_KEY_ROOT, "courses", "categories"] as const,
     detail: (slug: string) => [QUERY_KEY_ROOT, "courses", "detail", slug] as const,
+    byId: (courseId: string) => [QUERY_KEY_ROOT, "courses", "by-id", courseId] as const,
     outline: (courseId: string) =>
       [QUERY_KEY_ROOT, "courses", "outline", courseId] as const,
     publishCheck: (courseId: string) =>
@@ -66,8 +68,11 @@ export const queryKeys = {
 
   quizzes: {
     forLearner: (quizId: string) => [QUERY_KEY_ROOT, "quizzes", quizId] as const,
+    forAuthor: (quizId: string) =>
+      [QUERY_KEY_ROOT, "quizzes", quizId, "author"] as const,
     attempts: (quizId: string) =>
       [QUERY_KEY_ROOT, "quizzes", quizId, "attempts"] as const,
+    markingQueue: () => [QUERY_KEY_ROOT, "quizzes", "marking"] as const,
   },
 
   assignments: {
@@ -82,18 +87,23 @@ export const queryKeys = {
   paths: {
     list: () => [QUERY_KEY_ROOT, "paths", "list"] as const,
     detail: (slug: string) => [QUERY_KEY_ROOT, "paths", "detail", slug] as const,
+    byId: (pathId: string) => [QUERY_KEY_ROOT, "paths", "by-id", pathId] as const,
   },
 
   certificates: {
     mine: () => [QUERY_KEY_ROOT, "certificates", "mine"] as const,
     detail: (id: string) => [QUERY_KEY_ROOT, "certificates", id] as const,
     verify: (code: string) => [QUERY_KEY_ROOT, "certificates", "verify", code] as const,
+    list: (params?: CertificateListParams) =>
+      [QUERY_KEY_ROOT, "certificates", "list", params ?? {}] as const,
   },
 
   gamification: {
     summary: () => [QUERY_KEY_ROOT, "gamification", "summary"] as const,
     leaderboard: (scope: LeaderboardScope, period: LeaderboardPeriod) =>
       [QUERY_KEY_ROOT, "gamification", "leaderboard", scope, period] as const,
+    badges: () => [QUERY_KEY_ROOT, "gamification", "badges"] as const,
+    levels: () => [QUERY_KEY_ROOT, "gamification", "levels"] as const,
   },
 
   notes: {
