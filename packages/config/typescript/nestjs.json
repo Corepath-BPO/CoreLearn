@@ -1,33 +1,54 @@
 {
   "$schema": "https://json.schemastore.org/tsconfig",
   "display": "CoreLearn NestJS",
-  "extends": "./node-library.json",
+  "extends": "./base.json",
   "compilerOptions": {
+    /*
+     * ESM, not CommonJS — and not by preference.
+     *
+     * NestJS 12 ships `"type": "module"` with no CommonJS build at all:
+     * @nestjs/common's exports map is a single "./index.js" in an ESM package.
+     * A CommonJS project cannot `require` it, so a Nest 12 application is an
+     * ES module or it does not run.
+     *
+     * Two consequences for anything using this config. Relative imports need
+     * explicit `.js` extensions, because that is what Node's ESM resolver
+     * requires. And `__dirname` does not exist; `import.meta.dirname` does.
+     *
+     * Workspace packages that ship CommonJS (@corelearn/contracts,
+     * @corelearn/database) are still importable by name: Node's ESM-to-CJS
+     * interop resolves their named exports, including through the
+     * `__exportStar` calls tsc emits for `export *`.
+     */
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+
     /*
      * NestJS reads constructor parameter types at runtime to resolve
      * dependencies, and those types only exist at runtime because the compiler
      * writes them into the emitted metadata. Without these two the container
-     * cannot tell one injected service from another and every provider has to
-     * be annotated by hand with @Inject.
+     * cannot tell one injected service from another.
      *
      * These are the legacy decorators, not the TC39 standard ones. Nest is
      * built on the legacy semantics; turning on standard decorators here does
      * not upgrade it, it breaks it.
      *
-     * One consequence worth knowing: metadata is only emitted for types that
-     * exist at runtime. Injecting something typed as an interface emits
-     * `undefined` and fails at startup with a message naming an argument
-     * index rather than a name. Providers are therefore injected by class.
+     * Metadata is only emitted for types that exist at runtime, so providers
+     * are injected by class. Injecting something typed as an interface or a
+     * type alias emits `undefined` and fails at startup with a message naming
+     * an argument index rather than a name — which is why the parsed
+     * environment is injected through a token instead.
      *
      * Note that the usual companion to these flags,
      * `strictPropertyInitialization: false`, is deliberately NOT set. It is
      * normally needed for decorator-declared DTO classes with uninitialised
-     * properties, and this API has none — validation is zod, not
+     * properties, and this API has none: validation is zod, not
      * class-validator, so there are no DTO classes to weaken the rule for.
      */
     "experimentalDecorators": true,
     "emitDecoratorMetadata": true,
 
+    "types": ["node"],
     "declaration": false,
     "sourceMap": true,
     "removeComments": false

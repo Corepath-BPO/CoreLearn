@@ -1,0 +1,252 @@
+import { Injectable } from "@nestjs/common";
+import { type Prisma } from "@corelearn/database";
+import {
+  CourseOutlineSchema,
+  type CatalogParams,
+  type CourseDetail,
+  type CourseListParams,
+  type CourseOutline,
+  type CourseSummary,
+  type Paginated,
+} from "@corelearn/contracts";
+
+import { notFound } from "../common/api-error.js";
+import { decodeCursor, paginate } from "../common/pagination.js";
+import { PrismaService } from "../prisma/prisma.service.js";
+import { RequestContext } from "../tenancy/request-context.js";
+import {
+  COURSE_SELECT,
+  COURSE_SUMMARY_SELECT,
+  SECTION_SELECT,
+  toCourseDetail,
+  toCourseSummary,
+} from "./course.mappers.js";
+
+/**
+ * Reading courses.
+ *
+ * Two list endpoints, deliberately, rather than one with a flag. `list` is the
+ * admin table: every course including drafts and archived ones, filterable by
+ * status. `catalog` is what a learner browses: published, visible, and never
+ * anything else — the difference is not a parameter somebody can forget to
+ * pass.
+ *
+ * Nothing here filters by tenant. That is not an omission; `prisma.scoped`
+ * cannot see another tenant's rows, so adding `where: { tenantId }` would be
+ * belt over a belt and would read as though the isolation lived here.
+ */
+@Injectable()
+export class CoursesService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly context: RequestContext,
+  ) {}
+
+  async list(params: CourseListParams = {}): Promise<Paginated<CourseSummary>> {
+    const page = decodeCursor(params.cursor, params.limit);
+
+    const where: Prisma.CourseWhereInput = {
+      ...(params.status ? { status: params.status } : {}),
+      ...(params.category ? { category: params.category } : {}),
+      ...(params.instructorId
+        ? { instructors: { some: { userId: params.instructorId } } }
+        : {}),
+      ...searchFilter(params.search),
+    };
+
+    const [rows, total] = await Promise.all([
+      this.prisma.scoped.course.findMany({
+        where,
+        select: COURSE_SUMMARY_SELECT,
+        orderBy: listOrder(params.sort),
+        skip: page.skip,
+        take: page.take,
+      }),
+      this.prisma.scoped.course.count({ where }),
+    ]);
+
+    return paginate(rows.map(toCourseSummary), total, page);
+  }
+
+  async catalog(params: CatalogParams = {}): Promise<Paginated<CourseSummary>> {
+    const page = decodeCursor(params.cursor, params.limit);
+
+    const where: Prisma.CourseWhereInput = {
+      // Not a default a caller can override. A draft course appearing in the
+      // catalogue is an author's unfinished work shown to their colleagues.
+      status: "PUBLISHED",
+      visibility: "CATALOG",
+      ...(params.category ? { category: params.category } : {}),
+      ...(params.hasCertificate === true
+        ? { certificateTemplateId: { not: null } }
+        : {}),
+      ...(params.hasCertificate === false ? { certificateTemplateId: null } : {}),
+      ...durationFilter(params.duration),
+      ...searchFilter(params.search),
+    };
+
+    const [rows, total] = await Promise.all([
+      this.prisma.scoped.course.findMany({
+        where,
+        select: COURSE_SUMMARY_SELECT,
+        orderBy: [{ title: "asc" }],
+        skip: page.skip,
+        take: page.take,
+      }),
+      this.prisma.scoped.course.count({ where }),
+    ]);
+
+    return paginate(rows.map(toCourseSummary), total, page);
+  }
+
+  /** The filter chips on the catalogue, from what actually exists. */
+  async categories(): Promise<string[]> {
+    const rows = await this.prisma.scoped.course.findMany({
+      where: { status: "PUBLISHED", visibility: "CATALOG" },
+      select: { category: true },
+      distinct: ["category"],
+      orderBy: { category: "asc" },
+    });
+
+    return rows.map((row) => row.category);
+  }
+
+  /** Learner-facing: slugs are what appear in a learner's address bar. */
+  async bySlug(slug: string): Promise<CourseDetail> {
+    const row = await this.prisma.scoped.course.findFirst({
+      where: { slug },
+      select: { ...COURSE_SELECT, sections: { orderBy: { order: "asc" }, select: SECTION_SELECT } },
+    });
+
+    if (!row) throw notFound("That course");
+    return toCourseDetail(row);
+  }
+
+  /** Admin-facing: the builder works in ids, because a slug can be edited. */
+  async byId(courseId: string): Promise<CourseDetail> {
+    const row = await this.prisma.scoped.course.findUnique({
+      where: { id: courseId },
+      select: { ...COURSE_SELECT, sections: { orderBy: { order: "asc" }, select: SECTION_SELECT } },
+    });
+
+    if (!row) throw notFound("That course");
+    return toCourseDetail(row);
+  }
+
+  /**
+   * The outline rail, with each unit's status for whoever is asking.
+   *
+   * Status is per-person, which is why this is not part of CourseDetail: two
+   * learners looking at the same course see different rails, and a response
+   * that cached would be wrong for one of them.
+   */
+  async outline(courseId: string): Promise<CourseOutline> {
+    const session = this.context.session();
+
+    const [course, enrollment] = await Promise.all([
+      this.prisma.scoped.course.findUnique({
+        where: { id: courseId },
+        select: { id: true, sections: { orderBy: { order: "asc" }, select: SECTION_SELECT } },
+      }),
+      session
+        ? this.prisma.scoped.enrollment.findUnique({
+            where: { userId_courseId: { userId: session.userId, courseId } },
+            select: { id: true },
+          })
+        : null,
+    ]);
+
+    if (!course) throw notFound("That course");
+
+    const progress = enrollment
+      ? await this.prisma.scoped.unitProgress.findMany({
+          where: { enrollmentId: enrollment.id },
+          select: { unitId: true, status: true },
+        })
+      : [];
+
+    const byUnit = new Map(progress.map((row) => [row.unitId, row.status]));
+
+    return CourseOutlineSchema.parse({
+      courseId: course.id,
+      sections: course.sections.map((section) => ({
+        id: section.id,
+        title: section.title,
+        units: section.units.map((unit) => ({
+          id: unit.id,
+          title: unit.title,
+          type: unit.type,
+          estimatedMinutes: unit.estimatedMinutes,
+          status: outlineStatus(byUnit.get(unit.id)),
+        })),
+      })),
+    });
+  }
+}
+
+function outlineStatus(
+  status: "NOT_STARTED" | "IN_PROGRESS" | "COMPLETED" | undefined,
+): "not-started" | "in-progress" | "completed" | "locked" {
+  /*
+   * "locked" is never returned, matching phase 1: the mock set every unit's
+   * isLocked to false and no screen was designed against a locked unit. It
+   * stays in the contract because the concept is real and will be derived
+   * when prerequisites are enforced.
+   */
+  switch (status) {
+    case "COMPLETED":
+      return "completed";
+    case "IN_PROGRESS":
+      return "in-progress";
+    default:
+      return "not-started";
+  }
+}
+
+/**
+ * Case-insensitive match across the two fields somebody would actually be
+ * thinking of. Not the description: it is rich text, so a search for "safety"
+ * would match every course whose body mentions it once.
+ */
+function searchFilter(search: string | undefined): Prisma.CourseWhereInput {
+  const term = search?.trim();
+  if (!term) return {};
+
+  return {
+    OR: [
+      { title: { contains: term, mode: "insensitive" } },
+      { summary: { contains: term, mode: "insensitive" } },
+    ],
+  };
+}
+
+function durationFilter(
+  duration: CatalogParams["duration"],
+): Prisma.CourseWhereInput {
+  switch (duration) {
+    case "under-15":
+      return { estimatedMinutes: { lt: 15 } };
+    case "15-45":
+      return { estimatedMinutes: { gte: 15, lte: 45 } };
+    case "45-plus":
+      return { estimatedMinutes: { gt: 45 } };
+    default:
+      return {};
+  }
+}
+
+function listOrder(sort: CourseListParams["sort"]): Prisma.CourseOrderByWithRelationInput[] {
+  switch (sort) {
+    case "title":
+      return [{ title: "asc" }];
+    case "enrolled":
+      return [{ enrollments: { _count: "desc" } }, { title: "asc" }];
+    case "updated":
+    default:
+      // Newest work first, which is what an author opening the list wants.
+      // The id tiebreak keeps the order stable across pages when two courses
+      // were touched in the same millisecond — without it, offset paging can
+      // show the same row twice.
+      return [{ updatedAt: "desc" }, { id: "asc" }];
+  }
+}

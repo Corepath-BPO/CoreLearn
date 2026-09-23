@@ -1,0 +1,113 @@
+import {
+  type MiddlewareConsumer,
+  Module,
+  type NestModule,
+  RequestMethod,
+} from "@nestjs/common";
+import { APP_FILTER, APP_GUARD } from "@nestjs/core";
+import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
+import { LoggerModule } from "nestjs-pino";
+
+import { AuthModule } from "./auth/auth.module.js";
+import { SessionGuard } from "./auth/session.guard.js";
+import { ApiErrorFilter } from "./common/api-error.filter.js";
+import { ConfigModule } from "./config/config.module.js";
+import { CoursesModule } from "./courses/courses.module.js";
+import { HealthController } from "./health/health.controller.js";
+import { PrismaModule } from "./prisma/prisma.module.js";
+import { TenantMiddleware } from "./tenancy/tenant.middleware.js";
+
+@Module({
+  imports: [
+    ConfigModule,
+    PrismaModule,
+
+    LoggerModule.forRoot({
+      pinoHttp: {
+        /*
+         * Silent under test. `logger: false` on the application only silences
+         * Nest's own logger — pino-http is middleware and keeps writing a line
+         * per request, which buries the assertion that actually failed under a
+         * wall of JSON.
+         */
+        level:
+          process.env.NODE_ENV === "test"
+            ? "silent"
+            : process.env.NODE_ENV === "production"
+              ? "info"
+              : "debug",
+        transport:
+          process.env.NODE_ENV === "production" || process.env.NODE_ENV === "test"
+            ? undefined
+            : { target: "pino-pretty", options: { singleLine: true } },
+
+        /*
+         * Redaction, because a request log is the easiest place to
+         * accidentally keep a credential forever. The session cookie is the
+         * live one; authorization covers anything arriving as a bearer token.
+         *
+         * Bodies are not logged at all, which is what keeps passwords out —
+         * redacting `password` would only work for the field names somebody
+         * remembered to list.
+         */
+        redact: {
+          paths: [
+            'req.headers.cookie',
+            'req.headers.authorization',
+            'res.headers["set-cookie"]',
+          ],
+          remove: true,
+        },
+      },
+    }),
+
+    /*
+     * One throttler, overridden per route.
+     *
+     * Named throttlers all apply at once, so adding a second strict one here
+     * would apply that strictness everywhere rather than only to sign-in.
+     * Instead the default is generous and the auth routes tighten it with
+     * `@Throttle({ default: ... })`.
+     *
+     * Storage is in-memory, which means the limit is per process. Behind more
+     * than one instance that multiplies, and the fix is the Redis storage
+     * adapter rather than a lower number here.
+     */
+    ThrottlerModule.forRoot({
+      throttlers: [{ name: "default", ttl: 60_000, limit: 300 }],
+    }),
+
+    AuthModule,
+    CoursesModule,
+  ],
+
+  controllers: [HealthController],
+
+  providers: [
+    { provide: APP_FILTER, useClass: ApiErrorFilter },
+
+    /*
+     * Order matters: the throttler runs first so that a flood is rejected
+     * before it costs a session lookup, which is a database round trip.
+     */
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: SessionGuard },
+  ],
+})
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    /*
+     * Everything except the health check, including the routes marked
+     * @Public(). Public means "no session required", not "no tenant": a
+     * sign-in page still has to know which organisation it is signing in to.
+     *
+     * Health is excluded because a load balancer reaches it by IP, which
+     * belongs to no organisation — under the middleware it would 404 in
+     * exactly the deployments that have more than one tenant.
+     */
+    consumer
+      .apply(TenantMiddleware)
+      .exclude({ path: "health", method: RequestMethod.ALL })
+      .forRoutes({ path: "*path", method: RequestMethod.ALL });
+  }
+}

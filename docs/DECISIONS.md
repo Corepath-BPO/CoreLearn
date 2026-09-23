@@ -2108,3 +2108,140 @@ Worth recording how this surfaced: with node10 resolution the imports failed, ev
 downstream degraded to `any`, and `tsc` appeared to pass while checking nothing. I read
 that as a clean run because I had checked the exit code of a pipe rather than of `tsc`.
 The 614 lint errors were the honest signal.
+
+---
+
+## 126 — NestJS 12 is ESM-only, so the API is an ES module
+
+**Context.** The API was written as CommonJS, matching the rest of the Node-side
+packages. It would not compile: `@nestjs/common@12` declares `"type": "module"` with a
+single `"./index.js"` export and no CommonJS build at all. A CommonJS project cannot
+`require` it.
+
+**Decision.** `apps/api` is `"type": "module"`, built with `module: nodenext`. Relative
+imports carry explicit `.js` extensions and `__dirname` is derived from
+`import.meta.url`.
+
+**Consequence.** The workspace packages it consumes still ship CommonJS, which works:
+Node's ESM-to-CJS interop resolves their named exports, including through the
+`__exportStar` calls tsc emits for `export *`. That was verified rather than assumed
+before the pivot, because it is the one thing that would have made this plan fail late.
+
+One sharp edge found on the way. `verbatimModuleSyntax` keeps `import { type Request }
+from "express"` as `import {} from "express"` — a real module load for a type-only
+import. `express` was not a declared dependency, only a transitive one, so the built
+server failed at startup with a module-not-found. It is now declared, which is correct
+regardless: a package you import from is a package you depend on.
+
+---
+
+## 127 — SUPER_ADMIN gets every permission, unlike the mock
+
+**Context.** `PERMISSIONS_BY_ROLE` in the phase 1 mock listed `SUPER_ADMIN: []` — a
+super administrator who could do nothing at all. No persona used that role, so nothing
+ever showed it up.
+
+**Decision.** The API grants `manage all`. Faithfully reproducing a bug is not fidelity.
+
+**Consequence.** A test asserts that a super admin holds at least everything an admin
+does, which is the test that would have caught it originally.
+
+---
+
+## 128 — CASL earns its place through one conditional rule
+
+**Context.** Sixteen flat permissions do not need an authorization library; a lookup
+table would do. Decision 012 committed to CASL without saying what it was for.
+
+**Decision.** The rules are an ability, and `permissionsFor` derives the flat list from
+it. The one rule that is not flat — an instructor may edit courses they teach, and only
+those — is expressed as a condition on the subject.
+
+**Consequence.** Two readings of one definition. `can("edit", "course")` answers the
+subject-level question the UI needs to decide whether an Edit button exists;
+`can("edit", asCourse(row))` answers the specific one the API needs before saving.
+Without CASL those would be two rule sets that have to be kept in step by hand, which is
+exactly how an interface ends up offering actions that fail.
+
+---
+
+## 129 — Guarded by default, public by exception
+
+**Context.** A global guard can be opt-in (`@Auth()` on protected routes) or opt-out
+(`@Public()` on the rest).
+
+**Decision.** Opt-out. Every route needs a session unless it says otherwise.
+
+**Consequence.** An endpoint written in a hurry is protected rather than exposed, and
+the mistake surfaces as a 401 during development instead of an open door in production.
+Four routes are public: sign-in, sign-out, `/auth/me` — which has to be reachable
+without a session in order to report that there isn't one — and the invite and reset
+flows, which by definition run before there is an account.
+
+---
+
+## 130 — The cursor is opaque, and currently an offset
+
+**Context.** The contract promises `{ items, nextCursor, total }` and says nothing about
+what a cursor contains.
+
+**Decision.** Base64url of an offset, treated as hostile on the way back in.
+
+**Consequence.** Offset paging has a real flaw — a row inserted before the current
+position shifts everything down and the next page repeats an item. For a catalogue of a
+few hundred rows being scrolled for thirty seconds that is a fair trade for one
+implementation that works across every sort, including sorting by enrolment count, which
+no keyset can express without a materialised column. Because the cursor is opaque,
+switching to keyset later changes two functions and no client.
+
+Writing the tests first would not have helped; writing them at all did. `Number.parseInt`
+stops at the first character it does not understand, so the first version read "3.5" as
+3 and "1e400" as 1 — accepting input that was not an offset and silently believing part
+of it. The same class of mistake as the brand-colour truncation in decision 096. The
+pattern is now anchored.
+
+---
+
+## 131 — Tests get their own client address rather than their own rate limit
+
+**Context.** The integration tests tripped the five-a-minute sign-in limit, and the
+failure landed on whichever test happened to run sixth.
+
+**Decision.** Each request carries a distinct `X-Forwarded-For`. The limiter stays on at
+production settings.
+
+**Consequence.** Turning throttling off in tests would have hidden the thing worth
+keeping. This instead exercises `trust proxy` as well — and a misconfigured `trust proxy`
+is precisely how rate limiting dies quietly in production, with every request bucketed
+as the load balancer's address.
+
+---
+
+## 132 — vitest transforms the API with SWC
+
+**Context.** vitest transforms with esbuild, which implements `experimentalDecorators`
+but not `emitDecoratorMetadata`. NestJS resolves constructor injection from exactly that
+metadata, so a testing module fails to build with "Nest can't resolve dependencies"
+naming an argument index — which reads like a wiring mistake and is a missing compiler
+feature.
+
+**Decision.** `unplugin-swc` in the API's vitest config.
+
+**Consequence.** Two dev dependencies, and real integration tests against a real
+database instead of unit tests against mocks of the thing being tested.
+
+---
+
+## 133 — Known gap: a pg deprecation warning from inside Prisma
+
+**Context.** The API's tests emit `Calling client.query() when the client is already
+executing a query is deprecated and will be removed in pg@9.0`.
+
+**Decision.** Recorded, not worked around.
+
+**Consequence.** The stack trace is entirely inside Prisma —
+`PgTransaction.performIO` → `pg`, with no application frame — so it is
+`@prisma/adapter-pg@7.10.0` pipelining within a transaction batch rather than anything
+this codebase does. It is functionally correct today and the tenant isolation it sits
+underneath is proven by fourteen tests against the running database. It will need
+attention when pg 9 arrives, and the fix will be Prisma's.

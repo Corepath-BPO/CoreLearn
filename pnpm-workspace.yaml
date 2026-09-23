@@ -110,6 +110,14 @@ catalog:
   supertest: 7.3.0
   "@types/supertest": 7.2.1
   tsx: 4.23.15
+  # vitest transforms with esbuild, which implements experimentalDecorators
+  # but not emitDecoratorMetadata — so a NestJS testing module cannot resolve
+  # constructor injection under it. SWC emits the metadata, and this is the
+  # documented way to give vitest that transform.
+  "unplugin-swc": 2.0.0
+  "@swc/core": 1.16.2
+  express: 5.2.1
+  "@types/express": 5.0.6
 
   # --- database ---
   # Pinned deliberately. The `prisma` CLI currently publishes 8.0.0-rc.15 to
@@ -160,6 +168,8 @@ allowBuilds:
   # argon2 is a native addon. Its install script fetches a prebuilt binary for
   # the platform and only falls back to compiling if there is none.
   argon2: true
+  # Native bindings for the SWC transform vitest uses.
+  "@swc/core": true
 
 minimumReleaseAgeExclude:
   - '@tanstack/query-core@5.103.2'
@@ -167,3 +177,5 @@ minimumReleaseAgeExclude:
   - '@tanstack/query-devtools@5.103.2'
   - '@tanstack/react-query-devtools@5.103.2'
   - dotenv@18.0.3
+  - '@nestjs/cli@12.0.5'
+  - '@nestjs/config@12.0.1'
