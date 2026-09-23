@@ -34,11 +34,40 @@ the machine of whoever last remembered".
 
 | Criterion                          | Result                                              |
 | ---------------------------------- | --------------------------------------------------- |
-| Lint, types, tests, build in CI    | ✅ one job, five steps, 911 tests                   |
+| Lint, types, tests, build in CI    | ✅ 911 tests, 30 files, on a runner with no history |
 | End-to-end in CI                   | ✅ both backends, as separate jobs                  |
 | Formatting enforced                | ✅ `format:check` first, and it was red on 38 files |
 | A real database, not a stub        | ✅ the repo's own compose file, both roles          |
 | Runs are not duplicated or stacked | ✅ PR + main only; older runs cancelled off main    |
+| It actually passes                 | ✅ green on the second run, having found two bugs   |
+
+### Measured, on the run that went green
+
+| Job                   | Duration | What it ran                             |
+| --------------------- | -------- | --------------------------------------- |
+| Lint, types, tests    | 5m 26s   | 911 unit tests over 30 files            |
+| End-to-end (mock)     | 3m 49s   | 52 specs                                |
+| End-to-end (real API) | 7m 34s   | 44 specs, serial, re-seeded before each |
+
+Seven and a half minutes wall clock, since they run in parallel. The unit test counts match
+the local ones exactly, and the API job ran 13 test files including all nine integration
+ones — so nothing skipped itself for want of a database.
+
+The job timeouts are 20, 30 and 45 minutes: generous against those numbers, deliberately,
+because one run is not a distribution. Worth tightening once there are enough samples to
+know what a slow-but-healthy run looks like.
+
+The database step prints the role table, and on this run it read:
+
+```
+    rolname    | rolsuper | rolbypassrls
+---------------+----------+--------------
+ corelearn     | t        | t
+ corelearn_app | f        | f
+```
+
+Which is the security property the whole tenancy design rests on, asserted by Postgres
+itself in the pipeline's own log rather than by a comment.
 
 ### What changed
 
@@ -101,6 +130,8 @@ And, before the first run:
 - **`pg` warns that a query overlaps another on the same client** — `client.query()` while
   one is already running, deprecated and removed in pg 9. It is emitted by the adapter
   under normal use and has no effect today.
+
+---
 
 ## M15 — The client swap ✅
 
@@ -259,6 +290,8 @@ does not join. Removing it from the type makes that a compile error.
 **The seed is the mock's own `buildSeed()`**, imported rather than reimplemented — so
 the database comes up holding exactly the data every screen was designed against, and
 the two cannot drift.
+
+---
 
 ## M10 — Polish and QA ✅
 
