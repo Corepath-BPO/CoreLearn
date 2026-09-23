@@ -1,0 +1,15 @@
+import { Module } from "@nestjs/common";
+
+import { AuthoringController } from "./authoring.controller.js";
+import { AuthoringService } from "./authoring.service.js";
+import { CourseRecalc } from "./course-recalc.service.js";
+
+@Module({
+  controllers: [AuthoringController],
+  providers: [AuthoringService, CourseRecalc],
+  // Exported because the courses controller hosts the course-level mutations,
+  // so that /courses stays one resource rather than splitting across two
+  // prefixes for the sake of module boundaries.
+  exports: [AuthoringService, CourseRecalc],
+})
+export class AuthoringModule {}

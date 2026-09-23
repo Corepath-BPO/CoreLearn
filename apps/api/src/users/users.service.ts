@@ -1,0 +1,306 @@
+import { createHash, randomBytes } from "node:crypto";
+import { Injectable, Logger } from "@nestjs/common";
+import { type Prisma } from "@corelearn/database";
+import {
+  EmailSchema,
+  UserDetailSchema,
+  type InviteUsersRequest,
+  type Paginated,
+  type User,
+  type UserDetail,
+  type UserListParams,
+} from "@corelearn/contracts";
+
+import { notAllowed, notFound } from "../common/api-error.js";
+import {
+  USER_SELECT,
+  USER_SUMMARY_SELECT,
+  isoOrNull,
+  toUser,
+  toUserSummary,
+} from "../common/mappers.js";
+import { decodeCursor, paginate } from "../common/pagination.js";
+import { EnrollmentsService } from "../enrollments/enrollments.service.js";
+import { PrismaService } from "../prisma/prisma.service.js";
+import { RequestContext } from "../tenancy/request-context.js";
+
+const INVITE_VALID_DAYS = 14;
+const DAY_MS = 86_400_000;
+
+@Injectable()
+export class UsersService {
+  private readonly logger = new Logger(UsersService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly context: RequestContext,
+    private readonly enrollments: EnrollmentsService,
+  ) {}
+
+  async list(params: UserListParams = {}): Promise<Paginated<User>> {
+    const page = decodeCursor(params.cursor, params.limit);
+
+    const term = params.search?.trim();
+
+    const where: Prisma.UserWhereInput = {
+      ...(params.role ? { role: params.role } : {}),
+      ...(params.status ? { status: params.status } : {}),
+      ...(params.groupId
+        ? { groupMemberships: { some: { groupId: params.groupId } } }
+        : {}),
+      ...(term
+        ? {
+            OR: [
+              { firstName: { contains: term, mode: "insensitive" } },
+              { lastName: { contains: term, mode: "insensitive" } },
+              { email: { contains: term, mode: "insensitive" } },
+            ],
+          }
+        : {}),
+    };
+
+    const [rows, total] = await Promise.all([
+      this.prisma.scoped.user.findMany({
+        where,
+        select: USER_SELECT,
+        orderBy: [{ firstName: "asc" }, { lastName: "asc" }, { id: "asc" }],
+        skip: page.skip,
+        take: page.take,
+      }),
+      this.prisma.scoped.user.count({ where }),
+    ]);
+
+    return paginate(rows.map(toUser), total, page);
+  }
+
+  /** The admin detail screen: who they are, and what they have done. */
+  async get(userId: string): Promise<UserDetail> {
+    return this.prisma.transaction(async (tx) => {
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        select: {
+          ...USER_SUMMARY_SELECT,
+          status: true,
+          lastActiveAt: true,
+          groupMemberships: { select: { group: { select: { name: true } } } },
+        },
+      });
+
+      if (!user) throw notFound("That person");
+
+      const [enrollmentRows, certificateCount, points] = await Promise.all([
+        tx.enrollment.findMany({
+          where: { userId },
+          select: { id: true, courseId: true },
+          orderBy: { enrolledAt: "desc" },
+        }),
+        tx.certificate.count({ where: { userId } }),
+        tx.pointsEvent.aggregate({ where: { userId }, _sum: { amount: true } }),
+      ]);
+
+      const enrollments = await this.enrollments.hydrate(tx, enrollmentRows);
+
+      return UserDetailSchema.parse({
+        user: toUserSummary(user),
+        status: user.status,
+        groupNames: user.groupMemberships.map((row) => row.group.name).sort(),
+        enrollments,
+        certificateCount,
+        pointsTotal: points._sum.amount ?? 0,
+        lastActiveAt: isoOrNull(user.lastActiveAt),
+      });
+    });
+  }
+
+  /**
+   * Invites people, one row each, skipping anybody already here.
+   *
+   * The contract types `emails` as plain strings because the screen is a
+   * textarea somebody pastes a column of addresses into. Validating them here
+   * rather than rejecting the whole request means one typo in a list of forty
+   * does not lose the other thirty-nine — the count that comes back says how
+   * many actually went.
+   */
+  async invite(input: InviteUsersRequest): Promise<{ invited: number }> {
+    const session = this.context.requireSession();
+    const now = new Date();
+
+    const addresses = [
+      ...new Set(
+        input.emails
+          .map((email) => email.trim().toLowerCase())
+          .filter((email) => EmailSchema.safeParse(email).success),
+      ),
+    ];
+
+    if (addresses.length === 0) {
+      throw notAllowed("None of those looked like an email address.");
+    }
+
+    return this.prisma.transaction(
+      async (tx) => {
+        const existing = await tx.user.findMany({
+          where: { email: { in: addresses } },
+          select: { email: true },
+        });
+
+        const already = new Set(existing.map((row) => row.email));
+        const fresh = addresses.filter((email) => !already.has(email));
+
+        for (const email of fresh) {
+          /*
+           * A row for the person as well as the invitation. This is how
+           * somebody appears in the user list as "Invited" before they have
+           * accepted — without it, an admin invites forty people and the
+           * screen shows no change at all.
+           *
+           * No password hash: accepting the invitation is what sets one, and
+           * the sign-in path refuses an account that has none.
+           */
+          const user = await tx.user.create({
+            data: {
+              tenantId: session.tenantId,
+              email,
+              firstName: "Invited",
+              lastName: "person",
+              avatarUrl: null,
+              passwordHash: null,
+              role: input.role,
+              status: "INVITED",
+              department: null,
+              location: null,
+              hireDate: null,
+              reduceMotion: false,
+              theme: "system",
+              leaderboardOptIn: true,
+              notifyCourseAssigned: true,
+              notifyDueSoon: true,
+              notifyOverdue: true,
+              notifySubmissionGraded: true,
+              notifyCertificateEarned: true,
+              notifyWeeklySummary: true,
+              lastActiveAt: null,
+            },
+            select: { id: true },
+          });
+
+          if (input.groupIds.length > 0) {
+            await tx.groupMember.createMany({
+              data: input.groupIds.map((groupId) => ({
+                groupId,
+                userId: user.id,
+                tenantId: session.tenantId,
+              })),
+              skipDuplicates: true,
+            });
+          }
+
+          const token = randomBytes(32).toString("base64url");
+
+          await tx.invite.create({
+            data: {
+              tenantId: session.tenantId,
+              email,
+              role: input.role,
+              invitedById: session.userId,
+              tokenHash: sha256(token),
+              expiresAt: new Date(now.getTime() + INVITE_VALID_DAYS * DAY_MS),
+            },
+          });
+
+          /*
+           * No mail transport yet, so the link is logged rather than sent.
+           * Debug level and never in production: an invitation token in a
+           * production log is a working credential in a second place.
+           */
+          this.logger.debug(`Invitation for ${email}: token=${token}`);
+        }
+
+        return { invited: fresh.length };
+      },
+      { timeoutMs: 60_000 },
+    );
+  }
+
+  /**
+   * Ends their access now, not at their next sign-in.
+   *
+   * Marking the row and leaving their sessions alive would mean somebody
+   * deactivated on Friday still working through Monday, which is the one thing
+   * an administrator pressing this button is trying to prevent.
+   */
+  async deactivate(userId: string): Promise<User> {
+    const session = this.context.requireSession();
+
+    if (userId === session.userId) {
+      throw notAllowed("You cannot deactivate your own account.");
+    }
+
+    return this.prisma.transaction(async (tx) => {
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        select: { id: true, role: true },
+      });
+
+      if (!user) throw notFound("That person");
+
+      // Otherwise an organisation can lock itself out of its own settings.
+      if (user.role === "ADMIN" || user.role === "SUPER_ADMIN") {
+        const remaining = await tx.user.count({
+          where: {
+            role: { in: ["ADMIN", "SUPER_ADMIN"] },
+            status: "ACTIVE",
+            id: { not: userId },
+          },
+        });
+
+        if (remaining === 0) {
+          throw notAllowed(
+            "This is the last active administrator. Promote somebody else first.",
+          );
+        }
+      }
+
+      const updated = await tx.user.update({
+        where: { id: userId },
+        data: { status: "DEACTIVATED" },
+        select: USER_SELECT,
+      });
+
+      await tx.authSession.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+
+      return toUser(updated);
+    });
+  }
+
+  async reactivate(userId: string): Promise<User> {
+    const user = await this.prisma.scoped.user.findUnique({
+      where: { id: userId },
+      select: { id: true, passwordHash: true },
+    });
+
+    if (!user) throw notFound("That person");
+
+    /*
+     * Somebody who never set a password goes back to INVITED rather than
+     * ACTIVE. ACTIVE with no password is an account that cannot be signed in
+     * to and shows no sign of why.
+     */
+    const status = user.passwordHash === null ? "INVITED" : "ACTIVE";
+
+    const updated = await this.prisma.scoped.user.update({
+      where: { id: userId },
+      data: { status },
+      select: USER_SELECT,
+    });
+
+    return toUser(updated);
+  }
+}
+
+function sha256(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
+}

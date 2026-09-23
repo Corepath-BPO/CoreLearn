@@ -12,6 +12,10 @@ import { AuthModule } from "./auth/auth.module.js";
 import { SessionGuard } from "./auth/session.guard.js";
 import { ApiErrorFilter } from "./common/api-error.filter.js";
 import { JsonNullInterceptor } from "./common/json-null.interceptor.js";
+import { AssignmentsModule } from "./assignments/assignments.module.js";
+import { AuthoringModule } from "./authoring/authoring.module.js";
+import { GroupsModule } from "./groups/groups.module.js";
+import { UsersModule } from "./users/users.module.js";
 import { ConfigModule } from "./config/config.module.js";
 import { CoursesModule } from "./courses/courses.module.js";
 import { EnrollmentsModule } from "./enrollments/enrollments.module.js";
@@ -84,12 +88,16 @@ import { TenantMiddleware } from "./tenancy/tenant.middleware.js";
     }),
 
     AuthModule,
+    AuthoringModule,
     CoursesModule,
     ProgressModule,
     EnrollmentsModule,
     QuizzesModule,
     GamificationModule,
     MeModule,
+    AssignmentsModule,
+    UsersModule,
+    GroupsModule,
   ],
 
   controllers: [HealthController],

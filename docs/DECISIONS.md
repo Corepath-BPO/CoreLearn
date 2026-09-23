@@ -2399,3 +2399,135 @@ needs the quiz passed as well as the units finished.
 **Consequence.** Deterministic, and it forced the fixture to be honest about what the
 rules are. It also means the read-path tests can keep using the seeded data, which is
 what they should be testing against.
+
+---
+
+## 142 — The CASL ability finally does something a list could not
+
+**Context.** Decision 128 said the point of an ability over a lookup table was the one
+conditional rule — an instructor may edit courses they teach — and that nothing yet
+used it.
+
+**Decision.** Every authoring mutation goes through `assertCanEdit`, which builds the
+ability from the caller's role and asks it about the actual course.
+
+**Consequence.** The flat list and the object check now disagree in exactly the way they
+should: an instructor holds `course:edit`, so the UI draws them an Edit button on every
+course, and the API refuses the ones they do not teach. An administrator passes both.
+The role is carried on the session context rather than looked up per request, because it
+was already read to build the permission list.
+
+---
+
+## 143 — A new course is a draft that is assigned-only
+
+**Context.** Creating a course failed outright: `CourseSchema.summary` is `min(1)`, so
+the empty string the API wrote could not be parsed back out.
+
+**Decision.** A new course gets the placeholder summary phase 1's mock used — "Add a
+summary so people know what this covers." — and starts `DRAFT` and `ASSIGNED_ONLY`. The
+`NO_SUMMARY` publish issue looks for that exact string rather than for emptiness.
+
+**Consequence.** The contract and the publish checklist appeared to contradict each other
+— one says a summary is mandatory, the other has an issue code for not having one — and
+the placeholder is what resolves it: the shape is always valid, and "not written yet" is
+a state the checklist can still name. The same pattern as placeholder unit content,
+which is checked the same way.
+
+---
+
+## 144 — Reordering clears to negative positions first
+
+**Context.** `@@unique([sectionId, order])` means writing new positions directly collides
+the moment two units swap — the first update lands on a number the second still holds.
+
+**Decision.** Two passes. Everything moves to `-(index + 1)` first, then to its real
+position.
+
+**Consequence.** Negative numbers are outside the range anything else uses, so the two
+passes never meet. Gaps are closed after every delete for the same reason: a section
+numbered 0, 2 is a section where a later reorder to 0, 1 collides. Both are invisible
+until somebody drags two things past each other, which is the first thing anybody does.
+
+---
+
+## 145 — A question with unmarked answers cannot be deleted
+
+**Context.** Saving a quiz replaces its questions wholesale. Attempts store their answers
+and results as jsonb documents with no foreign key, so removing a question does not fail
+— it drops that answer out of the marking queue and leaves the attempt `awaitingMarking`
+for ever, unmarkable and unpassable.
+
+**Decision.** The save is refused, naming the marking queue.
+
+**Consequence.** Blunt, and it blocks an author behind somebody else's marking backlog.
+Still the better of the two: the alternative strands a learner's attempt in a state
+nothing can get it out of. Questions are recreated with the ids the builder sent, so a
+question that was only reordered keeps the id that past results refer to.
+
+---
+
+## 146 — Handing work in completes the unit, like passing a quiz does
+
+**Context.** A unit whose rule is `SUBMITTED` is finished by submitting. The client could
+call `/progress/complete` afterwards.
+
+**Decision.** The submission completes it, inside the same transaction.
+
+**Consequence.** Same reasoning as a quiz pass completing its unit: the alternative is a
+second request, and second requests get lost — leaving a learner who handed work in on a
+course that does not think they did.
+
+A submission is a conversation rather than a row. Sending it back records a `RETURNED`
+event and clears the grade, because the grade described the version that was marked and
+this is a different one. Re-sending after a grade is refused: at that point the
+conversation is closed and reopening it is the instructor's decision.
+
+---
+
+## 147 — Deactivating somebody ends their sessions now
+
+**Context.** Marking the row is the obvious half.
+
+**Decision.** Every live session is revoked in the same transaction, and the last active
+administrator cannot be deactivated at all.
+
+**Consequence.** Without the revocation, somebody deactivated on Friday works through
+Monday — which is precisely what the button exists to prevent. The last-administrator
+guard is the other direction: an organisation that deactivates its way out of its own
+settings gets back in through a support ticket and a database query.
+
+---
+
+## 148 — Inviting skips bad addresses rather than rejecting the list
+
+**Context.** `InviteUsersRequest.emails` is `z.array(z.string())` — deliberately not
+validated as addresses, because the screen is a textarea somebody pastes a column into.
+
+**Decision.** Each address is validated here; the invalid ones are dropped and the
+response says how many actually went.
+
+**Consequence.** One typo in a list of forty does not lose the other thirty-nine. Each
+invitation also creates an `INVITED` user row, which is how somebody appears in the user
+list before they accept — without it an administrator invites forty people and the
+screen shows no change at all. Those rows have no password hash, and the sign-in path
+already refuses an account that has none.
+
+---
+
+## 149 — `mySubmission` distinguishes "nothing yet" from "no such assignment"
+
+**Context.** It returned null for both, which surfaced while debugging a test that was
+passing an id from the wrong tenant.
+
+**Decision.** A missing assignment is a 404. Null means only that nothing has been sent
+in.
+
+**Consequence.** Otherwise a typo in a URL looks exactly like an empty submission, and
+the screen cheerfully offers a form that 404s when it is used. The same distinction as
+`forCourse`, which returns null for "not enrolled" and 404 for "no such course".
+
+Worth recording how it surfaced: the test read a fixture id through the *owner* client
+without a tenant filter, and picked up a seeded Northwind assignment. The owner client
+sees every organisation — that is why the application never uses it — and a test that
+borrows it has to do by hand what row-level security does everywhere else.

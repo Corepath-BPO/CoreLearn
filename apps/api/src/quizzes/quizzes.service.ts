@@ -11,9 +11,10 @@ import {
   type QuizAnswer,
   type QuizAttempt,
   type QuizForLearner,
+  type SaveQuizRequest,
 } from "@corelearn/contracts";
 
-import { forbidden, notAllowed, notFound } from "../common/api-error.js";
+import { conflict, forbidden, notAllowed, notFound } from "../common/api-error.js";
 import { iso } from "../common/mappers.js";
 import { decodeCursor, paginate } from "../common/pagination.js";
 import { PointsService } from "../gamification/points.service.js";
@@ -288,6 +289,103 @@ export class QuizzesService {
   /** The authoring side: the quiz with its answer key. */
   async forAuthor(quizId: string): Promise<Quiz> {
     return this.loadQuiz(quizId);
+  }
+
+  /**
+   * Replaces a quiz's settings and its whole question list.
+   *
+   * Wholesale, as the contract describes: the builder edits the set on one
+   * screen, and a per-question endpoint would need its own ordering and id
+   * allocation for no benefit. Sending the list is atomic, and a half-saved
+   * quiz is not a state worth supporting.
+   */
+  async save(input: SaveQuizRequest): Promise<Quiz> {
+    return this.prisma.transaction(async (tx) => {
+      const existing = await tx.quiz.findUnique({
+        where: { id: input.quizId },
+        select: { id: true, questions: { select: { id: true } } },
+      });
+
+      if (!existing) throw notFound("That quiz");
+
+      // Widened to plain strings: the ids on the request are branded and the
+      // ones from the database are not, and this set is compared against both.
+      const keeping = new Set<string>(input.questions.map((question) => question.id));
+      const removing = existing.questions
+        .map((question) => question.id)
+        .filter((id) => !keeping.has(id));
+
+      /*
+       * A question with a written answer waiting to be read cannot be removed.
+       *
+       * Attempts store their answers and results as documents, with no foreign
+       * key to lean on — so deleting the question would not fail, it would
+       * quietly drop that answer out of the marking queue and leave the
+       * attempt `awaitingMarking` for ever, unmarkable and unpassable.
+       *
+       * Refusing is blunt and it blocks an author behind somebody else's
+       * marking backlog. It is still the better of the two: the alternative
+       * strands a learner's attempt in a state nothing can get it out of.
+       */
+      if (removing.length > 0) {
+        const waiting = await tx.quizAttempt.findMany({
+          where: { quizId: input.quizId, awaitingMarking: true },
+          select: { results: true },
+        });
+
+        const stuck = waiting.some((attempt) =>
+          storedResults(attempt.results).some(
+            (result) => result.needsMarking && removing.includes(result.questionId),
+          ),
+        );
+
+        if (stuck) {
+          throw conflict(
+            "Someone has answered a question you are removing and it has not been marked yet. " +
+              "Clear the marking queue first, then save.",
+          );
+        }
+      }
+
+      await tx.quiz.update({
+        where: { id: input.quizId },
+        data: {
+          title: input.title,
+          passMark: input.passMark,
+          timeLimitSeconds: input.timeLimitSeconds,
+          attemptsAllowed: input.attemptsAllowed,
+          shuffleQuestions: input.shuffleQuestions,
+          feedbackMode: input.feedbackMode,
+        },
+      });
+
+      await tx.question.deleteMany({ where: { quizId: input.quizId } });
+
+      /*
+       * Recreated rather than upserted, with the ids the builder sent, so a
+       * question that was only reordered keeps its id — which is what past
+       * attempts' stored results refer to.
+       */
+      for (const [order, question] of input.questions.entries()) {
+        const { id, prompt, explanation, points, type, ...body } = question;
+
+        await tx.question.create({
+          data: {
+            id,
+            quizId: input.quizId,
+            tenantId: this.context.tenantId(),
+            order,
+            type,
+            prompt,
+            explanation,
+            points,
+            body,
+          },
+        });
+      }
+
+      return this.loadQuiz(input.quizId, tx);
+    });
   }
 
   /**

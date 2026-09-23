@@ -1,21 +1,40 @@
-import { Controller, Get, Param, Query } from "@nestjs/common";
 import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from "@nestjs/common";
+import {
+  CreateCourseRequestSchema,
+  UpdateCourseRequestSchema,
   type CatalogParams,
   type CourseDetail,
   type CourseListParams,
   type CourseOutline,
   type CourseSummary,
+  type CreateCourseRequest,
   type Paginated,
+  type PublishCheck,
+  type UpdateCourseRequest,
 } from "@corelearn/contracts";
 
 import { RequirePermission } from "../auth/auth.decorators.js";
-import { zodQuery } from "../common/zod.pipe.js";
+import { AuthoringService } from "../authoring/authoring.service.js";
+import { zodBody, zodQuery } from "../common/zod.pipe.js";
 import { CatalogQuerySchema, CourseListQuerySchema } from "./course.queries.js";
 import { CoursesService } from "./courses.service.js";
 
 @Controller({ path: "courses", version: "1" })
 export class CoursesController {
-  constructor(private readonly courses: CoursesService) {}
+  constructor(
+    private readonly courses: CoursesService,
+    private readonly authoring: AuthoringService,
+  ) {}
 
   /**
    * The admin table. Behind a permission because it returns drafts and
@@ -62,8 +81,54 @@ export class CoursesController {
     return this.courses.outline(courseId);
   }
 
+  /** The checklist the builder shows before the Publish button is pressed. */
+  @RequirePermission("course:publish", "course:edit")
+  @Get("id/:courseId/publish-check")
+  publishCheck(@Param("courseId") courseId: string): Promise<PublishCheck> {
+    return this.authoring.publishCheck(courseId);
+  }
+
   @Get(":slug")
   bySlug(@Param("slug") slug: string): Promise<CourseDetail> {
     return this.courses.bySlug(slug);
+  }
+
+  /* ---- authoring ------------------------------------------------------- */
+
+  @RequirePermission("course:create")
+  @Post()
+  @HttpCode(HttpStatus.CREATED)
+  create(
+    @Body(zodBody(CreateCourseRequestSchema)) body: CreateCourseRequest,
+  ): Promise<CourseDetail> {
+    return this.authoring.create(body);
+  }
+
+  @RequirePermission("course:edit", "course:create")
+  @Patch("id/:courseId")
+  update(
+    @Param("courseId") courseId: string,
+    @Body(zodBody(UpdateCourseRequestSchema)) body: UpdateCourseRequest,
+  ): Promise<CourseDetail> {
+    return this.authoring.update(courseId, body);
+  }
+
+  @RequirePermission("course:publish")
+  @Post("id/:courseId/publish")
+  @HttpCode(HttpStatus.OK)
+  publish(@Param("courseId") courseId: string): Promise<CourseDetail> {
+    return this.authoring.publish(courseId);
+  }
+
+  /**
+   * Archived, not deleted. People who took this course still took it, and
+   * their certificates still refer to it — archiving takes it out of the
+   * catalogue rather than rewriting anybody's history.
+   */
+  @RequirePermission("course:delete", "course:publish")
+  @Post("id/:courseId/archive")
+  @HttpCode(HttpStatus.OK)
+  archive(@Param("courseId") courseId: string): Promise<CourseDetail> {
+    return this.authoring.archive(courseId);
   }
 }

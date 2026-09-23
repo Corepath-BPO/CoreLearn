@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Injectable } from "@nestjs/common";
-import { type Permission } from "@corelearn/contracts";
+import { type Permission, type Role } from "@corelearn/contracts";
 
 import { unauthenticated } from "../common/api-error.js";
 
@@ -28,6 +28,15 @@ export type SessionContext = {
   sessionId: string;
   userId: string;
   tenantId: string;
+  /**
+   * Carried rather than looked up.
+   *
+   * Authorization decisions that depend on the object — an instructor editing
+   * a course they teach — need the role, and it was already read to build the
+   * permission list. Fetching it again per request would be a query to learn
+   * something this object had a moment ago.
+   */
+  role: Role;
   permissions: readonly Permission[];
 };
 

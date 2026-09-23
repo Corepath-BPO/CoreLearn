@@ -114,6 +114,7 @@ export class SessionService {
       sessionId: found.id,
       userId: found.userId,
       tenantId: found.tenantId,
+      role: found.user.role,
       permissions: permissionsFor({ id: found.user.id, role: found.user.role }),
     };
   }
