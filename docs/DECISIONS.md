@@ -2908,3 +2908,39 @@ nothing in the end-to-end suite's dependency graph needs it: turbo carries the `
 of task nodes belonging to packages that have no `e2e` script at all. It costs a `prisma
 generate` in a job with no database. A `--filter` would remove it and would also stop
 matching the day a second package gains an `e2e` script, so it stays as it is.
+
+---
+
+## 170 — The database package's build is not cached
+
+**Context.** The third CI run failed on a commit that changed one Markdown file, which is
+the shape of a flaky pipeline. It was not flaky.
+
+`@corelearn/database#build` is `prisma generate && tsc`. Its declared outputs are `dist/**`.
+But `prisma generate` writes the client to
+`node_modules/.pnpm/@prisma+client@…/node_modules/.prisma/client` — deep inside pnpm's
+virtual store, outside the package, and unreachable by any package-relative `outputs` glob.
+
+So a cache **hit** restored `dist/` and skipped the generate, leaving the client absent.
+It surfaced as `Cannot find module '.prisma/client/default'` from the seeder, several steps
+after the cause and nowhere near it. The first run passed only because its cache was empty.
+
+**Decision.** `"@corelearn/database#build": { "cache": false }`.
+
+**Consequence.** A task whose outputs cannot be declared must not be cached. It costs a few
+seconds per run and it is the only version of this that is correct. Reproduced locally by
+deleting the generated client and confirming that the build now regenerates it — `cache
+bypass, force executing` — rather than reasoning about it from the CI log.
+
+Worth naming what nearly happened instead: the failure looked like CI being unreliable, on
+a docs-only commit, and the reflex would have been a re-run. A re-run would have gone green,
+because the third run's cache was written by the second. The bug would then have been a
+coin-flip on every build, including a developer's, and the next person to see it would have
+had no reason to connect it to a cache.
+
+**The real fix is Prisma's own, and is deliberately not done here.** `prisma-client-js` is
+deprecated in Prisma 7 in favour of `prisma-client`, which **requires** an explicit output
+path and does no magic generation into `node_modules` — precisely so that build tools can
+see it. Migrating generators changes how the client is imported across the API, the seeder
+and the tests, so it is a change of its own rather than a line in a build config smuggled
+into the milestone that is meant to make green mean something.

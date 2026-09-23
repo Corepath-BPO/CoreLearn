@@ -39,7 +39,7 @@ the machine of whoever last remembered".
 | Formatting enforced                | ✅ `format:check` first, and it was red on 38 files |
 | A real database, not a stub        | ✅ the repo's own compose file, both roles          |
 | Runs are not duplicated or stacked | ✅ PR + main only; older runs cancelled off main    |
-| It actually passes                 | ✅ green on the second run, having found two bugs   |
+| It actually passes                 | ✅ and found three real bugs on the way there       |
 
 ### Measured, on the run that went green
 
@@ -105,6 +105,16 @@ already had a `dist` and a `.env`:
 
 That is the case for CI more precisely than "a check nobody runs is not a check": the value
 is that it runs them on a computer with no history.
+
+The third run then failed on a commit that changed one Markdown file — the shape of a flaky
+pipeline, and not flaky (170). `prisma generate` writes its client deep inside pnpm's
+virtual store, outside anything a package-relative `outputs` glob can reach, so a Turbo
+cache **hit** on `@corelearn/database#build` restored `dist/` and skipped the generate. The
+first run passed only because its cache was empty.
+
+A re-run would have gone green and left the bug as a coin flip on every build, a
+developer's included. The build is now uncached, because a task whose outputs cannot be
+declared must not be cached.
 
 And, before the first run:
 

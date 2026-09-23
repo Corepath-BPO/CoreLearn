@@ -9,6 +9,28 @@
       "outputs": [".next/**", "!.next/cache/**", "dist/**"]
     },
     /*
+     * Not cached, because half of what it produces is somewhere Turbo cannot
+     * see.
+     *
+     * `prisma generate` writes the client into the root node_modules/.prisma,
+     * outside this package and therefore outside any `outputs` glob. So a cache
+     * hit restored dist/, skipped the generate, and left the client absent —
+     * which fails as `Cannot find module '.prisma/client/default'` from the
+     * seeder, several steps later and nowhere near the cause.
+     *
+     * A task whose outputs cannot be declared must not be cached. It costs a
+     * few seconds, and it is the only version of this that is correct.
+     *
+     * The real fix is Prisma's own: `prisma-client-js` is deprecated in
+     * Prisma 7 in favour of `prisma-client`, which requires an explicit output
+     * path and does no magic generation into node_modules. That is a migration
+     * of its own rather than a line in a build config.
+     */
+    "@corelearn/database#build": {
+      "dependsOn": ["^build"],
+      "cache": false
+    },
+    /*
      * `^build` rather than `^topo` from here down.
      *
      * @corelearn/contracts used to export its TypeScript source, which every
