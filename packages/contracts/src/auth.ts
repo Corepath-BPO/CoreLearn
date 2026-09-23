@@ -53,9 +53,9 @@ export type ForgotPasswordRequest = z.infer<typeof ForgotPasswordRequestSchema>;
 
 export const ResetPasswordRequestSchema = z
   .object({
-    token: z.string().min(1),
+    token: z.string().min(1, "This reset link is missing its token. Request a new one."),
     password: z.string().min(12, "Use at least 12 characters"),
-    confirmPassword: z.string().min(1),
+    confirmPassword: z.string().min(1, "Type the password again to confirm it"),
   })
   .refine((value) => value.password === value.confirmPassword, {
     message: "Those passwords do not match",
@@ -65,11 +65,11 @@ export type ResetPasswordRequest = z.infer<typeof ResetPasswordRequestSchema>;
 
 export const AcceptInviteRequestSchema = z
   .object({
-    token: z.string().min(1),
+    token: z.string().min(1, "This invite link is missing its token. Ask for a new one."),
     firstName: z.string().min(1, "Enter your first name"),
     lastName: z.string().min(1, "Enter your last name"),
     password: z.string().min(12, "Use at least 12 characters"),
-    confirmPassword: z.string().min(1),
+    confirmPassword: z.string().min(1, "Type the password again to confirm it"),
   })
   .refine((value) => value.password === value.confirmPassword, {
     message: "Those passwords do not match",

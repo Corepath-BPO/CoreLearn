@@ -6,3 +6,42 @@
  * scan by default, so the UI package's classes are registered explicitly.
  */
 @source "../../../../packages/ui/src";
+
+/*
+ * Printing.
+ *
+ * Only the certificate screen is meant to come out of a printer, and what
+ * should come out is the sheet on its own: no nav, no sidebar, no buttons.
+ * `print:hidden` handles the pieces inside a page; this handles the shell
+ * around it, which the page itself cannot reach.
+ *
+ * Colour-adjust is set because a certificate printed without its brand green
+ * is a photocopy of a certificate.
+ */
+@media print {
+  body {
+    background: white;
+  }
+
+  header,
+  nav,
+  footer,
+  [data-slot="dev-toolbar"] {
+    display: none !important;
+  }
+
+  main {
+    padding: 0 !important;
+    max-width: none !important;
+  }
+
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  @page {
+    size: A4 landscape;
+    margin: 12mm;
+  }
+}

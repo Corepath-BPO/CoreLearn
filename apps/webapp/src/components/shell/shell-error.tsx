@@ -1,0 +1,39 @@
+"use client";
+
+import { ApiClientError } from "@corelearn/api-client";
+
+import { Button } from "@corelearn/ui/components/button";
+import { EmptyState } from "@corelearn/ui/components/empty-state";
+import { ErrorIllustration } from "@corelearn/ui/components/illustrations";
+
+/**
+ * Shown when the session itself cannot be loaded.
+ *
+ * Without a session there is no shell to render around the problem, so this
+ * takes the whole page. It says what happened and what to do, and never
+ * apologises — per the voice rules.
+ */
+export function ShellError({ error, onRetry }: { error: Error; onRetry: () => void }) {
+  const isAuth =
+    error instanceof ApiClientError &&
+    (error.code === "UNAUTHENTICATED" || error.status === 401);
+
+  return (
+    <main className="mx-auto flex min-h-dvh max-w-lg items-center px-4">
+      <EmptyState
+        illustration={<ErrorIllustration />}
+        title={isAuth ? "Your session has ended" : "CoreLearn could not load"}
+        body={isAuth ? "Sign in again to pick up where you left off." : error.message}
+        action={
+          isAuth ? (
+            <Button asChild>
+              <a href="/login">Sign in</a>
+            </Button>
+          ) : (
+            <Button onClick={onRetry}>Try again</Button>
+          )
+        }
+      />
+    </main>
+  );
+}

@@ -42,6 +42,7 @@ import type {
   PlayerUnit,
   PublishCheck,
   QuizAnswer,
+  QuestionResult,
   QuizAttempt,
   QuizForLearner,
   RecordProgressRequest,
@@ -123,6 +124,14 @@ export interface ApiClient {
     forLearner(quizId: string): Promise<QuizForLearner>;
     attempts(quizId: string): Promise<QuizAttempt[]>;
     start(quizId: string): Promise<QuizAttempt>;
+    /**
+     * Grades a single answer, for quizzes with INSTANT feedback.
+     *
+     * The learner's copy of a quiz has the answer key stripped, so the client
+     * cannot mark its own work — which is the point. Instant feedback
+     * therefore costs a round trip per question rather than being free.
+     */
+    checkAnswer(quizId: string, answer: QuizAnswer): Promise<QuestionResult>;
     submit(attemptId: string, answers: QuizAnswer[]): Promise<QuizAttempt>;
   };
 

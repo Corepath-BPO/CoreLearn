@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import {
   useMutation,
   useQuery,
@@ -8,7 +9,9 @@ import {
   type UseQueryResult,
 } from "@tanstack/react-query";
 import type {
+  AcceptInviteRequest,
   AdminDashboard,
+  Assignment,
   CatalogParams,
   Certificate,
   CertificateVerification,
@@ -19,13 +22,16 @@ import type {
   CreateNoteRequest,
   EnrolledCourse,
   Enrollment,
+  ForgotPasswordRequest,
   GamificationSummary,
   GradeSubmissionRequest,
   Group,
+  InvitePreview,
   LeaderboardPeriod,
   LeaderboardScope,
   LearnerHome,
   LearningPath,
+  LoginRequest,
   MyLearningParams,
   Note,
   NoteWithContext,
@@ -33,17 +39,22 @@ import type {
   Paginated,
   PathDetail,
   PlayerUnit,
+  QuestionResult,
+  QuizAnswer,
   QuizAttempt,
   QuizForLearner,
   RecordProgressRequest,
   ReportRange,
+  ResetPasswordRequest,
   Session,
   Submission,
+  SubmitAssignmentRequest,
+  Tenant,
   UserListParams,
 } from "@corelearn/contracts";
 
 import { useApiClient } from "./provider";
-import { queryKeys } from "./query-keys";
+import { QUERY_KEY_ROOT, queryKeys } from "./query-keys";
 
 /**
  * The hooks screens actually use.
@@ -64,6 +75,77 @@ export function useSession(): UseQueryResult<Session> {
     queryFn: () => api.auth.me(),
     // The shell needs this everywhere; refetching it constantly is wasteful.
     staleTime: 5 * 60_000,
+  });
+}
+
+export function useInvitePreview(token: string): UseQueryResult<InvitePreview> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.auth.invitePreview(token),
+    queryFn: () => api.auth.invitePreview(token),
+    enabled: token.length > 0,
+    retry: false,
+  });
+}
+
+/**
+ * Signing in replaces the whole session, so the cache is cleared rather than
+ * invalidated: anything fetched as the previous person is not stale, it is
+ * somebody else's data.
+ */
+export function useLogin(): UseMutationResult<Session, Error, LoginRequest> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: LoginRequest) => api.auth.login(input),
+    onSuccess: (session) => {
+      queryClient.clear();
+      queryClient.setQueryData(queryKeys.auth.session(), session);
+    },
+  });
+}
+
+export function useLogout(): UseMutationResult<void, Error, void> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () => api.auth.logout(),
+    onSuccess: () => {
+      queryClient.clear();
+    },
+  });
+}
+
+export function useForgotPassword(): UseMutationResult<
+  void,
+  Error,
+  ForgotPasswordRequest
+> {
+  const api = useApiClient();
+  return useMutation({ mutationFn: (input) => api.auth.forgotPassword(input) });
+}
+
+export function useResetPassword(): UseMutationResult<void, Error, ResetPasswordRequest> {
+  const api = useApiClient();
+  return useMutation({ mutationFn: (input) => api.auth.resetPassword(input) });
+}
+
+export function useAcceptInvite(): UseMutationResult<
+  Session,
+  Error,
+  AcceptInviteRequest
+> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: AcceptInviteRequest) => api.auth.acceptInvite(input),
+    onSuccess: (session) => {
+      queryClient.clear();
+      queryClient.setQueryData(queryKeys.auth.session(), session);
+    },
   });
 }
 
@@ -144,33 +226,65 @@ export function usePlayerUnit(
   });
 }
 
+/**
+ * Warms the cache for the lesson after this one.
+ *
+ * Next is where almost everyone goes next, and moving between lessons is a
+ * full route change, so paying for that fetch while the learner is still
+ * reading turns the transition from a skeleton into nothing at all. Passing
+ * `null` — on the last unit of a course — fetches nothing.
+ */
+export function usePrefetchPlayerUnit(courseSlug: string, unitId: string | null): void {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  useEffect(() => {
+    if (!courseSlug || !unitId) return;
+    void queryClient.prefetchQuery({
+      queryKey: queryKeys.progress.unit(courseSlug, unitId),
+      queryFn: () => api.progress.unit(courseSlug, unitId),
+    });
+  }, [api, courseSlug, queryClient, unitId]);
+}
+
 /* ---- learner mutations -------------------------------------------------- */
 
-/** Keys that any progress change can affect. */
-function progressKeys(courseSlug: string) {
+/**
+ * Everything a *completion* changes.
+ *
+ * The player's own query and the outline are in here deliberately: without
+ * them, finishing a lesson updates the store and leaves the screen you are
+ * looking at showing the old state. Both are matched by key prefix, so the
+ * outline for any course and the player for any unit are covered without
+ * threading ids through.
+ */
+function completionKeys(courseSlug: string) {
   return [
     queryKeys.me.home(),
     queryKeys.me.learning(),
     queryKeys.enrollments.forCourse(courseSlug),
     queryKeys.courses.detail(courseSlug),
+    [QUERY_KEY_ROOT, "courses", "outline"],
+    [QUERY_KEY_ROOT, "progress"],
   ];
 }
 
+/**
+ * Reports a playback position.
+ *
+ * Deliberately invalidates nothing. A position report changes no derived
+ * value — not progress percent, not minutes remaining, not status — and this
+ * fires every few seconds while a video plays, so invalidating here would
+ * refetch the whole home page on a timer and fight the player for the
+ * position it just reported.
+ */
 export function useRecordProgress(
-  courseSlug: string,
+  _courseSlug: string,
 ): UseMutationResult<Enrollment, Error, RecordProgressRequest> {
   const api = useApiClient();
-  const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: (input: RecordProgressRequest) => api.progress.record(input),
-    onSuccess: async () => {
-      await Promise.all(
-        progressKeys(courseSlug).map((queryKey) =>
-          queryClient.invalidateQueries({ queryKey }),
-        ),
-      );
-    },
   });
 }
 
@@ -183,7 +297,7 @@ export function useCompleteUnit(courseSlug: string) {
     onSuccess: async () => {
       await Promise.all(
         [
-          ...progressKeys(courseSlug),
+          ...completionKeys(courseSlug),
           queryKeys.gamification.summary(),
           queryKeys.certificates.mine(),
         ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
@@ -225,19 +339,97 @@ export function useQuizAttempts(quizId: string): UseQueryResult<QuizAttempt[]> {
   });
 }
 
-export function useSubmitQuizAttempt(quizId: string) {
+export function useStartQuizAttempt(quizId: string): UseMutationResult<
+  QuizAttempt,
+  Error,
+  void
+> {
   const api = useApiClient();
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (input: Parameters<typeof api.quizzes.submit>) =>
-      api.quizzes.submit(input[0], input[1]),
+    mutationFn: () => api.quizzes.start(quizId),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.quizzes.attempts(quizId),
+      });
+    },
+  });
+}
+
+/** One answer, graded server-side. Only used when feedbackMode is INSTANT. */
+export function useCheckAnswer(quizId: string): UseMutationResult<
+  QuestionResult,
+  Error,
+  QuizAnswer
+> {
+  const api = useApiClient();
+  return useMutation({
+    mutationFn: (answer: QuizAnswer) => api.quizzes.checkAnswer(quizId, answer),
+  });
+}
+
+export function useSubmitQuizAttempt(
+  quizId: string,
+): UseMutationResult<QuizAttempt, Error, { attemptId: string; answers: QuizAnswer[] }> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ attemptId, answers }) => api.quizzes.submit(attemptId, answers),
     onSuccess: async () => {
       await queryClient.invalidateQueries({
         queryKey: queryKeys.quizzes.attempts(quizId),
       });
       await queryClient.invalidateQueries({ queryKey: queryKeys.me.home() });
     },
+  });
+}
+
+/* ---- assignments -------------------------------------------------------- */
+
+export function useAssignment(assignmentId: string): UseQueryResult<Assignment> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.assignments.detail(assignmentId),
+    queryFn: () => api.assignments.get(assignmentId),
+    enabled: assignmentId.length > 0,
+  });
+}
+
+export function useMySubmission(
+  assignmentId: string,
+): UseQueryResult<Submission | null> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.assignments.mySubmission(assignmentId),
+    queryFn: () => api.assignments.mySubmission(assignmentId),
+    enabled: assignmentId.length > 0,
+  });
+}
+
+export function useSubmitAssignment(
+  assignmentId: string,
+): UseMutationResult<Submission, Error, SubmitAssignmentRequest> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: SubmitAssignmentRequest) => api.assignments.submit(input),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.assignments.mySubmission(assignmentId),
+      });
+    },
+  });
+}
+
+export function useCertificate(certificateId: string): UseQueryResult<Certificate> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.certificates.detail(certificateId),
+    queryFn: () => api.certificates.get(certificateId),
+    enabled: certificateId.length > 0,
   });
 }
 
@@ -427,5 +619,16 @@ export function useLearnerProgressReport(range: ReportRange) {
   return useQuery({
     queryKey: queryKeys.reports.learnerProgress(range),
     queryFn: () => api.reports.learnerProgress(range),
+  });
+}
+
+export function useTenant(): UseQueryResult<Tenant> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.settings.tenant(),
+    // The organisation's name and brand change about once a year, so this one
+    // is allowed to sit in the cache for the whole session.
+    staleTime: Infinity,
+    queryFn: () => api.settings.tenant(),
   });
 }

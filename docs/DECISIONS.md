@@ -479,3 +479,380 @@ client; explanations come back with the results, not with the questions.
 **Consequence.** The phase 2 API has an explicit contract to implement rather than a
 convention to remember. `FREE_TEXT` is never auto-marked correct — it is graded by a
 person, and the mock reflects that.
+
+---
+
+## 030 — The shadcn `form` component is hand-written
+
+**Context.** `pnpm ui:add form` pulls in `button` as a dependency, and the CLI prompts to
+overwrite the existing file. The CoreLearn Button is heavily customised (44px default,
+`rounded-control`, the `reward` variant, `--primary-strong` links), so overwriting it
+would undo decision 007.
+
+**Decision.** `packages/ui/src/components/form.tsx` is written by hand.
+
+**Consequence.** Two improvements on the registry version came for free:
+`FormMessage` is a live region, so a validation error is announced rather than only
+appearing, and the error id joins the description in `aria-describedby` so a screen
+reader reads both. The general rule: a registry component whose dependencies are already
+customised gets written by hand. `ui:add` still handles everything else.
+
+---
+
+## 031 — Navigation hrefs are typed against the route manifest
+
+**Context.** `typedRoutes` is on, and a nav definition holding `href: string` defeats it.
+
+**Decision.** `NavItem.href` is Next's `Route` type, so a link to a route that does not
+exist is a build error. Hrefs that arrive at runtime — a notification's `href` — go
+through `toInternalHref`, the one place a cast is allowed, and it refuses anything that
+is not an app-relative path first.
+
+**Consequence.** Dead nav links cannot ship. The runtime guard also closes an
+open-redirect shape: a notification href of `https://elsewhere.example` becomes the
+fallback rather than an off-site link.
+
+---
+
+## 032 — Navigation is filtered by permissions, not by role
+
+**Context.** It is tempting to branch on `role === "ADMIN"`. That makes the UI a second,
+drifting copy of the authorization rules.
+
+**Decision.** Every nav item optionally declares `requires: Permission`, and the shells
+filter against the permission list `/auth/me` returns. The command palette filters the
+same way, so it can never offer a shortcut to something the sidebar hides.
+
+**Consequence.** Verified: an admin sees 11 sidebar items across 5 groups; an instructor
+sees 4 across 3; a learner has no route into the admin area at all. The UI remains a
+mirror of the permissions and is still not the security boundary — the API enforces.
+
+---
+
+## 033 — Phase 1 has no route guard, on purpose
+
+**Context.** The brief has the webapp protecting routes in `proxy.ts`. That needs an
+httpOnly session cookie, which needs the real API.
+
+**Decision.** The auth screens are fully built and work against the mock — signing in
+sets the persona and redirects — but there is no route guard. The admin area is gated on
+the permission list, which is a real check against real data. A `ShellError` handles the
+`UNAUTHENTICATED` case, so the path exists before there is anything to trigger it.
+
+**Consequence.** No fake auth gate pretending to be security. Phase 2 adds `proxy.ts`
+for the optimistic redirect only, with enforcement in CASL and in each Server Function,
+per decision 012.
+
+---
+
+## 034 — Unbuilt destinations say which milestone builds them
+
+**Context.** Navigation needs somewhere to go before the screens exist, and the brief
+says not to build placeholder features.
+
+**Decision.** `PlannedScreen` renders the real `PageHeader` plus an empty state naming
+the milestone: "My learning arrives in M4". It is never a half-built version of the real
+screen, and it is replaced wholesale.
+
+**Consequence.** A review can tell "not built yet" from "built and broken" at a glance,
+and the shells can be exercised across all 34 routes today.
+
+---
+
+## 035 — Validation copy is written, and a test enforces it
+
+**Context.** Zod's defaults — "Invalid email address", "Too small: expected string to
+have >=1 characters" — are exactly the vague, technical wording the voice rules exclude,
+and validation messages are the copy people hit most often.
+
+**Decision.** Every user-facing request schema carries written messages, set on the
+schema rather than per form so every form says the same useful thing. A contracts test
+fails on any message matching a zod default pattern.
+
+**Consequence.** The test immediately caught two fields I had missed (`confirmPassword`
+and the link tokens). `EmailSchema` now says "Enter a valid email address, like
+you@company.com" everywhere it is used.
+
+---
+
+## 036 — Persisted UI flags read through useSyncExternalStore
+
+**Context.** The admin sidebar's collapsed state persists. Reading storage in an effect
+and calling setState is a cascading render (the react-hooks rule flags it); reading it in
+a `useState` initialiser is a hydration mismatch, because the server has no storage.
+
+**Decision.** `useStoredFlag` reads through `useSyncExternalStore` with the default as
+the server snapshot, and also listens to `storage` events so another tab's change moves
+this one.
+
+**Consequence.** Same pattern as the reduced-motion hook and the token readout. Any
+future persisted preference uses it rather than inventing a third approach.
+
+---
+
+## 037 — The brand mark keeps literal hex
+
+**Context.** The brand kit landed with a real mark (direction C, "Learning Path"), and
+`BrandMark` inlines it as SVG circles in leaf green and reward gold. That trips the
+ESLint rule banning hex literals in components.
+
+**Decision.** The rule is disabled for those two constants only, with the reason in the
+file: these are fixed brand identity rather than theme values. A logo that changed colour
+with the theme would stop being the logo — it has to look the same on a dark surface, in
+an email and on a printed certificate, none of which read CoreLearn's CSS variables.
+
+**Consequence.** The rule keeps its value everywhere else. `BrandMark` also encodes the
+brand kit's own rule that the mark drops from six dots to four below 40px, so callers do
+not have to remember it.
+
+---
+
+## 038 — Media Chrome over Vidstack for the video player
+
+**Context.** Section 16 left the player open: "Evaluate Media Chrome and Vidstack, record
+the choice." The deciding factor turned out to be release hygiene rather than features.
+
+**Decision.** Media Chrome (`media-chrome` 4.19.2) with `hls-video-element` for HLS.
+
+`@vidstack/react` publishes **0.6.15** on `latest` and only ships 1.x under the `next`
+tag. Installing it normally gets a version two majors behind the line the project
+actually develops, and a core product surface should not sit on a pre-release tag.
+Media Chrome is on a stable, recently published line, ships a typed `media-chrome/react`
+entry, and is accessible by default. Composing it with `hls-video-element` keeps the
+player and the streaming concern separable, which matters because the hosting provider
+(Mux or Cloudflare Stream) is still open.
+
+**Consequence.** Verified against the real HLS test stream: the stream loads
+(`readyState` 4, 635s), all nine controls render, and resume lands on the exact second.
+The `VideoProvider` interface for signed playback is still phase 2 and unaffected by
+this choice.
+
+---
+
+## 039 — Completing a unit invalidates the screen you are looking at
+
+**Context.** Finishing a lesson wrote to the store correctly — the enrolment moved to
+67% — and the player carried on showing 50% and a "Mark complete" button. The bug was
+in `useCompleteUnit`: it invalidated home, my learning, the enrolment and the course
+detail, but not the player's own `progress.unit` query or the outline.
+
+**Decision.** `completionKeys` includes `[QUERY_KEY_ROOT, "progress"]` and
+`[QUERY_KEY_ROOT, "courses", "outline"]`, matched by prefix so any unit and any course
+are covered without threading ids through the hook.
+
+**Consequence.** Verified end to end: home said "Next up: Reporting an incident · 22 min
+left" before, and "An engineer talks through a near miss · 17 min left" after. Worth
+noting the failure mode — a mutation that works and a UI that does not move looks
+exactly like a broken mutation, and only reading the store told them apart.
+
+---
+
+## 040 — Position reports invalidate nothing
+
+**Context.** `useRecordProgress` fires every few seconds while a video plays, and it was
+invalidating home, my learning and the course detail each time.
+
+**Decision.** It invalidates nothing. A position report changes no derived value —
+not progress percent, not minutes remaining, not status — so there is nothing to
+refetch.
+
+**Consequence.** Watching a video no longer refetches the whole home page on a timer,
+and the player is not fighting a refetch for the position it just reported. Found while
+fixing 039; the two are the same mistake in opposite directions — one invalidated too
+little, the other too much.
+
+---
+
+## 041 — `toId` is where strings become ids
+
+**Context.** The branded `Id` type kept rejecting route params and props, which are
+plain strings.
+
+**Decision.** `toId(value)` validates and brands, and is called where a string enters a
+request — not scattered through the call stack.
+
+**Consequence.** This is what the brand is for: an unvalidated string cannot reach the
+API by accident, and the conversion has one obvious home. The friction was the type
+system doing its job rather than getting in the way.
+
+---
+
+## 042 — Reading units complete on an observer, not a scroll handler
+
+**Context.** "Reached the end" is the completion rule for a text unit.
+
+**Decision.** An `IntersectionObserver` on a sentinel after the last paragraph.
+
+**Consequence.** A short lesson that fits on screen completes immediately, which is
+correct and which a scroll listener gets wrong by waiting for a scroll that never
+happens. Most of the seeded reading units are short, so this is the common case rather
+than the edge one.
+
+---
+
+## 043 — Questions a person marks are out of the denominator
+
+**Context.** `gradeAnswer` returns false for `FREE_TEXT`, because nobody has marked it
+yet. That zero was counted against the total, which made "Check your thinking" — pass
+mark 70, one free-text question in three — impossible to pass however well you did.
+
+**Decision.** The score is earned points over *auto-markable* points. A written answer
+is recorded, shown on the results screen as "With your trainer", and named in the score
+panel as not counted.
+
+**Consequence.** A provisional score that can move when a person marks the rest. That is
+the honest reading — the alternative is telling a learner they scored 67% on work that
+nobody has looked at. A quiz whose questions are *all* free text scores 0 out of 0 and
+does not pass, which is right: there is nothing to pass yet.
+
+---
+
+## 044 — Ordering questions are shuffled, and the order on screen is the answer
+
+**Context.** `ORDERING` items are stored in the correct order — the contract says so —
+and `stripAnswerKey` handed them over untouched, so the answer arrived pre-filled.
+
+**Decision.** Two halves. The mock shuffles deterministically from the question id, so
+the order is stable across refetches and identical on the server and the client. And an
+untouched ordering question counts as answered with the order displayed, via
+`effectiveAnswer`.
+
+**Consequence.** The question is a question, and a learner who agrees with the order
+they were shown can press Next instead of having to drag something and drag it back. A
+real API would shuffle per attempt; per question is the version that survives a
+refetch mid-quiz.
+
+---
+
+## 045 — A submission is a thread, not a row
+
+**Context.** M5 needed a submission timeline, and `Submission` only held the current
+state. Worse, `assignments.submit` pushed a second row on a resubmit while
+`mySubmission` returns the first match — so a resubmission was written and then never
+seen again.
+
+**Decision.** `SubmissionSchema` gains `history: SubmissionEvent[]` (submitted / graded
+/ returned, with actor, date and note). Submitting replaces the row in place and appends
+an event; grading appends one.
+
+**Consequence.** The learner can still read the feedback that sent the work back after
+they have replaced the work, which is the whole point of a resubmission. This is an
+additive contract change rather than a new table, so it costs nothing to reverse. The
+alternative — keeping only `feedback` — meant the note vanished the moment it was acted
+on.
+
+---
+
+## 046 — `SubmissionFile.url` is an AssetPath, not a URL
+
+**Context.** The field was `UrlSchema`, and the mock returns `/media/sample-guide.pdf`
+for an attached file. Every submission with a file threw on parse.
+
+**Decision.** `AssetPathSchema`, which already exists for exactly this — bundled assets
+have no origin. Phase 2 returns signed absolute URLs, which it also accepts.
+
+**Consequence.** Found by a test rather than by a reviewer, which is the argument for
+having written the test.
+
+---
+
+## 047 — Instant feedback costs a round trip
+
+**Context.** The learner's copy of a quiz has the answer key stripped, so the browser
+cannot mark its own work.
+
+**Decision.** `quizzes.checkAnswer(quizId, answer)` grades one answer server-side.
+Untimed quizzes use `INSTANT`; timed ones hold feedback to the end, so both paths are
+reviewable.
+
+**Consequence.** A request per question instead of none, which is the price of not
+shipping the answers to the browser. Timed assessments read as tests and should not be
+interrupted anyway, so the two settings line up with how the quizzes are meant to feel.
+
+---
+
+## 048 — The phase to show is derived from the attempt, not stored
+
+**Context.** A timed attempt must not be resettable by reloading the page. The first
+version resumed an open attempt from an effect, which the React Compiler lint rules
+correctly flagged as derived state.
+
+**Decision.** The attempt lives on the server from `start`. `phase` is null until the
+learner does something, and `phase ?? (activeAttempt ? "question" : "intro")` decides
+what renders. Resuming needs no effect and cannot race the query.
+
+**Consequence.** Reloading a timed quiz drops you back into it with the clock where it
+should be. Answers are still local, so a reload loses them — the honest fix is a
+per-answer endpoint, and until then the clock, not the answers, is the thing worth
+protecting.
+
+---
+
+## 049 — The player stops claiming Space
+
+**Context.** `usePlayerShortcuts` bound Space to play/pause on `document` and called
+`preventDefault`. Space activates a focused button, ticks a checkbox and picks up a
+dnd-kit drag handle — so with the player mounted, none of that worked. The quiz's
+drag-to-reorder question was unusable by keyboard, and so was every button on every
+lesson page.
+
+**Decision.** Space is only play/pause when focus is not already on something that
+responds to it.
+
+**Consequence.** A defect the player shipped with in M4 and that only surfaced once a
+lesson contained a control worth pressing Space on. Worth noting what it cost to find:
+nothing in the code looked wrong, and the automation tool's key events are keyless, so
+the proof came from dispatching a properly-formed KeyboardEvent by hand.
+
+*Still open:* WCAG 2.2 SC 2.1.4 wants single-character shortcuts to be switchable off,
+remappable, or focus-scoped. `j`/`k`/`n`/`f`/`?` are none of those. A toggle in the
+shortcut sheet is the cheap fix and belongs with the next player work.
+
+---
+
+## 050 — Celebration hides what it is not celebrating
+
+**Context.** The quiz results panel was wrapped in `<Celebration active={passed}>`.
+Celebration keeps its children at `opacity-0` until it fires, so a learner who had just
+failed saw an empty space where their score should have been.
+
+**Decision.** A local `Reveal` that only wraps in `Celebration` when there is something
+to celebrate, and renders the panel plainly otherwise.
+
+**Consequence.** Left `Celebration` alone — the reveal is deliberate for a badge
+unlock, and the dev showcase depends on it. The lesson is that a component which
+renders its children invisible by default is a trap for the next caller, and the comment
+on it now says so.
+
+---
+
+## 051 — The certificate is one layout, drawn in container units
+
+**Context.** `CertificateTemplate` carries positioned fields, but no learner-facing
+endpoint returns a template, and the designer that would drive it is M8.
+
+**Decision.** A fixed landscape-A4 box sized in `cqw` against a container query, so the
+same component is a thumbnail in the list and a document on the detail page. Marked
+`aria-hidden` in the list, where the caption beside it already says everything.
+
+**Consequence.** One layout until the designer exists, and no screen reader reading
+every certificate twice. "Download" is `window.print()` with a print stylesheet, because
+that genuinely produces a PDF and a button labelled Download that produced nothing would
+not.
+
+---
+
+## 052 — Play/pause has to know what a video element is
+
+**Context.** The player's space-bar handler did
+`document.querySelector<HTMLMediaElement>("video, audio")`. Video units render
+`<hls-video>`, a custom element that keeps its `<video>` in shadow DOM, so the selector
+matched nothing and the shortcut had never worked on the unit type it exists for.
+
+**Decision.** Query `hls-video` too and use the media API it proxies.
+
+**Consequence.** Two bugs in one handler — 049 was it firing when it should not, this is
+it not working when it should — and neither was visible without pressing the key on a
+real page. Reaching into the document from the orchestrator is what made both possible;
+when the player next gets attention, the unit components should own their own media and
+hand the player a callback.

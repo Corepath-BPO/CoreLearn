@@ -1,0 +1,168 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useState, type ReactNode } from "react";
+import { MagnifyingGlass } from "@phosphor-icons/react/dist/ssr";
+import { useGamification, useSession } from "@corelearn/api-client";
+
+import { Button } from "@corelearn/ui/components/button";
+import { KbdHint } from "@corelearn/ui/components/kbd-hint";
+import { Skeleton } from "@corelearn/ui/components/skeleton";
+import { StreakChip } from "@corelearn/ui/components/streak-chip";
+import { BrandMark } from "@corelearn/ui/components/brand";
+import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
+import { cn } from "@corelearn/ui/lib/utils";
+
+import { AppCommandMenu } from "@/components/shell/app-command-menu";
+import { AvatarMenu } from "@/components/shell/avatar-menu";
+import { NotificationsPopover } from "@/components/shell/notifications-popover";
+import { ShellError } from "@/components/shell/shell-error";
+import { LEARNER_MOBILE_NAV, LEARNER_NAV, isActive } from "@/lib/navigation";
+
+/**
+ * The learner shell.
+ *
+ * Desktop gets a top bar; phones get a bottom tab bar instead, because the
+ * learner side is designed mobile-first and a thumb reaches the bottom of the
+ * screen, not the top. The tab bar carries four destinations — a fifth makes
+ * every target too narrow to hit comfortably.
+ */
+
+function Wordmark() {
+  return (
+    <Link
+      href="/"
+      className="flex items-center gap-2 rounded-control"
+      aria-label="CoreLearn home"
+    >
+      <BrandMark size={32} />
+      <span className="font-display text-lg">CoreLearn</span>
+    </Link>
+  );
+}
+
+function StreakSlot() {
+  const gamification = useGamification();
+
+  if (gamification.isPending) return <Skeleton className="h-7 w-20 rounded-full" />;
+  if (!gamification.data) return null;
+
+  return (
+    <Link href="/achievements" className="rounded-full">
+      <StreakChip
+        size="sm"
+        weeks={gamification.data.streak.weeks}
+        freezeAvailable={gamification.data.streak.freezeAvailable}
+      />
+    </Link>
+  );
+}
+
+export function LearnerShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const session = useSession();
+  const [paletteOpen, setPaletteOpen] = useState(false);
+
+  if (session.error) {
+    return <ShellError error={session.error} onRetry={() => void session.refetch()} />;
+  }
+
+  return (
+    <div className="flex min-h-dvh flex-col">
+      <header className="sticky top-0 z-40 border-b border-border bg-background/85 backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-4 sm:px-6 lg:px-8">
+          <Wordmark />
+
+          <nav aria-label="Main" className="hidden md:block">
+            <ul className="flex items-center gap-1">
+              {LEARNER_NAV.map((item) => {
+                const active = isActive(item, pathname);
+                return (
+                  <li key={item.href}>
+                    <Link
+                      href={item.href}
+                      aria-current={active ? "page" : undefined}
+                      className={cn(
+                        "inline-flex h-9 items-center rounded-control px-3 text-sm font-medium transition-colors duration-150",
+                        active
+                          ? "bg-primary-soft text-primary-soft-foreground"
+                          : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                      )}
+                    >
+                      {item.label}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
+
+          <div className="ml-auto flex items-center gap-2">
+            {/* The palette binds Cmd/Ctrl+K itself; this is the discoverable way in. */}
+            <Button
+              variant="outline"
+              size="sm"
+              className="hidden text-muted-foreground lg:inline-flex"
+              onClick={() => {
+                setPaletteOpen(true);
+              }}
+            >
+              <MagnifyingGlass weight={ICON_WEIGHT} />
+              Search
+              <KbdHint keys={["Cmd", "K"]} size="sm" />
+            </Button>
+
+            {session.data ? <StreakSlot /> : null}
+            <NotificationsPopover />
+            {session.data ? (
+              <AvatarMenu session={session.data} />
+            ) : (
+              <Skeleton className="size-9 rounded-full" />
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* Bottom padding clears the mobile tab bar. */}
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 pt-6 pb-24 sm:px-6 md:pb-10 lg:px-8">
+        {children}
+      </main>
+
+      <nav
+        aria-label="Main"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 backdrop-blur md:hidden"
+      >
+        <ul className="flex items-stretch">
+          {LEARNER_MOBILE_NAV.map((item) => {
+            const active = isActive(item, pathname);
+            const Icon = item.icon;
+            return (
+              <li key={item.href} className="flex-1">
+                <Link
+                  href={item.href}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "flex h-16 flex-col items-center justify-center gap-1 text-xs font-medium transition-colors duration-150",
+                    active ? "text-primary-strong" : "text-muted-foreground",
+                  )}
+                >
+                  <Icon size={22} weight={active ? "fill" : ICON_WEIGHT} aria-hidden />
+                  {item.label}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+
+      {session.data ? (
+        <AppCommandMenu
+          session={session.data}
+          open={paletteOpen}
+          onOpenChange={setPaletteOpen}
+        />
+      ) : null}
+    </div>
+  );
+}

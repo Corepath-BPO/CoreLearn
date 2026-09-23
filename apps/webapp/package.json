@@ -15,11 +15,19 @@
     "@corelearn/api-client": "workspace:*",
     "@corelearn/contracts": "workspace:*",
     "@corelearn/ui": "workspace:*",
+    "@hookform/resolvers": "catalog:",
     "@phosphor-icons/react": "catalog:",
     "@tanstack/react-query": "catalog:",
+    "hls-video-element": "catalog:",
+    "media-chrome": "catalog:",
     "next": "catalog:",
+    "pdfjs-dist": "catalog:",
     "react": "catalog:",
-    "react-dom": "catalog:"
+    "react-dom": "catalog:",
+    "react-hook-form": "catalog:",
+    "react-pdf": "catalog:",
+    "sonner": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@corelearn/config": "workspace:*",

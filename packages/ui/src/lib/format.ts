@@ -103,6 +103,27 @@ export function formatRelativeDay(date: Date, now: Date = new Date()): string {
   return format(date, "d MMM yyyy");
 }
 
+/**
+ * "14 March 2026" — the long form, for documents rather than lists.
+ *
+ * A certificate is a record someone may read a year later in another country,
+ * so the month is spelled out: 03/04 is two different days depending on where
+ * the reader learned to write dates.
+ */
+export function formatLongDate(date: Date): string {
+  return format(date, "d MMMM yyyy");
+}
+
+/** "14 Mar 2026" — the short form, for badges and table cells. */
+export function formatShortDate(date: Date): string {
+  return format(date, "d MMM yyyy");
+}
+
+/** Whole calendar days from `now` until `date`. Negative once it has passed. */
+export function daysUntil(date: Date, now: Date = new Date()): number {
+  return differenceInCalendarDays(date, now);
+}
+
 /** Whole percent, clamped. Used for aria values, rarely shown as text. */
 export function toPercent(value: number, total: number): number {
   if (total <= 0) return 0;

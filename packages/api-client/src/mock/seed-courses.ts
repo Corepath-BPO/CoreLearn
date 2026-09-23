@@ -55,7 +55,14 @@ export type SeedUnit =
       timeLimitSeconds: number | null;
       questions: readonly SeedQuestion[];
     }
-  | { kind: "assignment"; title: string; minutes: number; instructions: string };
+  | {
+      kind: "assignment";
+      title: string;
+      minutes: number;
+      instructions: string;
+      /** Relative to "now", so the due state stays interesting as time passes. */
+      dueInDays?: number;
+    };
 
 export type SeedSection = { title: string; units: readonly SeedUnit[] };
 
@@ -305,6 +312,14 @@ export const SEED_COURSES: readonly SeedCourse[] = [
             title: "An engineer talks through a near miss",
             minutes: 7,
             seconds: 412,
+          },
+          {
+            kind: "assignment",
+            title: "Write up a near miss",
+            minutes: 10,
+            dueInDays: 4,
+            instructions:
+              "Describe a near miss you have seen or heard about, in the format we use on site: what happened, what could have happened, and the one change that would have stopped it. Three short paragraphs is plenty. Your trainer reads every one of these, and will send it back if the prevention step is vague.",
           },
           {
             kind: "quiz",

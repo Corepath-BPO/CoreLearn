@@ -11,13 +11,31 @@ import { z } from "zod";
 export const IdSchema = z.string().min(1).brand<"Id">();
 export type Id = z.infer<typeof IdSchema>;
 
+/**
+ * Brands a string as an Id, validating it first.
+ *
+ * This is the point of the brand: values that arrive as plain strings — route
+ * params, form fields, anything off the wire — have to pass through here
+ * before they can be put in a request, so an unvalidated string cannot reach
+ * the API by accident. Throws on an empty value, which for a route param is
+ * the right shape of failure.
+ */
+export function toId(value: string): Id {
+  return IdSchema.parse(value);
+}
+
 export const SlugSchema = z
   .string()
   .min(1)
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Must be a lowercase, hyphenated slug");
 export type Slug = z.infer<typeof SlugSchema>;
 
-export const EmailSchema = z.email();
+/**
+ * The message is set here rather than per form: zod's default ("Invalid email
+ * address") is the kind of vague, technical wording the voice rules rule out,
+ * and every form that takes an email should say the same useful thing.
+ */
+export const EmailSchema = z.email("Enter a valid email address, like you@company.com");
 export type Email = z.infer<typeof EmailSchema>;
 
 /** ISO-8601 instant, always UTC, always serialised as a string. */

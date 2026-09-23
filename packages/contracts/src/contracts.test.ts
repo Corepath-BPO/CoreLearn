@@ -7,7 +7,12 @@ import {
   RoleSchema,
   UnitTypeSchema,
 } from "./enums";
-import { ApiErrorSchema, SlugSchema, paginated } from "./primitives";
+import { ApiErrorSchema, EmailSchema, SlugSchema, paginated } from "./primitives";
+import {
+  AcceptInviteRequestSchema,
+  LoginRequestSchema,
+  ResetPasswordRequestSchema,
+} from "./auth";
 import { z } from "zod";
 
 const ENUMS = [
@@ -91,5 +96,66 @@ describe("ApiErrorSchema", () => {
         message: "That course no longer exists.",
       }).fieldErrors,
     ).toBeUndefined();
+  });
+});
+
+/**
+ * The brief's voice rules apply to validation messages, which are the copy
+ * people hit most often. Zod's defaults ("Invalid email address", "Too small:
+ * expected string to have >=1 characters") are exactly the vague, technical
+ * wording those rules rule out, so anything a form surfaces gets checked here.
+ */
+describe("validation messages are written, not defaulted", () => {
+  const ZOD_DEFAULTS = [
+    /^Invalid/i,
+    /^Too small/i,
+    /^Too big/i,
+    /^Required$/i,
+    /^Expected/i,
+  ];
+
+  function messagesFor(schema: z.ZodType, value: unknown): string[] {
+    const result = schema.safeParse(value);
+    return result.success ? [] : result.error.issues.map((issue) => issue.message);
+  }
+
+  it.each([
+    ["LoginRequest", LoginRequestSchema, { email: "nope", password: "" }],
+    [
+      "ResetPasswordRequest",
+      ResetPasswordRequestSchema,
+      { token: "t", password: "short", confirmPassword: "" },
+    ],
+    [
+      "AcceptInviteRequest",
+      AcceptInviteRequestSchema,
+      { token: "t", firstName: "", lastName: "", password: "short", confirmPassword: "" },
+    ],
+  ])("%s says something useful", (_name, schema, value) => {
+    const messages = messagesFor(schema, value);
+    expect(messages.length).toBeGreaterThan(0);
+
+    for (const message of messages) {
+      for (const pattern of ZOD_DEFAULTS) {
+        expect(message, `"${message}" is a zod default`).not.toMatch(pattern);
+      }
+    }
+  });
+
+  it("tells someone what a valid email looks like", () => {
+    expect(messagesFor(EmailSchema, "nope")[0]).toContain("you@company.com");
+  });
+
+  it("names the mismatched field when passwords differ", () => {
+    const result = ResetPasswordRequestSchema.safeParse({
+      token: "t",
+      password: "a-long-enough-password",
+      confirmPassword: "something-else-entirely",
+    });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues[0]?.path).toEqual(["confirmPassword"]);
+      expect(result.error.issues[0]?.message).toBe("Those passwords do not match");
+    }
   });
 });

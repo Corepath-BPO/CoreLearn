@@ -6,15 +6,169 @@ Updated at the end of every milestone.
 | --- | -------------------------- | ----------------------------- |
 | M0  | Foundation                 | ✅ Complete                   |
 | M1  | Design system              | ✅ Complete                   |
-| M2  | Contracts and mock layer   | ✅ Complete — awaiting review |
-| M3  | Shells and auth            | Next                          |
-| M4  | Learner core               | Not started                   |
-| M5  | Assessment and completion  | Not started                   |
+| M2  | Contracts and mock layer   | ✅ Complete                   |
+| M3  | Shells and auth            | ✅ Complete                   |
+| M4  | Learner core               | ✅ Complete — awaiting review |
+| M5  | Assessment and completion  | Next                          |
 | M6  | Learner engagement         | Not started                   |
 | M7  | Admin core                 | Not started                   |
 | M8  | Admin people and reporting | Not started                   |
 | M9  | Marketing site             | Not started                   |
 | M10 | Polish and QA              | Not started                   |
+
+---
+
+## M4 — Learner core ✅
+
+### Exit criteria
+
+| Criterion                                                               | Result                                                                                   |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Home                                                                    | ✅ Continue card, weekly goal, streak, due soon, in progress, recommended, welcome state |
+| My learning                                                             | ✅ tabs with counts, category filter, sort, list and grid                                |
+| Course overview                                                         | ✅ facts, outline accordion, state-dependent primary action                              |
+| Lesson player, every unit type                                          | ✅ video, text, PDF, embed, audio                                                        |
+| Notes drawer                                                            | ✅ timestamped on video and audio                                                        |
+| Shortcuts                                                               | ✅ J K Space N F ?                                                                       |
+| A learner can resume, complete units and see progress update everywhere | ✅ verified end to end                                                                   |
+| `pnpm lint` / `typecheck` / `test` / `build`                            | ✅ all green, 141 tests                                                                  |
+
+### What exists
+
+**Home** answers one question. The Continue card is the only loud thing on the page and
+names the exact next lesson with the time left; everything below it is deliberately
+quieter. A brand-new learner gets one suggested course instead of a grid — offering
+twelve first steps is the same as offering none.
+
+**Player.** Outline rail, content, notes. Focus mode hides the rail and the transcript;
+the outline becomes a drawer below `lg` and notes below `xl`. Controls stay sticky at
+the bottom. Video resumes to the exact second and remembers playback speed as a
+preference rather than a per-lesson decision. The transcript is click-to-seek, each cue
+a real button. Text units complete on an `IntersectionObserver`. Audio uses the native
+element, because the browser's own player is keyboard-operable and labelled for free.
+Embeds are sandboxed without `allow-same-origin`.
+
+**Shortcuts** stay out of the way while typing — otherwise writing "n" in a note would
+open another note.
+
+### Routes to review
+
+| Route                                                                                       | What it shows                |
+| ------------------------------------------------------------------------------------------- | ---------------------------- |
+| http://localhost:3001/                                                                      | Home                         |
+| http://localhost:3001/learning                                                              | My learning                  |
+| http://localhost:3001/courses/workplace-safety-essentials                                   | Course overview              |
+| http://localhost:3001/learn/workplace-safety-essentials/unt_workplace-safety-essentials_1_2 | Video lesson with transcript |
+
+### Verified in the browser
+
+- Home before: "Next up: Reporting an incident · 22 min left". Complete it →
+  player shows Completed and 67% → home after: "Next up: An engineer talks through a
+  near miss · 17 min left".
+- HLS test stream loads: `readyState` 4, 635 seconds, all nine Media Chrome controls.
+- Transcript cue seeks to exactly 95s.
+- `N` opens notes **and** focuses the field, labelled "at 1:35".
+- Typing "f" in the note field does not toggle focus mode. `?` opens the sheet, `F`
+  hides the outline rail.
+- Resume: left at 247s, returned at 247s.
+
+### Two bugs this milestone found by using it
+
+1. **Completing a unit updated the store and not the screen.** `useCompleteUnit` never
+   invalidated the player's own query or the outline. A working mutation with a frozen
+   UI looks exactly like a broken mutation — only reading the store told them apart.
+2. **Position reports invalidated home every few seconds** during playback. They now
+   invalidate nothing; a position changes no derived value.
+
+### Known gaps
+
+- **Quiz and assignment units show an M5 marker** in the player. Every other type is done.
+- **Catalog, paths, achievements, leaderboard, notes page and settings** are still
+  planned screens — M6.
+- **Auto-advance and prefetching the next unit** are not wired yet; both belong with the
+  completion flow in M5.
+- **Notes cannot be edited or deleted from the drawer** — the client supports both; the
+  Notes page in M6 is where that UI belongs.
+- **No player tests.** Verified in the browser; Playwright coverage is M10.
+
+---
+
+## M3 — Shells and auth ✅
+
+### Exit criteria
+
+| Criterion                                                | Result                                                     |
+| -------------------------------------------------------- | ---------------------------------------------------------- |
+| Learner shell                                            | ✅ top bar on desktop, bottom tab bar on phones            |
+| Admin shell                                              | ✅ collapsible sidebar, top bar, "View as learner"         |
+| Auth screens                                             | ✅ sign in, forgot password, reset password, accept invite |
+| Command palette                                          | ✅ Cmd/Ctrl+K in both shells, permission-filtered          |
+| Notifications popover                                    | ✅ unread badge, mark all read, empty and error states     |
+| Role-based navigation                                    | ✅ verified across all four personas                       |
+| Switching persona changes shell and navigation correctly | ✅ see below                                               |
+| `pnpm lint` / `typecheck` / `test` / `build`             | ✅ all green, 141 tests, 34 routes                         |
+
+### What exists
+
+**Route groups.** `(auth)` has no shell — there is nowhere to navigate to yet.
+`(learner)` and `(admin)` wrap their shells. 34 routes build; the ones whose screens
+land later render `PlannedScreen`, which names the milestone rather than faking the
+screen.
+
+**Learner shell.** Wordmark, four destinations, a Search button that opens the palette,
+streak chip, notifications bell with unread count, avatar menu. On phones the top nav
+becomes a bottom tab bar — the learner side is mobile-first and a thumb reaches the
+bottom, not the top. Four tabs at 64px each, well past the 44px minimum.
+
+**Admin shell.** Collapsible sidebar grouped into Overview / Content / People / Delivery
+/ Configuration, a mobile drawer, and "View as learner". The collapsed state persists as
+a workspace preference.
+
+**Auth.** react-hook-form + zod against the shared contracts. Google and Microsoft
+buttons say why they do nothing rather than silently failing. Forgot-password does not
+reveal whether an address exists. Reset and invite share one password pair with a single
+reveal toggle covering both fields.
+
+**Navigation model.** One file. Every item optionally declares a `Permission`, and both
+shells and the palette filter against the list `/auth/me` returns — so the UI mirrors
+the authorization rules instead of keeping a second copy.
+
+### Routes to review
+
+| Route                                  | What it shows                                             |
+| -------------------------------------- | --------------------------------------------------------- |
+| http://localhost:3001/                 | Learner shell, with links to the reference pages          |
+| http://localhost:3001/admin            | Admin shell — switch persona to Admin or Instructor first |
+| http://localhost:3001/login            | Sign in, with the tenant mark                             |
+| http://localhost:3001/invite/any-token | Accept invite                                             |
+| http://localhost:3001/dev/kitchen-sink | Unchanged from M1                                         |
+| http://localhost:3001/dev/data         | Unchanged from M2                                         |
+
+### Verified in the browser
+
+- **Learner**: 4 nav items, avatar menu with no admin entry, `/admin` shows "That area is
+  for admins and instructors".
+- **Admin**: 11 sidebar items across 5 groups, "View as learner" present.
+- **Instructor**: 4 sidebar items across 3 groups — no Users, Groups, Enrollments,
+  Certificates, Gamification or Settings.
+- **Palette**: Ctrl+K opens it; as an instructor it lists 4 admin destinations, not 11.
+- **Sign in**: unknown address → "That email and password do not match an account";
+  a seeded admin address → signed in and redirected to `/`.
+- **Validation**: `aria-invalid` set, error id joined into `aria-describedby`, messages
+  announced.
+- **Notifications**: bell reads "Notifications, 2 unread"; populated and empty states
+  both correct.
+- **Mobile at 375px**: 4 tabs at 64px, correct `aria-current`, no horizontal overflow.
+
+### Known gaps
+
+- **No route guard.** Deliberate — see decision 033. Real protection needs the httpOnly
+  session cookie from phase 2.
+- **`/verify/[code]` is not built** — it belongs with certificates in M5.
+- **Search is a palette entry point, not search.** Searching across courses and people
+  lands with the screens that have something to search.
+- **The learner home is still a signpost**, not the Continue card. M4.
+- **No shell tests.** The shells are verified in the browser; Playwright coverage is M10.
 
 ---
 

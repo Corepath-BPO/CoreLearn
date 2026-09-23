@@ -1,0 +1,272 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useState, type ReactNode } from "react";
+import {
+  Eye,
+  List,
+  MagnifyingGlass,
+  SidebarSimple,
+  X,
+} from "@phosphor-icons/react/dist/ssr";
+import type { Session } from "@corelearn/contracts";
+import { useSession } from "@corelearn/api-client";
+
+import { Button } from "@corelearn/ui/components/button";
+import { EmptyState } from "@corelearn/ui/components/empty-state";
+import { KbdHint } from "@corelearn/ui/components/kbd-hint";
+import { Skeleton } from "@corelearn/ui/components/skeleton";
+import { ErrorIllustration } from "@corelearn/ui/components/illustrations";
+import { BrandMark } from "@corelearn/ui/components/brand";
+import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
+import { cn } from "@corelearn/ui/lib/utils";
+
+import { AppCommandMenu } from "@/components/shell/app-command-menu";
+import { AvatarMenu } from "@/components/shell/avatar-menu";
+import { NotificationsPopover } from "@/components/shell/notifications-popover";
+import { ShellError } from "@/components/shell/shell-error";
+import { canAccessAdmin, isActive, visibleAdminNav } from "@/lib/navigation";
+import { useStoredFlag } from "@/lib/use-stored-flag";
+
+const COLLAPSE_KEY = "corelearn.admin.sidebar.collapsed";
+
+function SidebarNav({
+  session,
+  collapsed,
+  onNavigate,
+}: {
+  session: Session;
+  collapsed: boolean;
+  onNavigate?: () => void;
+}) {
+  const pathname = usePathname();
+  const groups = visibleAdminNav(session.permissions);
+
+  return (
+    <nav aria-label="Admin" className="flex-1 overflow-y-auto px-3 py-4">
+      {groups.map((group) => (
+        <div key={group.label} className="pb-5 last:pb-0">
+          {!collapsed ? (
+            <p className="px-2 pb-1.5 text-xs font-medium text-muted-foreground">
+              {group.label}
+            </p>
+          ) : null}
+          <ul className="space-y-0.5">
+            {group.items.map((item) => {
+              const active = isActive(item, pathname);
+              const Icon = item.icon;
+              return (
+                <li key={item.href}>
+                  <Link
+                    href={item.href}
+                    onClick={onNavigate}
+                    aria-current={active ? "page" : undefined}
+                    title={collapsed ? item.label : undefined}
+                    className={cn(
+                      "flex h-9 items-center gap-2.5 rounded-control px-2 text-sm font-medium transition-colors duration-150",
+                      collapsed && "justify-center px-0",
+                      active
+                        ? "bg-primary-soft text-primary-soft-foreground"
+                        : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                    )}
+                  >
+                    <Icon size={18} weight={active ? "fill" : ICON_WEIGHT} aria-hidden />
+                    {collapsed ? (
+                      <span className="sr-only">{item.label}</span>
+                    ) : (
+                      item.label
+                    )}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
+    </nav>
+  );
+}
+
+/**
+ * The admin shell.
+ *
+ * Denser than the learner side by design: a collapsible sidebar rather than a
+ * top bar, because admins move between ten destinations rather than four. The
+ * collapsed state persists, since it is a workspace preference rather than a
+ * per-page decision.
+ */
+export function AdminShell({ children }: { children: ReactNode }) {
+  const session = useSession();
+  const [collapsed, setCollapsed] = useStoredFlag(COLLAPSE_KEY);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+
+  if (session.error) {
+    return <ShellError error={session.error} onRetry={() => void session.refetch()} />;
+  }
+
+  // The nav never links here without permission, but the URL is still typeable.
+  if (session.data && !canAccessAdmin(session.data.permissions)) {
+    return (
+      <main className="mx-auto flex min-h-dvh max-w-lg items-center px-4">
+        <EmptyState
+          illustration={<ErrorIllustration />}
+          title="That area is for admins and instructors"
+          body="Your account does not have access to the admin tools. If you think it should, ask your organization's admin."
+          action={
+            <Button asChild>
+              <Link href="/">Back to my learning</Link>
+            </Button>
+          }
+        />
+      </main>
+    );
+  }
+
+  return (
+    <div className="flex min-h-dvh">
+      {/* Desktop sidebar */}
+      <aside
+        className={cn(
+          "hidden shrink-0 border-r border-border bg-card transition-[width] duration-200 ease-out-quick md:flex md:flex-col",
+          collapsed ? "w-16" : "w-60",
+        )}
+      >
+        <div
+          className={cn(
+            "flex h-16 items-center border-b border-border px-3",
+            collapsed && "justify-center",
+          )}
+        >
+          <Link href="/admin" className="flex items-center gap-2 rounded-control">
+            <BrandMark size={32} />
+            {!collapsed ? <span className="font-display">CoreLearn</span> : null}
+          </Link>
+        </div>
+
+        {session.data ? (
+          <SidebarNav session={session.data} collapsed={collapsed} />
+        ) : (
+          <div className="space-y-2 p-3">
+            {[0, 1, 2, 3, 4, 5].map((row) => (
+              <Skeleton key={row} className="h-9 w-full" />
+            ))}
+          </div>
+        )}
+
+        <div className="border-t border-border p-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            className={cn("w-full", collapsed && "px-0")}
+            onClick={() => {
+              setCollapsed(!collapsed);
+            }}
+            aria-label={collapsed ? "Expand the sidebar" : "Collapse the sidebar"}
+          >
+            <SidebarSimple weight={ICON_WEIGHT} />
+            {!collapsed ? "Collapse" : null}
+          </Button>
+        </div>
+      </aside>
+
+      {/* Mobile drawer */}
+      {drawerOpen ? (
+        <div className="fixed inset-0 z-50 md:hidden">
+          <button
+            type="button"
+            className="absolute inset-0 bg-foreground/30"
+            aria-label="Close the navigation"
+            onClick={() => {
+              setDrawerOpen(false);
+            }}
+          />
+          <div className="absolute inset-y-0 left-0 flex w-64 flex-col bg-card shadow-overlay">
+            <div className="flex h-16 items-center justify-between border-b border-border px-3">
+              <span className="flex items-center gap-2">
+                <BrandMark size={32} />
+                <span className="font-display">CoreLearn</span>
+              </span>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={() => {
+                  setDrawerOpen(false);
+                }}
+                aria-label="Close the navigation"
+              >
+                <X />
+              </Button>
+            </div>
+            {session.data ? (
+              <SidebarNav
+                session={session.data}
+                collapsed={false}
+                onNavigate={() => {
+                  setDrawerOpen(false);
+                }}
+              />
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-40 border-b border-border bg-background/85 backdrop-blur">
+          <div className="flex h-16 items-center gap-3 px-4 sm:px-6">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="md:hidden"
+              onClick={() => {
+                setDrawerOpen(true);
+              }}
+              aria-label="Open the navigation"
+            >
+              <List />
+            </Button>
+
+            <Button
+              variant="outline"
+              size="sm"
+              className="text-muted-foreground"
+              onClick={() => {
+                setPaletteOpen(true);
+              }}
+            >
+              <MagnifyingGlass weight={ICON_WEIGHT} />
+              <span className="hidden sm:inline">Search or jump to</span>
+              <KbdHint keys={["Cmd", "K"]} size="sm" />
+            </Button>
+
+            <div className="ml-auto flex items-center gap-2">
+              <Button variant="ghost" size="sm" asChild>
+                <Link href="/">
+                  <Eye weight={ICON_WEIGHT} />
+                  <span className="hidden sm:inline">View as learner</span>
+                </Link>
+              </Button>
+              <NotificationsPopover />
+              {session.data ? (
+                <AvatarMenu session={session.data} />
+              ) : (
+                <Skeleton className="size-9 rounded-full" />
+              )}
+            </div>
+          </div>
+        </header>
+
+        <main className="flex-1 px-4 py-6 sm:px-6">{children}</main>
+      </div>
+
+      {session.data ? (
+        <AppCommandMenu
+          session={session.data}
+          open={paletteOpen}
+          onOpenChange={setPaletteOpen}
+        />
+      ) : null}
+    </div>
+  );
+}

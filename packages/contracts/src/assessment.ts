@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { IdSchema, IsoDateTimeSchema, UrlSchema } from "./primitives";
+import { AssetPathSchema, IdSchema, IsoDateTimeSchema } from "./primitives";
 import { FeedbackModeSchema, SubmissionStatusSchema } from "./enums";
 
 /**
@@ -195,9 +195,33 @@ export const SubmissionFileSchema = z.object({
   id: IdSchema,
   fileName: z.string().min(1),
   sizeBytes: z.number().int().nonnegative(),
-  url: UrlSchema,
+  /**
+   * A signed URL from object storage in phase 2, a bundled path today — an
+   * AssetPath covers both. It was UrlSchema, which meant the mock's own
+   * `/media/...` download threw the moment anyone attached a file.
+   */
+  url: AssetPathSchema,
 });
 export type SubmissionFile = z.infer<typeof SubmissionFileSchema>;
+
+/**
+ * One event in a submission's life.
+ *
+ * A submission that can be sent back and redone is a conversation, not a
+ * single row, and the learner needs to see what was said the last time round
+ * — the top-level `feedback` only ever holds the most recent note. The current
+ * state stays on the submission itself; this is the record of how it got there.
+ */
+export const SubmissionEventSchema = z.object({
+  id: IdSchema,
+  kind: z.enum(["SUBMITTED", "GRADED", "RETURNED"]),
+  at: IsoDateTimeSchema,
+  /** Who did it — the learner's own name, or the person marking. */
+  actorName: z.string().min(1),
+  grade: z.number().int().min(0).max(100).nullable(),
+  note: z.string().nullable(),
+});
+export type SubmissionEvent = z.infer<typeof SubmissionEventSchema>;
 
 export const SubmissionSchema = z.object({
   id: IdSchema,
@@ -212,5 +236,7 @@ export const SubmissionSchema = z.object({
   gradedById: IdSchema.nullable(),
   submittedAt: IsoDateTimeSchema,
   gradedAt: IsoDateTimeSchema.nullable(),
+  /** Oldest first. Always holds at least the first SUBMITTED event. */
+  history: z.array(SubmissionEventSchema),
 });
 export type Submission = z.infer<typeof SubmissionSchema>;
