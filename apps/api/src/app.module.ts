@@ -67,8 +67,8 @@ import { TenantMiddleware } from "./tenancy/tenant.middleware.js";
          */
         redact: {
           paths: [
-            'req.headers.cookie',
-            'req.headers.authorization',
+            "req.headers.cookie",
+            "req.headers.authorization",
             'res.headers["set-cookie"]',
           ],
           remove: true,

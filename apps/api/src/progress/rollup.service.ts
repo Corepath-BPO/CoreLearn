@@ -101,8 +101,7 @@ export class EnrollmentRollup {
     const quizzesPassed = await this.allQuizzesPassed(tx, enrollmentId, units);
 
     const finished =
-      allUnitsDone &&
-      (enrollment.course.completionRule === "ALL_UNITS" || quizzesPassed);
+      allUnitsDone && (enrollment.course.completionRule === "ALL_UNITS" || quizzesPassed);
 
     /*
      * 100% is reserved for finished, and only finished.

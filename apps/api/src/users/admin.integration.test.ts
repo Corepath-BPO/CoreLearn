@@ -9,10 +9,7 @@ import {
   newClientIp,
   sessionCookie,
 } from "../test/app-fixture.js";
-import {
-  buildLearningFixture,
-  type LearningFixture,
-} from "../test/learning-fixture.js";
+import { buildLearningFixture, type LearningFixture } from "../test/learning-fixture.js";
 
 /**
  * Running an organisation: people, groups, and marking work.
@@ -178,7 +175,10 @@ describe("marking it", () => {
   });
 
   it("is refused to a learner", async () => {
-    await api().get("/api/v1/assignments/grading-queue").set("Cookie", learner).expect(403);
+    await api()
+      .get("/api/v1/assignments/grading-queue")
+      .set("Cookie", learner)
+      .expect(403);
   });
 
   it("grades it and adds to the timeline", async () => {
@@ -274,7 +274,10 @@ describe("marking it", () => {
 
 describe("people", () => {
   it("lists them, filtered and searchable", async () => {
-    const all = await api().get("/api/v1/users?limit=100").set("Cookie", admin).expect(200);
+    const all = await api()
+      .get("/api/v1/users?limit=100")
+      .set("Cookie", admin)
+      .expect(200);
     expect(all.body.total).toBe(5);
 
     const instructors = await api()

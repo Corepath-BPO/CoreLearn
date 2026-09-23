@@ -253,7 +253,10 @@ describe("an address that belongs to no organisation", () => {
      * subdomain resolves to nothing at all, is covered in tenant-host.test.ts
      * because it cannot be reached through this app's configuration.
      */
-    await api().get("/api/v1/courses/catalog").set("Host", "admin.corelearn.app").expect(401);
+    await api()
+      .get("/api/v1/courses/catalog")
+      .set("Host", "admin.corelearn.app")
+      .expect(401);
 
     const response = await api()
       .get("/api/v1/courses/catalog?limit=100")

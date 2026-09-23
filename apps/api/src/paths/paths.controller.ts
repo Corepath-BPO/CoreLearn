@@ -1,4 +1,13 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+} from "@nestjs/common";
 import {
   SavePathRequestSchema,
   type LearningPath,
@@ -22,7 +31,9 @@ export class PathsController {
   @RequirePermission("path:manage")
   @Post()
   @HttpCode(HttpStatus.OK)
-  save(@Body(zodBody(SavePathRequestSchema)) body: SavePathRequest): Promise<LearningPath> {
+  save(
+    @Body(zodBody(SavePathRequestSchema)) body: SavePathRequest,
+  ): Promise<LearningPath> {
     return this.paths.save(body);
   }
 

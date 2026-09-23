@@ -176,7 +176,8 @@ export class ReportsService {
       {
         kind: "PENDING_INVITES",
         count: core.pendingInvites,
-        label: core.pendingInvites === 1 ? "invitation unanswered" : "invitations unanswered",
+        label:
+          core.pendingInvites === 1 ? "invitation unanswered" : "invitations unanswered",
         actionLabel: "See who",
         href: "/admin/users?status=INVITED",
         tone: "neutral",
@@ -272,8 +273,9 @@ export class ReportsService {
   private async completionsByDay(
     since: Date,
   ): Promise<{ date: string; completions: number }[]> {
-    const rows = await this.prisma.transaction(async (tx) =>
-      tx.$queryRaw<{ day: Date; completions: bigint }[]>`
+    const rows = await this.prisma.transaction(
+      async (tx) =>
+        tx.$queryRaw<{ day: Date; completions: bigint }[]>`
         SELECT date_trunc('day', completed_at) AS day, count(*) AS completions
         FROM enrollments
         WHERE completed_at IS NOT NULL AND completed_at >= ${since}

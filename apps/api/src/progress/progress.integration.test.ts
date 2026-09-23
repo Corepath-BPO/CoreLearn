@@ -9,10 +9,7 @@ import {
   newClientIp,
   sessionCookie,
 } from "../test/app-fixture.js";
-import {
-  buildLearningFixture,
-  type LearningFixture,
-} from "../test/learning-fixture.js";
+import { buildLearningFixture, type LearningFixture } from "../test/learning-fixture.js";
 
 /**
  * Recording progress, against a course built to exercise the rules.
@@ -278,15 +275,12 @@ describe("the enrolment's stored totals", () => {
       .set("Cookie", ada)
       .send({ enrollmentId, unitId: fixture.textUnitId, completed: true });
 
-    await api()
-      .post("/api/v1/progress/complete")
-      .set("Cookie", ada)
-      .send({
-        enrollmentId,
-        unitId: fixture.videoUnitId,
-        completed: true,
-        positionSeconds: 100,
-      });
+    await api().post("/api/v1/progress/complete").set("Cookie", ada).send({
+      enrollmentId,
+      unitId: fixture.videoUnitId,
+      completed: true,
+      positionSeconds: 100,
+    });
 
     await fixture.owner.unitProgress.create({
       data: {

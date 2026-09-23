@@ -266,10 +266,7 @@ export class PathsService {
     if (deleted.count === 0) throw notFound("That path");
   }
 
-  private async uniqueSlug(
-    tx: Prisma.TransactionClient,
-    title: string,
-  ): Promise<string> {
+  private async uniqueSlug(tx: Prisma.TransactionClient, title: string): Promise<string> {
     const base =
       title
         .toLowerCase()

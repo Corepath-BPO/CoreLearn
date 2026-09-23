@@ -126,7 +126,10 @@ export class AssignmentsService {
 
       const existing = await tx.submission.findUnique({
         where: {
-          assignmentId_userId: { assignmentId: input.assignmentId, userId: session.userId },
+          assignmentId_userId: {
+            assignmentId: input.assignmentId,
+            userId: session.userId,
+          },
         },
         select: { id: true, status: true },
       });
@@ -144,7 +147,10 @@ export class AssignmentsService {
 
       const submission = await tx.submission.upsert({
         where: {
-          assignmentId_userId: { assignmentId: input.assignmentId, userId: session.userId },
+          assignmentId_userId: {
+            assignmentId: input.assignmentId,
+            userId: session.userId,
+          },
         },
         create: {
           assignmentId: input.assignmentId,

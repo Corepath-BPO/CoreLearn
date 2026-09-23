@@ -62,9 +62,7 @@ export class MeService {
     const active = rows.filter((row) => row.status !== "COMPLETED");
     const hydrated = await this.enrollments.hydrate(tx, active);
 
-    const inProgress = hydrated.filter(
-      (row) => row.enrollment.status === "IN_PROGRESS",
-    );
+    const inProgress = hydrated.filter((row) => row.enrollment.status === "IN_PROGRESS");
 
     /*
      * Overdue first, then soonest. Sorted on the date rather than the status,

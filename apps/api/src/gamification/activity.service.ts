@@ -166,9 +166,7 @@ function isoWeek(date: Date): number {
   target.setDate(target.getDate() + 3 - ((target.getDay() + 6) % 7));
 
   const firstThursday = new Date(target.getFullYear(), 0, 4);
-  firstThursday.setDate(
-    firstThursday.getDate() + 3 - ((firstThursday.getDay() + 6) % 7),
-  );
+  firstThursday.setDate(firstThursday.getDate() + 3 - ((firstThursday.getDay() + 6) % 7));
 
   const weekMs = 7 * 86_400_000;
   return 1 + Math.round((target.getTime() - firstThursday.getTime()) / weekMs);

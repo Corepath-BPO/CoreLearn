@@ -1,4 +1,8 @@
-import { type CompletionCriteria, type UnitContent, type UnitType } from "@corelearn/contracts";
+import {
+  type CompletionCriteria,
+  type UnitContent,
+  type UnitType,
+} from "@corelearn/contracts";
 
 /**
  * What a brand-new unit is made of.
@@ -33,9 +37,7 @@ export type UnitSeed = {
  * before the unit can reference it, so they are built by the authoring service
  * where there is a transaction to create both in.
  */
-export function placeholderFor(
-  type: Exclude<UnitType, "QUIZ" | "ASSIGNMENT">,
-): UnitSeed {
+export function placeholderFor(type: Exclude<UnitType, "QUIZ" | "ASSIGNMENT">): UnitSeed {
   switch (type) {
     case "VIDEO":
       return {

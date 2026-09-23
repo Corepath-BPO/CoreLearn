@@ -99,7 +99,8 @@ export class CertificatesService {
      * admin list's detail view works.
      */
     const mayViewAnyone = session.permissions.includes("certificate:manage");
-    if (row.userId !== session.userId && !mayViewAnyone) throw notFound("That certificate");
+    if (row.userId !== session.userId && !mayViewAnyone)
+      throw notFound("That certificate");
 
     return toCertificate(row);
   }

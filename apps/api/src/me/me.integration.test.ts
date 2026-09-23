@@ -9,10 +9,7 @@ import {
   newClientIp,
   sessionCookie,
 } from "../test/app-fixture.js";
-import {
-  buildLearningFixture,
-  type LearningFixture,
-} from "../test/learning-fixture.js";
+import { buildLearningFixture, type LearningFixture } from "../test/learning-fixture.js";
 
 /**
  * The learner's own screens.
@@ -181,10 +178,7 @@ describe("my learning", () => {
   });
 
   it("rejects a status that is not one", async () => {
-    await api()
-      .get("/api/v1/me/learning?status=BANANA")
-      .set("Cookie", ada)
-      .expect(422);
+    await api().get("/api/v1/me/learning?status=BANANA").set("Cookie", ada).expect(422);
   });
 });
 

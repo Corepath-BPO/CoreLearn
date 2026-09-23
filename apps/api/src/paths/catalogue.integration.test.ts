@@ -15,10 +15,7 @@ import {
   newClientIp,
   sessionCookie,
 } from "../test/app-fixture.js";
-import {
-  buildLearningFixture,
-  type LearningFixture,
-} from "../test/learning-fixture.js";
+import { buildLearningFixture, type LearningFixture } from "../test/learning-fixture.js";
 
 /**
  * Paths, certificates, notes, notifications and settings.

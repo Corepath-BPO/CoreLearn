@@ -155,7 +155,10 @@ describe("the admin list", () => {
   it("is refused to a learner", async () => {
     // Not 404. A learner is allowed to know the admin area exists; they are
     // not allowed to see what is in it.
-    const response = await api().get("/api/v1/courses").set("Cookie", learner).expect(403);
+    const response = await api()
+      .get("/api/v1/courses")
+      .set("Cookie", learner)
+      .expect(403);
     expect(response.body.code).toBe("FORBIDDEN");
   });
 

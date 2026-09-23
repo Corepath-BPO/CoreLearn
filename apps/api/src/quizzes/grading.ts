@@ -46,9 +46,7 @@ export function gradeAnswer(
     const written =
       answer?.type === "FREE_TEXT" && answer.text.trim().length > 0 ? answer.text : null;
 
-    return written === null
-      ? miss
-      : { ...miss, needsMarking: true, explanation: null };
+    return written === null ? miss : { ...miss, needsMarking: true, explanation: null };
   }
 
   // Covers both "no answer at all" and "an answer of the wrong shape",

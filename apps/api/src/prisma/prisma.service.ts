@@ -88,7 +88,9 @@ export class PrismaService implements OnModuleInit, OnApplicationShutdown {
    * The bootstrap. Which organisation a hostname belongs to — the one question
    * that by definition cannot be asked from inside a tenant.
    */
-  resolveTenant(slug: string): Promise<{ id: string; slug: string; name: string } | null> {
+  resolveTenant(
+    slug: string,
+  ): Promise<{ id: string; slug: string; name: string } | null> {
     return resolveTenantBySlug(this.client, slug);
   }
 

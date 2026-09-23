@@ -157,9 +157,15 @@ export async function buildLearningFixture(): Promise<LearningFixture> {
   });
 
   const text = await owner.unit.create({
-    data: unit("Read this", 0, "TEXT", { type: "TEXT", html: "<p>Words.</p>" }, {
-      kind: "REACHED_END",
-    }),
+    data: unit(
+      "Read this",
+      0,
+      "TEXT",
+      { type: "TEXT", html: "<p>Words.</p>" },
+      {
+        kind: "REACHED_END",
+      },
+    ),
     select: { id: true },
   });
 
@@ -181,9 +187,15 @@ export async function buildLearningFixture(): Promise<LearningFixture> {
   });
 
   const quizUnit = await owner.unit.create({
-    data: unit("Answer this", 2, "QUIZ", { type: "QUIZ", quizId: "placeholder" }, {
-      kind: "PASSED_QUIZ",
-    }),
+    data: unit(
+      "Answer this",
+      2,
+      "QUIZ",
+      { type: "QUIZ", quizId: "placeholder" },
+      {
+        kind: "PASSED_QUIZ",
+      },
+    ),
     select: { id: true },
   });
 

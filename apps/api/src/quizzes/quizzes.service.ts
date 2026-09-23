@@ -408,7 +408,16 @@ export class QuizzesService {
         quiz: {
           select: {
             title: true,
-            questions: { select: { id: true, prompt: true, points: true, body: true, type: true, explanation: true } },
+            questions: {
+              select: {
+                id: true,
+                prompt: true,
+                points: true,
+                body: true,
+                type: true,
+                explanation: true,
+              },
+            },
             unit: {
               select: { section: { select: { course: { select: { title: true } } } } },
             },

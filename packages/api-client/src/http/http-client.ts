@@ -204,7 +204,10 @@ export class HttpApiClient implements ApiClient {
 
   readonly sections: ApiClient["sections"] = {
     create: (input: CreateSectionRequest) =>
-      this.#http.request(CourseDetailSchema, "/sections", { method: "POST", body: input }),
+      this.#http.request(CourseDetailSchema, "/sections", {
+        method: "POST",
+        body: input,
+      }),
 
     rename: (sectionId: string, title: string) =>
       this.#http.request(CourseDetailSchema, `/sections/${encode(sectionId)}`, {
@@ -311,7 +314,10 @@ export class HttpApiClient implements ApiClient {
       this.#http.request(QuizForLearnerSchema, `/quizzes/${encode(quizId)}/learner`),
 
     attempts: (quizId: string) =>
-      this.#http.request(z.array(QuizAttemptSchema), `/quizzes/${encode(quizId)}/attempts`),
+      this.#http.request(
+        z.array(QuizAttemptSchema),
+        `/quizzes/${encode(quizId)}/attempts`,
+      ),
 
     start: (quizId: string) =>
       this.#http.request(QuizAttemptSchema, `/quizzes/${encode(quizId)}/attempts`, {
@@ -382,7 +388,8 @@ export class HttpApiClient implements ApiClient {
   readonly paths: ApiClient["paths"] = {
     list: () => this.#http.request(z.array(LearningPathSchema), "/paths"),
 
-    bySlug: (slug: string) => this.#http.request(PathDetailSchema, `/paths/${encode(slug)}`),
+    bySlug: (slug: string) =>
+      this.#http.request(PathDetailSchema, `/paths/${encode(slug)}`),
 
     byId: (pathId: string) =>
       this.#http.request(PathDetailSchema, `/paths/id/${encode(pathId)}`),
@@ -503,7 +510,8 @@ export class HttpApiClient implements ApiClient {
   readonly groups: ApiClient["groups"] = {
     list: () => this.#http.request(z.array(GroupSchema), "/groups"),
 
-    get: (groupId: string) => this.#http.request(GroupSchema, `/groups/${encode(groupId)}`),
+    get: (groupId: string) =>
+      this.#http.request(GroupSchema, `/groups/${encode(groupId)}`),
 
     save: (input: SaveGroupRequest) =>
       this.#http.request(GroupSchema, "/groups", { method: "POST", body: input }),
@@ -557,16 +565,18 @@ function encode(segment: string): string {
  * numbers, booleans and a nullable cursor — so this is a widening rather than
  * a transformation, and the transport drops the empty entries.
  */
-function toQuery(
-  params: Record<string, unknown> | undefined,
-): RequestOptions["query"] {
+function toQuery(params: Record<string, unknown> | undefined): RequestOptions["query"] {
   if (!params) return undefined;
 
   const query: NonNullable<RequestOptions["query"]> = {};
 
   for (const [key, value] of Object.entries(params)) {
     if (value === undefined || value === null) continue;
-    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    if (
+      typeof value === "string" ||
+      typeof value === "number" ||
+      typeof value === "boolean"
+    ) {
       query[key] = value;
     }
   }

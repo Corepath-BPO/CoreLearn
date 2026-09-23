@@ -18,7 +18,11 @@ import {
 } from "@corelearn/contracts";
 
 import { conflict, forbidden, notAllowed, notFound } from "../common/api-error.js";
-import { COURSE_SELECT, SECTION_SELECT, toCourseDetail } from "../courses/course.mappers.js";
+import {
+  COURSE_SELECT,
+  SECTION_SELECT,
+  toCourseDetail,
+} from "../courses/course.mappers.js";
 import { abilityFor, asCourse } from "../auth/permissions.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { RequestContext } from "../tenancy/request-context.js";
@@ -166,7 +170,16 @@ export class AuthoringService {
                 content: true,
                 quiz: {
                   select: {
-                    questions: { select: { id: true, type: true, body: true, prompt: true, points: true, explanation: true } },
+                    questions: {
+                      select: {
+                        id: true,
+                        type: true,
+                        body: true,
+                        prompt: true,
+                        points: true,
+                        explanation: true,
+                      },
+                    },
                   },
                 },
               },
@@ -749,10 +762,7 @@ export class AuthoringService {
   }
 
   /** `slugify(title)`, with a counter if that is taken in this organisation. */
-  private async uniqueSlug(
-    tx: Prisma.TransactionClient,
-    title: string,
-  ): Promise<string> {
+  private async uniqueSlug(tx: Prisma.TransactionClient, title: string): Promise<string> {
     const base =
       title
         .toLowerCase()

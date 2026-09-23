@@ -1,4 +1,13 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+  Query,
+} from "@nestjs/common";
 import { z } from "zod";
 import {
   GradeSubmissionRequestSchema,
@@ -62,9 +71,7 @@ export class AssignmentsController {
 
   /** Null when nothing has been sent in yet, which is how the form appears. */
   @Get(":assignmentId/submission")
-  mySubmission(
-    @Param("assignmentId") assignmentId: string,
-  ): Promise<Submission | null> {
+  mySubmission(@Param("assignmentId") assignmentId: string): Promise<Submission | null> {
     return this.assignments.mySubmission(assignmentId);
   }
 }

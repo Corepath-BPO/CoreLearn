@@ -9,10 +9,7 @@ import {
   newClientIp,
   sessionCookie,
 } from "../test/app-fixture.js";
-import {
-  buildLearningFixture,
-  type LearningFixture,
-} from "../test/learning-fixture.js";
+import { buildLearningFixture, type LearningFixture } from "../test/learning-fixture.js";
 
 /**
  * Building a course.
@@ -120,7 +117,11 @@ describe("creating a course", () => {
     const response = await api()
       .post("/api/v1/courses")
       .set("Cookie", cleo)
-      .send({ title: "Manual Handling: The Basics", category: "Safety", templateId: null })
+      .send({
+        title: "Manual Handling: The Basics",
+        category: "Safety",
+        templateId: null,
+      })
       .expect(201);
 
     expect(response.body.slug).toBe("manual-handling-the-basics");
@@ -303,9 +304,7 @@ describe("the outline", () => {
         .set("Cookie", cleo)
         .send({ sectionId, title, type: "TEXT" })
         .expect(201);
-      ids.push(
-        created.body.sections[0].units.at(-1).id as string,
-      );
+      ids.push(created.body.sections[0].units.at(-1).id as string);
     }
 
     await api().delete(`/api/v1/units/${ids[1]!}`).set("Cookie", cleo).expect(200);
