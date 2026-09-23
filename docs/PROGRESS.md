@@ -62,6 +62,23 @@ three copies always ends up without `--frozen-lockfile`.
 
 ### Found by turning the checks on
 
+The first run failed all three jobs, and **neither failure was CI's** (169). Both were
+ordering bugs that every developer's machine had been hiding, because every one of them
+already had a `dist` and a `.env`:
+
+- **A fresh clone does not build.** `prisma generate` loads `prisma.config.ts`, which needs
+  `DATABASE_URL` to resolve, and everything builds through the database package — so the
+  README's `pnpm install && pnpm dev` has been failing on a clean checkout since M11.
+  Confirmed by moving `.env` aside and watching it break.
+- **The seeder needs a build first.** It imports `buildSeed()` from `@corelearn/api-client`,
+  which reaches `@corelearn/contracts` through its `exports`, which point at `dist`.
+  Seeding a clean checkout dies with a module-not-found on a path nobody wrote down.
+
+That is the case for CI more precisely than "a check nobody runs is not a check": the value
+is that it runs them on a computer with no history.
+
+And, before the first run:
+
 - **`pnpm format:check` was red on 38 files** (167): most of `apps/api`, written across
   M12–M14, plus `docker-compose.yml`, `pnpm-workspace.yaml`, and one of the M15 HTTP
   client files. `pnpm lint` had been green the whole time — ESLint does not check

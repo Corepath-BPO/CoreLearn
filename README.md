@@ -18,9 +18,15 @@ the mock by default, Postgres when you point it at one. See
 ## Getting started
 
 ```bash
+cp .env.example .env
 pnpm install
 pnpm dev
 ```
+
+The `.env` is not optional even without a database: `prisma generate` reads
+`prisma.config.ts`, which needs `DATABASE_URL` to resolve, so the database package will
+not generate its client without one — and everything builds through it. Nothing in
+`.env.example` is a secret.
 
 | App           | URL                   | What it is     |
 | ------------- | --------------------- | -------------- |

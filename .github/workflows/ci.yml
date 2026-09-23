@@ -37,6 +37,16 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
 
+      # First, because it needs nothing built and is the cheapest failure in
+      # the pipeline. It went unenforced until this milestone, by which point 38
+      # files had drifted — `pnpm lint` never noticed, because ESLint does not
+      # check formatting.
+      - run: pnpm format:check
+
+      # Before the database, because the seeder imports the contracts package
+      # through its `exports`, which point at dist.
+      - run: pnpm build
+
       # `pnpm test` includes the API's nine integration test files, and those
       # talk to a real PostgreSQL on purpose: what they check — that a policy
       # hides another tenant's rows, that a signed cookie round-trips — are
@@ -45,18 +55,11 @@ jobs:
       # database, so this job needs one.
       - uses: ./.github/actions/database
 
-      # Separate steps rather than one `&&` chain, so the summary says which
-      # of the five failed without anybody opening the log.
-      #
-      # Formatting first, because it is the cheapest to fix and the least
-      # interesting to read a diff of. It went unenforced until this milestone,
-      # by which point 38 files had drifted — `pnpm lint` never noticed,
-      # because ESLint does not check formatting.
-      - run: pnpm format:check
+      # Separate steps rather than one `&&` chain, so the summary says which of
+      # them failed without anybody opening the log.
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
-      - run: pnpm build
 
   e2e:
     name: End-to-end (mock)
@@ -92,15 +95,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
-      - uses: ./.github/actions/database
 
       - name: Install Chromium
         run: pnpm --filter @corelearn/e2e exec playwright install --with-deps chromium
 
-      # The API is started by Playwright, from `dist`, so it has to be built
-      # first. Building everything rather than just the API keeps this cache
-      # warm for the packages the webapp needs anyway.
+      # Before the database, for the same reason as in `check`: the seeder
+      # reaches the contracts package through its `exports`, which point at
+      # dist. Playwright also starts the API from `dist`, so this is not
+      # optional here either.
       - run: pnpm build
+
+      - uses: ./.github/actions/database
 
       # Same specs as the job above, against Postgres instead of the mock.
       # That comparison is the whole point: two implementations of one

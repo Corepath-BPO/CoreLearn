@@ -25,6 +25,20 @@ runs:
     - run: pnpm install --frozen-lockfile
       shell: bash
 
+    # Every job needs this, including the one with no database.
+    #
+    # `prisma generate` loads prisma.config.ts, which requires DATABASE_URL to
+    # resolve — so the database package will not even generate its client
+    # without a .env, and every `turbo run` that touches it therefore needs one.
+    # The repo does not build without it; CI is only the first place that said
+    # so out loud.
+    #
+    # Copying the example also means CI fails when somebody adds a required
+    # variable and forgets to document it, which is a check worth having.
+    - name: Provide the environment
+      shell: bash
+      run: "[ -f .env ] || cp .env.example .env"
+
     - uses: actions/cache@v6
       with:
         path: .turbo/cache

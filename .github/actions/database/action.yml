@@ -13,16 +13,20 @@ description: Postgres, migrated and seeded, from the repo's own compose file.
 # places and let CI go green on a database shaped differently from every
 # developer's. This way CI proves the compose file works, too.
 
+# Run this AFTER a build, not before.
+#
+# The seeder imports buildSeed() from @corelearn/api-client, which imports
+# @corelearn/contracts, whose `exports` point at dist — so seeding a clean
+# checkout fails with a module-not-found on a path nobody wrote down. That
+# ordering is invisible on a machine where dist already exists, which is every
+# machine except a fresh clone and this one.
+#
+# The .env this needs is written by the setup action, because every build needs
+# it too.
+
 runs:
   using: composite
   steps:
-    # The Prisma CLI and the API both read the repo-root .env. Copying the
-    # example is what makes CI fail when someone adds a required variable and
-    # forgets to document it — the API refuses to start on an invalid
-    # environment, which is exactly the check we want on every push.
-    - run: cp .env.example .env
-      shell: bash
-
     # --wait holds until the healthcheck passes, and that healthcheck asks for
     # the app role rather than trusting pg_isready: pg_isready answers true
     # while the init scripts are still running, which is long enough for a
