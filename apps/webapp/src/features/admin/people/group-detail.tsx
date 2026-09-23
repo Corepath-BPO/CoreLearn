@@ -3,7 +3,12 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import { ArrowLeft, MagnifyingGlass, Trash, Warning } from "@phosphor-icons/react/dist/ssr";
+import {
+  ArrowLeft,
+  MagnifyingGlass,
+  Trash,
+  Warning,
+} from "@phosphor-icons/react/dist/ssr";
 import {
   useAdminCourses,
   useGroup,
@@ -51,7 +56,7 @@ function DetailSkeleton() {
 export function GroupDetailView({ groupId }: { groupId: string }) {
   const router = useRouter();
   const group = useGroup(groupId);
-  const users = useUsers({ limit: 200 });
+  const users = useUsers({ limit: 100 });
   const courses = useAdminCourses({ limit: 100 });
   const paths = usePaths();
 
@@ -77,10 +82,7 @@ export function GroupDetailView({ groupId }: { groupId: string }) {
     pathIds: data?.autoEnrollPathIds ?? [],
   };
 
-  const members = useMemo(
-    () => new Set(data?.memberIds ?? []),
-    [data?.memberIds],
-  );
+  const members = useMemo(() => new Set(data?.memberIds ?? []), [data?.memberIds]);
 
   const people = (users.data?.items ?? []).filter((person) => {
     if (search.trim().length === 0) return true;
@@ -230,8 +232,7 @@ export function GroupDetailView({ groupId }: { groupId: string }) {
             </p>
           ) : null}
 
-          {(data.autoEnrollCourseIds.length > 0 ||
-            data.autoEnrollPathIds.length > 0) && (
+          {(data.autoEnrollCourseIds.length > 0 || data.autoEnrollPathIds.length > 0) && (
             <p className="flex items-start gap-2 pt-4 text-sm text-muted-foreground">
               <Warning
                 size={16}
@@ -239,9 +240,8 @@ export function GroupDetailView({ groupId }: { groupId: string }) {
                 aria-hidden
                 className="mt-0.5 shrink-0"
               />
-              Adding somebody enrols them on what this group carries. Removing
-              them leaves those courses with them — people keep what they were
-              given.
+              Adding somebody enrols them on what this group carries. Removing them leaves
+              those courses with them — people keep what they were given.
             </p>
           )}
         </div>
@@ -298,8 +298,8 @@ export function GroupDetailView({ groupId }: { groupId: string }) {
             <div>
               <h2 className="font-medium">Everyone in this group takes</h2>
               <p className="pt-1 text-sm text-pretty text-muted-foreground">
-                Saving applies this to the people already in the group, not just
-                to whoever joins next.
+                Saving applies this to the people already in the group, not just to
+                whoever joins next.
               </p>
             </div>
 
@@ -381,8 +381,8 @@ export function GroupDetailView({ groupId }: { groupId: string }) {
           <section className="rounded-card border border-destructive/40 bg-destructive/5 p-6">
             <h2 className="font-medium">Delete this group</h2>
             <p className="max-w-reading pt-1 pb-4 text-sm text-pretty text-muted-foreground">
-              The group goes; the people and their enrolments stay. Nobody loses
-              a course because the group that gave it to them was tidied away.
+              The group goes; the people and their enrolments stay. Nobody loses a course
+              because the group that gave it to them was tidied away.
             </p>
             {confirmingDelete ? (
               <div className="flex flex-wrap items-center gap-2">

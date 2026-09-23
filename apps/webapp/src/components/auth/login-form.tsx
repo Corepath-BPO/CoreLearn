@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
-import { ApiClientError, useLogin } from "@corelearn/api-client";
+import { ApiClientError, useLogin, useMockConfig } from "@corelearn/api-client";
 import { LoginRequestSchema, type LoginRequest } from "@corelearn/contracts";
 
 import { Button } from "@corelearn/ui/components/button";
@@ -25,6 +25,8 @@ import { SsoButtons } from "@/components/auth/sso-buttons";
 export function LoginForm() {
   const router = useRouter();
   const login = useLogin();
+  // Null when the app is running against the real API.
+  const onMockData = useMockConfig() !== null;
 
   const form = useForm<LoginRequest>({
     resolver: zodResolver(LoginRequestSchema),
@@ -121,10 +123,21 @@ export function LoginForm() {
         </form>
       </Form>
 
-      <p className="text-center text-xs text-muted-foreground">
-        Phase 1 runs on mock data: any password works, and the account you land on comes
-        from the persona in the dev toolbar.
-      </p>
+      {/*
+        Only while the app is running on mock data.
+
+        The note used to be unconditional, and it went on telling people any
+        password would work after the real API landed — which is the kind of
+        stale instruction that costs somebody ten minutes before they stop
+        believing the screen. `useMockConfig` returns null when a real client
+        is supplied, which is exactly the question being asked.
+      */}
+      {onMockData ? (
+        <p className="text-center text-xs text-muted-foreground">
+          This is running on mock data: any password works, and the account you land on
+          comes from the persona in the dev toolbar.
+        </p>
+      ) : null}
     </div>
   );
 }

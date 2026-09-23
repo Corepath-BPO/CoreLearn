@@ -2,10 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { ArrowSquareOut, Warning } from "@phosphor-icons/react/dist/ssr";
-import {
-  useAdminCertificates,
-  useRevokeCertificate,
-} from "@corelearn/api-client";
+import { useAdminCertificates, useRevokeCertificate } from "@corelearn/api-client";
 import type { CertificateListParams, CertificateRow } from "@corelearn/contracts";
 
 import { Badge } from "@corelearn/ui/components/badge";
@@ -71,7 +68,7 @@ export function AdminCertificates() {
     ...(state === ALL
       ? {}
       : { state: state as NonNullable<CertificateListParams["state"]> }),
-    limit: 200,
+    limit: 100,
   };
   const certificates = useAdminCertificates(params);
   const revoke = useRevokeCertificate();
@@ -152,9 +149,9 @@ export function AdminCertificates() {
       {revoking ? (
         <div className="mb-6 flex max-w-3xl flex-wrap items-center gap-3 rounded-card border border-destructive/40 bg-destructive/5 p-4">
           <p className="min-w-0 flex-1 text-pretty">
-            Revoke {revoking.certificate.learnerName}&rsquo;s{" "}
-            {revoking.courseTitle} certificate? The public check link stops working
-            straight away, and there is no undo.
+            Revoke {revoking.certificate.learnerName}&rsquo;s {revoking.courseTitle}{" "}
+            certificate? The public check link stops working straight away, and there is
+            no undo.
           </p>
           <Button
             variant="destructive"
@@ -224,9 +221,7 @@ export function AdminCertificates() {
           <EmptyState
             size="sm"
             illustration={<CertificateIllustration size={72} />}
-            title={
-              state === ALL ? "Nothing issued yet" : "Nothing in that state"
-            }
+            title={state === ALL ? "Nothing issued yet" : "Nothing in that state"}
             body={
               state === ALL
                 ? "Certificates appear here as people finish courses that award them."

@@ -2,6 +2,11 @@ import { expect, test } from "@playwright/test";
 
 import { freshData, signInAs } from "../fixtures";
 
+/** The name off a picker row, without depending on which element holds it. */
+function firstLine(text: string): string {
+  return text.split(/\r?\n/)[0]?.trim() ?? "";
+}
+
 /**
  * The admin side: building a course, enrolling people, and marking work.
  *
@@ -85,17 +90,64 @@ test("enrolling people actually enrols them", async ({ page }) => {
   // Remember who and what, because the row is what has to show up afterwards.
   // Asserting on a row count instead would only prove the table got longer,
   // and it would be at the mercy of paging.
-  const personRow = people.locator("label").first();
   const courseRow = courses.locator("label").first();
-  // The first span is the name; a second one, where there is one, holds the
-  // role or the count, neither of which appears in the table.
-  const person = (await personRow.locator("span").first().innerText()).trim();
-  const course = (await courseRow.locator("span").first().innerText()).trim();
-
-  await personRow.getByRole("checkbox").click();
+  /*
+   * The label's first line, not its first span.
+   *
+   * The row renders a name and, under it, the role or the category — but the
+   * first span is not reliably the name: against the real API it came back
+   * empty, so the test compared "" to the table and reported that nobody was
+   * available when it had in fact found somebody. Reading the rendered text
+   * and taking the first line asks the same question without depending on
+   * which element the name landed in.
+   */
+  const course = firstLine(await courseRow.innerText());
   await courseRow.getByRole("checkbox").click();
 
-  const commit = wizard.getByRole("button", { name: /^enrol \d+$/i });
+  /*
+   * Matched on the word, not on "Enrol <n>".
+   *
+   * The button reads plain "Enrol" until a preview has come back, and
+   * "Enrol 3" afterwards — so a locator that insists on the number resolves
+   * to nothing in between, and every assertion against it fails for the
+   * wrong reason.
+   */
+  const commit = wizard.getByRole("button", { name: /^enrol\b/i });
+
+  /*
+   * Finds somebody who is not already on that course, rather than assuming
+   * the first person in the list is not.
+   *
+   * "Enrol 0", disabled, is the correct answer when everybody selected is
+   * already enrolled — the wizard is telling the truth. Which person that is
+   * depends on the order the list comes back in, and the mock and the API
+   * sort differently, so picking the first one worked against one and not the
+   * other. This asks the screen instead of guessing.
+   */
+  let person = "";
+
+  for (const personRow of await people.locator("label").all()) {
+    const checkbox = personRow.getByRole("checkbox");
+    await checkbox.click();
+
+    /*
+     * Waited for, not read immediately. The count comes from a request — the
+     * wizard asks the server how many of these would be new — so the button
+     * carries the previous answer, or no number at all, for a moment after
+     * the click.
+     */
+    await expect(commit).toHaveText(/^Enrol \d+$/, { timeout: 10_000 });
+
+    if (/^Enrol [1-9]/.test((await commit.innerText()).trim())) {
+      person = firstLine(await personRow.innerText());
+      break;
+    }
+
+    // Already on it. Put them back and try the next.
+    await checkbox.click();
+  }
+
+  expect(person, "nobody in the list was free to enrol on that course").not.toBe("");
   await expect(commit).toBeEnabled();
 
   await commit.click();

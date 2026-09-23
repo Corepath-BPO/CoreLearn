@@ -8,14 +8,17 @@
     "e2e:ui": "playwright test --ui",
     "e2e:install": "playwright install chromium",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "e2e:api": "node ./run-api-e2e.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "catalog:",
+    "@corelearn/api-client": "workspace:*",
     "@corelearn/config": "workspace:*",
     "@playwright/test": "catalog:",
     "@types/node": "catalog:",
     "eslint": "catalog:",
+    "globals": "catalog:",
     "typescript": "catalog:"
   }
 }

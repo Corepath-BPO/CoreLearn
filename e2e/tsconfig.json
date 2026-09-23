@@ -2,7 +2,12 @@
   "extends": "@corelearn/config/typescript/base.json",
   "compilerOptions": {
     "lib": ["ES2023", "DOM"],
-    "types": ["node"]
+    "types": ["node"],
+
+    // The persona fixture imports buildSeed() from @corelearn/api-client, a
+    // browser package that exports a React provider — so type-checking these
+    // tests means type-checking source that does not compile without this.
+    "jsx": "react-jsx"
   },
   "include": ["**/*.ts"],
   "exclude": ["node_modules", "test-results", "playwright-report"]

@@ -52,7 +52,7 @@ describe("enrolling people", () => {
     };
 
     const preview = await api.enrollments.preview(input);
-    const before = (await api.enrollments.list({ courseId: toId(course.id), limit: 200 }))
+    const before = (await api.enrollments.list({ courseId: toId(course.id), limit: 100 }))
       .total;
 
     const result = await api.enrollments.create(input);
@@ -60,7 +60,7 @@ describe("enrolling people", () => {
       preview.newEnrollmentCount,
     );
 
-    const after = (await api.enrollments.list({ courseId: toId(course.id), limit: 200 }))
+    const after = (await api.enrollments.list({ courseId: toId(course.id), limit: 100 }))
       .total;
     expect(after - before, "the rows actually exist").toBe(result.created);
   });
@@ -149,19 +149,19 @@ describe("groups", () => {
     });
     expect(group.memberIds).toEqual([]);
 
-    const before = (await api.enrollments.list({ userId: toId(learner.id), limit: 200 }))
+    const before = (await api.enrollments.list({ userId: toId(learner.id), limit: 100 }))
       .total;
     await api.groups.setMembers({
       groupId: group.id,
       userIds: [toId(learner.id)],
     });
-    const after = (await api.enrollments.list({ userId: toId(learner.id), limit: 200 }))
+    const after = (await api.enrollments.list({ userId: toId(learner.id), limit: 100 }))
       .total;
 
     expect(after, "joining put them on the group's course").toBeGreaterThanOrEqual(
       before,
     );
-    const theirs = await api.enrollments.list({ userId: toId(learner.id), limit: 200 });
+    const theirs = await api.enrollments.list({ userId: toId(learner.id), limit: 100 });
     expect(theirs.items.some((e) => e.courseId === course.id)).toBe(true);
   });
 
@@ -182,11 +182,11 @@ describe("groups", () => {
     });
     await api.groups.setMembers({ groupId: group.id, userIds: [toId(learner.id)] });
     const enrolled = (
-      await api.enrollments.list({ userId: toId(learner.id), limit: 200 })
+      await api.enrollments.list({ userId: toId(learner.id), limit: 100 })
     ).total;
 
     await api.groups.setMembers({ groupId: group.id, userIds: [] });
-    const after = (await api.enrollments.list({ userId: toId(learner.id), limit: 200 }))
+    const after = (await api.enrollments.list({ userId: toId(learner.id), limit: 100 }))
       .total;
 
     expect(after, "people keep the courses they were given").toBe(enrolled);
@@ -217,7 +217,7 @@ describe("groups", () => {
       autoEnrollPathIds: [],
     });
 
-    const theirs = await api.enrollments.list({ userId: toId(learner.id), limit: 200 });
+    const theirs = await api.enrollments.list({ userId: toId(learner.id), limit: 100 });
     expect(
       theirs.items.some((e) => e.courseId === course.id),
       "the rule applies to who is in the group, not who joins next",
@@ -228,10 +228,10 @@ describe("groups", () => {
 describe("certificates", () => {
   it("filters by how much life is left in them", async () => {
     const { api } = client();
-    const all = await api.certificates.list({ limit: 200 });
-    const expired = await api.certificates.list({ state: "expired", limit: 200 });
-    const expiring = await api.certificates.list({ state: "expiring", limit: 200 });
-    const valid = await api.certificates.list({ state: "valid", limit: 200 });
+    const all = await api.certificates.list({ limit: 100 });
+    const expired = await api.certificates.list({ state: "expired", limit: 100 });
+    const expiring = await api.certificates.list({ state: "expiring", limit: 100 });
+    const valid = await api.certificates.list({ state: "valid", limit: 100 });
 
     expect(all.total).toBeGreaterThan(0);
     expect(expired.total).toBeGreaterThan(0);

@@ -2527,7 +2527,7 @@ in.
 the screen cheerfully offers a form that 404s when it is used. The same distinction as
 `forCourse`, which returns null for "not enrolled" and 404 for "no such course".
 
-Worth recording how it surfaced: the test read a fixture id through the *owner* client
+Worth recording how it surfaced: the test read a fixture id through the _owner_ client
 without a tenant filter, and picked up a seeded Northwind assignment. The owner client
 sees every organisation — that is why the application never uses it — and a test that
 borrows it has to do by hand what row-level security does everywhere else.
@@ -2629,3 +2629,135 @@ endpoint behind it: 18 resource groups, 93 routes including health.
 the contracts have been the boundary all along, so it is a provider change rather than a
 rewrite — but it is also the first moment the browser talks to Postgres, and it deserves
 its own milestone rather than being tacked onto this one.
+
+---
+
+## 156 — The swap is an environment variable
+
+**Context.** `ApiClientProvider` has taken an optional `client` since M2, on the promise
+that phase 2 would pass one and nothing else would change.
+
+**Decision.** `NEXT_PUBLIC_API_URL` decides. Set, the app builds an `HttpApiClient`;
+unset, it falls back to `MockApiClient`.
+
+**Consequence.** The promise held: one file changed in the app, and it is the file whose
+comment said it would be. Keeping the mock as the fallback is not sentiment — it is what
+lets every screen stay reviewable on a laptop with no Docker and no database, which is
+how all of them were designed and how the e2e suite still runs by default.
+
+---
+
+## 157 — The HTTP client parses every response
+
+**Context.** The API already validates everything on the way out, so validating again in
+the browser is belt over a belt.
+
+**Decision.** Do it anyway.
+
+**Consequence.** It is what makes a mismatch between the API and the contracts surface at
+the boundary, with the field named, rather than three components later as a blank space.
+The cost is a zod parse per response, which for a page of forty rows is nothing next to
+the request that fetched them.
+
+It earned its place immediately. Two endpoints that passed every server-side test were
+wrong on the wire — one answering `200` with a zero-byte body for a null, another
+`Content-Type: text/html` for a number — and both were found by this rather than by a
+user.
+
+---
+
+## 158 — The dev toolbar only exists when there is a mock to configure
+
+**Context.** `ApiClientProvider` created a `MockConfigStore` unconditionally, and the
+toolbar renders when it finds one.
+
+**Decision.** The store is created only when no client was supplied, so `useMockConfig()`
+returns null against the real API.
+
+**Consequence.** Against the API the toolbar was still there, offering a persona switcher
+that changed nothing and a latency slider with nothing to slow down. A control that does
+not do what it says is worse than no control. The sign-in screen's "any password works"
+note is now conditional for the same reason — it went on saying that after it stopped
+being true.
+
+---
+
+## 159 — The tenant is readable without a session
+
+**Context.** `GET /settings` was behind the guard, and the sign-in page showed CoreLearn's
+name and CoreLearn's mark to somebody arriving at their employer's learning platform.
+
+**Decision.** Public.
+
+**Consequence.** The white-labelling was failing at precisely the screen where it matters
+most, and nobody would have noticed until a customer did. Nothing in `Tenant` is a
+secret: the name, logo and colour are on every page the organisation shows the public,
+and the five settings are its own preferences about goals and leaderboards. The tenant is
+resolved from the hostname, so this tells a caller only what the address they typed
+already told them.
+
+---
+
+## 160 — Seven screens were asking for more than the contract allows
+
+**Context.** `CursorParams.limit` is capped at 100. Seven admin screens asked for 200 —
+the "load everything for a picker" pattern — and the mock never validated params, so it
+worked for a year.
+
+**Decision.** Clamped to 100, which is what the contract says.
+
+**Consequence.** The pickers now truncate at a hundred rather than two hundred, which is
+a cliff either way — raising the cap would only move it. The real fix is a picker that
+searches on the server instead of loading everybody, and that is worth doing before a
+customer with more than a hundred staff arrives. Recorded as a known gap rather than
+papered over by editing the contract to match the code.
+
+---
+
+## 161 — The same e2e suite runs against both backends
+
+**Context.** The specs were written against the mock, with a persona picked by writing
+to sessionStorage.
+
+**Decision.** `E2E_TARGET=api` runs the identical specs against the real API. `signInAs`
+becomes a real sign-in; `freshData` becomes a database re-seed. The default stays the
+mock.
+
+**Consequence.** 52 tests pass against the mock and 44 against the API — the same
+assertions, two implementations of one interface. That is the contracts-first bet being
+settled rather than asserted.
+
+The API run is serial and re-seeds before every test, which costs three seconds each.
+That is not overhead to optimise away: the branding specs change the organisation's brand
+colour, and without a reset they pass alone and fail in a suite.
+
+Persona emails come from `buildSeed()` rather than being written down, because they come
+from faker and hard-coding them would break silently the first time the seed moved — as
+a broken sign-in rather than a stale fixture.
+
+---
+
+## 162 — Three e2e tests were wrong in ways the mock hid
+
+**Context.** Running the suite against the API failed three tests. None of them was an
+API bug.
+
+**Decision.** Fixed the tests, not the product.
+
+**Consequence.** Each failure was a locator that had always been ambiguous and had always
+happened to resolve the way the author meant:
+
+A learner locator matched `/continue|start/i` across the whole page. With the streak now
+honestly zero, the header carries a "Start a streak" link that comes first in the DOM, so
+the test went to /achievements. Scoped to `main`.
+
+The enrolment wizard's commit button reads "Enrol" until a preview returns and "Enrol 3"
+after, so a locator insisting on `/^enrol \d+$/` resolved to nothing in between and every
+assertion against it failed for the wrong reason.
+
+The same test then read a person's name from the row's first `<span>`, which came back
+empty — so it found somebody, enrolled them, and then searched the table for "". It now
+reads the row's first line, which does not care which element the name landed in.
+
+Worth recording how long the second and third took: I changed the locator three times on
+reasoning before instrumenting the loop, and the instrumentation found it in one run.

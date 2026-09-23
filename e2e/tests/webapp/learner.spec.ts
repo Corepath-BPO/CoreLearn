@@ -17,7 +17,18 @@ test("home leads to a course and into a lesson", async ({ page }) => {
 
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 
-  const carryOn = page.getByRole("link", { name: /continue|start/i }).first();
+  /*
+   * Scoped to the main content, not the whole page.
+   *
+   * The header carries a "Start a streak" link when the streak is zero, which
+   * matches this name and comes first in the DOM — so an unscoped locator
+   * picks it and the test ends up on /achievements. It was always ambiguous;
+   * the mock hid it by inventing a streak nobody could have at zero.
+   */
+  const carryOn = page
+    .getByRole("main")
+    .getByRole("link", { name: /continue|start/i })
+    .first();
   await expect(carryOn).toBeVisible();
   await carryOn.click();
 
@@ -37,6 +48,7 @@ test("my learning leads into the player", async ({ page }) => {
   await expect(page).toHaveURL(/\/courses\/workplace-safety-essentials$/);
 
   await page
+    .getByRole("main")
     .getByRole("link", { name: /resume|start|continue/i })
     .first()
     .click();

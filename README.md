@@ -3,15 +3,17 @@
 A learning management system for workplace training: build a course, enrol your team,
 track progress, issue certificates.
 
-Phase 1 builds every screen against a typed mock data layer, so the product can be
-reviewed before the API exists. See [`docs/PROGRESS.md`](docs/PROGRESS.md) for where
-things stand and [`docs/DECISIONS.md`](docs/DECISIONS.md) for why they are the way they
-are.
+Every screen was built against a typed mock data layer first, so the product could be
+reviewed before the API existed. The API exists now, and the app runs against either —
+the mock by default, Postgres when you point it at one. See
+[`docs/PROGRESS.md`](docs/PROGRESS.md) for where things stand and
+[`docs/DECISIONS.md`](docs/DECISIONS.md) for why they are the way they are.
 
 ## Requirements
 
 - Node 24.18.0 (`.nvmrc`)
 - pnpm 11 (`corepack enable`)
+- Docker, for the API only — the apps run without it
 
 ## Getting started
 
@@ -25,28 +27,72 @@ pnpm dev
 | `apps/web`    | http://localhost:3000 | Marketing site |
 | `apps/webapp` | http://localhost:3001 | The LMS        |
 
+That runs on mock data: no database, no Docker, every screen populated, and a toolbar in
+the corner for switching persona, forcing an empty or failed state, and slowing the
+network down. Any password signs you in.
+
 Design system reference pages, development builds only:
 
 - http://localhost:3001/dev/kitchen-sink — every design token and primitive
 - http://localhost:3001/dev/type — type specimen
+
+### Against the real API
+
+```bash
+pnpm db:up         # Postgres 18 in Docker
+pnpm db:setup      # migrate, then seed
+pnpm dev           # apps/api comes up on :4000 with the rest
+```
+
+Then tell the webapp where to find it:
+
+```bash
+NEXT_PUBLIC_API_URL=http://localhost:4000/api/v1 pnpm --filter @corelearn/webapp dev
+```
+
+The seed builds one tenant, Northwind Group, with the same data the mock serves. Sign in
+with any seeded address and `CoreLearn!Demo2026` — the seeder prints one address of each
+role when it finishes. (The second tenant that proves isolation works is created by the
+API's integration tests, not by the seed.)
+
+The variable is the whole switch: set, the app builds an `HttpApiClient`; unset, it falls
+back to the mock. Nothing else in the app knows which it got.
 
 ## Commands
 
 ```bash
 pnpm lint        # ESLint across every package
 pnpm typecheck   # tsc --noEmit across every package
-pnpm test        # Vitest — packages, plus the app's pure modules
-pnpm e2e         # Playwright, against a running dev server
-pnpm build       # production build of both apps
+pnpm test        # Vitest — packages, the API, and the app's pure modules
+pnpm e2e         # Playwright against the mock
+pnpm build       # production build
 pnpm format      # Prettier write
 ```
 
+Database, all of them against the Docker Postgres:
+
+```bash
+pnpm db:up       # start it
+pnpm db:setup    # migrate + seed
+pnpm db:reset    # drop, migrate, seed — everything you had goes
+pnpm db:studio   # Prisma Studio
+pnpm db:down     # stop it
+```
+
 The end-to-end tests drive both apps, and include an axe pass over a screen of each
-shape. They reuse whatever `pnpm dev` already has running, and start their own servers
-in CI. Once per machine, fetch the browser:
+shape. They reuse whatever `pnpm dev` already has running, and start their own servers in
+CI. Once per machine, fetch the browser:
 
 ```bash
 pnpm --filter @corelearn/e2e e2e:install
+```
+
+The same specs run against the real API, which is what proves the two implementations of
+`ApiClient` behave alike. It needs the database up and seeded, and it re-seeds between
+tests, so it runs serially and takes a few minutes:
+
+```bash
+pnpm --filter @corelearn/e2e e2e:api
 ```
 
 If something else on your machine holds 3000 or 3001, move them:
@@ -61,8 +107,8 @@ Add a shadcn component to the shared UI package:
 pnpm ui:add dialog
 ```
 
-This runs the shadcn CLI and then rewrites its `lucide-react` imports to Phosphor, so
-the repo keeps one icon family. An unmapped icon fails loudly — add it to `ICON_MAP` in
+This runs the shadcn CLI and then rewrites its `lucide-react` imports to Phosphor, so the
+repo keeps one icon family. An unmapped icon fails loudly — add it to `ICON_MAP` in
 `scripts/ui-add.mjs`.
 
 ## Layout
@@ -71,10 +117,12 @@ the repo keeps one icon family. An unmapped icon fails loudly — add it to `ICO
 apps/
   web/            Next.js — marketing site
   webapp/         Next.js — the LMS
+  api/            NestJS — the API
 packages/
   ui/             Design tokens, shadcn components, custom primitives
   contracts/      zod schemas — the single source of truth for every shape
-  api-client/     ApiClient interface, query keys, TanStack Query hooks
+  api-client/     ApiClient interface, the mock and HTTP implementations, query hooks
+  database/       Prisma schema, migrations, RLS policies, seed
   config/         Shared eslint / tsconfig / prettier presets
 e2e/              Playwright specs for both apps, plus the axe sweep
 docs/
@@ -86,7 +134,11 @@ docs/
 
 - Types come from `z.infer`. Never hand-write a duplicate of a schema.
 - Screens talk to hooks, never to an API client directly.
+- The API validates every request and every response against the same contracts, and so
+  does the HTTP client. Drift surfaces at the boundary, not three components later.
 - Styling uses design tokens. Hex literals in `.tsx` files are a lint error.
 - Icons come from `@phosphor-icons/react/dist/ssr`. Importing `lucide-react` is a lint
   error.
 - Server components by default; `"use client"` only at the leaves that need it.
+- Tenant isolation is enforced by Postgres row-level security, not by remembering to add
+  a `where` clause.

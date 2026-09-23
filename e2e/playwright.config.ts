@@ -31,12 +31,35 @@ const WEBAPP_PORT = process.env.WEBAPP_PORT ?? "3001";
 const SITE = `http://localhost:${SITE_PORT}`;
 const WEBAPP = `http://localhost:${WEBAPP_PORT}`;
 
+/**
+ * Which backend the same specs run against.
+ *
+ * `E2E_TARGET=api` points the app at the real API and runs everything against
+ * a real Postgres. The default is the mock, because that is what a developer
+ * gets from `pnpm e2e` with no Docker running, and what CI can afford on
+ * every push.
+ *
+ * The app decides from NEXT_PUBLIC_API_URL, so this config sets it — and,
+ * importantly, sets it to empty for the mock run. A developer with an
+ * .env.local pointing at their API would otherwise get an API run when they
+ * asked for a mock one, and the sign-in fixture would quietly do the wrong
+ * thing.
+ */
+const againstApi = process.env.E2E_TARGET === "api";
+const API_URL = process.env.E2E_API_URL ?? "http://localhost:4000/api/v1";
+
 export default defineConfig({
   testDir: "./tests",
-  fullyParallel: true,
+  /*
+   * Serial against the real API, parallel against the mock.
+   *
+   * Every test there puts the database back to the seed first, and nine
+   * workers re-seeding one database at once is not a test run, it is a race.
+   */
+  fullyParallel: !againstApi,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 2 : 0,
-  workers: process.env.CI ? 1 : undefined,
+  workers: againstApi ? 1 : process.env.CI ? 1 : undefined,
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : [["list"]],
 
   /*
@@ -52,7 +75,8 @@ export default defineConfig({
    * A genuinely broken test still fails on its assertion long before this,
    * and CI runs one worker with retries.
    */
-  timeout: 60_000,
+  // The API run adds a three-second re-seed to every test before it starts.
+  timeout: againstApi ? 120_000 : 60_000,
 
   expect: {
     // The mock's "normal" latency band tops out at 600ms, and a cold Next
@@ -83,7 +107,8 @@ export default defineConfig({
       command: "pnpm exec next dev",
       url: WEBAPP,
       cwd: "../apps/webapp",
-      env: { PORT: WEBAPP_PORT },
+      // Empty rather than absent for the mock run: see the note above.
+      env: { PORT: WEBAPP_PORT, NEXT_PUBLIC_API_URL: againstApi ? API_URL : "" },
       reuseExistingServer: !process.env.CI,
       timeout: 180_000,
     },

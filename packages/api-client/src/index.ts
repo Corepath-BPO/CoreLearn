@@ -13,6 +13,8 @@ export * from "./query-keys";
 export * from "./provider";
 export * from "./hooks";
 
+export { HttpApiClient } from "./http/http-client";
+export { HttpTransport } from "./http/transport";
 export { MockApiClient } from "./mock/mock-client";
 export {
   DEFAULT_MOCK_CONFIG,
