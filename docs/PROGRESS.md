@@ -22,6 +22,64 @@ Updated at the end of every milestone.
 | M15 | The client swap            | ✅ Complete                   |
 | M16 | Continuous integration     | ✅ Complete — awaiting review |
 | M17 | Hardening                  | ✅ Complete — awaiting review |
+| —   | Cleanup after M17          | ✅ Complete — awaiting review |
+
+---
+
+## Cleanup after M17 ✅
+
+Three loose ends from the M17 review, none of which needed a decision from anybody — and
+a fourth that verifying the first one turned up.
+
+### What changed
+
+**The Prisma client is generated into the package** (DECISIONS 177). Written in a parallel
+session on 2026-09-24 and left uncommitted in its worktree; landed here after being
+verified again. `prisma-client` replaces the deprecated `prisma-client-js`, writes to
+`packages/database/src/generated/`, and that directory is a declared build output — so
+the database build is cached again, which 170 had had to switch off. Nothing outside the
+package changed.
+
+**Builds emit everything, every time** (178). Found by deleting `dist` to check the cache:
+incremental `tsc` trusted a leftover buildinfo, emitted three of the package's four
+files, and Turbo cached the result. `incremental: false` in the three build configs; Turbo
+is the incremental layer. Older than 177 and present in `contracts` and `api` too — 177
+only made it sticky. CI could never see it: a clean runner has no buildinfo.
+
+**The dashboard's cards open the rows they count** (179). The filters behind
+`?status=OVERDUE`, `?status=DRAFT`, `?state=expiring` and `?status=INVITED` now live in
+the address, through one small hook. The enrolments screen gains the status filter it
+never had.
+
+**`format:check` stops walking into other sessions' worktrees.** `.claude/worktrees/` in
+`.prettierignore`. It had been failing locally on 43 files that were not part of this
+checkout.
+
+### Verified
+
+- `format:check`, `lint`, `typecheck`, `build` — all green, and `format:check` now green
+  locally as well as in CI.
+- **1,004 unit and integration tests**, Turbo cache bypassed, Postgres up — the 995 from
+  M17 plus 9 for reading and writing a filter in the address.
+- **The cache, by hand:** delete the generated client and `dist` with a stale buildinfo
+  left behind, build, and get all four files; delete them again and get both back,
+  complete, from `cache hit, replaying logs`.
+- **e2e against the mock:** 59 passed, 2 skipped — the 57 from M17 plus a test per
+  filtered card that follows the link and counts the rows. The intermittent axe check
+  from M17 passed.
+- **e2e against the real API and Postgres:** 53 of 53 — M17's 49 plus the four cards. This
+  is the run that proves the relocated client at runtime: Playwright starts the API from
+  its fresh build, and the seeder, which imports the client directly, re-seeds before
+  every test.
+- **By hand, in the browser:** "10 enrolments overdue → See who" opens ten overdue rows
+  with "Overdue" in the new select; choosing another status rewrites the address,
+  "Any status" removes the parameter, and `?status=bogus` falls back to everything.
+
+### Still open
+
+- **The seeded audio file does not exist** — unchanged; it needs a recording.
+- The parallel session's worktree still holds its uncommitted copy of 177. It is now
+  redundant and can be removed with that session.
 
 ---
 

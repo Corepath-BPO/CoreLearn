@@ -3146,4 +3146,109 @@ backends.
 `?status=DRAFT`, `?state=expiring`, `?status=INVITED` — that the four screens they open do
 not read. "10 enrolments overdue → See who" opens the whole list. The API has linked this
 way since M14. It is four screens of `useSearchParams` and belongs with the next pass over
-those screens rather than in a security milestone.
+those screens rather than in a security milestone. Closed by 179.
+
+---
+
+## 177 — The Prisma client is generated into the package
+
+**Context.** 170 turned caching off for `@corelearn/database#build` and named itself a
+stopgap. `prisma-client-js` writes the client into pnpm's virtual store, which no
+package-relative `outputs` glob can name, so Turbo could not be told what the task
+produces — and a task whose outputs cannot be declared must not be cached.
+
+That generator is deprecated. Its replacement, `prisma-client`, **requires** an `output`
+and does no magic generation into `node_modules` at all. The thing 170 worked around is
+one Prisma had already decided to remove.
+
+**Decision.** Migrate. `output = "../src/generated/prisma"`, `src/generated/**` added to
+the `build` task's outputs, and the `cache: false` override deleted.
+
+`runtime` and `moduleFormat` are written down rather than inferred. Inference reads the
+surrounding package and would get both right today — this package is CommonJS and runs
+under Node — but it makes the emit depend on ambient state, in a package whose consumer
+(`apps/api`) is ESM. Two lines buy a generate that produces the same bytes wherever it
+runs.
+
+The generated directory is **not committed**. It is 3.6MB derived entirely from
+`schema.prisma` and rewritten by every `prisma generate`, so tracking it would mean an
+unreviewable diff on every schema change and a conflict on every concurrent one. `build`
+runs `prisma generate` first, so a clean clone has it before anything needs it. Git,
+Prettier and ESLint all ignore it.
+
+**Consequence.** The build is cacheable again, and this time the cache holds everything
+the task produces rather than half of it. Nothing outside `packages/database` changed:
+`src/index.ts` already re-exported `Prisma`, `PrismaClient` and all nineteen enums
+specifically so that nothing else imported `@prisma/client` directly, and repointing that
+one file was the whole migration.
+
+`@prisma/client` remains a dependency: the generated code imports its runtime from
+`@prisma/client/runtime/client`. What moved into the package is the generated surface,
+not the engine behind it.
+
+**Provenance.** Written in a parallel session on 2026-09-24 and left uncommitted in its
+worktree, where it numbered itself 171; M17 took 171–176 in the meantime. Landed here
+after being verified again rather than taken on its word — delete `src/generated` and
+`dist`, build, and watch `cache hit, replaying logs` restore both — and that verification
+is what found 178.
+
+---
+
+## 178 — Builds emit everything, every time; Turbo is the incremental layer
+
+**Context.** Verifying 177 meant deleting `packages/database/dist` and rebuilding. The
+rebuild was a cache miss, as it should have been — the inputs had changed — and the API's
+integration tests then failed with `Cannot find module './password'`.
+
+`dist/password.js` was missing because the base tsconfig sets `incremental: true`, and
+the build configs of `contracts`, `database` and `api` kept their buildinfo in a
+`.tsbuildinfo-build` beside the package. Incremental `tsc -p` trusts its buildinfo over
+the disk. With `dist` gone and the buildinfo still there, it emitted only the files whose
+source had changed since the buildinfo was written — `client`, `index`, `tenant` — and
+skipped `password.ts` as already built. Turbo then cached that half-built `dist` as the
+output of those inputs, and replayed it.
+
+The hazard is older than 177 and is in all three packages; 177 made it sticky. While the
+database build was uncached, a bad emit lasted until somebody rebuilt. Cached, it is the
+answer for those inputs until they change.
+
+**Decision.** `incremental: false` in the three `tsconfig.build.json` files, and the
+`tsBuildInfoFile` entries removed. The typecheck configs keep incremental, because
+`--noEmit` has no outputs to fall out of step with.
+
+**Consequence.** A cache miss costs a full emit — a few seconds, mostly the generated
+client — and a cache hit costs nothing, as before. Reproduced before and after: with the
+stale buildinfo left in place, delete `dist` and the generated client and build. Before,
+three of four files; after, all four, and a second deletion is restored complete from
+the cache.
+
+Not something CI could have caught. A clean runner has no buildinfo, so its first emit is
+always complete. It is a developer-machine failure, which is the kind a cache spreads.
+
+---
+
+## 179 — A list filter that a link can set lives in the address
+
+**Context.** 176's known gap: the dashboard's cards link with `?status=OVERDUE`,
+`?status=DRAFT`, `?state=expiring` and `?status=INVITED`, and the screens kept their
+filters in component state, so every link opened the whole list. The enrolments screen
+had no status filter at all, although the contract and both backends supported one.
+
+**Decision.** `useFilterParam(key, allowed, none)` in `apps/webapp/src/lib`: the filter's
+value is read from the query string and written back with `history.replaceState`, which
+Next's router syncs into `useSearchParams` without a server round trip. The four screens'
+status (or expiry) select use it; the enrolments screen gains the select, with an empty
+state that says what was filtered rather than "Nobody is enrolled on anything".
+
+- **Only values the screen offers are read.** Anything else in the address — a stale link,
+  the wrong case — means no filter, rather than a select showing a value it has no option
+  for above a list filtered by something nobody can see.
+- **Replace, not push.** A filter is a view of the page, and the back button should leave
+  the list rather than step back through every select somebody touched.
+- **"No filter" is never written into the address.** It is the absence of the parameter.
+- **Only the filters a link sets.** Category, role and group stay component state; moving
+  them too would be consistency for its own sake.
+
+**Consequence.** Each card's number is now the number of rows its link opens, with the
+select showing the filter that was applied — asserted card by card in the e2e suite, on
+both backends.
