@@ -1,3 +1,4 @@
+import { target } from "../backend";
 import { expect, freshData, signInAs, test } from "../fixtures";
 
 /**
@@ -101,4 +102,35 @@ test("a quiz can be sat and scored", async ({ page }) => {
   await expect(
     page.getByRole("button", { name: /next|check|review|submit/i }).first(),
   ).toBeVisible();
+});
+
+test("work can be handed in with a file attached", async ({ page }) => {
+  // The near-miss write-up, which the seed has already sent back once.
+  await page.goto(
+    "/learn/workplace-safety-essentials/unt_workplace-safety-essentials_2_3",
+  );
+  await page.getByRole("button", { name: "Have another go" }).click();
+
+  await page.getByLabel("Choose a file or drag it here").setInputFiles({
+    name: "near-miss-v2.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("%PDF-1.7 1 0 obj << >> endobj trailer << >> %%EOF"),
+  });
+
+  // The file goes up as soon as it is chosen; sending waits for it.
+  const send = page.getByRole("button", { name: "Send it again" });
+  await expect(send).toBeEnabled();
+  await send.click();
+
+  const sent = page.getByRole("link", { name: /near-miss-v2\.pdf/ });
+  await expect(sent).toBeVisible();
+
+  if (target === "api") {
+    // Kept in the bucket, and readable back through the app by the person who sent it.
+    const href = await sent.getAttribute("href");
+    expect(href).toMatch(/^\/api\/v1\/files\/[0-9a-f-]+$/);
+    const download = await page.request.get(href ?? "");
+    expect(download.status()).toBe(200);
+    expect((await download.body()).subarray(0, 5).toString()).toBe("%PDF-");
+  }
 });
