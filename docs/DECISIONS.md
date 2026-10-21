@@ -3553,3 +3553,24 @@ routed to the API by whatever sits in front of both.
 changed. Behind the rewrite the API sees its own host, so it resolves the default
 organisation: right for development and a single-tenant installation, and the reason a
 multi-tenant deployment should route `/api/` on each organisation's own host.
+
+---
+
+## 192 — The seed resets Northwind and leaves every other organisation alone
+
+**Context.** The seeder truncated every table in `public`, which was harmless while the
+seed's organisation was the only one a development database held. Since `org:create`, a
+real organisation can live beside it — Corepath BPO, locally — and `pnpm db:setup` or a
+single API end-to-end test (each one re-seeds) would delete it without a word.
+
+**Decision.** The seeder deletes the Northwind tenant, by id and by slug, and relies on the
+foreign keys to take everything of Northwind's with it. Checked against the catalog rather
+than assumed: every table with a `tenant_id` reaches `tenants` through cascading keys, and
+a rolled-back delete left no Northwind rows anywhere. The one RESTRICT on the way,
+certificates to certificate templates, is handled by deleting certificates first. The level
+ladder, the one table every organisation shares, is upserted instead of truncated, so it is
+never missing for anyone else. The seeder names the organisations it leaves alone.
+
+**Consequence.** Re-seeding takes about two seconds, as before, and an organisation made
+with `org:create` survives it. A database seeded by the old truncating version needs nothing
+special. Uploaded bytes for Northwind stay in the local bucket, as they did before.

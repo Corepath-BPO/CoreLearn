@@ -76,9 +76,9 @@ pnpm --filter @corelearn/api org:create -- --slug corepath --name "Corepath BPO"
 ```
 
 The link in the email lets them choose their own name and password. Locally, set
-`DEFAULT_TENANT_SLUG` to the new slug to make it the organisation `localhost` opens. Note
-that `pnpm db:setup` and the API end-to-end run truncate every table, organisations
-included.
+`DEFAULT_TENANT_SLUG` to the new slug to make it the organisation `localhost` opens.
+Re-seeding (`pnpm db:setup`, and every API end-to-end test) resets only the seed's Northwind
+organisation and leaves any other alone.
 
 ### Email
 
