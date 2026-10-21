@@ -2,6 +2,12 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "api",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--filter", "@corelearn/api", "dev"],
+      "port": 4000
+    },
+    {
       "name": "webapp",
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["--filter", "@corelearn/webapp", "dev"],

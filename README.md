@@ -64,6 +64,22 @@ API's integration tests, not by the seed.)
 The variable is the whole switch: set, the app builds an `HttpApiClient`; unset, it falls
 back to the mock. Nothing else in the app knows which it got.
 
+### A new organisation
+
+There is no sign-up: people are invited by an administrator. The first administrator of
+a new organisation is invited by a command, which creates the organisation and emails the
+invitation through `MAIL_TRANSPORT` (Mailpit unless you say `graph`):
+
+```bash
+pnpm --filter @corelearn/api build
+pnpm --filter @corelearn/api org:create -- --slug corepath --name "Corepath BPO" --admin you@example.com
+```
+
+The link in the email lets them choose their own name and password. Locally, set
+`DEFAULT_TENANT_SLUG` to the new slug to make it the organisation `localhost` opens. Note
+that `pnpm db:setup` and the API end-to-end run truncate every table, organisations
+included.
+
 ### Email
 
 Against the real API, everything that sends email — invitations, password resets, "you've
