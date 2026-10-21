@@ -54,13 +54,9 @@ export function ContactForm() {
 
   const errors = {
     name: form.name.trim().length === 0 ? "Tell us who you are." : null,
-    email: !EMAIL.test(form.email.trim())
-      ? "We need an address we can reply to."
-      : null,
+    email: !EMAIL.test(form.email.trim()) ? "We need an address we can reply to." : null,
     message:
-      form.message.trim().length < 10
-        ? "A sentence or two about what you need."
-        : null,
+      form.message.trim().length < 10 ? "A sentence or two about what you need." : null,
   };
   const valid = Object.values(errors).every((error) => error === null);
 
@@ -113,7 +109,11 @@ export function ContactForm() {
             }}
           />
           {showErrors && errors.name ? (
-            <p id="contact-name-error" role="alert" className="pt-1.5 text-sm text-destructive">
+            <p
+              id="contact-name-error"
+              role="alert"
+              className="pt-1.5 text-sm text-destructive"
+            >
               {errors.name}
             </p>
           ) : null}

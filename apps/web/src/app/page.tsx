@@ -42,9 +42,9 @@ export default function LandingPage() {
             Training people actually finish.
           </h1>
           <p className="max-w-reading pt-6 text-lg text-pretty text-muted-foreground sm:text-xl">
-            Most compliance training gets opened, skimmed and forgotten. CoreLearn
-            is built the other way round: every screen tells a learner how long is
-            left and exactly what to do next.
+            Most compliance training gets opened, skimmed and forgotten. CoreLearn is
+            built the other way round: every screen tells a learner how long is left and
+            exactly what to do next.
           </p>
 
           <div className="flex flex-wrap items-center gap-3 pt-8">
@@ -85,15 +85,15 @@ export default function LandingPage() {
             icon={<ArrowRight size={22} weight={ICON_WEIGHT} />}
             title="One obvious next thing"
           >
-            Home has exactly one loud card, and it names the lesson — never a grid
-            of twelve equally-weighted options.
+            Home has exactly one loud card, and it names the lesson — never a grid of
+            twelve equally-weighted options.
           </FeatureCard>
           <FeatureCard
             icon={<Certificate size={22} weight={ICON_WEIGHT} />}
             title="Something to show for it"
           >
-            A certificate with a link anyone can check, and a reminder before it
-            lapses rather than after.
+            A certificate with a link anyone can check, and a reminder before it lapses
+            rather than after.
           </FeatureCard>
         </div>
       </Section>
@@ -139,44 +139,43 @@ export default function LandingPage() {
             icon={<ClipboardText size={22} weight={ICON_WEIGHT} />}
             title="Seven kinds of lesson"
           >
-            Video with a searchable transcript, reading, PDFs, audio, embedded
-            pages, quizzes and assignments people hand in.
+            Video with a searchable transcript, reading, PDFs, audio, embedded pages,
+            quizzes and assignments people hand in.
           </FeatureCard>
           <FeatureCard
             icon={<Question size={22} weight={ICON_WEIGHT} />}
             title="Quizzes worth taking"
           >
-            Seven question types, instant feedback or held to the end, and
-            &ldquo;retry the ones I missed&rdquo; so a second attempt is not a
-            punishment.
+            Seven question types, instant feedback or held to the end, and &ldquo;retry
+            the ones I missed&rdquo; so a second attempt is not a punishment.
           </FeatureCard>
           <FeatureCard
             icon={<Users size={22} weight={ICON_WEIGHT} />}
             title="Groups that enrol"
           >
-            Put someone in Field Engineers and they get the safety course. Change
-            what the group carries and everyone already in it gets it too.
+            Put someone in Field Engineers and they get the safety course. Change what the
+            group carries and everyone already in it gets it too.
           </FeatureCard>
           <FeatureCard
             icon={<Certificate size={22} weight={ICON_WEIGHT} />}
             title="Certificates that verify"
           >
-            Every one has a public check link showing the name, the course and the
-            dates — and nothing else about the person.
+            Every one has a public check link showing the name, the course and the dates —
+            and nothing else about the person.
           </FeatureCard>
           <FeatureCard
             icon={<ChartBar size={22} weight={ICON_WEIGHT} />}
             title="Reporting you can hand over"
           >
-            Completion by course and by person, over the period you pick, exported
-            as a CSV that opens properly in Excel.
+            Completion by course and by person, over the period you pick, exported as a
+            CSV that opens properly in Excel.
           </FeatureCard>
           <FeatureCard
             icon={<DeviceMobile size={22} weight={ICON_WEIGHT} />}
             title="Built for a phone first"
           >
-            The people you most need to reach are rarely at a desk. Every learner
-            screen is designed at phone width before anything else.
+            The people you most need to reach are rarely at a desk. Every learner screen
+            is designed at phone width before anything else.
           </FeatureCard>
         </div>
 
@@ -200,9 +199,8 @@ export default function LandingPage() {
               Priced per person, and free until you have ten
             </h2>
             <p className="pt-4 text-lg text-pretty text-muted-foreground">
-              No setup fee, no minimum term, and no separate charge for the
-              reporting. You pay for the people who are actually using it this
-              month.
+              No setup fee, no minimum term, and no separate charge for the reporting. You
+              pay for the people who are actually using it this month.
             </p>
           </div>
 

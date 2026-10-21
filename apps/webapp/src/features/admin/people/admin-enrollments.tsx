@@ -90,7 +90,7 @@ function EnrolDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const users = useUsers({ limit: 200 });
+  const users = useUsers({ limit: 100 });
   const groups = useGroups();
   const courses = useAdminCourses({ limit: 100 });
   const paths = usePaths();
@@ -175,7 +175,8 @@ function EnrolDialog({
             options={(courses.data?.items ?? []).map((course) => ({
               id: course.id,
               label: course.title,
-              note: course.status === "PUBLISHED" ? undefined : course.status.toLowerCase(),
+              note:
+                course.status === "PUBLISHED" ? undefined : course.status.toLowerCase(),
             }))}
             onToggle={(id, on) => {
               toggle(setCourseIds, id, on);
@@ -271,8 +272,8 @@ function EnrolDialog({
 
 /** Every enrolment in the organisation. */
 export function AdminEnrollments() {
-  const enrollments = useEnrollments({ limit: 200 });
-  const users = useUsers({ limit: 200 });
+  const enrollments = useEnrollments({ limit: 100 });
+  const users = useUsers({ limit: 100 });
   const courses = useAdminCourses({ limit: 100 });
   const [enrolling, setEnrolling] = useState(false);
 

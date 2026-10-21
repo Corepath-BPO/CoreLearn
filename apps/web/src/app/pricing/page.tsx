@@ -76,8 +76,7 @@ const PLANS: Plan[] = [
     name: "Business",
     // A typographic apostrophe, to match the prose everywhere else.
     price: "Let’s talk",
-    summary:
-      "For when procurement, your identity provider or your auditor has opinions.",
+    summary: "For when procurement, your identity provider or your auditor has opinions.",
     cta: { label: "Email sales", href: `mailto:${SALES_EMAIL}` },
     includes: [
       "Everything in Team",
@@ -138,9 +137,7 @@ function PlanCard({ plan }: { plan: Plan }) {
       <p className="pt-4">
         <span className="font-display text-4xl">{plan.price}</span>
         {plan.cadence ? (
-          <span className="block pt-1 text-sm text-muted-foreground">
-            {plan.cadence}
-          </span>
+          <span className="block pt-1 text-sm text-muted-foreground">{plan.cadence}</span>
         ) : null}
       </p>
 
@@ -197,8 +194,8 @@ export default function PricingPage() {
             Per person, per month, and free until you have ten
           </h1>
           <p className="max-w-reading pt-5 text-lg text-pretty text-muted-foreground">
-            No setup fee, no minimum term, and the reporting is not a separate
-            line. Prices exclude VAT.
+            No setup fee, no minimum term, and the reporting is not a separate line.
+            Prices exclude VAT.
           </p>
         </div>
       </Section>

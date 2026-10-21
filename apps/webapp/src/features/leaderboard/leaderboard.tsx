@@ -6,11 +6,7 @@ import { EyeSlash, Trophy } from "@phosphor-icons/react/dist/ssr";
 import { useLeaderboard, useSession, useUpdatePreferences } from "@corelearn/api-client";
 import type { LeaderboardPeriod, LeaderboardScope } from "@corelearn/contracts";
 
-import {
-  Avatar,
-  AvatarFallback,
-  AvatarImage,
-} from "@corelearn/ui/components/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@corelearn/ui/components/avatar";
 import { Button } from "@corelearn/ui/components/button";
 import { EmptyState } from "@corelearn/ui/components/empty-state";
 import { PageHeader } from "@corelearn/ui/components/page-header";
@@ -68,7 +64,8 @@ export function LeaderboardView() {
   const updatePreferences = useUpdatePreferences();
 
   const preferences = session.data?.user.preferences;
-  const optedIn = leaderboard.data?.viewerOptedIn ?? preferences?.leaderboardOptIn ?? false;
+  const optedIn =
+    leaderboard.data?.viewerOptedIn ?? preferences?.leaderboardOptIn ?? false;
 
   function toggleOptIn() {
     if (!preferences) return;
@@ -109,8 +106,8 @@ export function LeaderboardView() {
           <div className="min-w-0 flex-1">
             <p className="font-medium">You are not on the board</p>
             <p className="max-w-reading pt-1 text-pretty text-muted-foreground">
-              Your points still count towards your level and badges. Joining in only
-              means colleagues can see your name and score here.
+              Your points still count towards your level and badges. Joining in only means
+              colleagues can see your name and score here.
             </p>
           </div>
           <Button onClick={toggleOptIn} disabled={updatePreferences.isPending}>
@@ -165,7 +162,13 @@ export function LeaderboardView() {
                 >
                   {entry.rank}
                   <span className="sr-only">
-                    {entry.rank === 1 ? "st place" : entry.rank === 2 ? "nd place" : entry.rank === 3 ? "rd place" : "th place"}
+                    {entry.rank === 1
+                      ? "st place"
+                      : entry.rank === 2
+                        ? "nd place"
+                        : entry.rank === 3
+                          ? "rd place"
+                          : "th place"}
                   </span>
                 </span>
 

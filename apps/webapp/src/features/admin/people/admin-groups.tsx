@@ -121,9 +121,7 @@ export function AdminGroups() {
                 </div>
 
                 {group.description.length > 0 ? (
-                  <p className="text-pretty text-muted-foreground">
-                    {group.description}
-                  </p>
+                  <p className="text-pretty text-muted-foreground">{group.description}</p>
                 ) : null}
 
                 <div className="mt-auto flex items-center gap-2 pt-2 text-sm text-muted-foreground">

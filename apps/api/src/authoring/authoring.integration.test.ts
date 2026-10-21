@@ -1,0 +1,518 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import request from "supertest";
+import { type INestApplication } from "@nestjs/common";
+import { CourseDetailSchema, PublishCheckSchema } from "@corelearn/contracts";
+
+import {
+  DEMO_PASSWORD,
+  createTestApp,
+  newClientIp,
+  sessionCookie,
+} from "../test/app-fixture.js";
+import { buildLearningFixture, type LearningFixture } from "../test/learning-fixture.js";
+
+/**
+ * Building a course.
+ *
+ * The group that earns its place is "whose course is it". A flat permission
+ * list can say an instructor edits courses; only the object can say whether
+ * they edit *this* one, and that distinction is the reason the rules are a
+ * CASL ability rather than a lookup table.
+ */
+
+let app: INestApplication;
+let fixture: LearningFixture;
+let admin: string;
+let cleo: string;
+let dev: string;
+let learner: string;
+
+const api = () => {
+  const ip = newClientIp();
+  const agent = request(app.getHttpServer());
+  return {
+    get: (url: string) =>
+      agent.get(url).set("X-Forwarded-For", ip).set("Host", fixture.host),
+    post: (url: string) =>
+      agent.post(url).set("X-Forwarded-For", ip).set("Host", fixture.host),
+    patch: (url: string) =>
+      agent.patch(url).set("X-Forwarded-For", ip).set("Host", fixture.host),
+    delete: (url: string) =>
+      agent.delete(url).set("X-Forwarded-For", ip).set("Host", fixture.host),
+  };
+};
+
+async function signIn(email: string): Promise<string> {
+  const response = await api()
+    .post("/api/v1/auth/login")
+    .send({ email, password: DEMO_PASSWORD })
+    .expect(200);
+  return sessionCookie(response.headers["set-cookie"]);
+}
+
+/** A fresh draft course owned by Cleo, for the tests that mutate one. */
+async function newCourse(cookie: string, title = "A New Course"): Promise<string> {
+  const response = await api()
+    .post("/api/v1/courses")
+    .set("Cookie", cookie)
+    .send({ title, category: "Compliance", templateId: null })
+    .expect(201);
+
+  return response.body.id as string;
+}
+
+beforeAll(async () => {
+  app = await createTestApp();
+  fixture = await buildLearningFixture();
+  admin = await signIn(fixture.adminEmail);
+  cleo = await signIn(fixture.instructorEmail);
+  dev = await signIn(fixture.otherInstructorEmail);
+  learner = await signIn(fixture.learnerEmail);
+});
+
+afterAll(async () => {
+  await fixture.cleanUp();
+  await app.close();
+});
+
+beforeEach(async () => {
+  await fixture.owner.course.deleteMany({
+    where: { tenantId: fixture.tenantId, id: { not: fixture.courseId } },
+  });
+});
+
+describe("creating a course", () => {
+  it("starts as a draft nobody can stumble on", async () => {
+    const response = await api()
+      .post("/api/v1/courses")
+      .set("Cookie", cleo)
+      .send({ title: "Fire Drill Refresher", category: "Compliance", templateId: null })
+      .expect(201);
+
+    const course = CourseDetailSchema.parse(response.body);
+
+    expect(course.status).toBe("DRAFT");
+    // Assigned-only as well as draft: a half-written course belongs to
+    // whoever was sent it, not to the catalogue.
+    expect(course.visibility).toBe("ASSIGNED_ONLY");
+    expect(course.unitCount).toBe(0);
+  });
+
+  it("makes its author one of its instructors", async () => {
+    // Without this an instructor creates a course and immediately cannot edit
+    // it, because the ownership rule finds them absent from their own course.
+    const id = await newCourse(cleo);
+
+    const course = await fixture.owner.course.findUniqueOrThrow({
+      where: { id },
+      select: { instructors: { select: { user: { select: { email: true } } } } },
+    });
+
+    expect(course.instructors.map((i) => i.user.email)).toContain(
+      fixture.instructorEmail,
+    );
+  });
+
+  it("gives it a slug derived from the title", async () => {
+    const response = await api()
+      .post("/api/v1/courses")
+      .set("Cookie", cleo)
+      .send({
+        title: "Manual Handling: The Basics",
+        category: "Safety",
+        templateId: null,
+      })
+      .expect(201);
+
+    expect(response.body.slug).toBe("manual-handling-the-basics");
+  });
+
+  it("does not collide when two courses share a title", async () => {
+    await newCourse(cleo, "Same Name");
+
+    const second = await api()
+      .post("/api/v1/courses")
+      .set("Cookie", cleo)
+      .send({ title: "Same Name", category: "Compliance", templateId: null })
+      .expect(201);
+
+    expect(second.body.slug).toBe("same-name-2");
+  });
+
+  it("is refused to a learner", async () => {
+    await api()
+      .post("/api/v1/courses")
+      .set("Cookie", learner)
+      .send({ title: "Nope", category: "Compliance", templateId: null })
+      .expect(403);
+  });
+});
+
+describe("whose course is it", () => {
+  it("lets the instructor who teaches it edit it", async () => {
+    const id = await newCourse(cleo);
+
+    await api()
+      .patch(`/api/v1/courses/id/${id}`)
+      .set("Cookie", cleo)
+      .send({ summary: "Written by the person who teaches it." })
+      .expect(200);
+  });
+
+  it("refuses an instructor who does not", async () => {
+    /*
+     * Dev holds `course:edit` — the flat list says so, and the UI will draw
+     * them an Edit button. This is the check the flat list cannot make.
+     */
+    const id = await newCourse(cleo);
+
+    await api()
+      .patch(`/api/v1/courses/id/${id}`)
+      .set("Cookie", dev)
+      .send({ summary: "Not mine to write." })
+      .expect(403);
+  });
+
+  it("lets an administrator edit anybody's", async () => {
+    const id = await newCourse(cleo);
+
+    await api()
+      .patch(`/api/v1/courses/id/${id}`)
+      .set("Cookie", admin)
+      .send({ summary: "Admins are not limited to their own." })
+      .expect(200);
+  });
+
+  it("applies to the outline as well as the course", async () => {
+    // The check belongs on every mutation, not only the obvious one.
+    const id = await newCourse(cleo);
+
+    await api()
+      .post("/api/v1/sections")
+      .set("Cookie", dev)
+      .send({ courseId: id, title: "Sneaking a section in" })
+      .expect(403);
+  });
+});
+
+describe("the outline", () => {
+  let courseId: string;
+  let sectionId: string;
+
+  beforeEach(async () => {
+    courseId = await newCourse(cleo);
+
+    const response = await api()
+      .post("/api/v1/sections")
+      .set("Cookie", cleo)
+      .send({ courseId, title: "First section" })
+      .expect(201);
+
+    sectionId = response.body.sections[0].id as string;
+  });
+
+  it("returns the whole course after every change", async () => {
+    // The builder's state is the outline, so a mutation that returned only
+    // the thing it touched would leave the screen holding a stale view.
+    const response = await api()
+      .patch(`/api/v1/sections/${sectionId}`)
+      .set("Cookie", cleo)
+      .send({ title: "Renamed" })
+      .expect(200);
+
+    const course = CourseDetailSchema.parse(response.body);
+    expect(course.sections[0]?.title).toBe("Renamed");
+  });
+
+  it("seeds a new unit with content, because the union has no empty case", async () => {
+    const response = await api()
+      .post("/api/v1/units")
+      .set("Cookie", cleo)
+      .send({ sectionId, title: "A lesson", type: "VIDEO" })
+      .expect(201);
+
+    const unit = CourseDetailSchema.parse(response.body).sections[0]?.units[0];
+
+    expect(unit?.type).toBe("VIDEO");
+    expect(unit?.content.type).toBe("VIDEO");
+    expect(unit?.completionCriteria.kind).toBe("WATCH_PERCENT");
+  });
+
+  it("creates the quiz a quiz unit points at", async () => {
+    const response = await api()
+      .post("/api/v1/units")
+      .set("Cookie", cleo)
+      .send({ sectionId, title: "A quiz", type: "QUIZ" })
+      .expect(201);
+
+    const unit = CourseDetailSchema.parse(response.body).sections[0]?.units[0];
+    expect(unit?.content.type).toBe("QUIZ");
+
+    const quizId = unit?.content.type === "QUIZ" ? unit.content.quizId : null;
+    const quiz = await fixture.owner.quiz.findUnique({ where: { id: quizId ?? "" } });
+
+    // The unit's content is not a dangling reference — the row is there.
+    expect(quiz).not.toBeNull();
+    expect(quiz?.title).toBe("New quiz");
+  });
+
+  it("keeps the course's totals in step with the outline", async () => {
+    for (const type of ["TEXT", "VIDEO", "QUIZ"]) {
+      await api()
+        .post("/api/v1/units")
+        .set("Cookie", cleo)
+        .send({ sectionId, title: `A ${type}`, type })
+        .expect(201);
+    }
+
+    const course = await fixture.owner.course.findUniqueOrThrow({
+      where: { id: courseId },
+      select: { unitCount: true, estimatedMinutes: true },
+    });
+
+    // 3 + 5 + 5, from the placeholders.
+    expect(course.unitCount).toBe(3);
+    expect(course.estimatedMinutes).toBe(13);
+  });
+
+  it("refuses to change a unit's content to a different kind", async () => {
+    // The discriminant is a column and the content is jsonb; letting them
+    // disagree would break every reader that trusts the column.
+    const created = await api()
+      .post("/api/v1/units")
+      .set("Cookie", cleo)
+      .send({ sectionId, title: "A video", type: "VIDEO" })
+      .expect(201);
+
+    const unitId = created.body.sections[0].units[0].id as string;
+
+    const response = await api()
+      .patch(`/api/v1/units/${unitId}`)
+      .set("Cookie", cleo)
+      .send({ content: { type: "TEXT", html: "<p>Not a video any more.</p>" } })
+      .expect(409);
+
+    expect(response.body.code).toBe("CONFLICT");
+  });
+
+  it("renumbers from zero after a deletion", async () => {
+    const ids: string[] = [];
+
+    for (const title of ["One", "Two", "Three"]) {
+      const created = await api()
+        .post("/api/v1/units")
+        .set("Cookie", cleo)
+        .send({ sectionId, title, type: "TEXT" })
+        .expect(201);
+      ids.push(created.body.sections[0].units.at(-1).id as string);
+    }
+
+    await api().delete(`/api/v1/units/${ids[1]!}`).set("Cookie", cleo).expect(200);
+
+    const units = await fixture.owner.unit.findMany({
+      where: { sectionId },
+      orderBy: { order: "asc" },
+      select: { title: true, order: true },
+    });
+
+    // Gaps matter: `@@unique([sectionId, order])` means a later reorder that
+    // wrote 0,1 over 0,2 would collide.
+    expect(units.map((u) => u.order)).toEqual([0, 1]);
+    expect(units.map((u) => u.title)).toEqual(["One", "Three"]);
+  });
+
+  it("reorders units, including swapping two", async () => {
+    const ids: string[] = [];
+
+    for (const title of ["One", "Two"]) {
+      const created = await api()
+        .post("/api/v1/units")
+        .set("Cookie", cleo)
+        .send({ sectionId, title, type: "TEXT" })
+        .expect(201);
+      ids.push(created.body.sections[0].units.at(-1).id as string);
+    }
+
+    /*
+     * A straight swap is the case that breaks a naive implementation: writing
+     * the new numbers directly lands the first update on a position the
+     * second still holds, and the unique constraint rejects it.
+     */
+    const response = await api()
+      .post("/api/v1/units/reorder")
+      .set("Cookie", cleo)
+      .send({ sectionId, unitIds: [ids[1]!, ids[0]!] })
+      .expect(200);
+
+    const titles = CourseDetailSchema.parse(response.body).sections[0]?.units.map(
+      (unit) => unit.title,
+    );
+
+    expect(titles).toEqual(["Two", "One"]);
+  });
+
+  it("moves a unit between sections", async () => {
+    const created = await api()
+      .post("/api/v1/units")
+      .set("Cookie", cleo)
+      .send({ sectionId, title: "Travelling lesson", type: "TEXT" })
+      .expect(201);
+
+    const unitId = created.body.sections[0].units[0].id as string;
+
+    const withSecond = await api()
+      .post("/api/v1/sections")
+      .set("Cookie", cleo)
+      .send({ courseId, title: "Second section" })
+      .expect(201);
+
+    const secondId = withSecond.body.sections[1].id as string;
+
+    const response = await api()
+      .post("/api/v1/units/reorder")
+      .set("Cookie", cleo)
+      .send({ sectionId: secondId, unitIds: [unitId] })
+      .expect(200);
+
+    const course = CourseDetailSchema.parse(response.body);
+
+    expect(course.sections[0]?.units).toHaveLength(0);
+    expect(course.sections[1]?.units[0]?.title).toBe("Travelling lesson");
+  });
+
+  it("refuses a reorder that does not name every section", async () => {
+    await api()
+      .post("/api/v1/sections")
+      .set("Cookie", cleo)
+      .send({ courseId, title: "Second section" })
+      .expect(201);
+
+    // A partial list would leave the section it missed at its old position,
+    // colliding with the new numbers.
+    const response = await api()
+      .post("/api/v1/sections/reorder")
+      .set("Cookie", cleo)
+      .send({ courseId, sectionIds: [sectionId] })
+      .expect(422);
+
+    expect(response.body.code).toBe("NOT_ALLOWED");
+  });
+});
+
+describe("publishing", () => {
+  let courseId: string;
+  let sectionId: string;
+
+  beforeEach(async () => {
+    courseId = await newCourse(cleo);
+    const response = await api()
+      .post("/api/v1/sections")
+      .set("Cookie", cleo)
+      .send({ courseId, title: "First section" })
+      .expect(201);
+    sectionId = response.body.sections[0].id as string;
+  });
+
+  it("refuses an empty course, and says why", async () => {
+    const check = await api()
+      .get(`/api/v1/courses/id/${courseId}/publish-check`)
+      .set("Cookie", cleo)
+      .expect(200);
+
+    const result = PublishCheckSchema.parse(check.body);
+    const codes = result.issues.map((issue) => issue.code);
+
+    expect(result.canPublish).toBe(false);
+    // The summary is still the placeholder, and the section is empty.
+    expect(codes).toContain("NO_SUMMARY");
+    expect(codes).toContain("EMPTY_SECTION");
+  });
+
+  it("treats a missing cover image as a nag rather than a blocker", async () => {
+    const check = await api()
+      .get(`/api/v1/courses/id/${courseId}/publish-check`)
+      .set("Cookie", cleo)
+      .expect(200);
+
+    const cover = PublishCheckSchema.parse(check.body).issues.find(
+      (issue) => issue.code === "NO_COVER_IMAGE",
+    );
+
+    expect(cover?.blocking).toBe(false);
+  });
+
+  it("refuses the publish itself, not only the button", async () => {
+    // The check is a separate request, so anything could have changed between
+    // the two — "the button was enabled" is not a guarantee.
+    const response = await api()
+      .post(`/api/v1/courses/id/${courseId}/publish`)
+      .set("Cookie", admin)
+      .expect(422);
+
+    expect(response.body.message).toContain("checklist");
+  });
+
+  it("publishes once the blocking issues are gone", async () => {
+    await api()
+      .patch(`/api/v1/courses/id/${courseId}`)
+      .set("Cookie", cleo)
+      .send({ summary: "A real summary, written by a person." })
+      .expect(200);
+
+    await api()
+      .post("/api/v1/units")
+      .set("Cookie", cleo)
+      .send({ sectionId, title: "A lesson", type: "TEXT" })
+      .expect(201);
+
+    const unitId = (
+      await fixture.owner.unit.findFirstOrThrow({
+        where: { sectionId },
+        select: { id: true },
+      })
+    ).id;
+
+    await api()
+      .patch(`/api/v1/units/${unitId}`)
+      .set("Cookie", cleo)
+      .send({ content: { type: "TEXT", html: "<p>Something worth reading.</p>" } })
+      .expect(200);
+
+    const check = await api()
+      .get(`/api/v1/courses/id/${courseId}/publish-check`)
+      .set("Cookie", cleo)
+      .expect(200);
+
+    expect(PublishCheckSchema.parse(check.body).canPublish).toBe(true);
+
+    const published = await api()
+      .post(`/api/v1/courses/id/${courseId}/publish`)
+      .set("Cookie", admin)
+      .expect(200);
+
+    expect(CourseDetailSchema.parse(published.body).status).toBe("PUBLISHED");
+  });
+
+  it("archives without touching anybody's record of having taken it", async () => {
+    const before = await fixture.owner.enrollment.count({
+      where: { courseId: fixture.courseId },
+    });
+
+    await api()
+      .post(`/api/v1/courses/id/${fixture.courseId}/archive`)
+      .set("Cookie", admin)
+      .expect(200);
+
+    const after = await fixture.owner.enrollment.count({
+      where: { courseId: fixture.courseId },
+    });
+
+    expect(after).toBe(before);
+
+    // Put it back, because the other suites expect it published.
+    await fixture.owner.course.update({
+      where: { id: fixture.courseId },
+      data: { status: "PUBLISHED" },
+    });
+  });
+});

@@ -90,8 +90,8 @@ function InviteDialog({
         <DialogHeader>
           <DialogTitle>Invite people</DialogTitle>
           <DialogDescription>
-            They get an email with a link. Nothing is assigned until they accept,
-            unless you put them in a group that enrols them.
+            They get an email with a link. Nothing is assigned until they accept, unless
+            you put them in a group that enrols them.
           </DialogDescription>
         </DialogHeader>
 
@@ -160,9 +160,7 @@ function InviteDialog({
 
           {(groups.data ?? []).length > 0 ? (
             <fieldset>
-              <legend className="pb-2 text-sm font-medium">
-                Add them to groups
-              </legend>
+              <legend className="pb-2 text-sm font-medium">Add them to groups</legend>
               <div className="max-h-40 space-y-2 overflow-y-auto rounded-card border border-border p-3">
                 {(groups.data ?? []).map((group) => (
                   <label key={group.id} className="flex items-center gap-3">
@@ -234,7 +232,7 @@ export function AdminUsers() {
     ...(role === ALL ? {} : { role: role as Role }),
     ...(status === ALL ? {} : { status: status as UserStatus }),
     ...(groupId === ALL ? {} : { groupId: toId(groupId) }),
-    limit: 200,
+    limit: 100,
   });
   const groups = useGroups();
   const setActive = useSetUserActive();

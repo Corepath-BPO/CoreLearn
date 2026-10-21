@@ -31,12 +31,76 @@ const WEBAPP_PORT = process.env.WEBAPP_PORT ?? "3001";
 const SITE = `http://localhost:${SITE_PORT}`;
 const WEBAPP = `http://localhost:${WEBAPP_PORT}`;
 
+/**
+ * Which backend the same specs run against.
+ *
+ * `E2E_TARGET=api` points the app at the real API and runs everything against
+ * a real Postgres. The default is the mock, because that is what a developer
+ * gets from `pnpm e2e` with no Docker running, and what CI can afford on
+ * every push.
+ *
+ * The app decides from NEXT_PUBLIC_API_URL, so this config sets it — and,
+ * importantly, sets it to empty for the mock run. A developer with an
+ * .env.local pointing at their API would otherwise get an API run when they
+ * asked for a mock one, and the sign-in fixture would quietly do the wrong
+ * thing.
+ */
+const againstApi = process.env.E2E_TARGET === "api";
+const API_URL = process.env.E2E_API_URL ?? "http://localhost:4000/api/v1";
+
+/**
+ * The API, started the same way the two apps are.
+ *
+ * It used to be assumed already running, which is true for a developer with
+ * `pnpm dev` up and false everywhere else — CI included, where it would have
+ * meant a shell script racing a health check. Playwright already does exactly
+ * that job for the Next servers, so the API joins them.
+ *
+ * `start` rather than `dev`: no watcher, and it runs the build that the rest of
+ * the pipeline produced instead of a second compile of the same source.
+ *
+ * /health rather than a versioned route: it is outside the version prefix and
+ * outside tenant resolution, and it deliberately does not touch the database —
+ * so it answers as soon as the process is listening, which is what is being
+ * waited for here.
+ */
+const apiServers = againstApi
+  ? [
+      {
+        command: "pnpm --filter @corelearn/api start",
+        url: new URL("/health", API_URL).toString(),
+        // A developer pointing E2E_API_URL at an API they are already running
+        // gets theirs; CI always starts its own.
+        reuseExistingServer: !process.env.CI,
+        timeout: 60_000,
+        /*
+         * Ignored, which is the default, and spelled out because the obvious
+         * choice is wrong. The API logs every request as a line of JSON
+         * carrying its full headers; piping that puts several megabytes of
+         * noise around 44 tests and buries the assertion that failed.
+         *
+         * Nothing is lost. Playwright pipes stderr regardless, and the failure
+         * that matters here — the API refusing to start on a bad environment,
+         * or because the role it connected as turned out to hold BYPASSRLS —
+         * is a thrown error, which goes there.
+         */
+        stdout: "ignore" as const,
+      },
+    ]
+  : [];
+
 export default defineConfig({
   testDir: "./tests",
-  fullyParallel: true,
+  /*
+   * Serial against the real API, parallel against the mock.
+   *
+   * Every test there puts the database back to the seed first, and nine
+   * workers re-seeding one database at once is not a test run, it is a race.
+   */
+  fullyParallel: !againstApi,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 2 : 0,
-  workers: process.env.CI ? 1 : undefined,
+  workers: againstApi ? 1 : process.env.CI ? 1 : undefined,
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : [["list"]],
 
   /*
@@ -52,7 +116,8 @@ export default defineConfig({
    * A genuinely broken test still fails on its assertion long before this,
    * and CI runs one worker with retries.
    */
-  timeout: 60_000,
+  // The API run adds a three-second re-seed to every test before it starts.
+  timeout: againstApi ? 120_000 : 60_000,
 
   expect: {
     // The mock's "normal" latency band tops out at 600ms, and a cold Next
@@ -79,11 +144,15 @@ export default defineConfig({
   ],
 
   webServer: [
+    // First, so the apps are not answering requests before the API they are
+    // pointed at exists.
+    ...apiServers,
     {
       command: "pnpm exec next dev",
       url: WEBAPP,
       cwd: "../apps/webapp",
-      env: { PORT: WEBAPP_PORT },
+      // Empty rather than absent for the mock run: see the note above.
+      env: { PORT: WEBAPP_PORT, NEXT_PUBLIC_API_URL: againstApi ? API_URL : "" },
       reuseExistingServer: !process.env.CI,
       timeout: 180_000,
     },

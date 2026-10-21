@@ -43,8 +43,8 @@ export default function FeaturesPage() {
             What it actually does
           </h1>
           <p className="max-w-reading pt-5 text-lg text-pretty text-muted-foreground">
-            Three audiences use a learning platform, and they want different
-            things from it. Here is what each one gets.
+            Three audiences use a learning platform, and they want different things from
+            it. Here is what each one gets.
           </p>
         </div>
       </Section>
@@ -69,37 +69,37 @@ export default function FeaturesPage() {
             icon={<NotePencil size={22} weight={ICON_WEIGHT} />}
             title="Notes with timestamps"
           >
-            Press N in any lesson. On a video it saves the moment you were at, so
-            the note links back to 1:35 rather than to the lesson.
+            Press N in any lesson. On a video it saves the moment you were at, so the note
+            links back to 1:35 rather than to the lesson.
           </FeatureCard>
           <FeatureCard
             icon={<Question size={22} weight={ICON_WEIGHT} />}
             title="Quizzes, seven ways"
           >
-            Multiple choice, true or false, fill the blank, matching, put in
-            order, and written answers a person marks. Timed or not, with instant
-            feedback or held to the end.
+            Multiple choice, true or false, fill the blank, matching, put in order, and
+            written answers a person marks. Timed or not, with instant feedback or held to
+            the end.
           </FeatureCard>
           <FeatureCard
             icon={<ClipboardText size={22} weight={ICON_WEIGHT} />}
             title="Assignments with a thread"
           >
-            Hand in text or files, get feedback, and send it again. The note that
-            asked for a revision stays readable after the work is replaced.
+            Hand in text or files, get feedback, and send it again. The note that asked
+            for a revision stays readable after the work is replaced.
           </FeatureCard>
           <FeatureCard
             icon={<Medal size={22} weight={ICON_WEIGHT} />}
             title="Streaks by the week"
           >
-            Weekly, not daily — a daily streak punishes people for taking a
-            weekend off, which is the wrong incentive for work training.
+            Weekly, not daily — a daily streak punishes people for taking a weekend off,
+            which is the wrong incentive for work training.
           </FeatureCard>
           <FeatureCard
             icon={<Certificate size={22} weight={ICON_WEIGHT} />}
             title="Certificates worth keeping"
           >
-            Print one, or send the check link. It shows the name, the course and
-            the dates — nothing else about the person is published.
+            Print one, or send the check link. It shows the name, the course and the dates
+            — nothing else about the person is published.
           </FeatureCard>
         </div>
       </Section>
@@ -117,24 +117,23 @@ export default function FeaturesPage() {
             icon={<SlidersHorizontal size={22} weight={ICON_WEIGHT} />}
             title="Drag, or use the menu"
           >
-            Reorder lessons inside a section and between sections by dragging —
-            and every drag has a keyboard equivalent, because a builder you can
-            only use with a mouse is not finished.
+            Reorder lessons inside a section and between sections by dragging — and every
+            drag has a keyboard equivalent, because a builder you can only use with a
+            mouse is not finished.
           </FeatureCard>
           <FeatureCard
             icon={<ClipboardText size={22} weight={ICON_WEIGHT} />}
             title="A publish checklist"
           >
-            An empty section, a quiz with no questions, a lesson nobody has
-            written yet — each one blocks publishing and says which lesson it
-            means.
+            An empty section, a quiz with no questions, a lesson nobody has written yet —
+            each one blocks publishing and says which lesson it means.
           </FeatureCard>
           <FeatureCard
             icon={<Path size={22} weight={ICON_WEIGHT} />}
             title="Paths, not just courses"
           >
-            String courses into a route — everything a new starter needs, in the
-            order to take it, with one certificate at the end.
+            String courses into a route — everything a new starter needs, in the order to
+            take it, with one certificate at the end.
           </FeatureCard>
         </div>
       </Section>
@@ -152,22 +151,22 @@ export default function FeaturesPage() {
             icon={<UsersThree size={22} weight={ICON_WEIGHT} />}
             title="Groups that do the work"
           >
-            A group is a set of people and the courses everyone in it takes. Add
-            a course to the group and the people already in it get it too.
+            A group is a set of people and the courses everyone in it takes. Add a course
+            to the group and the people already in it get it too.
           </FeatureCard>
           <FeatureCard
             icon={<ChartBar size={22} weight={ICON_WEIGHT} />}
             title="A dashboard with verbs"
           >
-            Every number on it comes with the thing to do about it. Ten learners
-            overdue, and a button that goes to them.
+            Every number on it comes with the thing to do about it. Ten learners overdue,
+            and a button that goes to them.
           </FeatureCard>
           <FeatureCard
             icon={<ClipboardText size={22} weight={ICON_WEIGHT} />}
             title="A grading queue"
           >
-            Oldest first, so nobody waits at the top of the list forever. Mark it
-            or send it back, with the feedback attached either way.
+            Oldest first, so nobody waits at the top of the list forever. Mark it or send
+            it back, with the feedback attached either way.
           </FeatureCard>
         </div>
       </Section>

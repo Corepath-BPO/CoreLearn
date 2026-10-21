@@ -21,8 +21,8 @@ export function SiteFooter() {
             <span className="font-display text-base">CoreLearn</span>
           </div>
           <p className="max-w-reading pt-3 text-sm text-pretty text-muted-foreground">
-            Workplace training people actually finish. Build a course, enrol your
-            team, and see who is on track.
+            Workplace training people actually finish. Build a course, enrol your team,
+            and see who is on track.
           </p>
         </div>
 
@@ -67,8 +67,8 @@ export function SiteFooter() {
 
       <div className="border-t border-border">
         <p className="mx-auto max-w-6xl px-4 py-5 text-sm text-muted-foreground sm:px-6">
-          © {new Date().getFullYear()} CoreLearn. A demonstration product, not a
-          real company.
+          © {new Date().getFullYear()} CoreLearn. A demonstration product, not a real
+          company.
         </p>
       </div>
     </footer>

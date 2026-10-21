@@ -365,11 +365,9 @@ export function useQuizAttempts(quizId: string): UseQueryResult<QuizAttempt[]> {
   });
 }
 
-export function useStartQuizAttempt(quizId: string): UseMutationResult<
-  QuizAttempt,
-  Error,
-  void
-> {
+export function useStartQuizAttempt(
+  quizId: string,
+): UseMutationResult<QuizAttempt, Error, void> {
   const api = useApiClient();
   const queryClient = useQueryClient();
 
@@ -384,11 +382,9 @@ export function useStartQuizAttempt(quizId: string): UseMutationResult<
 }
 
 /** One answer, graded server-side. Only used when feedbackMode is INSTANT. */
-export function useCheckAnswer(quizId: string): UseMutationResult<
-  QuestionResult,
-  Error,
-  QuizAnswer
-> {
+export function useCheckAnswer(
+  quizId: string,
+): UseMutationResult<QuestionResult, Error, QuizAnswer> {
   const api = useApiClient();
   return useMutation({
     mutationFn: (answer: QuizAnswer) => api.quizzes.checkAnswer(quizId, answer),
@@ -423,9 +419,7 @@ export function useAssignment(assignmentId: string): UseQueryResult<Assignment> 
   });
 }
 
-export function useMySubmission(
-  assignmentId: string,
-): UseQueryResult<Submission | null> {
+export function useMySubmission(assignmentId: string): UseQueryResult<Submission | null> {
   const api = useApiClient();
   return useQuery({
     queryKey: queryKeys.assignments.mySubmission(assignmentId),
@@ -661,7 +655,11 @@ export function useUnreadNotificationCount(): UseQueryResult<number> {
   });
 }
 
-export function useMarkNotificationRead(): UseMutationResult<Notification, Error, string> {
+export function useMarkNotificationRead(): UseMutationResult<
+  Notification,
+  Error,
+  string
+> {
   const api = useApiClient();
   const queryClient = useQueryClient();
 
@@ -1221,11 +1219,7 @@ export function useRemoveBadge(): UseMutationResult<void, Error, string> {
   });
 }
 
-export function useUpdateTenant(): UseMutationResult<
-  Tenant,
-  Error,
-  UpdateTenantRequest
-> {
+export function useUpdateTenant(): UseMutationResult<Tenant, Error, UpdateTenantRequest> {
   const api = useApiClient();
   const queryClient = useQueryClient();
 

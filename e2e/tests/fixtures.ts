@@ -1,6 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 
+import { reseed, signInThroughApi, target, type Persona } from "./backend";
+
 /**
  * Signing in, for a mock that has no sign-in.
  *
@@ -14,9 +16,22 @@ import { expect, type Page } from "@playwright/test";
  * request and a screen that fires four of them would spend most of the test
  * waiting for a delay that exists to make skeletons reviewable by eye.
  */
-export type Persona = "LEARNER" | "NEW_LEARNER" | "INSTRUCTOR" | "ADMIN";
+export type { Persona };
 
 export async function signInAs(page: Page, persona: Persona): Promise<void> {
+  /*
+   * Against the real API this is an actual sign-in — there is no persona to
+   * pick, only an account to be. Against the mock it stays what it was.
+   *
+   * The specs call the same function either way, which is the point: a test
+   * that had to know which backend it was running against would be testing
+   * the backend rather than the product.
+   */
+  if (target === "api") {
+    await signInThroughApi(page, persona);
+    return;
+  }
+
   await page.addInitScript((who: string) => {
     window.sessionStorage.setItem(
       "corelearn.mock.config.v1",
@@ -64,6 +79,16 @@ export async function hideDevToolbar(page: Page): Promise<void> {
 
 /** Starts every test from the seed, so one test cannot set up the next. */
 export async function freshData(page: Page): Promise<void> {
+  /*
+   * Against the real API that means putting the database back, because the
+   * branding specs change the organisation colour and it stays changed. Three
+   * seconds a test, which is why that run is serial.
+   */
+  if (target === "api") {
+    await reseed();
+    return;
+  }
+
   await page.addInitScript(() => {
     // Once per test, not once per navigation. An init script runs on every
     // load, so clearing the store unconditionally would undo anything the

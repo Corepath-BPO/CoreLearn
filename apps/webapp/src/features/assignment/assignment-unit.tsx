@@ -8,7 +8,11 @@ import {
   Hourglass,
   Paperclip,
 } from "@phosphor-icons/react/dist/ssr";
-import { useAssignment, useMySubmission, useSubmitAssignment } from "@corelearn/api-client";
+import {
+  useAssignment,
+  useMySubmission,
+  useSubmitAssignment,
+} from "@corelearn/api-client";
 import { toId, type Assignment, type Submission } from "@corelearn/contracts";
 
 import { Button } from "@corelearn/ui/components/button";
@@ -48,7 +52,7 @@ function SubmittedWork({ submission }: { submission: Submission }) {
       <h3 className="font-medium">What you sent</h3>
 
       {submission.text !== null && submission.text.length > 0 ? (
-        <p className="max-w-reading whitespace-pre-wrap text-pretty">{submission.text}</p>
+        <p className="max-w-reading text-pretty whitespace-pre-wrap">{submission.text}</p>
       ) : null}
 
       {submission.files.length > 0 ? (

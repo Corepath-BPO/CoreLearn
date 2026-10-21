@@ -14,7 +14,292 @@ Updated at the end of every milestone.
 | M7  | Admin core                 | ✅ Complete                   |
 | M8  | Admin people and reporting | ✅ Complete                   |
 | M9  | Marketing site             | ✅ Complete                   |
-| M10 | Polish and QA              | ✅ Complete — awaiting review |
+| M10 | Polish and QA              | ✅ Complete                   |
+| M11 | Database and tenancy       | ✅ Complete                   |
+| M12 | The API gateway            | ✅ Complete                   |
+| M13 | Authoring and admin        | ✅ Complete                   |
+| M14 | The rest of the endpoints  | ✅ Complete                   |
+| M15 | The client swap            | ✅ Complete                   |
+| M16 | Continuous integration     | ✅ Complete — awaiting review |
+
+---
+
+## M16 — Continuous integration ✅
+
+Everything that has been run by hand for sixteen milestones now runs on every pull
+request. Nothing new is built here; what changes is that "green" stops meaning "green on
+the machine of whoever last remembered".
+
+### Exit criteria
+
+| Criterion                          | Result                                              |
+| ---------------------------------- | --------------------------------------------------- |
+| Lint, types, tests, build in CI    | ✅ 911 tests, 30 files, on a runner with no history |
+| End-to-end in CI                   | ✅ both backends, as separate jobs                  |
+| Formatting enforced                | ✅ `format:check` first, and it was red on 38 files |
+| A real database, not a stub        | ✅ the repo's own compose file, both roles          |
+| Runs are not duplicated or stacked | ✅ PR + main only; older runs cancelled off main    |
+| It actually passes                 | ✅ and found three real bugs on the way there       |
+
+### Measured, on the run that went green
+
+| Job                   | Duration | What it ran                             |
+| --------------------- | -------- | --------------------------------------- |
+| Lint, types, tests    | 5m 26s   | 911 unit tests over 30 files            |
+| End-to-end (mock)     | 3m 49s   | 52 specs                                |
+| End-to-end (real API) | 7m 34s   | 44 specs, serial, re-seeded before each |
+
+Seven and a half minutes wall clock, since they run in parallel. The unit test counts match
+the local ones exactly, and the API job ran 13 test files including all nine integration
+ones — so nothing skipped itself for want of a database.
+
+The job timeouts are 20, 30 and 45 minutes: generous against those numbers, deliberately,
+because one run is not a distribution. Worth tightening once there are enough samples to
+know what a slow-but-healthy run looks like.
+
+The database step prints the role table, and on this run it read:
+
+```
+    rolname    | rolsuper | rolbypassrls
+---------------+----------+--------------
+ corelearn     | t        | t
+ corelearn_app | f        | f
+```
+
+Which is the security property the whole tenancy design rests on, asserted by Postgres
+itself in the pipeline's own log rather than by a comment.
+
+### What changed
+
+**Three jobs** (DECISIONS 163–165). `check` runs format, lint, typecheck, test and build.
+`e2e` runs the 52 mock specs. `e2e-api` runs the 44 API specs against a real Postgres.
+The last two are separate so a failure says which backend broke, and the mock job needs no
+Docker at all.
+
+**The database is the repo's `docker-compose.yml`**, not a `services:` block (164) — the
+two-role setup that makes row-level security mean anything is created by an init script
+mounted from the repo, and a service container starts before the checkout can provide it.
+The run prints `rolsuper` and `rolbypassrls` for both roles, because that is the first
+question anybody asks when an isolation test fails.
+
+**Playwright starts the API** (166), the way it already starts the two Next servers,
+waiting on `/health`. A developer's running API is reused; CI starts its own from `dist`.
+
+**Two composite actions** hold the shared setup — `.github/actions/setup` and
+`.github/actions/database` — rather than three copies of an install block, because one of
+three copies always ends up without `--frozen-lockfile`.
+
+### Found by turning the checks on
+
+The first run failed all three jobs, and **neither failure was CI's** (169). Both were
+ordering bugs that every developer's machine had been hiding, because every one of them
+already had a `dist` and a `.env`:
+
+- **A fresh clone does not build.** `prisma generate` loads `prisma.config.ts`, which needs
+  `DATABASE_URL` to resolve, and everything builds through the database package — so the
+  README's `pnpm install && pnpm dev` has been failing on a clean checkout since M11.
+  Confirmed by moving `.env` aside and watching it break.
+- **The seeder needs a build first.** It imports `buildSeed()` from `@corelearn/api-client`,
+  which reaches `@corelearn/contracts` through its `exports`, which point at `dist`.
+  Seeding a clean checkout dies with a module-not-found on a path nobody wrote down.
+
+That is the case for CI more precisely than "a check nobody runs is not a check": the value
+is that it runs them on a computer with no history.
+
+The third run then failed on a commit that changed one Markdown file — the shape of a flaky
+pipeline, and not flaky (170). `prisma generate` writes its client deep inside pnpm's
+virtual store, outside anything a package-relative `outputs` glob can reach, so a Turbo
+cache **hit** on `@corelearn/database#build` restored `dist/` and skipped the generate. The
+first run passed only because its cache was empty.
+
+A re-run would have gone green and left the bug as a coin flip on every build, a
+developer's included. The build is now uncached, because a task whose outputs cannot be
+declared must not be cached.
+
+And, before the first run:
+
+- **`pnpm format:check` was red on 38 files** (167): most of `apps/api`, written across
+  M12–M14, plus `docker-compose.yml`, `pnpm-workspace.yaml`, and one of the M15 HTTP
+  client files. `pnpm lint` had been green the whole time — ESLint does not check
+  formatting. This is the argument for CI in one line.
+- **The format glob had no `yml`**, so the file that defines the database was never
+  covered.
+- **Nothing told Prettier to leave `pnpm-lock.yaml` alone** (168), which adding `yaml` to
+  the glob would have made a lockfile diff on every dependency change.
+
+### Known gaps
+
+- **The e2e jobs run `next dev`**, so CI compiles each route on first request. A
+  production build would be faster and closer to what ships. No spec touches a `/dev/*`
+  route, so the switch is available — it is a milestone of its own rather than a change to
+  smuggle in beside the pipeline that is meant to catch regressions.
+- **The Playwright browser is downloaded on every run.** Caching it is worth doing and is
+  fiddly enough to deserve its own change.
+- **Branch protection is not configured.** Requiring these checks before merge is a
+  repository setting rather than a file, so it is the maintainer's to switch on.
+- **`pg` warns that a query overlaps another on the same client** — `client.query()` while
+  one is already running, deprecated and removed in pg 9. It is emitted by the adapter
+  under normal use and has no effect today.
+
+---
+
+## M15 — The client swap ✅
+
+The milestone the provider's optional `client` argument has been waiting for since M2.
+The webapp now talks to the real API, and the only thing that decides is an environment
+variable.
+
+### Exit criteria
+
+| Criterion                              | Result                                             |
+| -------------------------------------- | -------------------------------------------------- |
+| `HttpApiClient` implements `ApiClient` | ✅ all 92 methods, against `/api/v1`               |
+| The app runs on it                     | ✅ `NEXT_PUBLIC_API_URL` set; mock is the fallback |
+| Responses validated, not cast          | ✅ every one, against the contract schema          |
+| The e2e suite runs against the API     | ✅ 44/44, same specs as the mock run               |
+| The mock path still works              | ✅ 52/52, parallel, no database                    |
+| `pnpm lint` / `typecheck` / `test`     | ✅ all green, 911 unit tests                       |
+
+### What changed
+
+**One client, written once** (DECISIONS 156). `HttpApiClient` is `HttpTransport` plus 92
+thin methods: a path, a verb, a schema. Path segments go through `encodeURIComponent`
+and query parameters drop their undefined entries rather than sending the string
+"undefined".
+
+**Every response is parsed** (157). The API already validates on the way out, so this is
+a second belt — and it paid for itself on the first run by catching two endpoints that
+had passed every server-side test and were still wrong on the wire.
+
+**The dev toolbar is gone when there is no mock behind it** (158). It was still
+rendering against the real API, offering a persona switcher that changed nothing and a
+latency slider with nothing to slow down. The sign-in page's "any password works" hint
+was in the same position and is now conditional too.
+
+**`GET /settings` is public** (159). It was behind the session guard, so the sign-in
+page — the one screen an organisation's own people reach before they have a session —
+showed CoreLearn's name and CoreLearn's mark instead of theirs.
+
+**Seven admin screens asked for more than the contract allows** (160). `limit: 200`
+against a `CursorParams` capped at 100. The mock never validated params, so it had
+worked all along; the API rejected it immediately.
+
+**The e2e suite is backend-aware** (161). `E2E_TARGET=api` runs the identical specs
+against the real API: `signInAs` becomes a real sign-in through `page.request`, so the
+session cookie lands in the browser's jar, and `freshData` becomes a database re-seed.
+Each sign-in presents its own `X-Forwarded-For` from TEST-NET-3, because five logins a
+minute per address is a limit worth keeping and worth testing.
+
+### Found by pointing it at the real thing
+
+- **An endpoint returning `null` sent zero bytes**, and another sent a bare number as
+  `Content-Type: text/html`. Nest takes the `response.send()` path for primitives.
+  Both are now wrapped so the JSON path is taken.
+- **Three e2e tests were ambiguous** and had always happened to resolve the way their
+  author meant (162): a `/continue|start/i` locator that matched the header's "Start a
+  streak" link once the streak was honestly zero, a commit button matched as
+  `/^enrol \d+$/` that reads plain "Enrol" until its preview returns, and a person's
+  name read from a `<span>` that came back empty.
+
+### Verified by hand
+
+Sign-in as learner and as admin, home, my learning, the catalog, achievements, the
+player, and the admin dashboard, users, enrolments, grading and certificates — then a
+full round trip: "Next unit" in the player completed the lesson, and the enrolment moved
+to 57% with three units left in Postgres.
+
+### Known gaps
+
+- **The pickers still truncate at 100.** Clamping to the contract fixed the error, not
+  the pattern. They should search on the server rather than loading everybody, and that
+  is worth doing before a customer with more than a hundred staff arrives.
+- **`apps/web` has no API client at all.** The marketing site's contact form still
+  posts to a mock; there is no endpoint behind it yet.
+- **No CI pipeline.** Both suites run locally, on request.
+- **No Dockerfiles, no deployment.** Phase 3.
+
+---
+
+## M14 — Paths, certificates, notes, notifications, reports and settings ✅
+
+The endpoints behind the last six groups of screens. With this the interface is closed:
+every one of the 92 methods on `ApiClient` has a route behind it.
+
+### What changed
+
+Learning paths with their step ordering and the prerequisite check; certificate issue
+and the public verification endpoint; notes; notifications and their unread count;
+the four reports; and the organisation's settings and branding.
+
+**Certificates are verified by a `SECURITY DEFINER` function**, because verification is
+by definition something a stranger does without a session, and it has to reach across a
+tenant boundary that row-level security otherwise closes. The function answers with the
+certificate, the holder's name and the course — and nothing else.
+
+**A certificate is withdrawn, not deleted** — `revokedAt`, so a verification can say a
+certificate existed and was revoked rather than that it never existed.
+
+---
+
+## M13 — Authoring and administration ✅
+
+Courses, sections, units, quizzes, enrolments, groups, users and the grading queue.
+
+**Object-level permission, not just role-level** (the rule only an object can answer).
+"An instructor may edit their own course" is not a question a role can answer, so the
+CASL ability carries a condition — `instructorIds: { $in: [actor.id] }` — and the course
+is fetched before the check rather than after it.
+
+**Every write is authorised against the row it touches**, so a request that names an id
+in another tenant gets a 404 from the database's own policy rather than a 403 from
+application code that had to remember to look.
+
+---
+
+## M12 — The API gateway ✅
+
+NestJS on Express, with the session, the guard and the learner path.
+
+### What changed
+
+**Sessions in an httpOnly cookie**, argon2id for passwords at the OWASP profile, and the
+token stored as a SHA-256 hash so a leaked database does not hand over live sessions.
+
+**Every request carries its tenant** through `AsyncLocalStorage` into a Prisma client
+extension, so `set_config` runs inside the same transaction as the query it scopes.
+
+**`completionCriteria` is enforced, not trusted** — the client used to report
+`completed: true` and the server used to believe it, which meant a quiz unit could be
+finished without answering the quiz. The server now checks the criterion it stored.
+
+**Progress is capped at 99% until it is actually finished**, because a course that says
+100% and IN_PROGRESS is a bug report waiting to happen.
+
+Helmet, a global throttler, `nestjs-pino` with request ids, a JSON 404 for unmatched
+paths, and health on `/health` outside the version prefix.
+
+---
+
+## M11 — Database and tenancy ✅
+
+Postgres 18, Prisma 7, and 35 tables derived from the contracts rather than designed
+beside them.
+
+### What changed
+
+**Tenant isolation is enforced by the database.** Every tenant-scoped table carries a
+`tenant_id` and a row-level security policy, applied by a migration that loops over the
+catalog rather than by 30 hand-written policies that someone has to remember to extend.
+The application connects as a role that cannot bypass it, and refuses to start if it
+finds it can.
+
+**`TenantClient` does not expose `$queryRaw`.** A raw query through a scoped client
+silently returns zero rows, because the scoping runs in a transaction the raw escape
+does not join. Removing it from the type makes that a compile error.
+
+**The seed is the mock's own `buildSeed()`**, imported rather than reimplemented — so
+the database comes up holding exactly the data every screen was designed against, and
+the two cannot drift.
 
 ---
 

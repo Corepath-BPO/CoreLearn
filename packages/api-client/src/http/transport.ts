@@ -1,0 +1,179 @@
+import { type ZodType } from "zod";
+import { ApiErrorSchema } from "@corelearn/contracts";
+
+import { ApiClientError } from "../errors";
+
+/**
+ * One fetch, with the three things every call needs: cookies, the error
+ * shape, and a parse on the way back.
+ *
+ * Responses are validated against the contract schema rather than cast. The
+ * API already parses everything on the way out, so this is belt over a belt —
+ * and it is worth it for exactly one reason: it is what makes a mismatch
+ * between the API and the contracts surface at the boundary, with the field
+ * named, instead of three components later as a blank space on a page.
+ *
+ * That is not hypothetical. An endpoint returning `null` as a zero-byte body
+ * and another answering `Content-Type: text/html` for a number both got
+ * through server-side tests and would have been caught here on the first
+ * request.
+ */
+
+export type RequestOptions = {
+  method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
+  /** Serialised as JSON. Omitted entirely when undefined. */
+  body?: unknown;
+  /** Undefined and null entries are dropped rather than sent as "undefined". */
+  query?: Record<string, string | number | boolean | undefined | null>;
+  signal?: AbortSignal;
+};
+
+export class HttpTransport {
+  readonly #baseUrl: string;
+
+  constructor(baseUrl: string) {
+    // Trailing slash removed once here, so every path can start with one.
+    this.#baseUrl = baseUrl.replace(/\/+$/, "");
+  }
+
+  /** For endpoints that return nothing. */
+  async send(path: string, options: RequestOptions = {}): Promise<void> {
+    await this.#fetch(path, options);
+  }
+
+  async request<T>(
+    schema: ZodType<T>,
+    path: string,
+    options: RequestOptions = {},
+  ): Promise<T> {
+    const response = await this.#fetch(path, options);
+    const text = await response.text();
+
+    /*
+     * An empty body where one was expected is a bug on the server, and this
+     * is where it is caught. `JSON.parse("")` throws a SyntaxError naming a
+     * position, which tells nobody anything.
+     */
+    if (text.length === 0) {
+      throw new ApiClientError(
+        {
+          code: "EMPTY_RESPONSE",
+          message: "The server sent an empty response where data was expected.",
+        },
+        response.status,
+      );
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      throw new ApiClientError(
+        {
+          code: "MALFORMED_RESPONSE",
+          message: "The server sent something that was not JSON.",
+        },
+        response.status,
+      );
+    }
+
+    const result = schema.safeParse(parsed);
+
+    if (!result.success) {
+      /*
+       * The API and the contracts have drifted. Naming the paths makes that a
+       * two-minute fix rather than an afternoon — and it is deliberately not
+       * swallowed, because a response that does not match the contract is not
+       * something to render optimistically.
+       */
+      const where = result.error.issues
+        .slice(0, 3)
+        .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
+        .join("; ");
+
+      throw new ApiClientError(
+        {
+          code: "CONTRACT_MISMATCH",
+          message: `The server's reply did not match what this version of the app expects (${where}).`,
+        },
+        response.status,
+      );
+    }
+
+    return result.data;
+  }
+
+  async #fetch(path: string, options: RequestOptions): Promise<Response> {
+    const url = new URL(`${this.#baseUrl}${path}`);
+
+    for (const [key, value] of Object.entries(options.query ?? {})) {
+      if (value === undefined || value === null) continue;
+      url.searchParams.set(key, String(value));
+    }
+
+    let response: Response;
+
+    try {
+      response = await fetch(url, {
+        method: options.method ?? "GET",
+        /*
+         * The session is an httpOnly cookie, and the app and the API are on
+         * different origins in every environment — so this is not optional,
+         * and omitting it produces a very confusing 401 on every request.
+         */
+        credentials: "include",
+        headers: options.body === undefined ? {} : { "Content-Type": "application/json" },
+        body: options.body === undefined ? undefined : JSON.stringify(options.body),
+        signal: options.signal,
+      });
+    } catch {
+      /*
+       * A network failure, a CORS rejection, or the API not running. None of
+       * them produce a response to read a code out of, so they share one —
+       * and the message says what a person can actually do about it.
+       *
+       * The thrown error is deliberately not carried along: fetch reports all
+       * three as `TypeError: Failed to fetch`, which tells a reader nothing
+       * the message above does not, and passing it on would put a browser
+       * internals string in front of somebody whose wifi dropped.
+       */
+      throw new ApiClientError({
+        code: "NETWORK",
+        message: "Could not reach the server. Check your connection and try again.",
+      });
+    }
+
+    if (response.ok) return response;
+
+    throw await this.#toError(response);
+  }
+
+  async #toError(response: Response): Promise<ApiClientError> {
+    const text = await response.text().catch(() => "");
+
+    if (text.length > 0) {
+      try {
+        const parsed = ApiErrorSchema.safeParse(JSON.parse(text));
+        if (parsed.success) return new ApiClientError(parsed.data, response.status);
+      } catch {
+        // Not JSON. Falls through to the generic error below, which is the
+        // right answer for a proxy's HTML error page.
+      }
+    }
+
+    /*
+     * Something in front of the API answered — a load balancer, a proxy, a
+     * gateway timeout. The body is not ours and is not worth showing.
+     */
+    return new ApiClientError(
+      {
+        code: response.status >= 500 ? "SERVER_ERROR" : "UNKNOWN",
+        message:
+          response.status >= 500
+            ? "Something went wrong on our side. Try again in a moment."
+            : "That request could not be completed.",
+      },
+      response.status,
+    );
+  }
+}

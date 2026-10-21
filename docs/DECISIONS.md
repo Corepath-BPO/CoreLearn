@@ -2399,3 +2399,548 @@ needs the quiz passed as well as the units finished.
 **Consequence.** Deterministic, and it forced the fixture to be honest about what the
 rules are. It also means the read-path tests can keep using the seeded data, which is
 what they should be testing against.
+
+---
+
+## 142 — The CASL ability finally does something a list could not
+
+**Context.** Decision 128 said the point of an ability over a lookup table was the one
+conditional rule — an instructor may edit courses they teach — and that nothing yet
+used it.
+
+**Decision.** Every authoring mutation goes through `assertCanEdit`, which builds the
+ability from the caller's role and asks it about the actual course.
+
+**Consequence.** The flat list and the object check now disagree in exactly the way they
+should: an instructor holds `course:edit`, so the UI draws them an Edit button on every
+course, and the API refuses the ones they do not teach. An administrator passes both.
+The role is carried on the session context rather than looked up per request, because it
+was already read to build the permission list.
+
+---
+
+## 143 — A new course is a draft that is assigned-only
+
+**Context.** Creating a course failed outright: `CourseSchema.summary` is `min(1)`, so
+the empty string the API wrote could not be parsed back out.
+
+**Decision.** A new course gets the placeholder summary phase 1's mock used — "Add a
+summary so people know what this covers." — and starts `DRAFT` and `ASSIGNED_ONLY`. The
+`NO_SUMMARY` publish issue looks for that exact string rather than for emptiness.
+
+**Consequence.** The contract and the publish checklist appeared to contradict each other
+— one says a summary is mandatory, the other has an issue code for not having one — and
+the placeholder is what resolves it: the shape is always valid, and "not written yet" is
+a state the checklist can still name. The same pattern as placeholder unit content,
+which is checked the same way.
+
+---
+
+## 144 — Reordering clears to negative positions first
+
+**Context.** `@@unique([sectionId, order])` means writing new positions directly collides
+the moment two units swap — the first update lands on a number the second still holds.
+
+**Decision.** Two passes. Everything moves to `-(index + 1)` first, then to its real
+position.
+
+**Consequence.** Negative numbers are outside the range anything else uses, so the two
+passes never meet. Gaps are closed after every delete for the same reason: a section
+numbered 0, 2 is a section where a later reorder to 0, 1 collides. Both are invisible
+until somebody drags two things past each other, which is the first thing anybody does.
+
+---
+
+## 145 — A question with unmarked answers cannot be deleted
+
+**Context.** Saving a quiz replaces its questions wholesale. Attempts store their answers
+and results as jsonb documents with no foreign key, so removing a question does not fail
+— it drops that answer out of the marking queue and leaves the attempt `awaitingMarking`
+for ever, unmarkable and unpassable.
+
+**Decision.** The save is refused, naming the marking queue.
+
+**Consequence.** Blunt, and it blocks an author behind somebody else's marking backlog.
+Still the better of the two: the alternative strands a learner's attempt in a state
+nothing can get it out of. Questions are recreated with the ids the builder sent, so a
+question that was only reordered keeps the id that past results refer to.
+
+---
+
+## 146 — Handing work in completes the unit, like passing a quiz does
+
+**Context.** A unit whose rule is `SUBMITTED` is finished by submitting. The client could
+call `/progress/complete` afterwards.
+
+**Decision.** The submission completes it, inside the same transaction.
+
+**Consequence.** Same reasoning as a quiz pass completing its unit: the alternative is a
+second request, and second requests get lost — leaving a learner who handed work in on a
+course that does not think they did.
+
+A submission is a conversation rather than a row. Sending it back records a `RETURNED`
+event and clears the grade, because the grade described the version that was marked and
+this is a different one. Re-sending after a grade is refused: at that point the
+conversation is closed and reopening it is the instructor's decision.
+
+---
+
+## 147 — Deactivating somebody ends their sessions now
+
+**Context.** Marking the row is the obvious half.
+
+**Decision.** Every live session is revoked in the same transaction, and the last active
+administrator cannot be deactivated at all.
+
+**Consequence.** Without the revocation, somebody deactivated on Friday works through
+Monday — which is precisely what the button exists to prevent. The last-administrator
+guard is the other direction: an organisation that deactivates its way out of its own
+settings gets back in through a support ticket and a database query.
+
+---
+
+## 148 — Inviting skips bad addresses rather than rejecting the list
+
+**Context.** `InviteUsersRequest.emails` is `z.array(z.string())` — deliberately not
+validated as addresses, because the screen is a textarea somebody pastes a column into.
+
+**Decision.** Each address is validated here; the invalid ones are dropped and the
+response says how many actually went.
+
+**Consequence.** One typo in a list of forty does not lose the other thirty-nine. Each
+invitation also creates an `INVITED` user row, which is how somebody appears in the user
+list before they accept — without it an administrator invites forty people and the
+screen shows no change at all. Those rows have no password hash, and the sign-in path
+already refuses an account that has none.
+
+---
+
+## 149 — `mySubmission` distinguishes "nothing yet" from "no such assignment"
+
+**Context.** It returned null for both, which surfaced while debugging a test that was
+passing an id from the wrong tenant.
+
+**Decision.** A missing assignment is a 404. Null means only that nothing has been sent
+in.
+
+**Consequence.** Otherwise a typo in a URL looks exactly like an empty submission, and
+the screen cheerfully offers a form that 404s when it is used. The same distinction as
+`forCourse`, which returns null for "not enrolled" and 404 for "no such course".
+
+Worth recording how it surfaced: the test read a fixture id through the _owner_ client
+without a tenant filter, and picked up a seeded Northwind assignment. The owner client
+sees every organisation — that is why the application never uses it — and a test that
+borrows it has to do by hand what row-level security does everywhere else.
+
+---
+
+## 150 — A certificate is withdrawn, not deleted
+
+**Context.** `certificates.revoke` returns void and the contract says a revoked
+certificate stops verifying. `Certificate` has no field for it, so the obvious reading
+was "delete the row".
+
+**Decision.** A `revoked_at` column, a partial index on the live ones, and
+`app_verify_certificate` rewritten to exclude them.
+
+**Consequence.** The fact that a certificate was issued and later withdrawn is precisely
+what somebody asks about afterwards, and a deleted row cannot answer. The contract does
+not carry the field because a revoked certificate simply stops appearing — like
+`passwordHash`, it is server state rather than something the client needs.
+
+Verification reports a revoked code as `NOT_FOUND` rather than as revoked. The public
+page has three answers, and somebody checking a candidate's claim does not need to be
+told which kind of nothing they found.
+
+---
+
+## 151 — Everything this API returns is JSON, including the things Nest would not send as JSON
+
+**Context.** Decision 137 fixed an endpoint that returned `null` as a zero-byte body.
+The same crack had a second endpoint in it: `unread-count` returns a number, and Nest
+sends a primitive through `response.send()`, which Express types as `text/html`.
+
+**Decision.** The interceptor now wraps any primitive or null result, not just null. A
+204 is still left alone.
+
+**Consequence.** `Content-Type: text/html` for a JSON number is the kind of thing that
+works until a client checks the header, and then fails somewhere far from the cause.
+Generalising rather than patching the one endpoint means the next scalar-returning route
+is already right.
+
+---
+
+## 152 — The setup checklist counts what was actually done, not one way of doing it
+
+**Context.** "Enrol a group on something" was measured by counting auto-enrolment rules.
+The seeded organisation has ninety-seven group-sourced enrolments and no rules at all,
+so a fully set-up demo was being told to try the thing it had already done.
+
+**Decision.** Done when there are enrolments with source `GROUP`, or auto-enrol rules of
+either kind.
+
+**Consequence.** Found by looking at the response rather than by reasoning about it: the
+checklist is exactly the sort of thing that is never wrong in a way tests notice, because
+nothing breaks — it just nags an administrator about a task they finished last year.
+
+---
+
+## 153 — A path step's status is per person
+
+**Context.** `PathDetail.steps` carries a status of COMPLETED, CURRENT, AVAILABLE or
+LOCKED.
+
+**Decision.** Computed per request from the viewer's enrolments: the current step is the
+first unfinished one, and later steps are LOCKED only when the path enforces order.
+
+**Consequence.** Two learners looking at the same path see different steps unlocked,
+which is why this cannot be part of `LearningPath` and why a cached response would be
+wrong for one of them. A step whose course has since been removed is dropped rather than
+rendered as a hole, and a step nobody is enrolled on reports the course's own estimate
+rather than zero — "0 minutes left" on something untouched reads as "nothing to do".
+
+---
+
+## 154 — Notes and notifications are scoped by identity, not by role
+
+**Context.** Both belong to one person, and row-level security has nothing to say about
+one colleague and the next.
+
+**Decision.** Every method filters on the caller, and the ones that take an id check
+ownership explicitly. No permission is required for any of them.
+
+**Consequence.** There is no role that makes somebody else's notes or inbox your
+business, so a permission would have been the wrong tool — it would have implied one
+exists. `markRead` filters on the user in the `where` clause rather than updating by id,
+so another person's notification matches nothing instead of the write succeeding on a row
+that was not theirs.
+
+---
+
+## 155 — The interface is complete, and the apps still run on the mock
+
+**Context.** With this milestone every one of the 92 methods on `ApiClient` has an
+endpoint behind it: 18 resource groups, 93 routes including health.
+
+**Decision.** Recorded as a milestone, not acted on. The apps continue to use
+`MockApiClient` until an `HttpApiClient` is written and the provider swapped.
+
+**Consequence.** That swap is the next piece of work and it is deliberately separate:
+the contracts have been the boundary all along, so it is a provider change rather than a
+rewrite — but it is also the first moment the browser talks to Postgres, and it deserves
+its own milestone rather than being tacked onto this one.
+
+---
+
+## 156 — The swap is an environment variable
+
+**Context.** `ApiClientProvider` has taken an optional `client` since M2, on the promise
+that phase 2 would pass one and nothing else would change.
+
+**Decision.** `NEXT_PUBLIC_API_URL` decides. Set, the app builds an `HttpApiClient`;
+unset, it falls back to `MockApiClient`.
+
+**Consequence.** The promise held: one file changed in the app, and it is the file whose
+comment said it would be. Keeping the mock as the fallback is not sentiment — it is what
+lets every screen stay reviewable on a laptop with no Docker and no database, which is
+how all of them were designed and how the e2e suite still runs by default.
+
+---
+
+## 157 — The HTTP client parses every response
+
+**Context.** The API already validates everything on the way out, so validating again in
+the browser is belt over a belt.
+
+**Decision.** Do it anyway.
+
+**Consequence.** It is what makes a mismatch between the API and the contracts surface at
+the boundary, with the field named, rather than three components later as a blank space.
+The cost is a zod parse per response, which for a page of forty rows is nothing next to
+the request that fetched them.
+
+It earned its place immediately. Two endpoints that passed every server-side test were
+wrong on the wire — one answering `200` with a zero-byte body for a null, another
+`Content-Type: text/html` for a number — and both were found by this rather than by a
+user.
+
+---
+
+## 158 — The dev toolbar only exists when there is a mock to configure
+
+**Context.** `ApiClientProvider` created a `MockConfigStore` unconditionally, and the
+toolbar renders when it finds one.
+
+**Decision.** The store is created only when no client was supplied, so `useMockConfig()`
+returns null against the real API.
+
+**Consequence.** Against the API the toolbar was still there, offering a persona switcher
+that changed nothing and a latency slider with nothing to slow down. A control that does
+not do what it says is worse than no control. The sign-in screen's "any password works"
+note is now conditional for the same reason — it went on saying that after it stopped
+being true.
+
+---
+
+## 159 — The tenant is readable without a session
+
+**Context.** `GET /settings` was behind the guard, and the sign-in page showed CoreLearn's
+name and CoreLearn's mark to somebody arriving at their employer's learning platform.
+
+**Decision.** Public.
+
+**Consequence.** The white-labelling was failing at precisely the screen where it matters
+most, and nobody would have noticed until a customer did. Nothing in `Tenant` is a
+secret: the name, logo and colour are on every page the organisation shows the public,
+and the five settings are its own preferences about goals and leaderboards. The tenant is
+resolved from the hostname, so this tells a caller only what the address they typed
+already told them.
+
+---
+
+## 160 — Seven screens were asking for more than the contract allows
+
+**Context.** `CursorParams.limit` is capped at 100. Seven admin screens asked for 200 —
+the "load everything for a picker" pattern — and the mock never validated params, so it
+worked for a year.
+
+**Decision.** Clamped to 100, which is what the contract says.
+
+**Consequence.** The pickers now truncate at a hundred rather than two hundred, which is
+a cliff either way — raising the cap would only move it. The real fix is a picker that
+searches on the server instead of loading everybody, and that is worth doing before a
+customer with more than a hundred staff arrives. Recorded as a known gap rather than
+papered over by editing the contract to match the code.
+
+---
+
+## 161 — The same e2e suite runs against both backends
+
+**Context.** The specs were written against the mock, with a persona picked by writing
+to sessionStorage.
+
+**Decision.** `E2E_TARGET=api` runs the identical specs against the real API. `signInAs`
+becomes a real sign-in; `freshData` becomes a database re-seed. The default stays the
+mock.
+
+**Consequence.** 52 tests pass against the mock and 44 against the API — the same
+assertions, two implementations of one interface. That is the contracts-first bet being
+settled rather than asserted.
+
+The API run is serial and re-seeds before every test, which costs three seconds each.
+That is not overhead to optimise away: the branding specs change the organisation's brand
+colour, and without a reset they pass alone and fail in a suite.
+
+Persona emails come from `buildSeed()` rather than being written down, because they come
+from faker and hard-coding them would break silently the first time the seed moved — as
+a broken sign-in rather than a stale fixture.
+
+---
+
+## 162 — Three e2e tests were wrong in ways the mock hid
+
+**Context.** Running the suite against the API failed three tests. None of them was an
+API bug.
+
+**Decision.** Fixed the tests, not the product.
+
+**Consequence.** Each failure was a locator that had always been ambiguous and had always
+happened to resolve the way the author meant:
+
+A learner locator matched `/continue|start/i` across the whole page. With the streak now
+honestly zero, the header carries a "Start a streak" link that comes first in the DOM, so
+the test went to /achievements. Scoped to `main`.
+
+The enrolment wizard's commit button reads "Enrol" until a preview returns and "Enrol 3"
+after, so a locator insisting on `/^enrol \d+$/` resolved to nothing in between and every
+assertion against it failed for the wrong reason.
+
+The same test then read a person's name from the row's first `<span>`, which came back
+empty — so it found somebody, enrolled them, and then searched the table for "". It now
+reads the row's first line, which does not care which element the name landed in.
+
+Worth recording how long the second and third took: I changed the locator three times on
+reasoning before instrumenting the loop, and the instrumentation found it in one run.
+
+---
+
+## 163 — CI runs on pull requests and on main, not on every push
+
+**Context.** The obvious trigger is `on: push`, and it is wrong in a way that costs
+money: with `pull_request` as well, every commit on a branch with an open PR is checked
+twice.
+
+**Decision.** `push` restricted to `main`, plus `pull_request`. A branch with no PR open
+is not checked.
+
+**Consequence.** Work in progress is somebody's own business until they ask for it to be
+merged, and `main` is checked because that is what an environment gets built from. Two
+in-flight runs on the same branch cancel the older one; on `main` they do not, because
+there every commit deserves its own answer rather than inheriting the next one's.
+
+---
+
+## 164 — The database in CI comes from the repo's compose file
+
+**Context.** The normal way to get Postgres in GitHub Actions is a `services:` block.
+
+**Decision.** `docker compose up` on the repo's own `docker-compose.yml` instead.
+
+**Consequence.** The whole point of that file is that there are two roles — an owner that
+runs migrations and an unprivileged one the API connects as — because a role that owns
+its tables reads straight past their row-level security policies. Those roles are created
+by an init script mounted from the repo, which a `services:` container cannot see: it
+starts before the checkout.
+
+Restating them in workflow YAML would put a security property in two places and let CI
+pass against a database shaped differently from every developer's. The version that
+matters would be the one nobody tests. This way CI exercises the compose file too, and
+the run prints `rolbypassrls` for both roles, because when an isolation test fails that is
+the first thing anybody wants to know.
+
+---
+
+## 165 — The lint-and-test job has a database as well
+
+**Context.** It would be tidier if only the end-to-end job needed Docker.
+
+**Decision.** `pnpm test` gets a database, because nine of the API's test files need one.
+
+**Consequence.** Those files check that a tenant is resolved from a hostname, that a
+policy hides another tenant's rows, that a signed cookie round-trips. Those are properties
+of the wiring and of PostgreSQL; a test double would only assert that the double behaves.
+They were written to fail rather than skip without a database, which is the right choice —
+a security test that passes because it did not run is a green tick next to a claim nobody
+checked — and it means the job that runs them has to provide one.
+
+The alternative was splitting `pnpm test` by filter so the database-free packages run
+separately. That buys about forty seconds and costs a filter that silently stops matching
+the day somebody adds a package.
+
+---
+
+## 166 — Playwright starts the API, the way it already starts the apps
+
+**Context.** The API run assumed an API was already listening, which is true for a
+developer with `pnpm dev` up and false everywhere else.
+
+**Decision.** A third `webServer` entry, conditional on the API target, waiting on
+`/health`.
+
+**Consequence.** CI would otherwise have needed a shell step racing a health check, which
+is the job Playwright already does for the two Next servers. `reuseExistingServer` keeps
+the developer's running API; CI starts its own from `dist`, so it tests the build the
+pipeline produced rather than compiling the same source a second time. `/health` is the
+right thing to wait on precisely because it does not touch the database — it answers as
+soon as the process is listening.
+
+Its stdout is ignored, which is the default and worth spelling out because the obvious
+choice is wrong: the API logs every request as a line of JSON carrying its full headers,
+and piping that put several megabytes around 44 tests and buried the assertion that
+failed. Nothing is lost, because a failure to start is a thrown error and Playwright pipes
+stderr regardless.
+
+---
+
+## 167 — Formatting is a gate, and it had been drifting for four milestones
+
+**Context.** `pnpm format:check` existed and nothing ran it.
+
+**Decision.** It runs first in CI.
+
+**Consequence.** It was red on **38 files** when this milestone turned it on — most of
+`apps/api`, written across M12–M14, plus `docker-compose.yml`, `pnpm-workspace.yaml`, and
+one of the HTTP client files from M15. `pnpm lint` had been green throughout, because
+ESLint does not check formatting and never claimed to.
+
+That is the argument for CI in one line: a check nobody runs is not a check. It goes first
+because it is the cheapest to fix and the least interesting to read a diff of.
+
+The glob gained `yml` and `yaml` at the same time, since this milestone is the one that
+adds YAML worth keeping tidy.
+
+---
+
+## 168 — A `.prettierignore`, because the lockfile is not Prettier's
+
+**Context.** Adding `yaml` to the format glob swept up `pnpm-lock.yaml`.
+
+**Decision.** An explicit ignore list: the lockfile, build output, Playwright's reports,
+and `next-env.d.ts`.
+
+**Consequence.** pnpm rewrites the lockfile on every install, so formatting it would mean
+a lockfile diff every time anybody adds a dependency — for no reading benefit, because
+nobody reads a lockfile. The rest are generated by tools that say so, one of them in a
+comment at the top of the file.
+
+---
+
+## 169 — The first CI run failed, and both failures were real
+
+**Context.** All three jobs went red on the first run. The temptation with a new pipeline
+is to assume the pipeline is wrong.
+
+**Decision.** Neither failure was CI's. Both were ordering bugs in the repo that every
+developer's machine had been hiding.
+
+**Consequence.** The first: `prisma generate` loads `prisma.config.ts`, which requires
+`DATABASE_URL` to resolve — so the database package cannot generate its client without a
+`.env`, and everything builds through that package. A fresh clone following the README's
+`pnpm install && pnpm dev` therefore **fails**, and had been failing since M11. Confirmed
+by moving `.env` aside and watching it break. The README now says to copy the example
+first, and the setup action does the same thing for the same reason.
+
+The second: `pnpm db:seed` imports `buildSeed()` from `@corelearn/api-client`, which
+reaches `@corelearn/contracts` through its `exports`, which point at `dist`. Seeding a
+clean checkout dies with a module-not-found on a path nobody wrote down. So a build has to
+precede the database, in every job that has one.
+
+Both are invisible on any machine where `dist` and `.env` already exist, which is every
+machine that has ever run the project once. That is the case for CI stated more precisely
+than "a check nobody runs is not a check": the value is not only that it runs the checks,
+it is that it runs them **on a computer with no history**.
+
+Recorded rather than quietly fixed, because the instinct when a new pipeline goes red is
+to relax the pipeline, and the log said plainly that the pipeline was right.
+
+**Also noticed, not fixed.** `turbo run e2e` builds `@corelearn/database` although
+nothing in the end-to-end suite's dependency graph needs it: turbo carries the `^build`
+of task nodes belonging to packages that have no `e2e` script at all. It costs a `prisma
+generate` in a job with no database. A `--filter` would remove it and would also stop
+matching the day a second package gains an `e2e` script, so it stays as it is.
+
+---
+
+## 170 — The database package's build is not cached
+
+**Context.** The third CI run failed on a commit that changed one Markdown file, which is
+the shape of a flaky pipeline. It was not flaky.
+
+`@corelearn/database#build` is `prisma generate && tsc`. Its declared outputs are `dist/**`.
+But `prisma generate` writes the client to
+`node_modules/.pnpm/@prisma+client@…/node_modules/.prisma/client` — deep inside pnpm's
+virtual store, outside the package, and unreachable by any package-relative `outputs` glob.
+
+So a cache **hit** restored `dist/` and skipped the generate, leaving the client absent.
+It surfaced as `Cannot find module '.prisma/client/default'` from the seeder, several steps
+after the cause and nowhere near it. The first run passed only because its cache was empty.
+
+**Decision.** `"@corelearn/database#build": { "cache": false }`.
+
+**Consequence.** A task whose outputs cannot be declared must not be cached. It costs a few
+seconds per run and it is the only version of this that is correct. Reproduced locally by
+deleting the generated client and confirming that the build now regenerates it — `cache
+bypass, force executing` — rather than reasoning about it from the CI log.
+
+Worth naming what nearly happened instead: the failure looked like CI being unreliable, on
+a docs-only commit, and the reflex would have been a re-run. A re-run would have gone green,
+because the third run's cache was written by the second. The bug would then have been a
+coin-flip on every build, including a developer's, and the next person to see it would have
+had no reason to connect it to a cache.
+
+**The real fix is Prisma's own, and is deliberately not done here.** `prisma-client-js` is
+deprecated in Prisma 7 in favour of `prisma-client`, which **requires** an explicit output
+path and does no magic generation into `node_modules` — precisely so that build tools can
+see it. Migrating generators changes how the client is imported across the API, the seeder
+and the tests, so it is a change of its own rather than a line in a build config smuggled
+into the milestone that is meant to make green mean something.

@@ -13,10 +13,7 @@ import type { CourseListParams, CourseStatus, CourseSummary } from "@corelearn/c
 
 import { Badge } from "@corelearn/ui/components/badge";
 import { Button } from "@corelearn/ui/components/button";
-import {
-  DataTable,
-  type DataTableColumn,
-} from "@corelearn/ui/components/data-table";
+import { DataTable, type DataTableColumn } from "@corelearn/ui/components/data-table";
 import {
   Dialog,
   DialogContent,
@@ -214,9 +211,7 @@ export function AdminCourses() {
         id: "unitCount",
         accessorKey: "unitCount",
         header: "Lessons",
-        cell: ({ row }) => (
-          <span className="tabular-nums">{row.original.unitCount}</span>
-        ),
+        cell: ({ row }) => <span className="tabular-nums">{row.original.unitCount}</span>,
       },
       {
         id: "estimatedMinutes",

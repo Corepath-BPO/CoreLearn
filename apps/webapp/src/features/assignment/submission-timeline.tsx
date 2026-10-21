@@ -1,6 +1,10 @@
 "use client";
 
-import { ArrowUUpLeft, CheckCircle, PaperPlaneTilt } from "@phosphor-icons/react/dist/ssr";
+import {
+  ArrowUUpLeft,
+  CheckCircle,
+  PaperPlaneTilt,
+} from "@phosphor-icons/react/dist/ssr";
 import type { SubmissionEvent } from "@corelearn/contracts";
 
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";

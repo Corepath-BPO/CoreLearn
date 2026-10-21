@@ -46,8 +46,8 @@ export function UnitContentEditor({
           */}
           <span className="text-sm leading-none font-medium">Lesson text</span>
           <p className="pt-1 pb-2 text-sm text-muted-foreground">
-            Headings, lists and quotes. Pasted formatting is kept where it maps
-            onto one of those and dropped where it does not.
+            Headings, lists and quotes. Pasted formatting is kept where it maps onto one
+            of those and dropped where it does not.
           </p>
           <RichTextEditor
             label="Lesson text"
@@ -96,7 +96,8 @@ export function UnitContentEditor({
               onChange={(event) => {
                 onChange({
                   ...content,
-                  captionsUrl: event.target.value.trim() === "" ? null : event.target.value,
+                  captionsUrl:
+                    event.target.value.trim() === "" ? null : event.target.value,
                 });
               }}
             />
@@ -140,7 +141,8 @@ export function UnitContentEditor({
               onChange={(event) => {
                 onChange({
                   ...content,
-                  transcript: event.target.value.trim() === "" ? null : event.target.value,
+                  transcript:
+                    event.target.value.trim() === "" ? null : event.target.value,
                 });
               }}
             />
@@ -206,8 +208,8 @@ export function UnitContentEditor({
               }}
             />
             <p className="pt-1.5 text-sm text-muted-foreground">
-              Shown in a sandboxed frame. Pages that refuse to be framed will not
-              load — check it before publishing.
+              Shown in a sandboxed frame. Pages that refuse to be framed will not load —
+              check it before publishing.
             </p>
           </div>
           <div className="max-w-40">

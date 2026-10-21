@@ -87,7 +87,8 @@ function GradeSheet({
         <SheetHeader>
           <SheetTitle>Mark this work</SheetTitle>
           <SheetDescription>
-            {learnerName} · handed in {formatRelativeDay(new Date(submission.submittedAt))}
+            {learnerName} · handed in{" "}
+            {formatRelativeDay(new Date(submission.submittedAt))}
           </SheetDescription>
         </SheetHeader>
 
@@ -95,7 +96,7 @@ function GradeSheet({
           <section className="rounded-card border border-border bg-card p-4">
             <h3 className="pb-2 font-medium">What they sent</h3>
             {submission.text !== null && submission.text.length > 0 ? (
-              <p className="max-w-reading whitespace-pre-wrap text-pretty">
+              <p className="max-w-reading text-pretty whitespace-pre-wrap">
                 {submission.text}
               </p>
             ) : (
@@ -255,7 +256,7 @@ function MarkAnswerSheet({
 
           <section className="rounded-card border border-border bg-card p-4">
             <h3 className="pb-2 font-medium">What they wrote</h3>
-            <p className="max-w-reading whitespace-pre-wrap text-pretty">
+            <p className="max-w-reading text-pretty whitespace-pre-wrap">
               {pending.answerText}
             </p>
           </section>
@@ -263,7 +264,7 @@ function MarkAnswerSheet({
           {pending.sampleAnswer !== null ? (
             <section className="rounded-card border border-border bg-muted p-4">
               <h3 className="pb-2 font-medium">What the author had in mind</h3>
-              <p className="max-w-reading whitespace-pre-wrap text-pretty text-muted-foreground">
+              <p className="max-w-reading text-pretty whitespace-pre-wrap text-muted-foreground">
                 {pending.sampleAnswer}
               </p>
             </section>
@@ -315,9 +316,8 @@ function MarkAnswerSheet({
           ) : null}
 
           <p className="max-w-reading text-sm text-pretty text-muted-foreground">
-            The quiz is scored again over every question once nothing on this
-            attempt is waiting, so the mark you give counts towards whether they
-            passed.
+            The quiz is scored again over every question once nothing on this attempt is
+            waiting, so the mark you give counts towards whether they passed.
           </p>
         </div>
 
@@ -362,7 +362,7 @@ function MarkAnswerSheet({
 export function AdminGrading() {
   const queue = useGradingQueue();
   const answers = useMarkingQueue();
-  const users = useUsers({ limit: 200 });
+  const users = useUsers({ limit: 100 });
   const [marking, setMarking] = useState<Submission | null>(null);
   const [reading, setReading] = useState<PendingAnswer | null>(null);
 
@@ -497,9 +497,7 @@ export function AdminGrading() {
                       {formatRelativeDay(new Date(row.answer.submittedAt))}
                     </p>
                   </div>
-                  <Badge variant="outline">
-                    {row.answer.pointsAvailable} pts
-                  </Badge>
+                  <Badge variant="outline">{row.answer.pointsAvailable} pts</Badge>
                 </button>
               </li>
             ),

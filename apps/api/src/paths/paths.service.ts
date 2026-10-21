@@ -1,0 +1,289 @@
+import { Injectable } from "@nestjs/common";
+import { type Prisma } from "@corelearn/database";
+import {
+  LearningPathSchema,
+  PathDetailSchema,
+  type LearningPath,
+  type PathDetail,
+  type SavePathRequest,
+} from "@corelearn/contracts";
+
+import { conflict, notFound } from "../common/api-error.js";
+import { iso } from "../common/mappers.js";
+import { COURSE_SUMMARY_SELECT, toCourseSummary } from "../courses/course.mappers.js";
+import { PrismaService } from "../prisma/prisma.service.js";
+import { RequestContext } from "../tenancy/request-context.js";
+
+const PATH_SELECT = {
+  id: true,
+  tenantId: true,
+  title: true,
+  slug: true,
+  description: true,
+  coverImageUrl: true,
+  enforceOrder: true,
+  certificateTemplateId: true,
+  createdAt: true,
+  courses: { orderBy: { order: "asc" }, select: { courseId: true, order: true } },
+} as const;
+
+type PathRow = {
+  id: string;
+  tenantId: string;
+  title: string;
+  slug: string;
+  description: string;
+  coverImageUrl: string | null;
+  enforceOrder: boolean;
+  certificateTemplateId: string | null;
+  createdAt: Date;
+  courses: { courseId: string; order: number }[];
+};
+
+function toPath(row: PathRow): LearningPath {
+  return LearningPathSchema.parse({
+    id: row.id,
+    tenantId: row.tenantId,
+    title: row.title,
+    slug: row.slug,
+    description: row.description,
+    coverImageUrl: row.coverImageUrl,
+    // Position in the array is the step number, which is why the query orders
+    // by the column that holds it.
+    courseIds: row.courses.map((link) => link.courseId),
+    enforceOrder: row.enforceOrder,
+    certificateTemplateId: row.certificateTemplateId,
+    createdAt: iso(row.createdAt),
+  });
+}
+
+@Injectable()
+export class PathsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly context: RequestContext,
+  ) {}
+
+  async list(): Promise<LearningPath[]> {
+    const rows = await this.prisma.scoped.learningPath.findMany({
+      select: PATH_SELECT,
+      orderBy: { title: "asc" },
+    });
+
+    return rows.map(toPath);
+  }
+
+  bySlug(slug: string): Promise<PathDetail> {
+    return this.detail({ slug });
+  }
+
+  byId(pathId: string): Promise<PathDetail> {
+    return this.detail({ id: pathId });
+  }
+
+  /**
+   * The journey view: each course as a step, with where the viewer is on it.
+   *
+   * Status is per person, which is why this is not part of LearningPath — two
+   * learners looking at the same path see different steps unlocked.
+   */
+  private async detail(where: { id: string } | { slug: string }): Promise<PathDetail> {
+    const session = this.context.session();
+
+    return this.prisma.transaction(async (tx) => {
+      const path = await tx.learningPath.findFirst({
+        where,
+        select: PATH_SELECT,
+      });
+
+      if (!path) throw notFound("That path");
+
+      const courseIds = path.courses.map((link) => link.courseId);
+
+      const [courses, enrollments] = await Promise.all([
+        tx.course.findMany({
+          where: { id: { in: courseIds } },
+          select: COURSE_SUMMARY_SELECT,
+        }),
+        session
+          ? tx.enrollment.findMany({
+              where: { userId: session.userId, courseId: { in: courseIds } },
+              select: {
+                courseId: true,
+                status: true,
+                progressPercent: true,
+                minutesRemaining: true,
+              },
+            })
+          : [],
+      ]);
+
+      const courseById = new Map(courses.map((course) => [course.id, course]));
+      const enrolmentByCourse = new Map(
+        enrollments.map((enrollment) => [enrollment.courseId, enrollment]),
+      );
+
+      /*
+       * The current step is the first one not finished. Everything before it
+       * is done; everything after it is available, or locked when the path
+       * insists on order.
+       */
+      const doneUpTo = path.courses.findIndex(
+        (link) => enrolmentByCourse.get(link.courseId)?.status !== "COMPLETED",
+      );
+      const currentIndex = doneUpTo === -1 ? path.courses.length : doneUpTo;
+
+      const steps = path.courses.flatMap((link, index) => {
+        const course = courseById.get(link.courseId);
+
+        // A course removed from the catalogue leaves a step with nothing to
+        // show. Dropping it beats rendering a hole.
+        if (!course) return [];
+
+        const enrollment = enrolmentByCourse.get(link.courseId);
+
+        const status =
+          enrollment?.status === "COMPLETED"
+            ? "COMPLETED"
+            : index === currentIndex
+              ? "CURRENT"
+              : path.enforceOrder && index > currentIndex
+                ? "LOCKED"
+                : "AVAILABLE";
+
+        return [
+          {
+            course: toCourseSummary(course),
+            status,
+            progressPercent: enrollment?.progressPercent ?? 0,
+            /*
+             * The course's own estimate when nobody is enrolled, rather than
+             * zero — "0 minutes left" on a course you have not started reads
+             * as "nothing to do".
+             */
+            minutesRemaining: enrollment?.minutesRemaining ?? course.estimatedMinutes,
+          },
+        ];
+      });
+
+      return PathDetailSchema.parse({
+        ...toPath(path),
+        steps,
+        completedCount: steps.filter((step) => step.status === "COMPLETED").length,
+        totalMinutesRemaining: steps
+          .filter((step) => step.status !== "COMPLETED")
+          .reduce((sum, step) => sum + step.minutesRemaining, 0),
+      });
+    });
+  }
+
+  /** Null `pathId` creates; an id edits the path it names. */
+  async save(input: SavePathRequest): Promise<LearningPath> {
+    const tenantId = this.context.tenantId();
+
+    return this.prisma.transaction(async (tx) => {
+      const slug = input.pathId
+        ? (
+            await tx.learningPath.findUniqueOrThrow({
+              where: { id: input.pathId },
+              select: { slug: true },
+            })
+          ).slug
+        : await this.uniqueSlug(tx, input.title);
+
+      if (input.courseIds.length !== new Set(input.courseIds).size) {
+        throw conflict("A path cannot contain the same course twice.");
+      }
+
+      const pathId = input.pathId
+        ? (
+            await tx.learningPath.update({
+              where: { id: input.pathId },
+              data: {
+                title: input.title,
+                description: input.description,
+                enforceOrder: input.enforceOrder,
+                certificateTemplateId: input.certificateTemplateId,
+              },
+              select: { id: true },
+            })
+          ).id
+        : (
+            await tx.learningPath.create({
+              data: {
+                tenantId,
+                title: input.title,
+                slug,
+                description: input.description,
+                coverImageUrl: null,
+                enforceOrder: input.enforceOrder,
+                certificateTemplateId: input.certificateTemplateId,
+              },
+              select: { id: true },
+            })
+          ).id;
+
+      /*
+       * The course list is replaced rather than diffed, for the same reason a
+       * group's membership is: the builder edits the whole sequence on one
+       * screen, and "these are the steps now, in this order" is one edit
+       * instead of three that can half-fail.
+       */
+      await tx.pathCourse.deleteMany({ where: { pathId } });
+
+      if (input.courseIds.length > 0) {
+        const found = await tx.course.count({ where: { id: { in: input.courseIds } } });
+
+        // A course from another organisation simply is not found, and creating
+        // the link row would fail on a foreign key with a message nobody can
+        // act on.
+        if (found !== input.courseIds.length) throw notFound("One of those courses");
+
+        await tx.pathCourse.createMany({
+          data: input.courseIds.map((courseId, order) => ({
+            pathId,
+            courseId,
+            tenantId,
+            order,
+          })),
+        });
+      }
+
+      const saved = await tx.learningPath.findUniqueOrThrow({
+        where: { id: pathId },
+        select: PATH_SELECT,
+      });
+
+      return toPath(saved);
+    });
+  }
+
+  async remove(pathId: string): Promise<void> {
+    const deleted = await this.prisma.scoped.learningPath.deleteMany({
+      where: { id: pathId },
+    });
+
+    if (deleted.count === 0) throw notFound("That path");
+  }
+
+  private async uniqueSlug(tx: Prisma.TransactionClient, title: string): Promise<string> {
+    const base =
+      title
+        .toLowerCase()
+        .normalize("NFKD")
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 60) || "path";
+
+    for (let suffix = 0; suffix < 50; suffix += 1) {
+      const candidate = suffix === 0 ? base : `${base}-${String(suffix + 1)}`;
+      const taken = await tx.learningPath.findFirst({
+        where: { slug: candidate },
+        select: { id: true },
+      });
+      if (!taken) return candidate;
+    }
+
+    throw conflict("There are already fifty paths with names like that one.");
+  }
+}

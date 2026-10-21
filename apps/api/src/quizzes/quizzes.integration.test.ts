@@ -9,10 +9,7 @@ import {
   newClientIp,
   sessionCookie,
 } from "../test/app-fixture.js";
-import {
-  buildLearningFixture,
-  type LearningFixture,
-} from "../test/learning-fixture.js";
+import { buildLearningFixture, type LearningFixture } from "../test/learning-fixture.js";
 
 /**
  * Taking a quiz.
@@ -428,7 +425,9 @@ describe("marking written answers", () => {
       .expect(200);
 
     const admin = await fixture.owner.user.update({
-      where: { tenantId_email: { tenantId: fixture.tenantId, email: "bo@fixture.example" } },
+      where: {
+        tenantId_email: { tenantId: fixture.tenantId, email: "bo@fixture.example" },
+      },
       data: { role: "ADMIN" },
       select: { id: true },
     });
@@ -450,7 +449,9 @@ describe("marking written answers", () => {
 
     // Put Bo back, so the next test starts where it expects to.
     await fixture.owner.user.update({
-      where: { tenantId_email: { tenantId: fixture.tenantId, email: "bo@fixture.example" } },
+      where: {
+        tenantId_email: { tenantId: fixture.tenantId, email: "bo@fixture.example" },
+      },
       data: { role: "LEARNER" },
     });
   });

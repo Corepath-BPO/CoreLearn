@@ -1,9 +1,19 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+  Query,
+} from "@nestjs/common";
 import { z } from "zod";
 import {
   CursorParamsSchema,
   MarkQuizAnswerRequestSchema,
   QuizAnswerSchema,
+  SaveQuizRequestSchema,
   type CursorParams,
   type MarkQuizAnswerRequest,
   type Paginated,
@@ -12,6 +22,7 @@ import {
   type Quiz,
   type QuizAttempt,
   type QuizForLearner,
+  type SaveQuizRequest,
 } from "@corelearn/contracts";
 
 import { RequirePermission } from "../auth/auth.decorators.js";
@@ -45,6 +56,14 @@ export class QuizzesController {
     @Query(zodQuery(MarkingQueueQuerySchema)) params: CursorParams,
   ): Promise<Paginated<PendingAnswer>> {
     return this.quizzes.markingQueue(params);
+  }
+
+  /** Replaces a quiz wholesale. Same permission as editing the course. */
+  @RequirePermission("course:edit", "course:create")
+  @Post("save")
+  @HttpCode(HttpStatus.OK)
+  save(@Body(zodBody(SaveQuizRequestSchema)) body: SaveQuizRequest): Promise<Quiz> {
+    return this.quizzes.save(body);
   }
 
   @RequirePermission("submission:grade")

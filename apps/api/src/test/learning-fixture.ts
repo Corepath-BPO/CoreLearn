@@ -22,6 +22,9 @@ export type LearningFixture = {
   host: string;
   learnerEmail: string;
   otherLearnerEmail: string;
+  instructorEmail: string;
+  otherInstructorEmail: string;
+  adminEmail: string;
   courseId: string;
   courseSlug: string;
   textUnitId: string;
@@ -93,7 +96,16 @@ export async function buildLearningFixture(): Promise<LearningFixture> {
   });
 
   await owner.user.createMany({
-    data: [person("ada@fixture.example", "Ada"), person("bo@fixture.example", "Bo")],
+    data: [
+      person("ada@fixture.example", "Ada"),
+      person("bo@fixture.example", "Bo"),
+      // An instructor who teaches nothing, so "may edit a course" and "may
+      // edit *this* course" can be told apart, and an admin for the screens
+      // that need one.
+      { ...person("cleo@fixture.example", "Cleo"), role: "INSTRUCTOR" as const },
+      { ...person("dev@fixture.example", "Dev"), role: "INSTRUCTOR" as const },
+      { ...person("eve@fixture.example", "Eve"), role: "ADMIN" as const },
+    ],
   });
 
   const course = await owner.course.create({
@@ -145,9 +157,15 @@ export async function buildLearningFixture(): Promise<LearningFixture> {
   });
 
   const text = await owner.unit.create({
-    data: unit("Read this", 0, "TEXT", { type: "TEXT", html: "<p>Words.</p>" }, {
-      kind: "REACHED_END",
-    }),
+    data: unit(
+      "Read this",
+      0,
+      "TEXT",
+      { type: "TEXT", html: "<p>Words.</p>" },
+      {
+        kind: "REACHED_END",
+      },
+    ),
     select: { id: true },
   });
 
@@ -169,9 +187,15 @@ export async function buildLearningFixture(): Promise<LearningFixture> {
   });
 
   const quizUnit = await owner.unit.create({
-    data: unit("Answer this", 2, "QUIZ", { type: "QUIZ", quizId: "placeholder" }, {
-      kind: "PASSED_QUIZ",
-    }),
+    data: unit(
+      "Answer this",
+      2,
+      "QUIZ",
+      { type: "QUIZ", quizId: "placeholder" },
+      {
+        kind: "PASSED_QUIZ",
+      },
+    ),
     select: { id: true },
   });
 
@@ -226,6 +250,9 @@ export async function buildLearningFixture(): Promise<LearningFixture> {
     host: `${SLUG}.corelearn.app`,
     learnerEmail: "ada@fixture.example",
     otherLearnerEmail: "bo@fixture.example",
+    instructorEmail: "cleo@fixture.example",
+    otherInstructorEmail: "dev@fixture.example",
+    adminEmail: "eve@fixture.example",
     courseId: course.id,
     courseSlug: "fixture-course",
     textUnitId: text.id,

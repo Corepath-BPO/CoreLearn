@@ -10,7 +10,11 @@ import { PageHeader } from "@corelearn/ui/components/page-header";
 import { ProgressBar } from "@corelearn/ui/components/progress-bar";
 import { Skeleton } from "@corelearn/ui/components/skeleton";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
-import { formatCount, formatRelativeDay, formatShortDate } from "@corelearn/ui/lib/format";
+import {
+  formatCount,
+  formatRelativeDay,
+  formatShortDate,
+} from "@corelearn/ui/lib/format";
 import { cn } from "@corelearn/ui/lib/utils";
 
 import { HomeError } from "@/features/home/home-error";
@@ -118,7 +122,10 @@ export function AdminDashboard() {
   if (dashboard.isPending) {
     return (
       <>
-        <PageHeader title="Dashboard" description="What needs you, and how it is going." />
+        <PageHeader
+          title="Dashboard"
+          description="What needs you, and how it is going."
+        />
         <DashboardSkeleton />
       </>
     );

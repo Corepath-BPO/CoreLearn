@@ -190,8 +190,11 @@ describe("a multiple-choice question", () => {
 describe("a true/false question", () => {
   it("marks the right value", () => {
     expect(
-      gradeAnswer(trueFalse, { type: "TRUE_FALSE", questionId: trueFalse.id, value: true })
-        .correct,
+      gradeAnswer(trueFalse, {
+        type: "TRUE_FALSE",
+        questionId: trueFalse.id,
+        value: true,
+      }).correct,
     ).toBe(true);
   });
 
@@ -207,8 +210,11 @@ describe("a true/false question", () => {
 
   it("treats no answer as wrong rather than as false", () => {
     expect(
-      gradeAnswer(trueFalse, { type: "TRUE_FALSE", questionId: trueFalse.id, value: null })
-        .correct,
+      gradeAnswer(trueFalse, {
+        type: "TRUE_FALSE",
+        questionId: trueFalse.id,
+        value: null,
+      }).correct,
     ).toBe(false);
   });
 });
@@ -238,8 +244,11 @@ describe("a fill-in-the-blank question", () => {
 
   it("refuses an empty answer", () => {
     expect(
-      gradeAnswer(fillBlank, { type: "FILL_BLANK", questionId: fillBlank.id, text: "   " })
-        .correct,
+      gradeAnswer(fillBlank, {
+        type: "FILL_BLANK",
+        questionId: fillBlank.id,
+        text: "   ",
+      }).correct,
     ).toBe(false);
   });
 });
@@ -479,7 +488,9 @@ describe("the learner's copy of a quiz", () => {
       const copy = forLearner(quiz, `learner-${String(index)}`);
       const shown = copy.questions.find((question) => question.id === ordering.id);
       const shape = shown as { items?: { id: string }[] } | undefined;
-      return JSON.stringify(shape?.items?.map((item) => item.id)) !== JSON.stringify(stored);
+      return (
+        JSON.stringify(shape?.items?.map((item) => item.id)) !== JSON.stringify(stored)
+      );
     }).some(Boolean);
 
     expect(everMoved).toBe(true);

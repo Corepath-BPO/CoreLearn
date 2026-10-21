@@ -116,9 +116,7 @@ describe("units", () => {
       type: "TEXT",
     });
 
-    expect(after.unitCount, "unit count follows the outline").toBe(
-      unitIds(after).length,
-    );
+    expect(after.unitCount, "unit count follows the outline").toBe(unitIds(after).length);
     expect(after.unitCount).toBe(before.unitCount + 1);
     expect(after.estimatedMinutes, "estimate is summed, never entered").toBe(
       summed(after),

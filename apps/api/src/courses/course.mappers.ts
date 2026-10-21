@@ -208,7 +208,9 @@ export function toSection(row: SectionRow): Section {
   });
 }
 
-export function toCourseDetail(row: CourseRow & { sections: SectionRow[] }): CourseDetail {
+export function toCourseDetail(
+  row: CourseRow & { sections: SectionRow[] },
+): CourseDetail {
   return CourseDetailSchema.parse({
     ...toCourse(row),
     sections: row.sections.map(toSection),

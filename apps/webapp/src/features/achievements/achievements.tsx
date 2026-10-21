@@ -16,7 +16,11 @@ import { StreakChip } from "@corelearn/ui/components/streak-chip";
 import { WeeklyStreak } from "@corelearn/ui/components/weekly-streak";
 import { NoCoursesIllustration } from "@corelearn/ui/components/illustrations";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
-import { formatCount, formatRelativeDay, formatShortDate } from "@corelearn/ui/lib/format";
+import {
+  formatCount,
+  formatRelativeDay,
+  formatShortDate,
+} from "@corelearn/ui/lib/format";
 
 import { HomeError } from "@/features/home/home-error";
 import { BADGE_ICONS } from "@/features/achievements/badge-icons";

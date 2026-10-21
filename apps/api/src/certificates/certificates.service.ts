@@ -1,0 +1,253 @@
+import { Injectable } from "@nestjs/common";
+import { type Prisma } from "@corelearn/database";
+import {
+  CertificateRowSchema,
+  CertificateSchema,
+  CertificateVerificationSchema,
+  type Certificate,
+  type CertificateListParams,
+  type CertificateRow,
+  type CertificateVerification,
+  type Paginated,
+} from "@corelearn/contracts";
+
+import { notFound } from "../common/api-error.js";
+import { USER_SUMMARY_SELECT, iso, isoOrNull, toUserSummary } from "../common/mappers.js";
+import { decodeCursor, paginate } from "../common/pagination.js";
+import { PrismaService } from "../prisma/prisma.service.js";
+import { RequestContext } from "../tenancy/request-context.js";
+
+const DAY_MS = 86_400_000;
+
+const CERTIFICATE_SELECT = {
+  id: true,
+  tenantId: true,
+  userId: true,
+  courseId: true,
+  pathId: true,
+  templateId: true,
+  title: true,
+  learnerName: true,
+  verificationCode: true,
+  issuedAt: true,
+  expiresAt: true,
+} as const;
+
+type CertificateRowData = {
+  id: string;
+  tenantId: string;
+  userId: string;
+  courseId: string | null;
+  pathId: string | null;
+  templateId: string;
+  title: string;
+  learnerName: string;
+  verificationCode: string;
+  issuedAt: Date;
+  expiresAt: Date | null;
+};
+
+function toCertificate(row: CertificateRowData): Certificate {
+  return CertificateSchema.parse({
+    id: row.id,
+    tenantId: row.tenantId,
+    userId: row.userId,
+    courseId: row.courseId,
+    pathId: row.pathId,
+    templateId: row.templateId,
+    title: row.title,
+    learnerName: row.learnerName,
+    verificationCode: row.verificationCode,
+    issuedAt: iso(row.issuedAt),
+    expiresAt: isoOrNull(row.expiresAt),
+  });
+}
+
+@Injectable()
+export class CertificatesService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly context: RequestContext,
+  ) {}
+
+  /** The viewer's own, newest first. Revoked ones are simply gone. */
+  async mine(): Promise<Certificate[]> {
+    const session = this.context.requireSession();
+
+    const rows = await this.prisma.scoped.certificate.findMany({
+      where: { userId: session.userId, revokedAt: null },
+      select: CERTIFICATE_SELECT,
+      orderBy: { issuedAt: "desc" },
+    });
+
+    return rows.map(toCertificate);
+  }
+
+  async get(certificateId: string): Promise<Certificate> {
+    const session = this.context.requireSession();
+
+    const row = await this.prisma.scoped.certificate.findFirst({
+      where: { id: certificateId, revokedAt: null },
+      select: { ...CERTIFICATE_SELECT, userId: true },
+    });
+
+    if (!row) throw notFound("That certificate");
+
+    /*
+     * Somebody else's certificate is not yours to open, even inside the same
+     * organisation — unless you administer certificates, which is how the
+     * admin list's detail view works.
+     */
+    const mayViewAnyone = session.permissions.includes("certificate:manage");
+    if (row.userId !== session.userId && !mayViewAnyone)
+      throw notFound("That certificate");
+
+    return toCertificate(row);
+  }
+
+  /**
+   * The public check. No session, no organisation — a code off a document.
+   *
+   * Goes through the SECURITY DEFINER function, which returns five fields and
+   * nothing else: no user id, no course id, no tenant id. A verification code
+   * cannot become a way to enumerate a customer's learners.
+   */
+  async verify(code: string): Promise<CertificateVerification> {
+    const row = await this.prisma.verifyCertificate(code);
+
+    if (!row) {
+      return CertificateVerificationSchema.parse({ result: "NOT_FOUND" });
+    }
+
+    const expired = row.expires_at !== null && row.expires_at <= new Date();
+
+    return CertificateVerificationSchema.parse(
+      expired
+        ? {
+            result: "EXPIRED",
+            learnerName: row.learner_name,
+            title: row.title,
+            organizationName: row.organization_name,
+            issuedAt: iso(row.issued_at),
+            expiresAt: iso(row.expires_at!),
+          }
+        : {
+            result: "VALID",
+            learnerName: row.learner_name,
+            title: row.title,
+            organizationName: row.organization_name,
+            issuedAt: iso(row.issued_at),
+            expiresAt: isoOrNull(row.expires_at),
+          },
+    );
+  }
+
+  /** Every live certificate the organisation has issued. */
+  async list(params: CertificateListParams = {}): Promise<Paginated<CertificateRow>> {
+    const page = decodeCursor(params.cursor, params.limit);
+
+    const tenant = await this.prisma.scoped.tenant.findUniqueOrThrow({
+      where: { id: this.context.tenantId() },
+      select: { certificateExpiryRemindersDays: true },
+    });
+
+    const now = new Date();
+
+    const where: Prisma.CertificateWhereInput = {
+      revokedAt: null,
+      ...(params.courseId ? { courseId: params.courseId } : {}),
+      ...stateFilter(params.state, now, tenant.certificateExpiryRemindersDays),
+      ...(params.search?.trim()
+        ? {
+            OR: [
+              { learnerName: { contains: params.search.trim(), mode: "insensitive" } },
+              { title: { contains: params.search.trim(), mode: "insensitive" } },
+              {
+                verificationCode: {
+                  contains: params.search.trim(),
+                  mode: "insensitive",
+                },
+              },
+            ],
+          }
+        : {}),
+    };
+
+    const [rows, total] = await Promise.all([
+      this.prisma.scoped.certificate.findMany({
+        where,
+        select: {
+          ...CERTIFICATE_SELECT,
+          user: { select: USER_SUMMARY_SELECT },
+          course: { select: { title: true } },
+          path: { select: { title: true } },
+        },
+        orderBy: [{ issuedAt: "desc" }, { id: "asc" }],
+        skip: page.skip,
+        take: page.take,
+      }),
+      this.prisma.scoped.certificate.count({ where }),
+    ]);
+
+    const items = rows.map((row) =>
+      CertificateRowSchema.parse({
+        certificate: toCertificate(row),
+        user: toUserSummary(row.user),
+        /*
+         * A certificate is for a course or for a path, never both — the
+         * database enforces that with a check constraint — so exactly one of
+         * these is present, and the row's own title is the fallback rather
+         * than an empty string the contract would reject.
+         */
+        courseTitle: row.course?.title ?? row.path?.title ?? row.title,
+      }),
+    );
+
+    return paginate(items, total, page);
+  }
+
+  /**
+   * Withdraws one. There is no undo: a revoked certificate stops verifying,
+   * which is the whole point of revoking it.
+   *
+   * Marked rather than deleted. The fact that it was issued and later
+   * withdrawn is exactly what somebody asks about later, and a deleted row
+   * cannot answer.
+   */
+  async revoke(certificateId: string): Promise<void> {
+    const updated = await this.prisma.scoped.certificate.updateMany({
+      where: { id: certificateId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+
+    // Already revoked reads the same as never existed, which is correct: in
+    // both cases there is no live certificate with that id.
+    if (updated.count === 0) throw notFound("That certificate");
+  }
+}
+
+/**
+ * "expiring" is within the organisation's reminder window; "expired" has
+ * lapsed. A certificate with no expiry is always valid and never expiring.
+ */
+function stateFilter(
+  state: CertificateListParams["state"],
+  now: Date,
+  reminderDays: number,
+): Prisma.CertificateWhereInput {
+  switch (state) {
+    case "valid":
+      return { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] };
+    case "expired":
+      return { expiresAt: { lte: now } };
+    case "expiring":
+      return {
+        expiresAt: {
+          gt: now,
+          lte: new Date(now.getTime() + reminderDays * DAY_MS),
+        },
+      };
+    default:
+      return {};
+  }
+}

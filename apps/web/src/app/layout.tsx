@@ -14,7 +14,10 @@ const DESCRIPTION =
 export const metadata: Metadata = {
   // Makes every page's relative `openGraph.url` and canonical resolve.
   metadataBase: new URL(SITE_URL),
-  title: { default: "CoreLearn — training people actually finish", template: "%s · CoreLearn" },
+  title: {
+    default: "CoreLearn — training people actually finish",
+    template: "%s · CoreLearn",
+  },
   description: DESCRIPTION,
   openGraph: {
     type: "website",

@@ -67,15 +67,22 @@ export function ApiClientProvider({
   queryClient,
   initialMockConfig,
 }: ApiClientProviderProps) {
-  const configStore = useMemo(
-    () => new MockConfigStore(initialMockConfig ?? DEFAULT_MOCK_CONFIG),
-    [initialMockConfig],
-  );
+  /*
+   * The client and the mock's configuration are one decision, so they are
+   * made together.
+   *
+   * The store used to be created unconditionally, and the dev toolbar reads
+   * its presence to decide whether to render — so against the real API the
+   * toolbar still appeared, offering a persona switcher that changed nothing
+   * and a latency slider with nothing to slow down. A control that does not
+   * do what it says is worse than no control at all.
+   */
+  const { resolvedClient, configStore } = useMemo(() => {
+    if (client) return { resolvedClient: client, configStore: null };
 
-  const resolvedClient = useMemo(
-    () => client ?? new MockApiClient(configStore),
-    [client, configStore],
-  );
+    const store = new MockConfigStore(initialMockConfig ?? DEFAULT_MOCK_CONFIG);
+    return { resolvedClient: new MockApiClient(store), configStore: store };
+  }, [client, initialMockConfig]);
 
   const resolvedQueryClient = useMemo(
     () => queryClient ?? createQueryClient(),

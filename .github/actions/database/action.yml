@@ -1,0 +1,47 @@
+name: Database
+description: Postgres, migrated and seeded, from the repo's own compose file.
+
+# `docker compose up` rather than a GitHub `services:` block.
+#
+# The point of docker-compose.yml is that there are two roles: an owner that
+# runs migrations and an unprivileged one the API connects as, because a role
+# that owns its tables reads straight past their row-level security policies.
+# Those roles are created by an init script mounted from the repo, which a
+# `services:` container cannot see — it starts before the checkout.
+#
+# Restating the roles in workflow YAML would put a security property in two
+# places and let CI go green on a database shaped differently from every
+# developer's. This way CI proves the compose file works, too.
+
+# Run this AFTER a build, not before.
+#
+# The seeder imports buildSeed() from @corelearn/api-client, which imports
+# @corelearn/contracts, whose `exports` point at dist — so seeding a clean
+# checkout fails with a module-not-found on a path nobody wrote down. That
+# ordering is invisible on a machine where dist already exists, which is every
+# machine except a fresh clone and this one.
+#
+# The .env this needs is written by the setup action, because every build needs
+# it too.
+
+runs:
+  using: composite
+  steps:
+    # --wait holds until the healthcheck passes, and that healthcheck asks for
+    # the app role rather than trusting pg_isready: pg_isready answers true
+    # while the init scripts are still running, which is long enough for a
+    # migration to start and fail.
+    - run: pnpm db:up
+      shell: bash
+
+    - run: pnpm db:setup
+      shell: bash
+
+    # Names the roles in the log. When a tenant-isolation test fails, the first
+    # question is always whether the app role really lacks BYPASSRLS, and
+    # answering it from the run's own output is quicker than reproducing it.
+    - name: Show the roles the tests will use
+      shell: bash
+      run: |
+        docker compose exec -T postgres psql -U corelearn -d corelearn -c \
+          "SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname LIKE 'corelearn%' ORDER BY rolname;"

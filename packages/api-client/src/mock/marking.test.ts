@@ -127,10 +127,7 @@ describe("submitting a written answer", () => {
 
     const { api } = client();
     const attempt = await api.quizzes.start(writtenQuiz.id);
-    const graded = await api.quizzes.submit(
-      attempt.id,
-      answersFor(writtenQuiz, "   "),
-    );
+    const graded = await api.quizzes.submit(attempt.id, answersFor(writtenQuiz, "   "));
 
     expect(graded.awaitingMarking).toBe(false);
 
@@ -227,10 +224,9 @@ describe("a pass that is not settled yet", () => {
       await admin.enrollments.list({ userId: waiting.userId, limit: 50 })
     ).items.find((row) => row.courseId === courseId);
 
-    expect(
-      after?.unitsRemaining,
-      "the lesson the quiz is on is now behind them",
-    ).toBe(before.unitsRemaining - 1);
+    expect(after?.unitsRemaining, "the lesson the quiz is on is now behind them").toBe(
+      before.unitsRemaining - 1,
+    );
   });
 });
 

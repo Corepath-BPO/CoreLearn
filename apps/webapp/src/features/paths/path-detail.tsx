@@ -55,15 +55,7 @@ function DetailSkeleton() {
  * the order is also in the heading text ("Step 2 of 3") — a journey drawn only
  * with dots and a line is a journey a screen reader cannot walk.
  */
-function Step({
-  step,
-  index,
-  total,
-}: {
-  step: PathStep;
-  index: number;
-  total: number;
-}) {
+function Step({ step, index, total }: { step: PathStep; index: number; total: number }) {
   const Icon = STEP_ICON[step.status];
   const done = step.status === "COMPLETED";
   const current = step.status === "CURRENT";

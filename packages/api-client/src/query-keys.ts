@@ -68,8 +68,7 @@ export const queryKeys = {
 
   quizzes: {
     forLearner: (quizId: string) => [QUERY_KEY_ROOT, "quizzes", quizId] as const,
-    forAuthor: (quizId: string) =>
-      [QUERY_KEY_ROOT, "quizzes", quizId, "author"] as const,
+    forAuthor: (quizId: string) => [QUERY_KEY_ROOT, "quizzes", quizId, "author"] as const,
     attempts: (quizId: string) =>
       [QUERY_KEY_ROOT, "quizzes", quizId, "attempts"] as const,
     markingQueue: () => [QUERY_KEY_ROOT, "quizzes", "marking"] as const,

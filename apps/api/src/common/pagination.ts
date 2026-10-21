@@ -27,7 +27,10 @@ export type PageRequest = {
   take: number;
 };
 
-export function decodeCursor(cursor: string | null | undefined, limit?: number): PageRequest {
+export function decodeCursor(
+  cursor: string | null | undefined,
+  limit?: number,
+): PageRequest {
   const take = Math.min(Math.max(limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT);
 
   if (!cursor) return { skip: 0, take };
@@ -64,11 +67,7 @@ export function encodeCursor(offset: number): string {
 }
 
 /** Wraps a page of rows in the shape every list endpoint returns. */
-export function paginate<T>(
-  items: T[],
-  total: number,
-  page: PageRequest,
-): Paginated<T> {
+export function paginate<T>(items: T[], total: number, page: PageRequest): Paginated<T> {
   const consumed = page.skip + items.length;
 
   return {

@@ -77,9 +77,7 @@ export class CoursesService {
       status: "PUBLISHED",
       visibility: "CATALOG",
       ...(params.category ? { category: params.category } : {}),
-      ...(params.hasCertificate === true
-        ? { certificateTemplateId: { not: null } }
-        : {}),
+      ...(params.hasCertificate === true ? { certificateTemplateId: { not: null } } : {}),
       ...(params.hasCertificate === false ? { certificateTemplateId: null } : {}),
       ...durationFilter(params.duration),
       ...searchFilter(params.search),
@@ -115,7 +113,10 @@ export class CoursesService {
   async bySlug(slug: string): Promise<CourseDetail> {
     const row = await this.prisma.scoped.course.findFirst({
       where: { slug },
-      select: { ...COURSE_SELECT, sections: { orderBy: { order: "asc" }, select: SECTION_SELECT } },
+      select: {
+        ...COURSE_SELECT,
+        sections: { orderBy: { order: "asc" }, select: SECTION_SELECT },
+      },
     });
 
     if (!row) throw notFound("That course");
@@ -126,7 +127,10 @@ export class CoursesService {
   async byId(courseId: string): Promise<CourseDetail> {
     const row = await this.prisma.scoped.course.findUnique({
       where: { id: courseId },
-      select: { ...COURSE_SELECT, sections: { orderBy: { order: "asc" }, select: SECTION_SELECT } },
+      select: {
+        ...COURSE_SELECT,
+        sections: { orderBy: { order: "asc" }, select: SECTION_SELECT },
+      },
     });
 
     if (!row) throw notFound("That course");
@@ -146,7 +150,10 @@ export class CoursesService {
     const [course, enrollment] = await Promise.all([
       this.prisma.scoped.course.findUnique({
         where: { id: courseId },
-        select: { id: true, sections: { orderBy: { order: "asc" }, select: SECTION_SELECT } },
+        select: {
+          id: true,
+          sections: { orderBy: { order: "asc" }, select: SECTION_SELECT },
+        },
       }),
       session
         ? this.prisma.scoped.enrollment.findUnique({
@@ -220,9 +227,7 @@ function searchFilter(search: string | undefined): Prisma.CourseWhereInput {
   };
 }
 
-function durationFilter(
-  duration: CatalogParams["duration"],
-): Prisma.CourseWhereInput {
+function durationFilter(duration: CatalogParams["duration"]): Prisma.CourseWhereInput {
   switch (duration) {
     case "under-15":
       return { estimatedMinutes: { lt: 15 } };
@@ -235,7 +240,9 @@ function durationFilter(
   }
 }
 
-function listOrder(sort: CourseListParams["sort"]): Prisma.CourseOrderByWithRelationInput[] {
+function listOrder(
+  sort: CourseListParams["sort"],
+): Prisma.CourseOrderByWithRelationInput[] {
   switch (sort) {
     case "title":
       return [{ title: "asc" }];

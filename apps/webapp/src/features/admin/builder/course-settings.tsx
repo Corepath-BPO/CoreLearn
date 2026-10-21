@@ -112,9 +112,8 @@ export function CourseSettings({
         <div>
           <Label htmlFor="course-summary">Summary</Label>
           <p className="pt-1 pb-2 text-sm text-muted-foreground">
-            One sentence, shown in the catalog. It has to say what the course
-            covers — a course nobody can tell apart from its title does not get
-            picked.
+            One sentence, shown in the catalog. It has to say what the course covers — a
+            course nobody can tell apart from its title does not get picked.
           </p>
           <Textarea
             id="course-summary"

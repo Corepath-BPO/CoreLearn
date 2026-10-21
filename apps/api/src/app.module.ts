@@ -11,7 +11,16 @@ import { LoggerModule } from "nestjs-pino";
 import { AuthModule } from "./auth/auth.module.js";
 import { SessionGuard } from "./auth/session.guard.js";
 import { ApiErrorFilter } from "./common/api-error.filter.js";
-import { JsonNullInterceptor } from "./common/json-null.interceptor.js";
+import { JsonBodyInterceptor } from "./common/json-body.interceptor.js";
+import { CertificatesModule } from "./certificates/certificates.module.js";
+import { EngagementModule } from "./engagement/engagement.module.js";
+import { PathsModule } from "./paths/paths.module.js";
+import { ReportsModule } from "./reports/reports.module.js";
+import { SettingsModule } from "./settings/settings.module.js";
+import { AssignmentsModule } from "./assignments/assignments.module.js";
+import { AuthoringModule } from "./authoring/authoring.module.js";
+import { GroupsModule } from "./groups/groups.module.js";
+import { UsersModule } from "./users/users.module.js";
 import { ConfigModule } from "./config/config.module.js";
 import { CoursesModule } from "./courses/courses.module.js";
 import { EnrollmentsModule } from "./enrollments/enrollments.module.js";
@@ -58,8 +67,8 @@ import { TenantMiddleware } from "./tenancy/tenant.middleware.js";
          */
         redact: {
           paths: [
-            'req.headers.cookie',
-            'req.headers.authorization',
+            "req.headers.cookie",
+            "req.headers.authorization",
             'res.headers["set-cookie"]',
           ],
           remove: true,
@@ -84,19 +93,28 @@ import { TenantMiddleware } from "./tenancy/tenant.middleware.js";
     }),
 
     AuthModule,
+    AuthoringModule,
     CoursesModule,
     ProgressModule,
     EnrollmentsModule,
     QuizzesModule,
     GamificationModule,
     MeModule,
+    AssignmentsModule,
+    UsersModule,
+    GroupsModule,
+    PathsModule,
+    CertificatesModule,
+    EngagementModule,
+    ReportsModule,
+    SettingsModule,
   ],
 
   controllers: [HealthController],
 
   providers: [
     { provide: APP_FILTER, useClass: ApiErrorFilter },
-    { provide: APP_INTERCEPTOR, useClass: JsonNullInterceptor },
+    { provide: APP_INTERCEPTOR, useClass: JsonBodyInterceptor },
 
     /*
      * Order matters: the throttler runs first so that a flood is rejected

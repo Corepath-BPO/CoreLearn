@@ -43,7 +43,7 @@ services:
       test:
         [
           "CMD-SHELL",
-          "psql -U corelearn -d corelearn -tAc \"SELECT 1 FROM pg_roles WHERE rolname='corelearn_app'\" | grep -q 1",
+          'psql -U corelearn -d corelearn -tAc "SELECT 1 FROM pg_roles WHERE rolname=''corelearn_app''" | grep -q 1',
         ]
       interval: 3s
       timeout: 5s
