@@ -83,6 +83,12 @@ everything else stands in as a bundled sample of the same kind.
   before upload; a learner hands in a PDF. Against the API only: a file that merely claims
   to be a PNG is refused, and the handed-in PDF downloads back through the app.
 
+### R2, live
+
+Verified with the owner's go-ahead, through the API's own `S3ObjectStore` against the real
+bucket: one 54-byte object written, read back identical, read again as a byte range,
+deleted, and gone (404) afterwards. Nothing was left in the bucket.
+
 ### Also fixed
 
 The API's tests and the e2e API server now pin `DEFAULT_TENANT_SLUG=northwind`. A local
@@ -90,8 +96,6 @@ The API's tests and the e2e API server now pin `DEFAULT_TENANT_SLUG=northwind`. 
 
 ### Known gaps
 
-- **No live write to R2 yet.** The keys were checked read-only (`HeadBucket` 200); a real
-  upload waits for the owner's go-ahead.
 - **Multi-tenant routing in production.** Behind the webapp's rewrite the API sees its own
   host and resolves the default organisation. A multi-tenant deployment should route
   `/api/` on each organisation's host to the API.

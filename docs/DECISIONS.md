@@ -3480,8 +3480,9 @@ archived the repository in April 2026. Checksums are sent only when S3 requires 
 (`WHEN_REQUIRED`), because the SDK's default since 2025 adds CRC32 headers that not every
 S3-compatible store accepts.
 
-**Consequence.** The same code talks to R2, S3 and S3Mock. A read-only `HeadBucket` against
-the R2 bucket succeeded; no object has been written to it yet.
+**Consequence.** The same code talks to R2, S3 and S3Mock. Verified against the R2 bucket
+on 2026-10-22, with the owner's go-ahead, through the API's own `S3ObjectStore`: one object
+written, read back identical, read again as a byte range, deleted, and then a 404.
 
 ---
 
