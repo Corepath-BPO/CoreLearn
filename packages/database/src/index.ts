@@ -9,6 +9,7 @@ export { ARGON2_OPTIONS, hashPassword, needsRehash, verifyPassword } from "./pas
 
 export {
   forTenant,
+  listTenants,
   resolveTenantBySlug,
   verifyCertificateByCode,
   withTenantTransaction,
@@ -35,6 +36,8 @@ export type {
   CompletionRule,
   CourseStatus,
   CourseVisibility,
+  EmailKind,
+  EmailStatus,
   EnrollmentSource,
   EnrollmentStatus,
   FeedbackMode,

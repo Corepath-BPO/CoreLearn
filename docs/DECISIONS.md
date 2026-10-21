@@ -3252,3 +3252,207 @@ state that says what was filtered rather than "Nobody is enrolled on anything".
 **Consequence.** Each card's number is now the number of rows its link opens, with the
 select showing the filter that was applied — asserted card by card in the e2e suite, on
 both backends.
+
+---
+
+## 180 — Mail goes through Microsoft Graph, behind a transport the environment chooses
+
+**Context.** Invitations and password resets wrote their links to a debug log; nothing in
+the API could send an email. Asked, the answer was a Microsoft Entra app registration and
+a no-reply mailbox on Microsoft 365. Asked and confirmed, as a paid service.
+
+**Decision.** A `MailTransport` interface with three implementations, chosen by
+`MAIL_TRANSPORT`:
+
+- **`graph`** — a client-credentials token from Entra, then `POST /users/{mailbox}/sendMail`,
+  both written against the documented protocol rather than through MSAL and the Graph SDK.
+  Two requests do not need two dependency trees. The token is cached until a minute
+  before it expires; a 401 drops it so the retry asks again. Errors are classed permanent
+  (a 400, a 403) or transient (429, 5xx) so the queue does not retry what cannot work.
+- **`mailpit`** — the catcher added to `docker-compose.yml`, through its HTTP send API.
+  HTTP rather than SMTP so development needs no mail library production does not use.
+- **`memory`** — an array, for tests that assert on what was sent.
+
+**The default depends on NODE_ENV, and production has none.** Tests get memory, development
+gets Mailpit, production refuses to start until told — because both possible defaults look
+like a working deployment there, one sending nothing and the other sending into a container
+that does not exist. Graph is never chosen just because its four variables are set: the
+local `.env` carries the real registration, and the seed's people are all
+`@northwind.example`.
+
+**Consequence.** Graph's JSON `sendMail` carries one body, so production sends HTML only;
+the plain-text version goes to Mailpit and to tests. `Mail.Send` as an application
+permission can send as _any_ mailbox in the Microsoft 365 tenant; an Exchange application
+access policy should restrict it to the one mailbox before production. That is a setting
+in Microsoft's admin centre rather than in this repo, and is in `.env.example`.
+
+**Verified against Microsoft** on 2026-10-22, with the owner's go-ahead: one test message
+through this transport, from the no-reply mailbox to the owner's own address. Graph
+answered `202 Accepted` and the owner confirmed it arrived. The request shape is also
+unit-tested against the documentation.
+
+---
+
+## 181 — Every email is a delivery row, written with the event, sent by a job
+
+**Context.** Sending inside the request would put Microsoft's latency and outages in front
+of every invitation, and a crash between "invited" and "sent" would lose the email.
+
+**Decision.** `email_deliveries`, one row per email, written in the same transaction as
+the event it is about, with its pg-boss job enqueued in that transaction through
+`fromPrisma(tx)`. The job sends it later and records the outcome.
+
+The row does three jobs. It is the **outbox**: the invitation and its email commit or roll
+back together. It is the **log**: what went to whom, when, and if it failed, why. And it is
+**what makes reminders idempotent**: `(tenant_id, dedupe_key)` is unique, so the daily job
+can offer every overdue enrolment every day and `createManyAndReturn` with
+`skipDuplicates` lets through only the ones not already chased.
+
+No bodies are stored. The job reads current data by `subject_id` and renders at send time,
+so an email says what is true when it goes — and a reminder about a course finished in the
+meantime is skipped, with the reason on the row.
+
+**Consequence.** A row is `QUEUED`, `SENT`, `FAILED` or `SKIPPED`. `SKIPPED` covers a
+preference switched off — still written, because the row is what stops tomorrow's run
+offering the reminder again — and anything that stopped being true before sending. The
+daily run re-queues anything still `QUEUED` an hour on.
+
+---
+
+## 182 — A credential is minted when its email is sent, not when it is queued
+
+**Context.** An invitation or reset link carries a token. The request used to mint it and
+log it. Queued, it would sit in `pgboss.job` as plaintext for as long as the job does — a
+working credential in a table, which is the exact thing 120 stored session tokens hashed
+to avoid.
+
+**Decision.** The request stores a hash of a throwaway token nobody will see. The job that
+sends the email mints the real token, replaces the hash in the same transaction as it
+counts the attempt, and puts the token in the email. The job's payload is a tenant id and
+a delivery id.
+
+**Consequence.** The working link exists in the inbox and nowhere else. A retry mints a
+fresh one, so a link from a failed attempt cannot linger. Tested by watching the hash
+change and by reading the delivery row for anything token-shaped.
+
+---
+
+## 183 — pg-boss, in the same database, as the application role
+
+**Context.** Email delivery and the reminders need a queue and a scheduler. Asked; the
+choice offered was pg-boss, Postgres-backed, so the API needs nothing it does not already
+have.
+
+**Decision.** pg-boss 12 in a `pgboss` schema. The migration creates the schema and grants
+`USAGE, CREATE` on it to `corelearn_app`; pg-boss runs as that role with
+`createSchema: false`, installs and migrates its own tables, and creates a partition per
+queue. Three queues: email delivery (six retries, backing off to ten minutes), daily
+reminders and weekly summaries. pg-boss's schedule fires once across every running
+instance. Off under test (`JOBS_ENABLED`), where tests call the delivery service directly
+so an assertion never races a worker.
+
+**Consequence.** The application role now owns tables — in `pgboss`, never in `public`.
+Ownership is what lets a role read past its own row-level security, and the tenancy design
+rests on the app role owning nothing that has a policy. A test now checks exactly that:
+nothing in `public` belongs to `corelearn_app` (186). pg-boss's tables hold job ids and
+tenant ids, not a tenant's data.
+
+Jobs run with no request, so no tenant. `app_list_tenants()` is the third
+SECURITY DEFINER function allowed to see across tenants (122 has the other two): it
+returns the id, slug and name of every organisation, the same three columns
+`app_resolve_tenant` already gives any hostname. Each job opens a `RequestContext` for one
+tenant at a time — which is what that class's own error message said a scheduled job
+should do.
+
+---
+
+## 184 — Events notify in-app always, and by email when the person wants it
+
+**Context.** The API created no in-app notifications at all. The bell showed what the seed
+put there; enrolling somebody, marking their work or issuing their certificate told them
+nothing. The settings screen promised "in-app notifications always arrive" and offered six
+email switches that governed nothing.
+
+**Decision.** `NotifyService`, called inside the transaction of each event: enrolment by
+the wizard, an assignment marked or returned, the last written answer in a quiz attempt
+marked, a certificate issued. Each writes the in-app notification and a delivery row; the
+row is `QUEUED` if the person is active and has that kind switched on, `SKIPPED`
+otherwise. The notification's title and body come from the same message the email does,
+so the bell and the inbox cannot disagree. Invitations and resets are email only — there
+is no bell yet to ring — and ignore preferences nobody has had the chance to set.
+
+**Consequence.** Self-enrolment notifies nobody: the person did it. Somebody invited but
+not yet signed up gets the in-app notification and no email, because the email's button
+would lead to a sign-in they cannot complete.
+
+**The mock does not do this.** It still serves seeded notifications and creates none on
+events. The e2e suite asserts email only against the API, and nothing yet asserts
+notifications in the bell after an event — so the two backends can differ here without a
+test noticing. Flagged rather than half-done.
+
+---
+
+## 185 — The daily run makes "overdue" true first; certificates ride on "due soon"
+
+**Context.** `OVERDUE` was only ever set by the progress rollup, which runs on activity. An
+enrolment whose due date passed with no activity at all — exactly the one worth chasing —
+stayed `IN_PROGRESS` in the database, and the dashboard's overdue count could not see it.
+
+**Decision.** The daily run, per tenant, in order:
+
+1. Enrolments past their due date and not finished become `OVERDUE`.
+2. **Overdue** — at most once per enrolment per ISO week, for as long as it lasts.
+3. **Due soon** — within `DUE_SOON_DAYS` (three, which is what the settings screen says),
+   once per enrolment per due date, so moving the date earns another reminder.
+4. **Certificates expiring** inside the organisation's own reminder window, once per
+   certificate per expiry date.
+
+The weekly run records a summary for everybody active with it switched on; whether there
+is anything to say — learning last week, something in progress, something due — is decided
+at send time, and an empty week is skipped.
+
+**Certificate reminders are governed by "Something is due soon"** and shown in the bell as
+`DUE_SOON`. Renewing a certificate is something coming due, and a sixth switch for a
+reminder most people get once a year would be clutter. The settings screen's description
+now says so.
+
+**Consequence.** Times are the installation's (`JOBS_TIMEZONE`, UTC by default), because
+an organisation has no time zone of its own yet. That is a known gap for a customer whose
+08:00 is not UTC's.
+
+---
+
+## 186 — Every tenant table's isolation is checked in the catalog
+
+**Context.** The row_level_security migration looped over the catalog once, when every
+table existed. `email_deliveries` was the first table added since, and its policy had to be
+written by hand. Forgetting would have been silent: the table readable across tenants,
+nothing erroring.
+
+**Decision.** Two tests in `packages/database/src/tenant.test.ts`, against the real
+catalog: every table in `public` with a `tenant_id` has row-level security enabled,
+forced, and a `tenant_isolation` policy; and nothing in `public` is owned by
+`corelearn_app`.
+
+**Consequence.** Proven to bite by switching `FORCE ROW LEVEL SECURITY` off the new table
+and watching the test name the table and the problem.
+
+---
+
+## 187 — The database package's lint, typecheck and tests wait for its own build
+
+**Context.** Found running M18's full checks: `pnpm lint` failed in
+`packages/database/prisma/seed.ts` on types that "could not be resolved", and passed when
+run alone. Turbo ran the package's `lint` alongside its `build` — the API's tasks need that
+build — and `prisma generate` rewrote `src/generated` while ESLint was reading it. The
+package's `typecheck` ran its own `prisma generate` too, a second writer in the same race.
+
+177 introduced it: the generated client used to live in pnpm's store, and now lives in the
+package beside the files being linted. #6's CI passed on timing.
+
+**Decision.** `@corelearn/database#lint`, `#typecheck` and `#test` depend on the package's
+own `build` as well as `^build`, and `typecheck` no longer generates.
+
+**Consequence.** Green on two consecutive runs with the cache bypassed, where the database
+lint had failed the run before. Committed on the cleanup branch as well, where the bug came
+from.

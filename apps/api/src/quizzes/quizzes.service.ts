@@ -16,6 +16,7 @@ import {
 import { conflict, forbidden, notAllowed, notFound } from "../common/api-error.js";
 import { decodeCursor, paginate } from "../common/pagination.js";
 import { PointsService } from "../gamification/points.service.js";
+import { NotifyService } from "../notify/notify.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { EnrollmentRollup } from "../progress/rollup.service.js";
 import { RequestContext } from "../tenancy/request-context.js";
@@ -40,6 +41,7 @@ export class QuizzesService {
     private readonly context: RequestContext,
     private readonly rollup: EnrollmentRollup,
     private readonly points: PointsService,
+    private readonly notify: NotifyService,
   ) {}
 
   /**
@@ -481,6 +483,12 @@ export class QuizzesService {
           score,
           now,
         });
+      }
+
+      // Once the last written answer is read, not after each: the learner
+      // cares about the result, and the result only exists now.
+      if (!stillWaiting) {
+        await this.notify.attemptMarked(tx, { id: attempt.id, userId: attempt.userId });
       }
 
       return toQuizAttempt(updated);

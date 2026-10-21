@@ -23,6 +23,99 @@ Updated at the end of every milestone.
 | M16 | Continuous integration     | ✅ Complete — awaiting review |
 | M17 | Hardening                  | ✅ Complete — awaiting review |
 | —   | Cleanup after M17          | ✅ Complete — awaiting review |
+| M18 | Email and reminders        | ✅ Complete — awaiting review |
+
+---
+
+## M18 — Email and reminders ✅
+
+Until now the API could not send an email. Invitation and reset links went to a debug log,
+nothing that happened ever reached the bell, and the six "Email me when" switches governed
+nothing. Scope chosen at the start: everything, reminders included. Transport chosen: the
+owner's Microsoft 365, through an Entra app registration.
+
+### Exit criteria
+
+| Criterion                                    | Result                                                               |
+| -------------------------------------------- | -------------------------------------------------------------------- |
+| Invitations and resets are emailed           | ✅ and the link in the email is the one that works                   |
+| Events notify in-app and by email            | ✅ enrolled, work marked, quiz marked, certificate earned            |
+| Each person's email switches are honoured    | ✅ in-app always; email only when on                                 |
+| Daily reminders: due soon, overdue, expiring | ✅ deduplicated — overdue at most weekly                             |
+| Weekly summary                               | ✅ skipped for a week with nothing to say                            |
+| Sending never blocks a request               | ✅ pg-boss in the same Postgres; enqueued in the event's transaction |
+| No credential stored in the queue            | ✅ links are minted when the email is sent                           |
+| Nothing real is mailed by accident           | ✅ Mailpit locally and in CI; Graph only when explicitly chosen      |
+| Format, lint, types, tests, build            | ✅ 1,060 tests, cache bypassed                                       |
+
+### What changed
+
+**Three transports behind one interface** (DECISIONS 180): Microsoft Graph for real
+mail, Mailpit — now in `docker-compose.yml`, inbox at http://localhost:8025 — for
+development and CI, and memory for tests. Production refuses to start without choosing.
+
+**Every email is a row** (181) in `email_deliveries`, written in the transaction of the
+event it is about, with its job. The row is the outbox, the log and the dedupe key; the job
+renders from current data, so a reminder about a course finished since is skipped, not
+sent.
+
+**Links are minted at send time** (182). The request stores a hash of a token nobody sees;
+the job mints the real one. The queue never holds a working credential.
+
+**pg-boss as the application role** (183), in a `pgboss` schema the role may create in.
+`app_list_tenants()` lets the scheduler visit each organisation in turn, each in its own
+tenant context.
+
+**Notifications at last** (184). Enrolment by the wizard, marking, and certificates now
+create the in-app notification and, if wanted, the email — from the same message, so the
+bell and the inbox say the same thing.
+
+**The daily run makes overdue true before chasing it** (185). An enrolment whose due date
+passed with no activity used to stay "in progress" for ever; the dashboard could not see
+it. Certificate expiry reminders ride on "Something is due soon", and the settings screen
+now says so.
+
+**A catalog test for tenant isolation** (186): every table with a `tenant_id` must have
+forced row-level security and a policy, and the app role may own nothing in `public`.
+Proven by breaking it on purpose.
+
+**A build race from the cleanup, fixed** (187). The database package's lint ran while its
+build regenerated the Prisma client under it.
+
+### Verified
+
+- **1,060 unit and integration tests**, cache bypassed, Postgres up — including 14
+  that drive the real routes and then read the email: the invitation's link accepts the
+  invitation, the reset's link sets a password that then signs in, overdue is chased once
+  a week across three daily runs, a switched-off preference still notifies in-app.
+- **The Graph requests**, against Microsoft's documentation: the token form, the sendMail
+  URL and body, token reuse and expiry, which failures are permanent.
+- **e2e against the real API and Postgres: 54 of 54**, including a new one that invites
+  somebody through the admin screen, finds the email in Mailpit, follows its link signed
+  out, and lands on home signed in as them. The API ran its real queue to send it.
+- **e2e against the mock:** 59 passed, 3 skipped — the two redirect specs and the email
+  spec, which need the real API.
+- **By eye:** the invitation as it arrives, in Mailpit.
+- **A live send through Microsoft Graph**, on 2026-10-22, with the owner's go-ahead: one
+  message from `no-reply@texasrenters.com` to the owner's own address, through the API's
+  `GraphTransport` and email layout. Graph answered `202 Accepted`, and the owner confirmed
+  it arrived. That proves the app registration, the admin-consented `Mail.Send` permission
+  and the mailbox end to end. Sent by a one-off script rather than through the app, so
+  nothing was written to the database.
+
+### Known gaps
+
+- **The mock creates no notifications on events** (184). Nothing tests the bell after an
+  event, so the backends can differ here unnoticed.
+- **Reminders run in the installation's time zone**, UTC by default. Organisations have no
+  time zone of their own.
+- **No unsubscribe link.** Preferences are in the app's settings, which every email says;
+  a one-click `List-Unsubscribe` header would need a signed link and an endpoint.
+- **No resend button for a failed invitation.** The delivery row says it failed; an admin
+  cannot yet send it again from the screen.
+- **`Mail.Send` should be scoped to the one mailbox** with an Exchange application access
+  policy before production — a Microsoft-side setting.
+- **The client secret was shared in a chat transcript** and should be rotated in Entra.
 
 ---
 
