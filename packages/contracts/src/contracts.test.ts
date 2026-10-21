@@ -7,7 +7,13 @@ import {
   RoleSchema,
   UnitTypeSchema,
 } from "./enums";
-import { ApiErrorSchema, EmailSchema, SlugSchema, paginated } from "./primitives";
+import {
+  ApiErrorSchema,
+  EmailSchema,
+  SlugSchema,
+  UrlSchema,
+  paginated,
+} from "./primitives";
 import {
   AcceptInviteRequestSchema,
   LoginRequestSchema,
@@ -53,6 +59,29 @@ describe("SlugSchema", () => {
       expect(SlugSchema.safeParse(slug).success).toBe(false);
     },
   );
+});
+
+describe("UrlSchema", () => {
+  it.each([
+    "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
+    "http://localhost:4000/media/clip.mp4",
+    "HTTPS://Example.com/Upper",
+  ])("accepts %s", (url) => {
+    expect(UrlSchema.parse(url)).toBe(url);
+  });
+
+  // Each of these is a valid URL to the WHATWG parser, and each ends up in an
+  // iframe's or a player's `src`.
+  it.each([
+    "javascript:alert(1)",
+    "JavaScript:alert(1)",
+    "data:text/html,<script>alert(1)</script>",
+    "vbscript:msgbox(1)",
+    "file:///etc/passwd",
+    "ftp://example.com/file",
+  ])("rejects %s", (url) => {
+    expect(UrlSchema.safeParse(url).success).toBe(false);
+  });
 });
 
 describe("paginated", () => {
