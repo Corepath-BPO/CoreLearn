@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { assertNotPrivileged, createAppClient, createOwnerClient } from "./client";
 import { forTenant, resolveTenantBySlug, withTenantTransaction } from "./tenant";
-import type { PrismaClient } from "@prisma/client";
+import type { PrismaClient } from "./generated/prisma/client";
 
 config({ path: "../../.env" });
 

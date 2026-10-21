@@ -24,8 +24,26 @@
 //    fields that are already validated by zod at every boundary. The
 //    discriminant is a real column so it stays queryable and indexable.
 
+// Generated into the package, not into node_modules.
+//
+// `prisma-client-js` is deprecated in Prisma 7, and its replacement requires
+// an `output` — there is no magic generation into node_modules any more. That
+// requirement is the reason to move: the old generator wrote the client into
+// pnpm's virtual store, somewhere no package-relative build-tool glob could
+// name, so Turbo could not declare it as an output and had to leave this
+// package's build uncached. Now the client is a directory in src/, and
+// therefore a declarable build artefact. See docs/DECISIONS.md 170 and 177.
+//
+// `moduleFormat` and `runtime` are set rather than inferred. Inference reads
+// the surrounding package, which would get this right today — the package is
+// CommonJS and runs under Node — but it makes the generated code depend on
+// ambient state, and this package is consumed from an ESM app. Writing both
+// down means the emit is the same wherever generate runs.
 generator client {
-  provider = "prisma-client-js"
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  runtime      = "nodejs"
+  moduleFormat = "cjs"
 }
 
 // No `url` here, and that is not an omission. Prisma 7 dropped the bundled

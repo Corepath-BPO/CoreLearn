@@ -22,7 +22,7 @@
     "lint": "eslint .",
     "typecheck": "prisma generate && tsc --noEmit && tsc --noEmit -p prisma/tsconfig.json",
     "test": "vitest run",
-    "clean": "rm -rf .turbo dist node_modules *.tsbuildinfo .tsbuildinfo-build"
+    "clean": "rm -rf .turbo dist node_modules src/generated *.tsbuildinfo .tsbuildinfo-build"
   },
   "dependencies": {
     "@prisma/client": "catalog:",
