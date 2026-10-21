@@ -14,6 +14,10 @@ dist/
 .turbo/
 *.tsbuildinfo
 
+# The generated Prisma client. Written by `prisma generate`, which does not
+# format to this repo's config and would be reformatted on every run.
+packages/database/src/generated/
+
 # Playwright's.
 playwright-report/
 test-results/
@@ -21,3 +25,10 @@ test-results/
 
 # Written by Next, which says "This file should not be edited" at the top.
 next-env.d.ts
+
+# Other checkouts of this repository, made by Claude Code sessions working in
+# parallel. Each is a whole second tree — its own generated Prisma client
+# included — so `format:check` walked into them and failed on files that are
+# not part of this checkout. CI never has them; a developer's machine does.
+# Only the worktrees: .claude/launch.json is ours and stays formatted.
+.claude/worktrees/
