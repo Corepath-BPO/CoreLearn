@@ -167,3 +167,10 @@ docs/
 - Server components by default; `"use client"` only at the leaves that need it.
 - Tenant isolation is enforced by Postgres row-level security, not by remembering to add
   a `where` clause.
+- Author-written HTML is cleaned by the API before it is stored
+  (`apps/api/src/common/rich-text.ts`). Anything rendered with
+  `dangerouslySetInnerHTML` must have come through it.
+- Every webapp page is served with a nonce-based Content-Security-Policy from
+  `apps/webapp/src/proxy.ts`, so every page renders per request. The e2e suite fails on
+  any CSP violation; a new third-party origin belongs in
+  `apps/webapp/src/lib/content-security-policy.ts`, with a reason.

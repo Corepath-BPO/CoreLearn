@@ -21,6 +21,105 @@ Updated at the end of every milestone.
 | M14 | The rest of the endpoints  | ✅ Complete                   |
 | M15 | The client swap            | ✅ Complete                   |
 | M16 | Continuous integration     | ✅ Complete — awaiting review |
+| M17 | Hardening                  | ✅ Complete — awaiting review |
+
+---
+
+## M17 — Hardening ✅
+
+The security work phase 2 promised and did not deliver, found by reading the code during a
+review of the whole app: author-written HTML was stored as sent and rendered as HTML for
+everybody, nothing told the browser to refuse injected script, and the sign-in redirect
+decisions 012 and 033 deferred to phase 2 had never been written. Plus the dashboard bug
+the same review turned up.
+
+### Exit criteria
+
+| Criterion                                   | Result                                                                    |
+| ------------------------------------------- | ------------------------------------------------------------------------- |
+| Rich text cleaned by the API before storing | ✅ lesson text and course descriptions, DOMPurify on jsdom                |
+| Non-web addresses refused                   | ✅ `UrlSchema` is http/https only, in both backends                       |
+| Content-Security-Policy on every page       | ✅ nonce-based, no `'unsafe-inline'` for scripts                          |
+| …that refuses injected script               | ✅ an injected `onerror` is blocked, in a browser, by a test              |
+| …and breaks nothing of ours                 | ✅ the whole e2e suite fails on any violation; production checked by hand |
+| Signed-out visitors sent to sign in         | ✅ `proxy.ts`, real API only, and back where they were going              |
+| Dashboard marking card matches its queue    | ✅ mock and API, one function each side                                   |
+| Format, lint, types, tests, build           | ✅ 995 unit and integration tests, none cached                            |
+
+### What changed
+
+**Author-written HTML is cleaned on the way in** (DECISIONS 171). An instructor could
+`PATCH` a lesson with `<img src=x onerror=…>` — the editor would never produce it, but
+nothing obliged them to use the editor — and it would run in every learner's and
+administrator's browser with their session. The API now cleans lesson text and course
+descriptions to exactly what Tiptap's StarterKit writes: no images, no handlers, no
+`class` or `style`, links in new tabs forced to `noopener`. A lesson that was nothing but
+an attack is refused on the field rather than stored empty.
+
+**A URL in a contract is a web address** (172). `z.url()` accepts `javascript:` and
+`data:`, and every such field ends up in an `src`. Found while looking for other ways
+author input reaches the page.
+
+**A nonce-based CSP on every page** (173). Scripts by nonce and `'strict-dynamic'`, never
+`'unsafe-inline'` — the attack _is_ inline script. It costs static rendering: Next can
+only nonce what it renders per request, so all 33 webapp pages are now dynamic, which
+reverses the premise of 106. Images, media, frames and connections allow any https origin
+until storage and a video provider pin them to known hosts.
+
+**`proxy.ts` sends somebody with no session cookie to sign in** (174), against the real
+API only, and the sign-in form sends them back — through a check that refuses
+`//evil.example` and its relatives, because a sign-in page that forwards anywhere is an
+open redirect. The cookie's name now lives in `@corelearn/contracts`, since the API sets it
+and the proxy reads it and a mismatch would bounce everybody forever.
+
+**The e2e suite fails on any CSP violation** (175), on every page every spec opens, so
+the existing specs became checks that the policy breaks nothing.
+
+**The dashboard counts what the queue lists** (176). The mock said 3 above a queue of 5:
+it had never been brought in line with the API after M13 — wrong count, "Send reminders"
+that sent nothing, expired certificates counted as expiring, empty cards hidden. The API
+counted written answers by attempt while the queue lists them by answer. Both now count
+through the function that builds the queue, and the mock's five cards are the API's.
+
+### Verified
+
+- **995 unit and integration tests**, run with the Turbo cache bypassed and Postgres up —
+  84 more than M16. The new API integration tests store an `onerror` payload through the
+  real route and read the row back clean.
+- **57 e2e specs against the mock**, every one now also a CSP check: 54 passed, 2 skipped
+  (the sign-in redirect tests, which need a real cookie), 1 failed once and passed in 41
+  re-runs — an axe colour-contrast check on reports in dark mode, on a page M17 did not
+  touch.
+- **49 e2e specs against the real API and Postgres**, all passed: the 44 from M16 plus the
+  sign-in redirect and back, the refused `//evil.example` return address, the marking
+  card against the queue, and both policy checks — serial, re-seeded before each.
+- **The production build by hand**, because the e2e suite runs `next dev`, which allows
+  `eval`: the external HLS video, the PDF worker, the sandboxed embed, the lazy Tiptap
+  editor, the dashboard, reports, settings, and the brand paint before first frame — no
+  CSP refusals, no nonce or hydration warnings.
+
+### Found along the way, not fixed
+
+- **The seeded audio file does not exist.** `/media/sample-lesson.mp3` is referenced by
+  the seed and was never committed, so every audio lesson fails to load, on both
+  backends. It needs a real recording, not a code change.
+- **The dashboard's cards link with filters the screens ignore** — `?status=OVERDUE` and
+  three others (176). "10 enrolments overdue → See who" opens the whole list.
+
+### Known gaps
+
+- **The marketing site has no CSP.** It renders no user content and is fully static; a
+  nonce would make it dynamic for nothing.
+- **`https:` on four directives** narrows when object storage and a video provider exist.
+- **Styles allow `'unsafe-inline'`.** React's server-rendered `style` attributes and two
+  libraries' runtime `<style>` elements cannot carry a nonce.
+- **The e2e suite still runs `next dev`**, so an `eval` only production refuses would not
+  be caught by it. Moving it to a production build was already a known gap from M16; this
+  milestone adds a reason.
+- **`SESSION_COOKIE_DOMAIN` is now required in any deployment where the API and the app
+  are on different hosts.** Without it, everybody signs in and is redirected straight back
+  to sign-in. Written into `.env.example`; a deployment milestone should check it at
+  startup.
 
 ---
 

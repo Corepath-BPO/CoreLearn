@@ -2944,3 +2944,206 @@ path and does no magic generation into `node_modules` — precisely so that buil
 see it. Migrating generators changes how the client is imported across the API, the seeder
 and the tests, so it is a change of its own rather than a line in a build config smuggled
 into the milestone that is meant to make green mean something.
+
+---
+
+## 171 — Author-written HTML is cleaned by the API before it is stored
+
+**Context.** Lesson text and course descriptions are stored as HTML and rendered with
+`dangerouslySetInnerHTML`. 079 noted that Tiptap only emits nodes in its schema, and that
+this was "not a substitute for sanitising on the server in phase 2". Phase 2 arrived in
+M12–M14 and the server still stored whatever it was sent.
+
+That mattered more than it sounds. An instructor may edit their own courses (128, 142),
+and nothing obliges them to do it through the editor: one `PATCH` with
+`<img src=x onerror=…>` stores script that then runs in the browser of every learner and
+every administrator who opens the lesson — with that person's session, against an API
+that accepts their cookie from the app's origin. An instructor could have had an admin
+promote them.
+
+**Decision.** `sanitizeRichText` in `apps/api/src/common/rich-text.ts`, applied where the
+two fields are written: `AuthoringService.update` (the description) and `updateUnit`
+(TEXT content). DOMPurify on jsdom, with an allowlist that is exactly what StarterKit
+writes — paragraphs, headings, the inline marks, lists, quotes, code, rules and links — and
+no `class`, `style` or `data-*`. A link that opens a new tab has its `rel` forced to
+`noopener noreferrer nofollow`.
+
+- **DOMPurify rather than a tokenizer-based cleaner** (sanitize-html and its kind),
+  because the output is parsed again by a browser and the bug that matters is the cleaner
+  and the browser disagreeing about what a string means. jsdom parses to the spec.
+- **jsdom at its latest version, pinned beside DOMPurify** rather than with the test
+  tooling, because DOMPurify's README says older jsdom mis-parses in ways that produce XSS
+  from clean output. The catalog moved 30.1.0 → 30.1.3 for both.
+- **The allowlist is "what the editor can produce", not "safe HTML".** An `<img>` is
+  safe; the editor cannot make one, so a lesson containing one was not written in it.
+- **No `class` or `style`** even though neither runs script: both let a lesson dress up
+  as the interface around it, and a fake "Your session has ended" banner in the app's own
+  colours is a phishing page on our domain.
+
+**Consequence.** A lesson that cleans down to nothing — it was only an attack — is
+refused with a 422 on `content.html` rather than stored, because an empty `html` breaks
+the contract on the way back out and would take the course outline with it.
+
+Cleaned on write, not on read: the row is then the truth, and every reader is safe
+without having to remember. **There is no backfill**, because nothing has been deployed
+and the only stored content is the seed, which is the mock's own and passes the cleaner
+unchanged (tested).
+
+**The mock does not clean.** It is not a boundary — its data never leaves the tab — and
+putting a sanitiser in the browser bundle to protect a sessionStorage store from its own
+author buys nothing. The API integration tests cover the behaviour instead.
+
+---
+
+## 172 — A URL in a contract is http or https
+
+**Context.** `UrlSchema` was `z.url()`, which accepts anything the WHATWG parser does —
+`javascript:alert(1)`, `data:text/html,…`, `vbscript:`. Found while checking where
+author-supplied values reach the page: every `UrlSchema` field ends up in an `src` — an
+embed's iframe, the video player, a cover image, an avatar.
+
+**Decision.** `z.url({ protocol: /^https?$/ })`. `AssetPathSchema` and `LogoSourceSchema`
+already pinned their schemes and are unchanged.
+
+**Consequence.** One line, in the package both backends validate against, so the mock,
+the API and the HTTP client all refuse the same addresses. Every seeded URL is https. React
+19 already blocks `javascript:` in `src`, but a framework's guard is a reason the attack
+fails, not a reason to accept the input.
+
+---
+
+## 173 — A nonce-based Content-Security-Policy, and every page renders per request
+
+**Context.** 171 closes the hole on the way in. A CSP is the second line: if a payload
+ever got past the cleaner, the browser should refuse to run it.
+
+The only kind of CSP that does that is one without `'unsafe-inline'` for scripts — the
+attack _is_ inline script. Next's own bootstrap is inline, so the choice is nonces or
+hashes. Hashes mean `experimental.sri`, which covers script files but not the per-page
+inline flight data, and is experimental. Nonces mean, per Next's own documentation, that
+**every page must render per request**: a nonce is minted per request and a prerendered
+page was rendered before there was one.
+
+**Decision.** Nonces. `proxy.ts` mints one per request and sets the policy on the request
+(Next reads the nonce from it while rendering) and the response. The root layout reads
+`x-nonce` for the one inline script that is ours, the brand paint, which also makes the
+whole tree dynamic.
+
+```
+script-src 'self' 'nonce-…' 'strict-dynamic'   (+ 'unsafe-eval' in development)
+style-src 'self' 'unsafe-inline'
+img-src 'self' data: blob: https:     media-src 'self' blob: https:
+connect-src 'self' <API origin> https:  frame-src https:   worker-src 'self' blob:
+object-src 'none'  base-uri 'none'  form-action 'self'  frame-ancestors 'none'
+upgrade-insecure-requests                       (production only)
+```
+
+**Consequence.** This **reverses the premise of 106**, which kept thirty-three pages
+prerendered by not putting the tenant in their descriptions. They now render per
+request regardless. For an authenticated app whose screens fetch their data client-side,
+the server render is a thin shell and the cost is small — and phase 2's own plan, the
+tenant's name and colours rendered from the request's host (098, 088), needs per-request
+rendering anyway. 106's test still holds the descriptions vendor-neutral, which is still
+right for the link-preview reason it gives.
+
+The looser directives, and why each is loose today:
+
+- **`style-src 'unsafe-inline'`.** A style nonce would be stricter, but React writes
+  `style` attributes into server HTML, and the toaster and the media player inject
+  `<style>` elements at runtime where no nonce can reach. Styles cannot run script, and
+  171 strips `style` and `class` from stored content.
+- **`https:` on images, media, frames and connections.** An author can point a cover, a
+  video or an embed anywhere, and the HLS player fetches segments from wherever the
+  manifest lives. These narrow to known hosts when object storage and a video provider
+  arrive.
+- **`worker-src` is named** because under `'strict-dynamic'` a worker falling back to
+  `script-src` finds `'self'` ignored. The PDF viewer's worker is a file of ours; the HLS
+  player's is a blob.
+- **`'unsafe-eval'` only in development**, where React rebuilds server error stacks with
+  `eval`. **`upgrade-insecure-requests` only in production**, because in development the
+  API is `http://localhost:4000` and upgrading it points at a port with no TLS.
+
+**The marketing site gets no CSP.** It renders no user content, is fully static, and a
+nonce would make it dynamic for nothing.
+
+---
+
+## 174 — `proxy.ts` sends somebody with no session cookie to sign in, against the API only
+
+**Context.** 012 and 033 deferred this to phase 2: an optimistic redirect for UX, not a
+security boundary. Without it a signed-out visitor to `/admin` gets a shell that loads,
+fails, and then tells them to sign in.
+
+**Decision.** In the same proxy as 173. No `corelearn.sid` cookie, a page that is not
+public, and a real API configured → redirect to `/login?next=<where they were going>`.
+The sign-in form sends them there afterwards, and "Your session has ended" carries the
+same return path for the expired-cookie case the proxy cannot see.
+
+- **Presence, not validity.** The proxy cannot check the signature and does not try; the
+  API refuses an invalid session whatever the proxy did. 012 still stands.
+- **Never on the mock**, where there is no cookie — the dev toolbar's persona is the
+  session — and redirecting on its absence would lock every reviewer out.
+- **The cookie's name moved into `@corelearn/contracts`** as `SESSION_COOKIE`. The API
+  sets it and the proxy looks for it, and if the two ever disagreed nothing would fail
+  loudly: everybody would just be bounced to sign-in forever.
+- **`next` is resolved the way a browser would and compared by origin.**
+  `//evil.example` and `/\evil.example` are paths to a string-matcher and other sites to a
+  browser, and a sign-in page that forwards anywhere is an open redirect — real sign-in,
+  then a fake page.
+
+**Consequence.** **A deployment requirement, written into `.env.example`:** wherever the
+API and the webapp are on different hosts, `SESSION_COOKIE_DOMAIN` must cover both. A
+host-only cookie on the API's host is invisible to the webapp's, so everybody would sign
+in successfully and be redirected straight back to the sign-in page.
+
+The proxy's tests use `unstable_doesMiddlewareMatch`. Next's online docs call it
+`unstable_doesProxyMatch`; the installed 16.3.5 exports only the old name.
+
+---
+
+## 175 — The end-to-end suite fails on any CSP violation
+
+**Context.** A policy fails in two directions. Too loose, and the attack runs — covered by
+the tests in 171–173. Too tight, and something of ours stops working: a worker that will
+not start, a style that never lands. That failure is silent: the page renders and a
+console nobody reads says why part of it does not.
+
+**Decision.** `test` in `e2e/tests/fixtures.ts` extends Playwright's with an automatic
+fixture that listens for the browser's own `securitypolicyviolation` event on every page
+and fails the test that caused one. Reported through `page.exposeFunction`, so it survives
+navigation. Every spec imports `test` from the fixtures now. `failOnCspViolation: false`
+is for the one test that sets out to cause a violation — an injected `onerror` that must
+be refused, and must not run.
+
+**Consequence.** All 52 existing specs became CSP tests for free, against both backends.
+The suite runs `next dev`, which allows `'unsafe-eval'`, so an `eval` that only production
+would refuse is not caught here — the production build was checked by hand for M17, and
+moving e2e onto a production build (a known gap since M16) would close that too.
+
+---
+
+## 176 — The dashboard counts what the queue lists, through the same function
+
+**Context.** The admin dashboard's marking card read 3 above a grading queue of 5. Two
+causes. The **mock** had never been brought in line with the API after M13: it counted
+assignment submissions only, its "Send reminders" button linked to the reports page and
+sent nothing, its expiring count included certificates that had already expired, and it
+hid the cards at zero where the API shows all five. The **API** counted written answers,
+but by attempt, while the queue lists them by answer — so a quiz with two written
+questions was one on the card and two on the screen it opened.
+
+**Decision.** In the API, the expansion from attempts to answers moved into
+`apps/api/src/quizzes/pending-answers.ts`, and both the marking queue and the dashboard
+call it. In the mock, the same, as `#pendingAnswers()`; and its five cards now match the
+API's card for card — words, links, tones and counts.
+
+**Consequence.** Tested at every level the bug lived at: a mock unit test, an API
+integration test with two written answers in one attempt, and an end-to-end test that
+reads the number off the card, follows its link, and compares it with the queue — on both
+backends.
+
+**Known gap, not fixed.** The cards link with filters — `?status=OVERDUE`,
+`?status=DRAFT`, `?state=expiring`, `?status=INVITED` — that the four screens they open do
+not read. "10 enrolments overdue → See who" opens the whole list. The API has linked this
+way since M14. It is four screens of `useSearchParams` and belongs with the next pass over
+those screens rather than in a security milestone.

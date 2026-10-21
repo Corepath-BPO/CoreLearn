@@ -12,7 +12,10 @@ export const metadata: Metadata = {
 
 export default function ResetPasswordPage() {
   return (
-    // useSearchParams needs a Suspense boundary to keep the route static.
+    // The form reads `?token=` with useSearchParams, which needs a boundary.
+    // (It used to be what kept the route static; since M17 every page renders
+    // per request for its CSP nonce, and the boundary still lets the shell
+    // stream before the form.)
     <Suspense
       fallback={
         <div className="space-y-4" aria-busy>
