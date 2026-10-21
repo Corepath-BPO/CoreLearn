@@ -32,6 +32,17 @@ export const PermissionSchema = z.enum([
 ]);
 export type Permission = z.infer<typeof PermissionSchema>;
 
+/**
+ * The name of the cookie a session lives in.
+ *
+ * Not a shape, but a contract all the same: the API sets it and the webapp's
+ * proxy looks for it before deciding whether to send somebody to sign in. If
+ * the two ever disagreed, nothing would fail loudly — every signed-in person
+ * would simply be bounced to the sign-in page on every load. So both import
+ * it from here.
+ */
+export const SESSION_COOKIE = "corelearn.sid";
+
 /** What every authenticated screen is built from. */
 export const SessionSchema = z.object({
   user: UserSchema,

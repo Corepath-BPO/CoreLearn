@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 
 import { LoginForm } from "@/components/auth/login-form";
 
@@ -8,5 +9,10 @@ export const metadata: Metadata = {
 };
 
 export default function LoginPage() {
-  return <LoginForm />;
+  return (
+    // The form reads `?next=` with useSearchParams, which needs a boundary.
+    <Suspense>
+      <LoginForm />
+    </Suspense>
+  );
 }
