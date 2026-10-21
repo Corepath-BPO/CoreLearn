@@ -81,6 +81,23 @@ on Microsoft. The reminders run on a schedule — 08:00 daily and Mondays by def
 by `REMINDERS_CRON`, `WEEKLY_SUMMARY_CRON` and `JOBS_TIMEZONE`. Every email the API sends
 is a row in `email_deliveries`, with its status and, if it failed, why.
 
+### Files
+
+Uploads — assignment files, the organisation's logo and mark, course covers, and lessons'
+PDFs and audio — go to an S3-compatible bucket. Locally that is **S3Mock**, which
+`pnpm db:up` starts on port 9090; nothing leaves the machine. Production uses Cloudflare R2
+(or S3): fill in the `STORAGE_*` variables in `.env` (see `.env.example`) and set
+`STORAGE_DRIVER=s3`.
+
+The browser reads every uploaded file from `/api/v1/files/<id>` on the app's own origin.
+The webapp forwards that path to the API; in production, route it to the API in front of
+both. The API decides who may read each file — a logo is public, a lesson needs a session,
+a submission is for its author and the people who mark — and a daily job deletes uploads
+nothing refers to.
+
+On the mock there is no bucket: a logo is kept as the picture itself, and anything else
+stands in as a bundled sample of the same kind.
+
 ## Commands
 
 ```bash

@@ -24,6 +24,88 @@ Updated at the end of every milestone.
 | M17 | Hardening                  | ✅ Complete — awaiting review |
 | —   | Cleanup after M17          | ✅ Complete — awaiting review |
 | M18 | Email and reminders        | ✅ Complete — awaiting review |
+| M19 | File storage               | ✅ Complete — awaiting review |
+
+---
+
+## M19 — File storage ✅
+
+Until now nothing could be uploaded. A hand-in recorded file names and every download was
+the same bundled PDF; a logo was a data URL in the tenant row, capped at 256KB; a course
+could not have a cover at all; and a lesson's PDF or audio was an address somebody had to
+host first. Provider chosen at the start: S3-compatible, with the owner's Cloudflare R2
+bucket. Scope: all four — hand-ins, logo and mark, covers, lesson PDFs and audio.
+
+### Exit criteria
+
+| Criterion                                      | Result                                                                    |
+| ---------------------------------------------- | ------------------------------------------------------------------------- |
+| Files are uploaded to a bucket                 | ✅ streamed, never held whole; R2 in production, S3Mock locally and CI    |
+| Hand-ins carry real files                      | ✅ `fileIds`, the learner's own uploads, held to the assignment's rules   |
+| Logo and mark upload                           | ✅ up to 1MB; addresses still work                                        |
+| Course covers can be set                       | ✅ a new field in course settings                                         |
+| Lesson PDFs and audio upload                   | ✅ beside the address field, which still works                            |
+| A file is what it says it is                   | ✅ first bytes must agree with the extension; type never from the browser |
+| Each file is readable by the right people only | ✅ logo public, lessons signed-in, hand-ins author and markers            |
+| Audio can seek                                 | ✅ Range requests answered with 206                                       |
+| Abandoned and replaced uploads are cleaned up  | ✅ daily sweep of anything over a day old that nothing refers to          |
+| Nothing real is written by accident            | ✅ tests use memory, dev and e2e use S3Mock; R2 only when chosen          |
+| Format, lint, types, tests, build              | ✅ 1,107 tests, cache bypassed; e2e on both backends                      |
+
+### What changed
+
+**One interface, three stores** (DECISIONS 188). `STORAGE_DRIVER` picks `s3` (any
+S3-compatible bucket, R2 in production), `local` (Adobe S3Mock, now in
+`docker-compose.yml` on :9090) or `memory`. Production refuses to start without `s3`.
+
+**Upload first, refer later** (189). `POST /api/v1/files?purpose=…` returns an address; the
+form saves it like any other. A daily `files-sweep` deletes uploads over a day old that no
+logo, cover, lesson or submission refers to, so nothing has to remember to tidy up.
+
+**Types come from the bytes** (190). The first 4KB decide what a file is, and must agree
+with its extension. Downloads are `nosniff` and sandboxed; SVG only ever downloads when
+opened on its own. The rules and their wording live in the contracts, so the webapp, the
+mock and the API refuse the same files in the same words.
+
+**Same-origin addresses** (191). Every file is `/api/v1/files/<id>`; the webapp forwards
+the path to the API, and the proxy leaves `/api/` alone so a logo draws on the sign-in page.
+
+**The mock keeps working.** It has no bucket: a logo is kept as the picture itself, and
+everything else stands in as a bundled sample of the same kind.
+
+### Tests
+
+- API: byte sniffing, ranges, file names and ids (33 unit tests); uploads, downloads,
+  permissions, hand-ins, logo and cover references and the sweep against the real database
+  (17 integration tests); storage configuration (5).
+- Webapp: the pre-upload check agrees with the rules (8).
+- e2e, both backends: a logo uploads and draws; a too-big or wrong-type file is refused
+  before upload; a learner hands in a PDF. Against the API only: a file that merely claims
+  to be a PNG is refused, and the handed-in PDF downloads back through the app.
+
+### Also fixed
+
+The API's tests and the e2e API server now pin `DEFAULT_TENANT_SLUG=northwind`. A local
+`.env` naming another organisation turned every request without a host into a 404.
+
+### Known gaps
+
+- **No live write to R2 yet.** The keys were checked read-only (`HeadBucket` 200); a real
+  upload waits for the owner's go-ahead.
+- **Multi-tenant routing in production.** Behind the webapp's rewrite the API sees its own
+  host and resolves the default organisation. A multi-tenant deployment should route
+  `/api/` on each organisation's host to the API.
+- **Deleting a person or an organisation** removes their file rows by cascade but leaves
+  the bytes in the bucket. Neither can be done in the product today.
+- **Lesson files are readable by anyone signed in to the organisation**, not only people
+  enrolled on the course. Ids are unguessable and only shown to those who can see the
+  lesson.
+- **Durations and page counts** are still typed by hand after uploading audio or a PDF.
+
+### Proposed next
+
+Deploy to staging, as proposed after M18: it needs a host and budget, an address, and a
+decision on single- or multi-tenant routing — which 191 now also depends on.
 
 ---
 
