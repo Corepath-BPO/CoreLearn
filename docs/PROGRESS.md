@@ -96,12 +96,12 @@ build regenerated the Prisma client under it.
 - **e2e against the mock:** 59 passed, 3 skipped — the two redirect specs and the email
   spec, which need the real API.
 - **By eye:** the invitation as it arrives, in Mailpit.
-
-### Not yet verified
-
-- **A live send through Microsoft Graph.** Everything up to the HTTP request is tested;
-  whether Microsoft accepts it needs one real send to a real address, which needs the
-  owner's go-ahead.
+- **A live send through Microsoft Graph**, on 2026-10-22, with the owner's go-ahead: one
+  message from `no-reply@texasrenters.com` to the owner's own address, through the API's
+  `GraphTransport` and email layout. Graph answered `202 Accepted`, and the owner confirmed
+  it arrived. That proves the app registration, the admin-consented `Mail.Send` permission
+  and the mailbox end to end. Sent by a one-off script rather than through the app, so
+  nothing was written to the database.
 
 ### Known gaps
 

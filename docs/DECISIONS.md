@@ -3286,9 +3286,10 @@ permission can send as _any_ mailbox in the Microsoft 365 tenant; an Exchange ap
 access policy should restrict it to the one mailbox before production. That is a setting
 in Microsoft's admin centre rather than in this repo, and is in `.env.example`.
 
-**Not verified against Microsoft yet.** The request shape is unit-tested against the
-documentation; a live send needs the owner's go-ahead and an address to send to, because
-it is an email from a real mailbox.
+**Verified against Microsoft** on 2026-10-22, with the owner's go-ahead: one test message
+through this transport, from the no-reply mailbox to the owner's own address. Graph
+answered `202 Accepted` and the owner confirmed it arrived. The request shape is also
+unit-tested against the documentation.
 
 ---
 
