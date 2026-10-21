@@ -270,6 +270,37 @@ describe("the dashboard", () => {
     ).toBeLessThanOrEqual(dashboard.totalLearners);
   });
 
+  it("counts on the marking card what the grading screen lists", async () => {
+    const { api } = client();
+    const dashboard = await api.reports.dashboard();
+    const submissions = await api.assignments.gradingQueue();
+    const answers = await api.quizzes.markingQueue();
+
+    // The seed has written answers waiting, which is the case the card used
+    // to leave out: it read 3 above a queue of 5.
+    expect(answers.total).toBeGreaterThan(0);
+
+    const card = dashboard.actions.find(
+      (action) => action.kind === "SUBMISSIONS_TO_GRADE",
+    );
+    expect(card?.count).toBe(submissions.total + answers.total);
+  });
+
+  it("shows the same five cards the API does, including the empty ones", async () => {
+    const { api } = client();
+    const dashboard = await api.reports.dashboard();
+
+    // The API always returns all five, with a neutral tone at zero. The mock
+    // used to drop the zeros, so the two backends drew different dashboards.
+    expect(dashboard.actions.map((action) => action.kind)).toEqual([
+      "OVERDUE_LEARNERS",
+      "SUBMISSIONS_TO_GRADE",
+      "DRAFT_COURSES",
+      "EXPIRING_CERTIFICATES",
+      "PENDING_INVITES",
+    ]);
+  });
+
   it("gives every action card somewhere to go", async () => {
     const { api } = client();
     const dashboard = await api.reports.dashboard();

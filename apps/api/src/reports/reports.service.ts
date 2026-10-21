@@ -14,6 +14,11 @@ import {
 
 import { USER_SUMMARY_SELECT, iso, isoOrNull, toUserSummary } from "../common/mappers.js";
 import { PrismaService } from "../prisma/prisma.service.js";
+import {
+  PENDING_ATTEMPT_SELECT,
+  PENDING_ATTEMPT_WHERE,
+  pendingAnswers,
+} from "../quizzes/pending-answers.js";
 import { RequestContext } from "../tenancy/request-context.js";
 
 const DAY_MS = 86_400_000;
@@ -61,7 +66,15 @@ export class ReportsService {
       ] = await Promise.all([
         tx.enrollment.count({ where: { status: "OVERDUE" } }),
         tx.submission.count({ where: { status: "SUBMITTED" } }),
-        tx.quizAttempt.count({ where: { awaitingMarking: true } }),
+        /*
+         * Answers, not attempts — the queue this card links to lists answers,
+         * and a quiz with two written questions is two of them. Counted by the
+         * function that builds the queue, so the number on the card is the
+         * number of rows the marker finds.
+         */
+        tx.quizAttempt
+          .findMany({ where: PENDING_ATTEMPT_WHERE, select: PENDING_ATTEMPT_SELECT })
+          .then((attempts) => pendingAnswers(attempts).length),
         tx.course.count({ where: { status: "DRAFT" } }),
         tx.certificate.count({
           where: {
@@ -168,7 +181,10 @@ export class ReportsService {
       {
         kind: "EXPIRING_CERTIFICATES",
         count: core.expiring,
-        label: "certificates expiring soon",
+        label:
+          core.expiring === 1
+            ? "certificate expiring soon"
+            : "certificates expiring soon",
         actionLabel: "Review them",
         href: "/admin/certificates?state=expiring",
         tone: core.expiring > 0 ? "attention" : "neutral",

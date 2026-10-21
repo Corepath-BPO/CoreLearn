@@ -46,6 +46,7 @@ import {
   type Enrollment,
   type Group,
   type Paginated,
+  type PendingAnswer,
   type Permission,
   type Quiz,
   type QuestionResult,
@@ -197,6 +198,58 @@ export class MockApiClient implements ApiClient {
 
   #unitsFor(courseId: string): Unit[] {
     return this.#sectionsFor(courseId).flatMap((section) => section.units);
+  }
+
+  /**
+   * Written answers nobody has read yet, one per answer, oldest first.
+   *
+   * Shared by the marking queue and the dashboard card that links to it, so
+   * the card's number is the number of rows the marker finds — as in the API,
+   * where both read apps/api/src/quizzes/pending-answers.ts.
+   */
+  #pendingAnswers(): PendingAnswer[] {
+    return (
+      this.#store.quizAttempts
+        .filter((attempt) => attempt.awaitingMarking)
+        .flatMap((attempt) => {
+          const quiz = this.#store.quizzes.find((q) => q.id === attempt.quizId);
+          if (!quiz) return [];
+          const section = this.#store.sections.find((candidate) =>
+            candidate.units.some((unit) => unit.id === quiz.unitId),
+          );
+          const course = this.#store.courses.find((c) => c.id === section?.courseId);
+
+          return attempt.results
+            .filter((result) => result.needsMarking)
+            .flatMap((result) => {
+              const question = quiz.questions.find((q) => q.id === result.questionId);
+              const answer = attempt.answers.find(
+                (a) => a.questionId === result.questionId,
+              );
+              if (question?.type !== "FREE_TEXT") return [];
+              if (answer?.type !== "FREE_TEXT") return [];
+
+              return [
+                PendingAnswerSchema.parse({
+                  attemptId: attempt.id,
+                  questionId: question.id,
+                  userId: attempt.userId,
+                  quizTitle: quiz.title,
+                  courseTitle: course?.title ?? "A course that has been removed",
+                  prompt: question.prompt,
+                  sampleAnswer: question.sampleAnswer,
+                  answerText: answer.text,
+                  pointsAvailable: question.points,
+                  submittedAt: attempt.submittedAt ?? attempt.startedAt,
+                }),
+              ];
+            });
+        })
+        // Oldest first: somebody has been waiting since the top of the list.
+        .sort(
+          (a, b) => new Date(a.submittedAt).getTime() - new Date(b.submittedAt).getTime(),
+        )
+    );
   }
 
   /**
@@ -1556,48 +1609,7 @@ export class MockApiClient implements ApiClient {
       await this.#settle();
       if (this.#emptyMode) return { items: [], nextCursor: null, total: 0 };
 
-      const pending = this.#store.quizAttempts
-        .filter((attempt) => attempt.awaitingMarking)
-        .flatMap((attempt) => {
-          const quiz = this.#store.quizzes.find((q) => q.id === attempt.quizId);
-          if (!quiz) return [];
-          const section = this.#store.sections.find((candidate) =>
-            candidate.units.some((unit) => unit.id === quiz.unitId),
-          );
-          const course = this.#store.courses.find((c) => c.id === section?.courseId);
-
-          return attempt.results
-            .filter((result) => result.needsMarking)
-            .flatMap((result) => {
-              const question = quiz.questions.find((q) => q.id === result.questionId);
-              const answer = attempt.answers.find(
-                (a) => a.questionId === result.questionId,
-              );
-              if (question?.type !== "FREE_TEXT") return [];
-              if (answer?.type !== "FREE_TEXT") return [];
-
-              return [
-                PendingAnswerSchema.parse({
-                  attemptId: attempt.id,
-                  questionId: question.id,
-                  userId: attempt.userId,
-                  quizTitle: quiz.title,
-                  courseTitle: course?.title ?? "A course that has been removed",
-                  prompt: question.prompt,
-                  sampleAnswer: question.sampleAnswer,
-                  answerText: answer.text,
-                  pointsAvailable: question.points,
-                  submittedAt: attempt.submittedAt ?? attempt.startedAt,
-                }),
-              ];
-            });
-        })
-        // Oldest first: somebody has been waiting since the top of the list.
-        .sort(
-          (a, b) => new Date(a.submittedAt).getTime() - new Date(b.submittedAt).getTime(),
-        );
-
-      return this.#page(pending, params?.limit ?? 20);
+      return this.#page(this.#pendingAnswers(), params?.limit ?? 20);
     },
 
     markAnswer: async (input) => {
@@ -2429,62 +2441,72 @@ export class MockApiClient implements ApiClient {
     dashboard: async () => {
       await this.#settle();
 
+      /*
+       * Card for card what the API returns (apps/api/src/reports): the same
+       * five, with the same words, links and counts. These had drifted since
+       * M7 — the grading card left out written answers, so it said 3 above a
+       * queue of 5, and "Send reminders" opened the reports page and sent
+       * nothing.
+       */
       const overdue = this.#store.enrollments.filter(
         (e) => e.status === "OVERDUE",
       ).length;
-      const toGrade = this.#store.submissions.filter(
-        (s) => s.status === "SUBMITTED",
-      ).length;
+      const toGrade =
+        this.#store.submissions.filter((s) => s.status === "SUBMITTED").length +
+        this.#pendingAnswers().length;
       const drafts = this.#store.courses.filter((c) => c.status === "DRAFT").length;
       const invited = this.#store.users.filter((u) => u.status === "INVITED").length;
-      const expiring = this.#store.certificates.filter(
-        (c) =>
-          c.expiresAt !== null &&
-          new Date(c.expiresAt).getTime() - Date.now() < 30 * 86_400_000,
-      ).length;
+      // The certificate list's own "expiring" filter, which the card links to.
+      const reminderDays = this.#store.tenant.settings.certificateExpiryRemindersDays;
+      const expiring = this.#store.certificates.filter((c) => {
+        if (c.expiresAt === null) return false;
+        const days = (new Date(c.expiresAt).getTime() - Date.now()) / 86_400_000;
+        return days >= 0 && days <= reminderDays;
+      }).length;
 
       const actions = [
         {
           kind: "OVERDUE_LEARNERS",
           count: overdue,
-          label: "learners overdue across all courses",
-          actionLabel: "Send reminders",
-          href: "/admin/reports",
-          tone: "urgent",
+          label: overdue === 1 ? "enrolment overdue" : "enrolments overdue",
+          actionLabel: "See who",
+          href: "/admin/enrollments?status=OVERDUE",
+          tone: overdue > 0 ? "urgent" : "neutral",
         },
         {
           kind: "SUBMISSIONS_TO_GRADE",
           count: toGrade,
-          label: "submissions waiting to be graded",
-          actionLabel: "Grade now",
+          label: toGrade === 1 ? "piece of work to mark" : "pieces of work to mark",
+          actionLabel: "Start marking",
           href: "/admin/grading",
-          tone: "attention",
+          tone: toGrade > 0 ? "attention" : "neutral",
         },
         {
           kind: "DRAFT_COURSES",
           count: drafts,
-          label: "draft courses not yet published",
-          actionLabel: "Review drafts",
-          href: "/admin/courses",
+          label: drafts === 1 ? "course still a draft" : "courses still drafts",
+          actionLabel: "Open the builder",
+          href: "/admin/courses?status=DRAFT",
           tone: "neutral",
         },
         {
           kind: "EXPIRING_CERTIFICATES",
           count: expiring,
-          label: "certificates expiring in the next 30 days",
-          actionLabel: "See who",
-          href: "/admin/certificates",
-          tone: "attention",
+          label:
+            expiring === 1 ? "certificate expiring soon" : "certificates expiring soon",
+          actionLabel: "Review them",
+          href: "/admin/certificates?state=expiring",
+          tone: expiring > 0 ? "attention" : "neutral",
         },
         {
           kind: "PENDING_INVITES",
           count: invited,
-          label: "people invited but not signed up",
-          actionLabel: "Resend invites",
-          href: "/admin/users",
+          label: invited === 1 ? "invitation unanswered" : "invitations unanswered",
+          actionLabel: "See who",
+          href: "/admin/users?status=INVITED",
           tone: "neutral",
         },
-      ].filter((action) => action.count > 0);
+      ];
 
       const completions30Days = Array.from({ length: 30 }, (_, index) => {
         const date = new Date(Date.now() - (29 - index) * 86_400_000);
