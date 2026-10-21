@@ -150,6 +150,12 @@ catalog:
   jsdom: 30.1.3
   "@types/jsdom": 30.0.0
 
+  # --- jobs ---
+  # The queue behind email delivery and the scheduled reminders. Postgres-
+  # backed, so it needs no service the API does not already have; its schedule
+  # fires once across however many API instances are running.
+  "pg-boss": 12.38.0
+
   # --- forms ---
   sonner: 2.0.8
   "react-hook-form": 7.88.0

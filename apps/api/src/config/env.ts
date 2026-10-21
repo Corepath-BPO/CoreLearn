@@ -74,9 +74,82 @@ export const EnvSchema = z.object({
    * ambiguous, which is checked below.
    */
   DEFAULT_TENANT_SLUG: z.string().default(""),
+
+  /**
+   * Where the app lives, for the links in emails.
+   *
+   * `{tenant}` is replaced with the organisation's slug, so production is
+   * `https://{tenant}.corelearn.app` and an email to Northwind links to
+   * Northwind's own address. Without the placeholder every tenant shares one
+   * address — a single-tenant installation, or localhost.
+   */
+  WEBAPP_URL: z
+    .string()
+    .min(1)
+    .default("http://localhost:3001")
+    .refine((value) => URL.canParse(value.replaceAll("{tenant}", "tenant")), {
+      message: "WEBAPP_URL must be a URL, optionally containing {tenant}",
+    }),
+
+  /**
+   * How email leaves the building. Resolved in `loadEnv` rather than given a
+   * plain default, because the right default depends on NODE_ENV and the
+   * wrong one is expensive in both directions: tests mailing real people, or
+   * production quietly sending nothing. See docs/DECISIONS.md 180.
+   *
+   * - `graph` — Microsoft Graph, as MICROSOFT_MAILBOX. The only real one.
+   * - `mailpit` — the local catcher in docker-compose. Development and CI.
+   * - `memory` — kept in the process, for tests that assert on what was sent.
+   */
+  MAIL_TRANSPORT: z.enum(["graph", "mailpit", "memory"]).optional(),
+
+  /** The catcher's HTTP API. Only read when MAIL_TRANSPORT is `mailpit`. */
+  MAILPIT_URL: z.url().default("http://localhost:8025"),
+
+  /** The sender Mailpit shows. Graph always sends as MICROSOFT_MAILBOX. */
+  MAIL_FROM_ADDRESS: z.email().default("no-reply@corelearn.test"),
+
+  /*
+   * A Microsoft Entra app registration with the Mail.Send application
+   * permission, and the mailbox it sends as. Required when MAIL_TRANSPORT is
+   * `graph`, checked below. Mail.Send on its own lets the app send as *any*
+   * mailbox in the organisation; an application access policy in Exchange
+   * restricts it to this one, and should be in place before production.
+   */
+  MICROSOFT_TENANT_ID: z.string().default(""),
+  MICROSOFT_CLIENT_ID: z.string().default(""),
+  MICROSOFT_CLIENT_SECRET: z.string().default(""),
+  MICROSOFT_MAILBOX: z.string().default(""),
+
+  /**
+   * Whether this process runs the job queue: sending email, and the daily
+   * and weekly reminders. Off in tests, which drive deliveries directly so
+   * that an assertion does not race a worker.
+   */
+  JOBS_ENABLED: z
+    .enum(["true", "false"])
+    .optional()
+    .transform((value) => (value === undefined ? undefined : value === "true")),
+
+  /**
+   * When the reminders go out, as cron in JOBS_TIMEZONE. The organisation has
+   * no time zone of its own yet, so this is the installation's: 08:00 daily
+   * for due-soon, overdue and expiring certificates, 08:00 on Mondays for the
+   * weekly summary.
+   */
+  REMINDERS_CRON: z.string().min(1).default("0 8 * * *"),
+  WEEKLY_SUMMARY_CRON: z.string().min(1).default("0 8 * * 1"),
+  JOBS_TIMEZONE: z.string().min(1).default("UTC"),
+
+  /** How far ahead "due soon" looks. */
+  DUE_SOON_DAYS: z.coerce.number().int().min(1).max(30).default(3),
 });
 
-export type Env = z.infer<typeof EnvSchema>;
+/** The environment after the defaults that depend on NODE_ENV are settled. */
+export type Env = Omit<z.infer<typeof EnvSchema>, "MAIL_TRANSPORT" | "JOBS_ENABLED"> & {
+  MAIL_TRANSPORT: "graph" | "mailpit" | "memory";
+  JOBS_ENABLED: boolean;
+};
 
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   const parsed = EnvSchema.safeParse(source);
@@ -93,9 +166,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     );
   }
 
-  const env = parsed.data;
+  const raw = parsed.data;
 
-  if (env.SESSION_IDLE_TIMEOUT_DAYS > env.SESSION_ABSOLUTE_TIMEOUT_DAYS) {
+  if (raw.SESSION_IDLE_TIMEOUT_DAYS > raw.SESSION_ABSOLUTE_TIMEOUT_DAYS) {
     throw new Error(
       "SESSION_IDLE_TIMEOUT_DAYS is longer than SESSION_ABSOLUTE_TIMEOUT_DAYS, " +
         "which means the absolute ceiling would always expire a session first " +
@@ -103,5 +176,62 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     );
   }
 
+  const env: Env = {
+    ...raw,
+    MAIL_TRANSPORT: mailTransportFor(raw),
+    JOBS_ENABLED: raw.JOBS_ENABLED ?? raw.NODE_ENV !== "test",
+  };
+
+  if (env.MAIL_TRANSPORT === "graph") {
+    const missing = (
+      [
+        "MICROSOFT_TENANT_ID",
+        "MICROSOFT_CLIENT_ID",
+        "MICROSOFT_CLIENT_SECRET",
+        "MICROSOFT_MAILBOX",
+      ] as const
+    ).filter((key) => env[key].trim().length === 0);
+
+    if (missing.length > 0) {
+      throw new Error(
+        `MAIL_TRANSPORT is graph, but ${missing.join(", ")} ${
+          missing.length === 1 ? "is" : "are"
+        } not set. Graph needs the app registration and the mailbox it sends as.`,
+      );
+    }
+  }
+
   return env;
+}
+
+/**
+ * Which transport, when MAIL_TRANSPORT does not say.
+ *
+ * Tests keep mail in memory; development sends it to Mailpit. Production has
+ * no default at all, because both defaults would be wrong there — one sends
+ * nothing and the other sends it to a container that does not exist — and
+ * either would look like a working deployment until somebody waited for an
+ * invitation that never came.
+ */
+function mailTransportFor(
+  raw: z.infer<typeof EnvSchema>,
+): "graph" | "mailpit" | "memory" {
+  if (raw.MAIL_TRANSPORT) {
+    if (raw.MAIL_TRANSPORT === "memory" && raw.NODE_ENV === "production") {
+      throw new Error(
+        "MAIL_TRANSPORT is memory in production, which would accept every email " +
+          "and deliver none of them.",
+      );
+    }
+    return raw.MAIL_TRANSPORT;
+  }
+
+  if (raw.NODE_ENV === "production") {
+    throw new Error(
+      "MAIL_TRANSPORT is not set. In production it has to be chosen: graph, " +
+        "for Microsoft 365.",
+    );
+  }
+
+  return raw.NODE_ENV === "test" ? "memory" : "mailpit";
 }
