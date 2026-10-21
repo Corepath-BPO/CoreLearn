@@ -1,6 +1,13 @@
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
-import { expectNoAxeViolations, freshData, hideDevToolbar, signInAs } from "../fixtures";
+import {
+  expect,
+  expectNoAxeViolations,
+  freshData,
+  hideDevToolbar,
+  signInAs,
+  test,
+} from "../fixtures";
 
 /**
  * An organisation's colour, from the settings field to every screen.

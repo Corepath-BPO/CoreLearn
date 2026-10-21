@@ -1,10 +1,10 @@
-import { expect, test } from "@playwright/test";
-
 import {
+  expect,
   expectNoAxeViolations,
   freshData,
   signInAs,
   chooseTheme,
+  test,
   type Persona,
 } from "../fixtures";
 

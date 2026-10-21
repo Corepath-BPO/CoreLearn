@@ -23,7 +23,7 @@ export const target: "mock" | "api" = process.env.E2E_TARGET === "api" ? "api" :
 export const apiUrl = process.env.E2E_API_URL ?? "http://localhost:4000/api/v1";
 
 /** Set by the seeder, and the same for every seeded account. */
-const DEMO_PASSWORD = process.env.SEED_PASSWORD ?? "CoreLearn!Demo2026";
+export const DEMO_PASSWORD = process.env.SEED_PASSWORD ?? "CoreLearn!Demo2026";
 
 export type Persona = "LEARNER" | "NEW_LEARNER" | "INSTRUCTOR" | "ADMIN";
 
@@ -61,6 +61,11 @@ function personaEmails(): Record<Persona, string> {
 }
 
 const emails = personaEmails();
+
+/** For the one spec that signs in through the form rather than the API. */
+export function personaEmail(persona: Persona): string {
+  return emails[persona];
+}
 
 /**
  * Signs in for real, through the API.

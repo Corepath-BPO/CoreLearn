@@ -1,6 +1,4 @@
-import { expect, test } from "@playwright/test";
-
-import { freshData, signInAs } from "../fixtures";
+import { expect, freshData, signInAs, test } from "../fixtures";
 
 /** The name off a picker row, without depending on which element holds it. */
 function firstLine(text: string): string {
@@ -184,4 +182,30 @@ test("a written quiz answer can be marked", async ({ page }) => {
   await give.click();
   await expect(sheet).toBeHidden();
   await expect(page.getByRole("button", { name: /written answer/i })).toHaveCount(1);
+});
+
+/**
+ * M17: the dashboard's marking card counts what the grading screen lists.
+ *
+ * It used to count assignments only, so it read 3 above a queue of 5 — on the
+ * mock, which had never learned about written answers, and on the API, which
+ * counted the attempts they came in rather than the answers.
+ */
+test("the marking card counts what the grading screen lists", async ({ page }) => {
+  await page.goto("/admin");
+
+  const card = page.getByRole("listitem").filter({ hasText: /pieces? of work to mark/i });
+  await expect(card).toBeVisible();
+  const onCard = Number((await card.locator("p").first().innerText()).trim());
+
+  await card.getByRole("link", { name: /start marking/i }).click();
+  await expect(page).toHaveURL(/\/admin\/grading$/);
+
+  await expect(page.getByText(/^\d+ waiting$/)).toBeVisible();
+  const waiting = Number(
+    (await page.getByText(/^\d+ waiting$/).innerText()).split(" ")[0],
+  );
+
+  expect(onCard).toBeGreaterThan(0);
+  expect(onCard).toBe(waiting);
 });
