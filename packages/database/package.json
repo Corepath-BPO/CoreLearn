@@ -20,7 +20,7 @@
     "db:seed": "tsx prisma/seed.ts",
     "db:studio": "prisma studio",
     "lint": "eslint .",
-    "typecheck": "prisma generate && tsc --noEmit && tsc --noEmit -p prisma/tsconfig.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p prisma/tsconfig.json",
     "test": "vitest run",
     "clean": "rm -rf .turbo dist node_modules src/generated *.tsbuildinfo .tsbuildinfo-build"
   },

@@ -52,6 +52,27 @@
     "test": {
       "dependsOn": ["^build"]
     },
+    /*
+     * The database package reads its own build output.
+     *
+     * Its lint, typecheck and tests all resolve the Prisma client in
+     * src/generated, which only its own `build` writes. With `^build` alone
+     * they ran alongside that build — Turbo builds the package anyway, for the
+     * API — and `prisma generate` rewrote the client while ESLint was reading
+     * it, failing as "type that could not be resolved" on whichever file it
+     * happened to be on. Waiting for the package's own build ends the race.
+     * See docs/DECISIONS.md 187.
+     */
+    "@corelearn/database#lint": {
+      "dependsOn": ["^build", "build"]
+    },
+    "@corelearn/database#typecheck": {
+      "dependsOn": ["^build", "build"],
+      "outputs": ["*.tsbuildinfo"]
+    },
+    "@corelearn/database#test": {
+      "dependsOn": ["^build", "build"]
+    },
     "e2e": {
       "cache": false,
       "dependsOn": ["^build"]
