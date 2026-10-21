@@ -8,6 +8,21 @@
       "port": 3001
     },
     {
+      "name": "webapp-mock",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "--filter",
+        "@corelearn/webapp",
+        "exec",
+        "next",
+        "dev",
+        "--port",
+        "3002"
+      ],
+      "env": { "NEXT_PUBLIC_API_URL": "" },
+      "port": 3002
+    },
+    {
       "name": "web",
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["--filter", "@corelearn/web", "dev"],

@@ -1,6 +1,12 @@
 import { z } from "zod";
 
-import { IdSchema, IsoDateTimeSchema, SlugSchema, UrlSchema } from "./primitives";
+import {
+  AssetPathSchema,
+  IdSchema,
+  IsoDateTimeSchema,
+  SlugSchema,
+  UrlSchema,
+} from "./primitives";
 import {
   EnrollmentSourceSchema,
   EnrollmentStatusSchema,
@@ -59,7 +65,8 @@ export const LearningPathSchema = z.object({
   title: z.string().min(1),
   slug: SlugSchema,
   description: z.string(),
-  coverImageUrl: UrlSchema.nullable(),
+  /** A web address, or an uploaded image: `/api/v1/files/<id>`. */
+  coverImageUrl: AssetPathSchema.nullable(),
   /** Ordered. Position in this array is the step number. */
   courseIds: z.array(IdSchema),
   /** When true, a step unlocks only once the previous one is complete. */

@@ -141,7 +141,8 @@ export const CourseSchema = z.object({
   summary: z.string().min(1),
   /** Rich text, stored as HTML. */
   description: z.string(),
-  coverImageUrl: UrlSchema.nullable(),
+  /** A web address, or an uploaded image: `/api/v1/files/<id>`. */
+  coverImageUrl: AssetPathSchema.nullable(),
   category: z.string().min(1),
   status: CourseStatusSchema,
   visibility: CourseVisibilitySchema,

@@ -69,5 +69,28 @@ services:
       timeout: 5s
       retries: 20
 
+  # Uploaded files in development and CI: an S3-compatible store that takes
+  # any credentials and makes its bucket on startup, so the API speaks the same
+  # S3 API to it that it speaks to Cloudflare R2 in production. Adobe's S3Mock
+  # because MinIO stopped publishing community images in October 2025 and
+  # archived its repository in 2026. Files survive a restart, in a volume.
+  # See docs/DECISIONS.md 188.
+  s3:
+    image: adobe/s3mock:5.2.3
+    restart: unless-stopped
+    environment:
+      COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: corelearn
+      COM_ADOBE_TESTING_S3MOCK_STORE_ROOT: /tmp/s3mock
+      COM_ADOBE_TESTING_S3MOCK_STORE_RETAIN_FILES_ON_EXIT: "true"
+    ports:
+      - "${S3_PORT:-9090}:9090"
+    volumes:
+      # On /tmp, not a fresh path: the image runs as uid 1000, and a named
+      # volume mounted on a path the image does not have is created owned by
+      # root — S3Mock then cannot create its bucket and answers every request
+      # with InternalError. A volume on /tmp takes /tmp's world-writable mode.
+      - s3-data:/tmp
+
 volumes:
   postgres-data:
+  s3-data:

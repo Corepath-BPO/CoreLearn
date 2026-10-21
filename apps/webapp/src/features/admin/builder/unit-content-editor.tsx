@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { EmbedContent, UnitContent } from "@corelearn/contracts";
+import { FILE_RULES, type EmbedContent, type UnitContent } from "@corelearn/contracts";
 
 import { Input } from "@corelearn/ui/components/input";
 import { Label } from "@corelearn/ui/components/label";
@@ -14,6 +14,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@corelearn/ui/components/select";
+
+import { UploadButton } from "@/features/files/upload-button";
+import { describeRules } from "@/lib/check-upload";
 
 /**
  * The fields that differ per unit type.
@@ -113,6 +116,10 @@ export function UnitContentEditor({
         <div className="space-y-4">
           <div>
             <Label htmlFor="unit-audio">Audio file</Label>
+            <p className="pt-1 text-sm text-muted-foreground">
+              Upload a recording, or paste where it already lives.{" "}
+              {describeRules(FILE_RULES.LESSON_AUDIO)}.
+            </p>
             <Input
               id="unit-audio"
               value={content.fileUrl}
@@ -121,6 +128,17 @@ export function UnitContentEditor({
                 onChange({ ...content, fileUrl: event.target.value });
               }}
             />
+            <div className="pt-2">
+              <UploadButton
+                id="unit-audio-file"
+                label="Upload the audio file"
+                params={{ purpose: "LESSON_AUDIO" }}
+                rules={FILE_RULES.LESSON_AUDIO}
+                onUploaded={(file) => {
+                  onChange({ ...content, fileUrl: file.url });
+                }}
+              />
+            </div>
           </div>
           <SecondsField
             id="unit-audio-duration"
@@ -155,6 +173,10 @@ export function UnitContentEditor({
         <div className="space-y-4">
           <div>
             <Label htmlFor="unit-pdf">File</Label>
+            <p className="pt-1 text-sm text-muted-foreground">
+              Upload the document, or paste where it already lives.{" "}
+              {describeRules(FILE_RULES.LESSON_PDF)}.
+            </p>
             <Input
               id="unit-pdf"
               value={content.fileUrl}
@@ -163,6 +185,17 @@ export function UnitContentEditor({
                 onChange({ ...content, fileUrl: event.target.value });
               }}
             />
+            <div className="pt-2">
+              <UploadButton
+                id="unit-pdf-file"
+                label="Upload the PDF"
+                params={{ purpose: "LESSON_PDF" }}
+                rules={FILE_RULES.LESSON_PDF}
+                onUploaded={(file) => {
+                  onChange({ ...content, fileUrl: file.url });
+                }}
+              />
+            </div>
           </div>
           <div className="max-w-40">
             <Label htmlFor="unit-pages">Pages</Label>

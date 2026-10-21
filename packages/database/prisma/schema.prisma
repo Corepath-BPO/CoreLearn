@@ -265,6 +265,7 @@ model Tenant {
   invites              Invite[]
   passwordResets       PasswordResetToken[]
   emailDeliveries      EmailDelivery[]
+  storedFiles          StoredFile[]
 
   @@map("tenants")
 }
@@ -330,6 +331,7 @@ model User {
   passwordResets    PasswordResetToken[]
   invitesSent       Invite[]            @relation("InvitedBy")
   emailDeliveries   EmailDelivery[]
+  storedFiles       StoredFile[]
 
   /// Email is unique per organisation, not globally: the same person can hold
   /// an account at two customers, and making it global would let one customer
@@ -1178,4 +1180,51 @@ model EmailDelivery {
   @@index([status, createdAt])
   @@index([userId, createdAt])
   @@map("email_deliveries")
+}
+
+/// What an uploaded file is for. Decides who may upload it, who may read it,
+/// which types it may be and how large.
+enum FilePurpose {
+  SUBMISSION
+  LOGO
+  MARK
+  COURSE_COVER
+  LESSON_PDF
+  LESSON_AUDIO
+}
+
+/// An uploaded file. The bytes are in object storage under `key`; this row is
+/// everything the API needs to decide who may read them and how to serve them.
+///
+/// Uploaded first, referred to second: a logo field, a cover, a lesson or a
+/// submission stores the file's address, and nothing here records which. The
+/// daily job deletes uploads over a day old that no record points at, bytes
+/// and row together — so an abandoned form, a replaced logo and a deleted
+/// lesson all tidy up the same way. See docs/DECISIONS.md 189.
+model StoredFile {
+  id       String @id @default(uuid(7))
+  tenantId String @map("tenant_id")
+
+  purpose FilePurpose
+
+  /// `<tenantId>/<purpose>/<id>`. Never derived from the filename, which is
+  /// whatever the uploading computer called it.
+  key String @unique
+
+  /// As uploaded, for the download's filename and for people to read.
+  fileName    String @map("file_name")
+  /// From the extension, once the file's first bytes have agreed with it.
+  /// Never what the browser sent, which is the extension looked up.
+  contentType String @map("content_type")
+  sizeBytes   Int    @map("size_bytes")
+
+  uploadedById String   @map("uploaded_by_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  tenant     Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  uploadedBy User   @relation(fields: [uploadedById], references: [id], onDelete: Cascade)
+
+  /// The daily sweep's question: this organisation's uploads older than a day.
+  @@index([tenantId, createdAt])
+  @@map("stored_files")
 }

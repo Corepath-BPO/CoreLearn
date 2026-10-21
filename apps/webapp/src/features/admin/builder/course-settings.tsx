@@ -1,8 +1,13 @@
 "use client";
 
 import { useState } from "react";
+import { Trash } from "@phosphor-icons/react/dist/ssr";
 import { useUpdateCourse } from "@corelearn/api-client";
-import type { CourseDetail, UpdateCourseRequest } from "@corelearn/contracts";
+import {
+  FILE_RULES,
+  type CourseDetail,
+  type UpdateCourseRequest,
+} from "@corelearn/contracts";
 
 import { Button } from "@corelearn/ui/components/button";
 import { Input } from "@corelearn/ui/components/input";
@@ -17,7 +22,10 @@ import {
   SelectValue,
 } from "@corelearn/ui/components/select";
 import { formatDuration } from "@corelearn/ui/lib/format";
+import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 
+import { UploadButton } from "@/features/files/upload-button";
+import { describeRules } from "@/lib/check-upload";
 import { useUnsavedChangesWarning } from "@/lib/use-unsaved-changes";
 
 const NO_DUE = "__none__";
@@ -47,6 +55,7 @@ export function CourseSettings({
     summary: course.summary,
     description: course.description,
     category: course.category,
+    coverImageUrl: course.coverImageUrl ?? "",
     visibility: course.visibility,
     completionRule: course.completionRule,
     dueInDays: course.dueInDays === null ? NO_DUE : String(course.dueInDays),
@@ -58,6 +67,7 @@ export function CourseSettings({
     form.summary !== course.summary ||
     form.description !== course.description ||
     form.category !== course.category ||
+    form.coverImageUrl !== (course.coverImageUrl ?? "") ||
     form.visibility !== course.visibility ||
     form.completionRule !== course.completionRule ||
     form.dueInDays !== (course.dueInDays === null ? NO_DUE : String(course.dueInDays));
@@ -75,6 +85,7 @@ export function CourseSettings({
       summary: form.summary.trim(),
       description: form.description,
       category: form.category,
+      coverImageUrl: form.coverImageUrl === "" ? null : form.coverImageUrl,
       visibility: form.visibility,
       completionRule: form.completionRule,
       dueInDays: form.dueInDays === NO_DUE ? null : Number(form.dueInDays),
@@ -144,6 +155,54 @@ export function CourseSettings({
               set("description", description);
             }}
           />
+        </div>
+
+        <div>
+          {/* Labelled by the upload control below; this names the group. */}
+          <span className="text-sm leading-none font-medium">Cover image</span>
+          <p className="pt-1 pb-2 text-sm text-muted-foreground">
+            Shown on the course card in the catalog. Without one, the card uses the
+            course&apos;s initials. {describeRules(FILE_RULES.COURSE_COVER)}.
+          </p>
+          {form.coverImageUrl !== "" ? (
+            // eslint-disable-next-line @next/next/no-img-element -- an uploaded file, served by the API rather than next/image
+            <img
+              src={form.coverImageUrl}
+              alt="The course's cover"
+              className="mb-3 aspect-video w-full max-w-sm rounded-card border border-border object-cover"
+            />
+          ) : null}
+          <div className="flex flex-wrap items-start gap-2">
+            <UploadButton
+              id="course-cover"
+              label={
+                form.coverImageUrl === ""
+                  ? "Upload a cover image"
+                  : "Replace the cover image"
+              }
+              params={{ purpose: "COURSE_COVER" }}
+              rules={FILE_RULES.COURSE_COVER}
+              onUploaded={(file) => {
+                set("coverImageUrl", file.url);
+              }}
+            >
+              {form.coverImageUrl === "" ? "Upload a cover" : "Replace the cover"}
+            </UploadButton>
+            {form.coverImageUrl !== "" ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="text-destructive hover:text-destructive"
+                onClick={() => {
+                  set("coverImageUrl", "");
+                }}
+              >
+                <Trash weight={ICON_WEIGHT} aria-hidden />
+                Remove
+              </Button>
+            ) : null}
+          </div>
         </div>
 
         <div className="max-w-56">

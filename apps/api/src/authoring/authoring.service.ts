@@ -32,6 +32,7 @@ import {
   toCourseDetail,
 } from "../courses/course.mappers.js";
 import { abilityFor, asCourse } from "../auth/permissions.js";
+import { FilesService } from "../files/files.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { RequestContext } from "../tenancy/request-context.js";
 import { CourseRecalc } from "./course-recalc.service.js";
@@ -63,6 +64,7 @@ export class AuthoringService {
     private readonly prisma: PrismaService,
     private readonly context: RequestContext,
     private readonly recalc: CourseRecalc,
+    private readonly files: FilesService,
   ) {}
 
   async create(input: CreateCourseRequest): Promise<CourseDetail> {
@@ -111,6 +113,11 @@ export class AuthoringService {
   async update(courseId: string, input: UpdateCourseRequest): Promise<CourseDetail> {
     return this.prisma.transaction(async (tx) => {
       await this.assertCanEdit(tx, courseId);
+      await this.files.checkReference(
+        input.coverImageUrl,
+        "COURSE_COVER",
+        "coverImageUrl",
+      );
 
       if (input.prerequisiteCourseIds) {
         await this.setPrerequisites(tx, courseId, input.prerequisiteCourseIds);
@@ -129,6 +136,9 @@ export class AuthoringService {
             ? {}
             : { description: sanitizeRichText(input.description) }),
           ...(input.category === undefined ? {} : { category: input.category }),
+          ...(input.coverImageUrl === undefined
+            ? {}
+            : { coverImageUrl: input.coverImageUrl }),
           ...(input.visibility === undefined ? {} : { visibility: input.visibility }),
           ...(input.completionRule === undefined
             ? {}
@@ -518,6 +528,21 @@ export class AuthoringService {
       if (input.content && input.content.type !== unit.type) {
         throw conflict(
           `This is a ${unit.type} lesson, so its content cannot be replaced with ${input.content.type}. Delete it and add the kind you want.`,
+        );
+      }
+
+      if (input.content?.type === "PDF") {
+        await this.files.checkReference(
+          input.content.fileUrl,
+          "LESSON_PDF",
+          "content.fileUrl",
+        );
+      }
+      if (input.content?.type === "AUDIO") {
+        await this.files.checkReference(
+          input.content.fileUrl,
+          "LESSON_AUDIO",
+          "content.fileUrl",
         );
       }
 

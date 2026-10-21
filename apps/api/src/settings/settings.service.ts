@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { type Tenant, type UpdateTenantRequest } from "@corelearn/contracts";
 
 import { TENANT_SELECT, toTenant } from "../common/mappers.js";
+import { FilesService } from "../files/files.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { RequestContext } from "../tenancy/request-context.js";
 
@@ -10,6 +11,7 @@ export class SettingsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly context: RequestContext,
+    private readonly files: FilesService,
   ) {}
 
   async tenant(): Promise<Tenant> {
@@ -30,6 +32,11 @@ export class SettingsService {
    * express the difference — which is why the contract spells it out.
    */
   async updateTenant(input: UpdateTenantRequest): Promise<Tenant> {
+    // A logo is readable without signing in, so it has to be an upload made
+    // as a logo — not a lesson's PDF given a logo's address.
+    await this.files.checkReference(input.logoUrl, "LOGO", "logoUrl");
+    await this.files.checkReference(input.markUrl, "MARK", "markUrl");
+
     const updated = await this.prisma.scoped.tenant.update({
       where: { id: this.context.tenantId() },
       data: {

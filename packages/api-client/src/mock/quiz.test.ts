@@ -197,10 +197,15 @@ describe("assignments", () => {
     const before = await api.assignments.mySubmission(returned.assignmentId);
     expect(before?.status).toBe("NEEDS_REVISION");
 
+    const uploaded = await api.files.upload(
+      { purpose: "SUBMISSION", assignmentId: returned.assignmentId },
+      new File(["%PDF-1.7"], "near-miss-v2.pdf", { type: "application/pdf" }),
+    );
+
     const after = await api.assignments.submit({
       assignmentId: returned.assignmentId,
       text: "Second go, with the prevention step spelled out.",
-      fileNames: ["near-miss-v2.pdf"],
+      fileIds: [uploaded.id],
     });
     expect(after.status).toBe("SUBMITTED");
     expect(after.grade).toBeNull();
@@ -219,7 +224,7 @@ describe("assignments", () => {
     const after = await api.assignments.submit({
       assignmentId: returned.assignmentId,
       text: "Second go.",
-      fileNames: [],
+      fileIds: [],
     });
 
     expect(after.history.map((event) => event.kind)).toEqual([

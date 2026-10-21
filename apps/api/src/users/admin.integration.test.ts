@@ -104,7 +104,7 @@ describe("handing work in", () => {
     const response = await api()
       .post("/api/v1/assignments/submit")
       .set("Cookie", learner)
-      .send({ assignmentId, text: "   ", fileNames: [] })
+      .send({ assignmentId, text: "   ", fileIds: [] })
       .expect(422);
 
     expect(response.body.message).toContain("Write something");
@@ -114,7 +114,7 @@ describe("handing work in", () => {
     const response = await api()
       .post("/api/v1/assignments/submit")
       .set("Cookie", learner)
-      .send({ assignmentId, text: "Here is my account of it.", fileNames: [] })
+      .send({ assignmentId, text: "Here is my account of it.", fileIds: [] })
       .expect(200);
 
     const submission = SubmissionSchema.parse(response.body);
@@ -135,7 +135,7 @@ describe("handing work in", () => {
     await api()
       .post("/api/v1/assignments/submit")
       .set("Cookie", learner)
-      .send({ assignmentId, text: "Sent in.", fileNames: [] })
+      .send({ assignmentId, text: "Sent in.", fileIds: [] })
       .expect(200);
 
     const unit = await fixture.owner.assignment.findUniqueOrThrow({
@@ -160,7 +160,7 @@ describe("marking it", () => {
     await api()
       .post("/api/v1/assignments/submit")
       .set("Cookie", learner)
-      .send({ assignmentId, text: "My first attempt at this.", fileNames: [] })
+      .send({ assignmentId, text: "My first attempt at this.", fileIds: [] })
       .expect(200);
   });
 
@@ -235,7 +235,7 @@ describe("marking it", () => {
     const resent = await api()
       .post("/api/v1/assignments/submit")
       .set("Cookie", learner)
-      .send({ assignmentId, text: "Second attempt, with the fix.", fileNames: [] })
+      .send({ assignmentId, text: "Second attempt, with the fix.", fileIds: [] })
       .expect(200);
 
     const submission = SubmissionSchema.parse(resent.body);
@@ -267,7 +267,7 @@ describe("marking it", () => {
     await api()
       .post("/api/v1/assignments/submit")
       .set("Cookie", learner)
-      .send({ assignmentId, text: "Sneaking in a better one.", fileNames: [] })
+      .send({ assignmentId, text: "Sneaking in a better one.", fileIds: [] })
       .expect(422);
   });
 });
