@@ -138,6 +138,60 @@ describe("a query that never said which tenant it is", () => {
   });
 });
 
+/**
+ * Every table with a tenant_id, checked in the catalog.
+ *
+ * The row_level_security migration looped over the catalog once, when every
+ * table already existed. A table added by a later migration — email
+ * deliveries were the first — has to have its policy written again by hand,
+ * and the failure if somebody forgets is silent: the new table is readable
+ * across tenants and nothing errors. This is the check that makes forgetting
+ * loud. See docs/DECISIONS.md 186.
+ */
+describe("the schema", () => {
+  it("isolates every table that has a tenant_id", async () => {
+    const unprotected = await owner.$queryRaw<{ table: string; problem: string }[]>`
+      SELECT c.relname AS table,
+             CASE
+               WHEN NOT c.relrowsecurity THEN 'row-level security is off'
+               WHEN NOT c.relforcerowsecurity THEN 'row-level security is not forced'
+               ELSE 'no tenant_isolation policy'
+             END AS problem
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped
+      WHERE n.nspname = 'public'
+        AND c.relkind = 'r'
+        AND (
+          NOT c.relrowsecurity
+          OR NOT c.relforcerowsecurity
+          OR NOT EXISTS (
+            SELECT 1 FROM pg_policy p
+            WHERE p.polrelid = c.oid AND p.polname = 'tenant_isolation'
+          )
+        )
+      ORDER BY c.relname
+    `;
+
+    expect(unprotected).toEqual([]);
+  });
+
+  it("lets the application role own nothing it could read past a policy with", async () => {
+    // Owners bypass row-level security unless it is forced, and forced or not
+    // an owner can switch it off. The app role may own the job queue's tables
+    // in `pgboss` (DECISIONS 183) and nothing in `public`.
+    const owned = await owner.$queryRaw<{ name: string }[]>`
+      SELECT c.relname AS name
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public'
+        AND pg_get_userbyid(c.relowner) = 'corelearn_app'
+    `;
+
+    expect(owned).toEqual([]);
+  });
+});
+
 describe("a query scoped to a tenant", () => {
   it("sees that tenant's people", async () => {
     const northwind = await resolveTenantBySlug(app, "northwind");
