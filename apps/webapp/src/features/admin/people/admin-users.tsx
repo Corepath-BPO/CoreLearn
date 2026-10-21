@@ -9,7 +9,13 @@ import {
   useSetUserActive,
   useUsers,
 } from "@corelearn/api-client";
-import { toId, type Role, type User, type UserStatus } from "@corelearn/contracts";
+import {
+  UserStatusSchema,
+  toId,
+  type Role,
+  type User,
+  type UserStatus,
+} from "@corelearn/contracts";
 
 import { Badge } from "@corelearn/ui/components/badge";
 import { Button } from "@corelearn/ui/components/button";
@@ -37,6 +43,8 @@ import {
 import { NoResultsIllustration } from "@corelearn/ui/components/illustrations";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { formatRelativeDay } from "@corelearn/ui/lib/format";
+
+import { useFilterParam } from "@/lib/use-filter-param";
 
 const ALL = "__all__";
 
@@ -224,7 +232,8 @@ function InviteDialog({
  */
 export function AdminUsers() {
   const [role, setRole] = useState(ALL);
-  const [status, setStatus] = useState(ALL);
+  // In the address, so "invitations unanswered → See who" opens on them.
+  const [status, setStatus] = useFilterParam("status", UserStatusSchema.options, ALL);
   const [groupId, setGroupId] = useState(ALL);
   const [inviting, setInviting] = useState(false);
 

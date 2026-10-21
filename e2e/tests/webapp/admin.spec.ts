@@ -209,3 +209,55 @@ test("the marking card counts what the grading screen lists", async ({ page }) =
   expect(onCard).toBeGreaterThan(0);
   expect(onCard).toBe(waiting);
 });
+
+/**
+ * The other four cards link to filtered lists, and the lists used to ignore
+ * the filter: "10 enrolments overdue → See who" opened every enrolment, on a
+ * screen that had no status filter at all. Each card's number should be the
+ * number of rows its link opens, with the filter showing what was applied.
+ */
+const FILTERED_CARDS = [
+  {
+    card: /enrolments? overdue/i,
+    url: /\/admin\/enrollments\?status=OVERDUE$/,
+    filter: "Status",
+    shows: "Overdue",
+  },
+  {
+    card: /courses? still (a )?drafts?/i,
+    url: /\/admin\/courses\?status=DRAFT$/,
+    filter: "Status",
+    shows: "Draft",
+  },
+  {
+    card: /certificates? expiring soon/i,
+    url: /\/admin\/certificates\?state=expiring$/,
+    filter: "Expiry",
+    shows: "Expiring soon",
+  },
+  {
+    card: /invitations? unanswered/i,
+    url: /\/admin\/users\?status=INVITED$/,
+    filter: "Status",
+    shows: "Invited",
+  },
+] as const;
+
+for (const { card: label, url, filter, shows } of FILTERED_CARDS) {
+  test(`the card for ${label.source} opens the rows it counts`, async ({ page }) => {
+    await page.goto("/admin");
+
+    const card = page.getByRole("listitem").filter({ hasText: label });
+    await expect(card).toBeVisible();
+    const onCard = Number((await card.locator("p").first().innerText()).trim());
+    expect(onCard, "the seed should give every card something to count").toBeGreaterThan(
+      0,
+    );
+
+    await card.getByRole("link").click();
+    await expect(page).toHaveURL(url);
+
+    await expect(page.getByRole("combobox", { name: filter })).toHaveText(shows);
+    await expect(page.locator("tbody tr")).toHaveCount(onCard);
+  });
+}

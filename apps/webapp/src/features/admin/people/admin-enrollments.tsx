@@ -11,7 +11,13 @@ import {
   usePaths,
   useUsers,
 } from "@corelearn/api-client";
-import { toId, type EnrolRequest, type Enrollment } from "@corelearn/contracts";
+import {
+  EnrollmentStatusSchema,
+  toId,
+  type EnrolRequest,
+  type Enrollment,
+  type EnrollmentStatus,
+} from "@corelearn/contracts";
 
 import { Badge } from "@corelearn/ui/components/badge";
 import { Button } from "@corelearn/ui/components/button";
@@ -26,11 +32,33 @@ import {
   DialogTitle,
 } from "@corelearn/ui/components/dialog";
 import { EmptyState } from "@corelearn/ui/components/empty-state";
+import { Label } from "@corelearn/ui/components/label";
 import { PageHeader } from "@corelearn/ui/components/page-header";
 import { ProgressBar } from "@corelearn/ui/components/progress-bar";
-import { NoCoursesIllustration } from "@corelearn/ui/components/illustrations";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@corelearn/ui/components/select";
+import {
+  NoCoursesIllustration,
+  NoResultsIllustration,
+} from "@corelearn/ui/components/illustrations";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { formatShortDate } from "@corelearn/ui/lib/format";
+
+import { useFilterParam } from "@/lib/use-filter-param";
+
+const ALL = "__all__";
+
+const STATUS_LABEL: Record<EnrollmentStatus, string> = {
+  NOT_STARTED: "Not started",
+  IN_PROGRESS: "In progress",
+  COMPLETED: "Completed",
+  OVERDUE: "Overdue",
+};
 
 /** A scrollable box of checkboxes — the same shape for people, courses and groups. */
 function PickerList({
@@ -270,9 +298,24 @@ function EnrolDialog({
   );
 }
 
-/** Every enrolment in the organisation. */
+/**
+ * Every enrolment in the organisation.
+ *
+ * Filterable by status, from the address, because that is what the
+ * dashboard's "enrolments overdue → See who" has always linked to — the link
+ * carried `?status=OVERDUE` to a screen that had no status filter, so it opened
+ * everybody.
+ */
 export function AdminEnrollments() {
-  const enrollments = useEnrollments({ limit: 100 });
+  const [status, setStatus] = useFilterParam(
+    "status",
+    EnrollmentStatusSchema.options,
+    ALL,
+  );
+  const enrollments = useEnrollments({
+    ...(status === ALL ? {} : { status: status as EnrollmentStatus }),
+    limit: 100,
+  });
   const users = useUsers({ limit: 100 });
   const courses = useAdminCourses({ limit: 100 });
   const [enrolling, setEnrolling] = useState(false);
@@ -325,7 +368,7 @@ export function AdminEnrollments() {
                   : "secondary"
             }
           >
-            {row.original.status.replace("_", " ").toLowerCase()}
+            {STATUS_LABEL[row.original.status].toLowerCase()}
           </Badge>
         ),
       },
@@ -402,23 +445,61 @@ export function AdminEnrollments() {
               },
             }
           : {})}
+        toolbar={
+          <>
+            <Label htmlFor="enrollment-status" className="sr-only">
+              Status
+            </Label>
+            <Select value={status} onValueChange={setStatus}>
+              <SelectTrigger id="enrollment-status" className="w-36">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>Any status</SelectItem>
+                {EnrollmentStatusSchema.options.map((option) => (
+                  <SelectItem key={option} value={option}>
+                    {STATUS_LABEL[option]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </>
+        }
         emptyState={
-          <EmptyState
-            size="sm"
-            illustration={<NoCoursesIllustration size={72} />}
-            title="Nobody is enrolled on anything"
-            body="Assign a course to a group or to individual people and it will show up here."
-            action={
-              <Button
-                onClick={() => {
-                  setEnrolling(true);
-                }}
-              >
-                <UsersThree weight={ICON_WEIGHT} aria-hidden />
-                Enrol people
-              </Button>
-            }
-          />
+          status === ALL ? (
+            <EmptyState
+              size="sm"
+              illustration={<NoCoursesIllustration size={72} />}
+              title="Nobody is enrolled on anything"
+              body="Assign a course to a group or to individual people and it will show up here."
+              action={
+                <Button
+                  onClick={() => {
+                    setEnrolling(true);
+                  }}
+                >
+                  <UsersThree weight={ICON_WEIGHT} aria-hidden />
+                  Enrol people
+                </Button>
+              }
+            />
+          ) : (
+            <EmptyState
+              size="sm"
+              illustration={<NoResultsIllustration size={72} />}
+              title={`No enrolments are ${STATUS_LABEL[status as EnrollmentStatus].toLowerCase()}`}
+              body="Which is usually good news."
+              action={
+                <Button
+                  onClick={() => {
+                    setStatus(ALL);
+                  }}
+                >
+                  Show every enrolment
+                </Button>
+              }
+            />
+          )
         }
         noResultsState={
           <EmptyState
