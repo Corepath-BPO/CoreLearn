@@ -20,6 +20,7 @@ import {
   toUnitProgress,
 } from "../enrollments/enrollment.mappers.js";
 import { PointsService } from "../gamification/points.service.js";
+import { NotifyService } from "../notify/notify.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { RequestContext } from "../tenancy/request-context.js";
 import { EnrollmentRollup } from "./rollup.service.js";
@@ -38,6 +39,7 @@ export class ProgressService {
     private readonly context: RequestContext,
     private readonly rollup: EnrollmentRollup,
     private readonly points: PointsService,
+    private readonly notify: NotifyService,
   ) {}
 
   /** Everything the player needs for one unit, in one response. */
@@ -499,6 +501,8 @@ export class ProgressService {
       },
       select: { id: true },
     });
+
+    await this.notify.certificateEarned(tx, { id: certificate.id, userId: input.userId });
 
     return certificate.id;
   }

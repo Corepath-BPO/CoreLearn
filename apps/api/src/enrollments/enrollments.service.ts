@@ -13,6 +13,7 @@ import {
 import { notAllowed, notFound } from "../common/api-error.js";
 import { decodeCursor, paginate } from "../common/pagination.js";
 import { COURSE_SUMMARY_SELECT } from "../courses/course.mappers.js";
+import { NotifyService } from "../notify/notify.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { EnrollmentRollup } from "../progress/rollup.service.js";
 import { RequestContext } from "../tenancy/request-context.js";
@@ -30,6 +31,7 @@ export class EnrollmentsService {
     private readonly prisma: PrismaService,
     private readonly context: RequestContext,
     private readonly rollup: EnrollmentRollup,
+    private readonly notify: NotifyService,
   ) {}
 
   async list(params: EnrollmentListParams = {}): Promise<Paginated<Enrollment>> {
@@ -224,9 +226,10 @@ export class EnrollmentsService {
          * unique constraint for everybody else. That is the normal way this
          * screen gets used.
          */
-        const result = await tx.enrollment.createMany({
+        const created = await tx.enrollment.createManyAndReturn({
           data: rows,
           skipDuplicates: true,
+          select: { id: true },
         });
 
         const fresh = await tx.enrollment.findMany({
@@ -238,7 +241,13 @@ export class EnrollmentsService {
           await this.rollup.recompute(tx, enrollment.id);
         }
 
-        return { created: result.count };
+        // Only the new ones. Somebody already on the course was told then.
+        await this.notify.courseAssigned(
+          tx,
+          created.map((enrollment) => enrollment.id),
+        );
+
+        return { created: created.length };
       },
       // Enrolling a group of forty on six courses is 240 rows plus a rollup
       // each; the default ten seconds is not enough for that on a cold cache.
