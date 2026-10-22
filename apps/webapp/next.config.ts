@@ -11,6 +11,13 @@ const nextConfig: NextConfig = {
   devIndicators: { position: "bottom-right" },
   // Required for `output: "standalone"` in a monorepo (phase 3 Docker images).
   outputFileTracingRoot: path.join(import.meta.dirname, "../.."),
+  /*
+   * `next dev` locks its build directory, so a second server from this folder
+   * — the mock beside the one on the real API — needs a directory of its own.
+   * Only the `webapp-mock` launch configuration sets this; everything else,
+   * builds included, uses `.next`.
+   */
+  distDir: process.env.NEXT_DIST_DIR ?? ".next",
 
   /*
    * The API, through the app's own origin.
