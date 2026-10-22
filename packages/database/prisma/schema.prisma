@@ -1225,6 +1225,8 @@ enum FilePurpose {
   COURSE_COVER
   LESSON_PDF
   LESSON_AUDIO
+  LESSON_VIDEO
+  LESSON_CAPTIONS
 }
 
 /// An uploaded file. The bytes are in object storage under `key`; this row is

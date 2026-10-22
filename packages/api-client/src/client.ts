@@ -101,6 +101,12 @@ import type {
  *
  * Methods are grouped by resource, matching the API modules in phase 2.
  */
+/** How an upload reports progress, and how it is called off. */
+export type UploadOptions = {
+  onProgress?: (fraction: number) => void;
+  signal?: AbortSignal;
+};
+
 export interface ApiClient {
   readonly auth: {
     login(input: LoginRequest): Promise<Session>;
@@ -314,7 +320,15 @@ export interface ApiClient {
    * other — a logo field, a cover, a lesson, the files of a hand-in.
    */
   readonly files: {
-    upload(params: UploadFileParams, file: File): Promise<StoredFile>;
+    /**
+     * `onProgress` is told how much has been sent, 0 to 1 — worth having for
+     * a video, where an upload can take minutes. `signal` cancels it.
+     */
+    upload(
+      params: UploadFileParams,
+      file: File,
+      options?: UploadOptions,
+    ): Promise<StoredFile>;
   };
 
   /**

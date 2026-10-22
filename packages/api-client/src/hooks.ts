@@ -91,6 +91,7 @@ import type {
 } from "@corelearn/contracts";
 import { toId } from "@corelearn/contracts";
 
+import type { UploadOptions } from "./client";
 import { useApiClient } from "./provider";
 import { QUERY_KEY_ROOT, queryKeys } from "./query-keys";
 
@@ -1408,12 +1409,16 @@ export function useUpdateTenant(): UseMutationResult<Tenant, Error, UpdateTenant
 export function useUploadFile(): UseMutationResult<
   StoredFile,
   Error,
-  { params: UploadFileParams; file: File }
+  { params: UploadFileParams; file: File } & UploadOptions
 > {
   const api = useApiClient();
   return useMutation({
-    mutationFn: ({ params, file }: { params: UploadFileParams; file: File }) =>
-      api.files.upload(params, file),
+    mutationFn: ({
+      params,
+      file,
+      ...options
+    }: { params: UploadFileParams; file: File } & UploadOptions) =>
+      api.files.upload(params, file, options),
   });
 }
 

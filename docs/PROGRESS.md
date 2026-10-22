@@ -89,6 +89,18 @@ logo set without a full one no longer brings back CoreLearn's mark.
 
 ---
 
+### After review: video lessons uploaded or linked (DECISIONS 199)
+
+- **Upload or link.** A video lesson takes an uploaded MP4/WebM (up to 1GB, with progress
+  and Cancel) or a YouTube, Vimeo, `.mp4`, `.webm` or `.m3u8` link, and previews it in
+  the learners' player, which reads the length in. Captions can be uploaded as `.vtt`.
+- **One player** for every source: YouTube and Vimeo through Media Chrome's elements, so
+  resume, speed and "watched 90%" count the same.
+- **Also fixed:** the unused-upload sweep would have deleted uploaded videos after a day;
+  the API's five-minute request limit would have cut off large uploads; the admin
+  Courses category filter now includes drafts' categories.
+- Migration `20261023140000_lesson_video_files` adds two file purposes.
+
 ### After review: certificate designer and admin layout (DECISIONS 198)
 
 An audit of the administration area, page by page, on Virgo.

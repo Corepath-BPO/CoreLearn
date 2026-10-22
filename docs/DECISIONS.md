@@ -3779,3 +3779,48 @@ button the API was always going to refuse.
 **Consequence.** No signature images, background images or custom fonts yet; each would
 be a field on the same design. The verification code can be hidden, and the designer says
 what that costs: a printed copy can no longer be checked.
+
+---
+
+## 199 — A video lesson is uploaded or linked, and either plays in the lesson's own player
+
+**Context.** A video lesson took one thing: an HLS manifest address, pasted in, with the
+help text "Phase 2 signs these". Nobody running a training programme has one of those to
+hand. The owner tried a video lesson first and asked for both: their own video uploaded,
+or a YouTube (or any) video linked — playing in our player either way.
+
+**Decision.** The lesson editor offers "Upload a file" or "Use a link", then shows the
+video in the same player learners get, which also reads its length and fills it in.
+
+- **Uploads** are a new file purpose, `LESSON_VIDEO`: MP4 (`.mp4`, `.m4v`) or WebM, up to
+  1GB, checked by their first bytes like every upload (an `ftyp` box, or WebM's EBML
+  header). They are stored as uploaded and streamed back with range requests — no
+  transcoding service, so no new bill and no waiting, at the cost of one quality for every
+  connection. The editor says to export MP4 (H.264), the one format every browser plays.
+  Caption files are a purpose too, `LESSON_CAPTIONS` (`.vtt`, served as `text/vtt`).
+- **Links** can be YouTube (watch, youtu.be, embed, shorts, live), Vimeo (including an
+  unlisted video's hash), or a direct `.mp4`, `.webm`, `.mov` or `.m3u8` address. What a
+  link is gets read off the address by `videoSourceOf` in the contracts, not stored in a
+  second field, so every existing lesson keeps working and nothing can disagree with the
+  address. Anything else is refused on save with one sentence saying what will do; the
+  Embed lesson type remains for other players.
+- **One player.** YouTube and Vimeo play through `youtube-video-element` and
+  `vimeo-video-element`, from the same family as the existing `hls-video-element`: each
+  behaves like a `<video>`, so Media Chrome's controls, the resume point, the speed
+  preference and "watched 90%" work the same for every source. YouTube is loaded from its
+  no-cookie host. Captions are offered for our own and linked files; YouTube and Vimeo
+  bring their own.
+- **Uploads show progress**: "312 MB of 840 MB" with a Cancel button. fetch cannot report
+  upload progress, so an upload with a progress listener goes through XMLHttpRequest in
+  the transport, with the same errors and parsing as every other request.
+- **The API allows a request thirty minutes** instead of Node's five, so a large upload on
+  an ordinary uplink is not cut off. headersTimeout is unchanged.
+- The daily sweep of unreferenced uploads now counts a lesson's `playbackUrl` and
+  `captionsUrl` as references, without which every uploaded video would have been deleted
+  a day after it was uploaded.
+
+**Consequence.** A browser tab has to stay open while a video uploads, and an interrupted
+upload starts again; resumable uploads would need direct-to-bucket multipart uploads,
+which is the next step if large files become common. A `.mov` can be linked but not
+uploaded, because many are not H.264 and would not play. Learners watching a linked
+YouTube video can still find it on YouTube; completion only counts what is watched here.

@@ -91,7 +91,7 @@ import {
   type UserPreferences,
 } from "@corelearn/contracts";
 
-import type { ApiClient } from "../client";
+import type { ApiClient, UploadOptions } from "../client";
 import { HttpTransport, type RequestOptions } from "./transport";
 
 /**
@@ -600,13 +600,25 @@ export class HttpApiClient implements ApiClient {
   };
 
   readonly files: ApiClient["files"] = {
-    upload: (params: UploadFileParams, file: File) => {
+    upload: (params: UploadFileParams, file: File, options?: UploadOptions) => {
       const form = new FormData();
       form.append("file", file, file.name);
+      const query = { purpose: params.purpose, assignmentId: params.assignmentId };
+
+      // Through XMLHttpRequest only when somebody is watching the progress.
+      if (options?.onProgress) {
+        return this.#http.upload(StoredFileSchema, "/files", {
+          form,
+          query,
+          signal: options.signal,
+          onProgress: options.onProgress,
+        });
+      }
       return this.#http.request(StoredFileSchema, "/files", {
         method: "POST",
-        query: { purpose: params.purpose, assignmentId: params.assignmentId },
+        query,
         form,
+        signal: options?.signal,
       });
     },
   };

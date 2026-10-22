@@ -44,6 +44,8 @@ const UPLOAD_PERMISSION: Record<FilePurpose, "settings:manage" | "course" | null
   COURSE_COVER: "course",
   LESSON_PDF: "course",
   LESSON_AUDIO: "course",
+  LESSON_VIDEO: "course",
+  LESSON_CAPTIONS: "course",
   SUBMISSION: null,
 };
 
@@ -388,8 +390,13 @@ export class FilesService {
         where: { coverImageUrl: { startsWith: prefix } },
         select: { coverImageUrl: true },
       }),
+      // A PDF or audio lesson's file, a video lesson's video, or its captions.
       db.unit.findMany({
-        where: { content: { path: ["fileUrl"], string_starts_with: prefix } },
+        where: {
+          OR: (["fileUrl", "playbackUrl", "captionsUrl"] as const).map((field) => ({
+            content: { path: [field], string_starts_with: prefix },
+          })),
+        },
         select: { content: true },
       }),
       db.submissionFile.findMany({
@@ -402,7 +409,14 @@ export class FilesService {
       tenant.logoUrl,
       tenant.markUrl,
       ...courses.map((course) => course.coverImageUrl),
-      ...units.map((unit) => (unit.content as { fileUrl?: string } | null)?.fileUrl),
+      ...units.flatMap((unit) => {
+        const content = unit.content as {
+          fileUrl?: string;
+          playbackUrl?: string;
+          captionsUrl?: string | null;
+        } | null;
+        return [content?.fileUrl, content?.playbackUrl, content?.captionsUrl];
+      }),
       ...submissionFiles.map((file) => file.url),
     ];
 
@@ -459,6 +473,8 @@ export class FilesService {
       case "COURSE_COVER":
       case "LESSON_PDF":
       case "LESSON_AUDIO":
+      case "LESSON_VIDEO":
+      case "LESSON_CAPTIONS":
         return session !== null;
     }
   }

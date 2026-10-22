@@ -43,6 +43,7 @@ import {
   UserSchema,
   CertificateTemplateSchema,
   DEFAULT_CERTIFICATE_DESIGN,
+  VIDEO_PLACEHOLDER_URL,
   DEFAULT_CERTIFICATE_FIELDS,
   FILE_RULES,
   OrganisationSettingsSchema,
@@ -95,7 +96,6 @@ import { loadStore, saveStore, type MockStore } from "./store";
  * leave short.
  */
 const PLACEHOLDER_HTML = "<p>Write this lesson.</p>";
-const PLACEHOLDER_VIDEO_URL = "https://media.corelearn.test/placeholder/index.m3u8";
 const PLACEHOLDER_EMBED_URL = "https://example.com/replace-this";
 const PLACEHOLDER_INSTRUCTIONS = "Describe what you want handed in.";
 
@@ -391,7 +391,7 @@ export class MockApiClient implements ApiClient {
           estimatedMinutes: 5,
           content: {
             type: "VIDEO" as const,
-            playbackUrl: PLACEHOLDER_VIDEO_URL,
+            playbackUrl: VIDEO_PLACEHOLDER_URL,
             durationSeconds: 300,
             captionsUrl: null,
             transcript: null,
@@ -2852,7 +2852,7 @@ export class MockApiClient implements ApiClient {
   /* ---- files ---------------------------------------------------------- */
 
   readonly files: ApiClient["files"] = {
-    upload: async (params, file) => {
+    upload: async (params, file, options) => {
       await this.#settle();
       this.#currentUser();
 
@@ -2872,6 +2872,9 @@ export class MockApiClient implements ApiClient {
           `That file is over ${formatFileLimit(rules.maxBytes)}, which is the limit here.`,
         );
       }
+
+      // Nothing is sent, so the progress is the whole file at once.
+      options?.onProgress?.(1);
 
       const id = `upl_${String(Date.now())}_${String(this.#uploads.size)}`;
       const stored = StoredFileSchema.parse({
@@ -2978,6 +2981,11 @@ async function standIn(purpose: FilePurpose, file: File): Promise<string> {
       return "/media/sample-cover.svg";
     case "LESSON_AUDIO":
       return "/media/sample-lesson.mp3";
+    case "LESSON_VIDEO":
+      // A public test stream, as the seed's video lessons use.
+      return "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8";
+    case "LESSON_CAPTIONS":
+      return "/media/sample-captions.vtt";
     case "LESSON_PDF":
     case "SUBMISSION":
       return "/media/sample-guide.pdf";
@@ -3010,7 +3018,7 @@ function isPlaceholder(unit: Unit): boolean {
     case "TEXT":
       return unit.content.html === PLACEHOLDER_HTML;
     case "VIDEO":
-      return unit.content.playbackUrl === PLACEHOLDER_VIDEO_URL;
+      return unit.content.playbackUrl === VIDEO_PLACEHOLDER_URL;
     case "EMBED":
       return unit.content.embedUrl === PLACEHOLDER_EMBED_URL;
     case "PDF":

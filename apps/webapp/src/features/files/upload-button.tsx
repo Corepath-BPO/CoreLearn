@@ -7,6 +7,7 @@ import { type StoredFile, type UploadFileParams } from "@corelearn/contracts";
 
 import { Button } from "@corelearn/ui/components/button";
 import { Label } from "@corelearn/ui/components/label";
+import { ProgressBar } from "@corelearn/ui/components/progress-bar";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 
 import { acceptFor, checkUpload, type UploadRules } from "@/lib/check-upload";
@@ -29,6 +30,7 @@ export function UploadButton({
   rules,
   onUploaded,
   children = "Upload a file",
+  showProgress = false,
 }: {
   /** For the input, so a page can hold several of these. */
   id: string;
@@ -38,10 +40,18 @@ export function UploadButton({
   rules: UploadRules;
   onUploaded: (file: StoredFile) => void;
   children?: React.ReactNode;
+  /**
+   * Shows how far the upload has got, with a way to stop it. For large files,
+   * a video above all, where "Uploading…" can last minutes.
+   */
+  showProgress?: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  const cancel = useRef<AbortController | null>(null);
   const upload = useUploadFile();
   const [problem, setProblem] = useState<string | null>(null);
+  const [progress, setProgress] = useState(0);
+  const [size, setSize] = useState(0);
 
   function take(file: File | undefined) {
     if (!file) return;
@@ -53,11 +63,22 @@ export function UploadButton({
     }
 
     setProblem(null);
+    setProgress(0);
+    setSize(file.size);
+    cancel.current = showProgress ? new AbortController() : null;
     upload.mutate(
-      { params, file },
+      {
+        params,
+        file,
+        ...(showProgress
+          ? { onProgress: setProgress, signal: cancel.current?.signal }
+          : {}),
+      },
       {
         onSuccess: onUploaded,
         onError: (error) => {
+          // Stopped on purpose: nothing went wrong, so nothing to say.
+          if (error.name === "AbortError") return;
           setProblem(error.message);
         },
       },
@@ -82,18 +103,44 @@ export function UploadButton({
           event.target.value = "";
         }}
       />
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        disabled={upload.isPending}
-        onClick={() => {
-          input.current?.click();
-        }}
-      >
-        <UploadSimple weight={ICON_WEIGHT} aria-hidden />
-        {upload.isPending ? "Uploading…" : children}
-      </Button>
+      {showProgress && upload.isPending ? (
+        <div className="flex items-center gap-3">
+          <ProgressBar
+            size="sm"
+            value={Math.round(progress * 100)}
+            label="Upload progress"
+            className="min-w-0 flex-1"
+          />
+          <span className="shrink-0 text-sm text-muted-foreground tabular-nums">
+            {progress >= 1
+              ? "Finishing…"
+              : `${formatBytes(progress * size)} of ${formatBytes(size)}`}
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              cancel.current?.abort();
+            }}
+          >
+            Cancel
+          </Button>
+        </div>
+      ) : (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={upload.isPending}
+          onClick={() => {
+            input.current?.click();
+          }}
+        >
+          <UploadSimple weight={ICON_WEIGHT} aria-hidden />
+          {upload.isPending ? "Uploading…" : children}
+        </Button>
+      )}
       {problem !== null ? (
         <p role="alert" className="pt-1.5 text-sm text-destructive">
           {problem}
@@ -101,4 +148,11 @@ export function UploadButton({
       ) : null}
     </div>
   );
+}
+
+/** `52428800` → "50 MB"; `1610612736` → "1.5 GB". */
+function formatBytes(bytes: number): string {
+  const mb = bytes / (1024 * 1024);
+  if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
+  return `${String(Math.round(mb))} MB`;
 }

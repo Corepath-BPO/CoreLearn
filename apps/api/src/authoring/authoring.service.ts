@@ -4,7 +4,10 @@ import { type Prisma } from "@corelearn/database";
 import {
   PublishCheckSchema,
   QuestionSchema,
+  UNPLAYABLE_VIDEO_MESSAGE,
   UnitContentSchema,
+  VIDEO_PLACEHOLDER_URL,
+  videoSourceOf,
   type CourseDetail,
   type CreateCourseRequest,
   type CreateSectionRequest,
@@ -552,6 +555,24 @@ export class AuthoringService {
           "content.fileUrl",
         );
       }
+      if (input.content?.type === "VIDEO") {
+        // The address has to be something the player can play; see videoSourceOf.
+        if (videoSourceOf(input.content.playbackUrl) === null) {
+          throw validationFailed({ "content.playbackUrl": [UNPLAYABLE_VIDEO_MESSAGE] });
+        }
+        await this.files.checkReference(
+          input.content.playbackUrl,
+          "LESSON_VIDEO",
+          "content.playbackUrl",
+        );
+        if (input.content.captionsUrl !== null) {
+          await this.files.checkReference(
+            input.content.captionsUrl,
+            "LESSON_CAPTIONS",
+            "content.captionsUrl",
+          );
+        }
+      }
 
       const content = input.content && cleanContent(input.content);
 
@@ -867,7 +888,7 @@ function isEmptyUnit(content: unknown): boolean {
     case "TEXT":
       return parsed.data.html.trim() === "<p>Write this lesson.</p>";
     case "VIDEO":
-      return parsed.data.playbackUrl.includes("media.corelearn.test/placeholder");
+      return parsed.data.playbackUrl === VIDEO_PLACEHOLDER_URL;
     case "EMBED":
       return parsed.data.embedUrl === "https://example.com/replace-this";
     default:

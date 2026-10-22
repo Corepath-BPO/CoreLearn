@@ -137,7 +137,21 @@ export function UnitEditor({
 
           <Separator />
 
-          <UnitContentEditor content={content} onChange={setContent} />
+          <UnitContentEditor
+            content={content}
+            onChange={(next) => {
+              // A video's length is how long it takes, near enough; it can
+              // still be changed by hand afterwards.
+              if (
+                next.type === "VIDEO" &&
+                content.type === "VIDEO" &&
+                next.durationSeconds !== content.durationSeconds
+              ) {
+                setMinutes(String(Math.max(1, Math.ceil(next.durationSeconds / 60))));
+              }
+              setContent(next);
+            }}
+          />
 
           {unit.type === "QUIZ" || unit.type === "ASSIGNMENT" ? (
             <div className="rounded-card border border-border bg-muted p-4">
