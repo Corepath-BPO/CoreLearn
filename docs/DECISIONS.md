@@ -3712,3 +3712,29 @@ hashes, tokens or uploaded files. Deletion needs the address typed out, deletes 
 what it counts as "due soon" is per organisation. The sign-in address is shown as the page's
 own origin. Deletion is immediate — no grace period or undo. The demo mock keeps the same
 rules but will not delete its organisation.
+
+---
+
+## 197 — A square logo has the name beside it; only a wide one stands alone
+
+**Context.** The header showed any logo on its own, on the assumption that a logo spells
+out the organisation's name. Virgo uploaded its symbol — a 360×360 picture with no words in
+it — and its name vanished from the sidebar. A small logo set without a full one went
+further: the expanded header fell back to CoreLearn's mark.
+
+**Decision.** The shape decides, because at 32px only a wide logo can carry a name: one at
+least twice as wide as it is tall stands alone and carries the name for screen readers;
+anything squarer is decorative, with the platform name beside it in words, where the
+initials would otherwise be. A small logo with no full one is treated as square. Nobody
+picks a layout — the picture's own proportions say which it is — and the settings preview
+tells the administrator which they will get.
+
+The shape is measured in the browser once the picture loads (its natural size, or the box
+it was laid out in where the browser reports none) and remembered per address in
+`localStorage` (`corelearn.logo-shape.v1.*`). The settings preview lays the logo out
+exactly as the header does, so it records the shape before saving.
+
+**Consequence.** The first visit in a fresh browser shows the name until a wide logo has
+loaded, then drops it: never wrong, briefly redundant. A square logo that contains the
+name in small type — a stacked lockup — gets the name again beside it, which at 32px is the
+legible one.

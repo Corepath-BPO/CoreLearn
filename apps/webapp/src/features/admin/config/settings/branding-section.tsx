@@ -67,7 +67,7 @@ export function BrandingSection({ tenant }: { tenant: Tenant }) {
         id="tenant-logo"
         label="Logo"
         purpose="LOGO"
-        description="Your full logo, shown in the header and on the sign-in page. Leave it blank to show your platform name instead."
+        description="Shown in the header and on the sign-in page. A wide logo stands on its own in the header; a square one has your platform name beside it. Leave it blank to show just the name."
         value={current.logoUrl}
         valid={logoOk(current.logoUrl)}
         onChange={(logoUrl) => {

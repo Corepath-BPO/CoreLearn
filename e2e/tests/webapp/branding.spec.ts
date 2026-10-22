@@ -130,8 +130,37 @@ test("the organisation's logo stands in for ours", async ({ page }) => {
   await expect(header.getByRole("img", { name: "Northwind Academy" })).toBeVisible();
   await expect(
     header.getByText("Northwind Academy"),
-    "a logo carries its own name, so no wordmark sits beside it",
+    "a wide logo carries its own name, so no wordmark sits beside it",
   ).toHaveCount(0);
+});
+
+/**
+ * Not every logo spells the name out. A square one is a symbol — at header
+ * height any words in it are too small to read — and the name disappearing
+ * when one was uploaded is how this was found.
+ */
+test("a square logo keeps the name beside it", async ({ page }) => {
+  await page.goto("/admin/settings");
+  const field = page.getByRole("textbox", { name: "Logo", exact: true });
+  await expect(field).toHaveValue(/\S/, { timeout: 15_000 });
+  const branding = page.locator("#branding");
+  await expect(branding.getByText(/the header shows it on its own/)).toBeVisible();
+
+  await field.fill("/media/northwind-mark.svg");
+  await expect(
+    branding.getByText(/the header shows your platform name beside it/),
+  ).toBeVisible();
+  await branding.getByRole("button", { name: "Save changes" }).click();
+  await expect(branding.getByText(/^Saved$/)).toBeVisible();
+
+  await page.goto("/learning");
+  await expect(page.locator("[aria-busy]")).toHaveCount(0, { timeout: 15_000 });
+
+  const header = page.getByRole("banner");
+  await expect(header.locator('img[src="/media/northwind-mark.svg"]')).toBeVisible();
+  await expect(header.getByText("Northwind Academy", { exact: true })).toBeVisible();
+  // The picture is decorative beside the name, or the name is read out twice.
+  await expect(header.getByRole("img", { name: "Northwind Academy" })).toHaveCount(0);
 });
 
 test("clearing the logo gives the product mark back", async ({ page }) => {

@@ -63,6 +63,11 @@ organisation's number of days and hide the weekly summary when it is off.
 **Existing organisations** got an owner (their earliest administrator) and, where they had
 no certificate template, "Certificate of completion" as their default.
 
+**Logos, after review** (DECISIONS 197). Uploading a square logo made the organisation's
+name disappear from the header. Now only a wide logo stands alone; a square one has the
+platform name beside it, and the logo preview in settings says which it will be. A small
+logo set without a full one no longer brings back CoreLearn's mark.
+
 ### Tests
 
 - API: organisation settings end to end — general fields, reminder timing, allowed domains
@@ -71,7 +76,9 @@ no certificate template, "Certificate of completion" as their default.
   reply-to in a Graph message (1).
 - e2e, both backends: sections save on their own and a typed 120 stays 120; the help
   contact on the sign-in page; allowed domains in the invite dialog; the owner's export
-  download and typed delete confirmation; handover removing the danger zone.
+  download and typed delete confirmation; handover removing the danger zone; a square logo
+  keeping the name beside it.
+- Webapp: which logo shapes count as wide (3).
 
 ### Known gaps
 

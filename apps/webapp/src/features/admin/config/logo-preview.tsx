@@ -4,6 +4,8 @@ import { useState } from "react";
 import { Warning } from "@phosphor-icons/react/dist/ssr";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 
+import { measureLogo, rememberLogoShape, useLogoShape } from "@/lib/logo-shape";
+
 /**
  * Whether the address actually resolves to a picture.
  *
@@ -32,6 +34,7 @@ export function LogoPreview({
 }) {
   const [broken, setBroken] = useState<string | null>(null);
   const [ratio, setRatio] = useState<number | null>(null);
+  const shape = useLogoShape(url);
 
   if (url === null) return null;
 
@@ -69,6 +72,10 @@ export function LogoPreview({
             if (naturalWidth > 0 && naturalHeight > 0) {
               setRatio(naturalWidth / naturalHeight);
             }
+            // Laid out exactly as the header lays it out, so the header can
+            // take the shape from here and be right on its first paint after
+            // saving.
+            if (!square) rememberLogoShape(url, measureLogo(event.currentTarget));
           }}
           onError={() => {
             setBroken(url);
@@ -112,6 +119,14 @@ export function LogoPreview({
           That picture is {ratio !== null && ratio > 1 ? "wider than" : "taller than"} it
           is {ratio !== null && ratio > 1 ? "tall" : "wide"}. A mark is shown in a square
           slot, so a square one fills it.
+        </p>
+      ) : null}
+
+      {!square && shape !== null ? (
+        <p className="border-t border-border bg-card px-4 py-3 text-sm text-pretty text-muted-foreground">
+          {shape === "wide"
+            ? "It's wide, so the header shows it on its own. It should spell out your name."
+            : "It's close to square, so the header shows your platform name beside it."}
         </p>
       ) : null}
     </div>

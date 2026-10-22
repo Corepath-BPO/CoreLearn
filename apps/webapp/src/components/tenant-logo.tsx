@@ -6,6 +6,7 @@ import { BrandMark } from "@corelearn/ui/components/brand";
 import { OrgInitials } from "@corelearn/ui/components/org-initials";
 import { cn } from "@corelearn/ui/lib/utils";
 
+import { measureLogo, rememberLogoShape, useLogoShape } from "@/lib/logo-shape";
 import { useProductName } from "@/lib/use-product-name";
 
 /**
@@ -29,6 +30,7 @@ export function TenantLogo({
   className,
   decorative = false,
   square = false,
+  measure = false,
 }: {
   height?: number;
   className?: string;
@@ -45,6 +47,12 @@ export function TenantLogo({
    * worse than one drawn for the size, better than nothing.
    */
   square?: boolean;
+  /**
+   * Record whether the logo is wide or square once it loads. Only for a slot
+   * that leaves the width alone: one capped narrower than the logo would
+   * report its own proportions instead. See lib/logo-shape.ts.
+   */
+  measure?: boolean;
 }) {
   const tenant = useTenant();
   const logoUrl = (square ? tenant.data?.markUrl : null) ?? tenant.data?.logoUrl ?? null;
@@ -78,6 +86,9 @@ export function TenantLogo({
       alt={decorative ? "" : name}
       style={{ "--logo-height": `${String(height)}px` } as CSSProperties}
       className={cn("h-[var(--logo-height)] w-auto max-w-44 object-contain", className)}
+      onLoad={(event) => {
+        if (measure) rememberLogoShape(logoUrl, measureLogo(event.currentTarget));
+      }}
       onError={() => {
         // A logo that 404s should not leave a broken-image icon in the header
         // of every screen. The product mark takes over silently; an
@@ -94,10 +105,12 @@ export function TenantLogo({
  * Three states, and the sign-in screen steps down the same three in the same
  * order: the organisation's logo, its initials beside its name, then ours.
  *
- * A logo stands alone, because it almost always contains the organisation's
- * name and setting the two side by side reads as a mistake. Our mark only
- * appears before the tenant has loaded — the one moment when whose product
- * this is has not been established yet.
+ * A wide logo stands alone, because a wordmark already spells out the name and
+ * setting the two side by side reads as a mistake. A square one is a symbol —
+ * at this height any words in it are too small to read — so the name sits
+ * beside it, where the initials would otherwise be. Our mark only appears
+ * before the tenant has loaded, the one moment when whose product this is has
+ * not been established yet.
  */
 export function TenantWordmark({
   height = 32,
@@ -109,27 +122,42 @@ export function TenantWordmark({
   nameClassName?: string;
 }) {
   const tenant = useTenant();
+  const logoUrl = tenant.data?.logoUrl ?? null;
   const hasMark = tenant.data?.markUrl != null;
-  const hasLogo = hasMark || tenant.data?.logoUrl != null;
+  const hasLogo = hasMark || logoUrl !== null;
   const name = useProductName();
+  // Only the full logo can be wide. A small logo is square by intent, and
+  // the settings screen says so when somebody gives it one that is not.
+  const wide = useLogoShape(logoUrl) === "wide";
 
-  // Named rather than decorative: in a header the logo is the only thing that
-  // says whose product this is, so it carries the name for anyone who cannot
-  // see it. The link around it takes that as its own name.
-  //
-  // The collapsed admin rail is 64px wide, so a logo there is capped to fit
-  // it. A wordmark ends up small, which is the honest outcome of storing one
-  // logo and asking it to work at two very different sizes — better than
-  // showing our mark inside somebody else's product.
-  if (hasLogo) {
+  if (hasLogo && !showName) {
     // The collapsed admin rail is 64px wide. With a square mark it gets one
     // drawn for the size; without, the full logo capped to fit, which is a
     // wordmark small enough to be a texture. Either beats showing our mark
     // inside somebody else's product.
-    return showName ? (
-      <TenantLogo height={height} />
-    ) : (
-      <TenantLogo height={hasMark ? 28 : 24} className="max-w-10" square />
+    return <TenantLogo height={hasMark ? 28 : 24} className="max-w-10" square />;
+  }
+
+  if (hasLogo) {
+    // Named when it stands alone: in a header the logo is then the only thing
+    // that says whose product this is, so it carries the name for anyone who
+    // cannot see it, and the link around it takes that as its own. Beside the
+    // name in words it is decorative, or the name is read out twice.
+    //
+    // Until a logo has loaded once its shape is unknown, so the name shows:
+    // never wrong, only sometimes redundant. The minimum width keeps the name
+    // from shifting across when a square logo arrives.
+    return (
+      <>
+        <TenantLogo
+          height={height}
+          square={logoUrl === null}
+          measure={logoUrl !== null}
+          decorative={!wide}
+          className="min-w-[var(--logo-height)]"
+        />
+        {wide ? null : <span className={cn("font-display", nameClassName)}>{name}</span>}
+      </>
     );
   }
 
