@@ -585,9 +585,14 @@ export class MockApiClient implements ApiClient {
     };
   }
 
+  /** The viewer's enrolments, leaving out drafts, as the API does (DECISIONS 204). */
   #myEnrollments(): Enrollment[] {
     const user = this.#currentUser();
-    return this.#store.enrollments.filter((e) => e.userId === user.id);
+    return this.#store.enrollments.filter(
+      (e) =>
+        e.userId === user.id &&
+        this.#store.courses.find((c) => c.id === e.courseId)?.status !== "DRAFT",
+    );
   }
 
   /** Recomputes everything derived from per-unit progress, in one place. */
@@ -887,8 +892,15 @@ export class MockApiClient implements ApiClient {
 
     bySlug: async (slug) => {
       await this.#settle();
+      const user = this.#currentUser();
       const course = this.#store.courses.find((c) => c.slug === slug);
-      if (!course) throw notFound("That course");
+      // A draft is for whoever builds courses, as on the API.
+      const buildsCourses = PERMISSIONS_BY_ROLE[user.role].some((p) =>
+        p.startsWith("course:"),
+      );
+      if (!course || (course.status === "DRAFT" && !buildsCourses)) {
+        throw notFound("That course");
+      }
       return this.#respond(CourseDetailSchema, {
         ...course,
         sections: this.#sectionsFor(course.id),
@@ -1341,10 +1353,19 @@ export class MockApiClient implements ApiClient {
         for (const memberId of group?.memberIds ?? []) userIds.add(memberId);
       }
 
-      const courseIds = new Set(input.courseIds);
+      const chosen = new Set(input.courseIds);
       for (const pathId of input.pathIds) {
         const path = this.#store.paths.find((p) => p.id === pathId);
-        for (const courseId of path?.courseIds ?? []) courseIds.add(courseId);
+        for (const courseId of path?.courseIds ?? []) chosen.add(courseId);
+      }
+      // Published courses only, as the API enrols.
+      const courseIds = [...chosen].filter(
+        (id) => this.#store.courses.find((c) => c.id === id)?.status === "PUBLISHED",
+      );
+      if (courseIds.length === 0 && chosen.size > 0) {
+        throw notAllowedError(
+          "Nobody can be enrolled on a course until it is published. Publish it first.",
+        );
       }
 
       let created = 0;

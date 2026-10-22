@@ -190,6 +190,14 @@ export class EnrollmentsService {
   async create(input: EnrolRequest): Promise<{ created: number }> {
     const { courseIds, learnerIds } = await this.expand(input);
 
+    if (
+      courseIds.length === 0 &&
+      (input.courseIds.length > 0 || input.pathIds.length > 0)
+    ) {
+      throw notAllowed(
+        "Nobody can be enrolled on a course until it is published. Publish it first.",
+      );
+    }
     if (courseIds.length === 0 || learnerIds.length === 0) {
       throw notAllowed("Choose at least one course and one person.");
     }
@@ -395,9 +403,24 @@ export class EnrollmentsService {
         : [],
     ]);
 
-    const courseIds = [
+    const chosen = [
       ...new Set([...input.courseIds, ...pathCourses.map((row) => row.courseId)]),
     ];
+
+    /*
+     * Published courses only. A draft is not ready for anybody to take, and
+     * enrolling on one put it on people's home page and sent them a "you have
+     * been assigned" email for something they could not yet see. A path with
+     * a draft in it enrols on the rest. See docs/DECISIONS.md 204.
+     */
+    const published =
+      chosen.length === 0
+        ? []
+        : await this.prisma.scoped.course.findMany({
+            where: { id: { in: chosen }, status: "PUBLISHED" },
+            select: { id: true },
+          });
+    const courseIds = published.map((course) => course.id);
 
     const learnerIds = [
       ...new Set([...input.userIds, ...groupMembers.map((row) => row.userId)]),

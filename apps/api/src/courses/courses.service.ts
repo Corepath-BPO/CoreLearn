@@ -12,6 +12,7 @@ import {
 
 import { notFound } from "../common/api-error.js";
 import { decodeCursor, paginate } from "../common/pagination.js";
+import { COURSE_EDITING } from "../auth/permissions.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { RequestContext } from "../tenancy/request-context.js";
 import {
@@ -134,8 +135,18 @@ export class CoursesService {
       },
     });
 
-    if (!row) throw notFound("That course");
+    // A draft is for the people building it — the builder's Preview — and does
+    // not exist for anybody else. DECISIONS 204.
+    if (!row || (row.status === "DRAFT" && !this.buildsCourses())) {
+      throw notFound("That course");
+    }
     return toCourseDetail(row);
+  }
+
+  /** Whoever is asking can make or change courses, and so may see drafts. */
+  private buildsCourses(): boolean {
+    const permissions = this.context.requireSession().permissions;
+    return COURSE_EDITING.some((permission) => permissions.includes(permission));
   }
 
   /** Admin-facing: the builder works in ids, because a slug can be edited. */

@@ -23,15 +23,8 @@ import { PointsService } from "../gamification/points.service.js";
 import { NotifyService } from "../notify/notify.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { RequestContext } from "../tenancy/request-context.js";
+import { COURSE_EDITING } from "../auth/permissions.js";
 import { EnrollmentRollup } from "./rollup.service.js";
-
-/** Whoever holds one of these may preview a course's lessons without being on it. */
-const COURSE_EDITING = [
-  "course:create",
-  "course:edit",
-  "course:publish",
-  "course:delete",
-] as const;
 
 /**
  * Playing a unit, and recording that it was played.
@@ -57,12 +50,12 @@ export class ProgressService {
     return this.prisma.transaction(async (tx) => {
       const course = await tx.course.findFirst({
         where: { slug: courseSlug },
-        select: { id: true, title: true, slug: true },
+        select: { id: true, title: true, slug: true, status: true },
       });
 
       if (!course) throw notFound("That course");
 
-      const enrollment = await tx.enrollment.findUnique({
+      const enrolled = await tx.enrollment.findUnique({
         where: { userId_courseId: { userId: session.userId, courseId: course.id } },
         select: ENROLLMENT_SELECT,
       });
@@ -70,6 +63,8 @@ export class ProgressService {
       // Not a 403. Somebody who is not enrolled has not been refused access to
       // a lesson, they have asked for a page that does not exist for them —
       // unless they build courses, when it is a preview of what learners get.
+      // On a draft there is no learner, enrolled or not: only a preview.
+      const enrollment = course.status === "DRAFT" ? null : enrolled;
       const previewing =
         !enrollment && COURSE_EDITING.some((p) => session.permissions.includes(p));
       if (!enrollment && !previewing) throw notFound("That lesson");

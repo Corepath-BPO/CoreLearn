@@ -89,6 +89,12 @@ logo set without a full one no longer brings back CoreLearn's mark.
 
 ---
 
+### After review: drafts stay with their builders (DECISIONS 204)
+
+A draft could be assigned, and then showed on learners' home pages and was announced by
+email. Enrolling now needs a published course, the wizard offers only those, and learners
+never see a draft — not on home or My learning, nor by its address.
+
 ### After review: a checklist that says where (DECISIONS 203)
 
 Each publish checklist item has a button to its fix — the summary box, the cover image,

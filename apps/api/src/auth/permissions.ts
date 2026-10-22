@@ -184,3 +184,15 @@ export function permissionsFor(actor: AbilityActor): Permission[] {
 export function canViewAsLearner(role: Role): boolean {
   return role === "SUPER_ADMIN" || role === "ADMIN" || role === "INSTRUCTOR";
 }
+
+/**
+ * Whoever holds one of these builds courses, and so may see a draft — its
+ * course page and, as a preview, its lessons — and open any lesson without
+ * being enrolled. DECISIONS 200, 204.
+ */
+export const COURSE_EDITING: readonly Permission[] = [
+  "course:create",
+  "course:edit",
+  "course:publish",
+  "course:delete",
+];

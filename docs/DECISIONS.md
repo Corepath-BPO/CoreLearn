@@ -3910,3 +3910,27 @@ now say which section (`sectionId`), which they did not. The summary box shows t
 as an empty box with a hint; left empty, saving other settings keeps the stand-in, because
 a course always has a summary. The stand-in is `COURSE_SUMMARY_PLACEHOLDER` in the
 contracts, shared by the API, the mock and the form.
+
+---
+
+## 204 — A draft is for the people building it
+
+**Context.** The owner found an unpublished course on their own learner home page. The
+Enroll people wizard listed drafts (marked "draft"), and enrolling never checked a
+course's status — so a draft could be assigned, and every person assigned was emailed that
+they had a course they could not yet use. The learner's home page and My learning listed
+whatever they were enrolled on, and a draft's course page opened for anybody signed in who
+had its address.
+
+**Decision.** Nobody can be enrolled on a course until it is published. Every route in —
+the wizard, groups and paths — goes through one function, which now enrols on published
+courses only; choosing only drafts is refused with "Publish it first", and a path with a
+draft in it enrols on the rest. The wizard lists published courses only, and says why when
+there are none. A learner never sees a draft: home and My learning leave them out, even
+for enrolments made before this, and a draft's course page and lessons answer only
+whoever builds courses — on a draft that is always a preview, enrolled or not.
+`COURSE_EDITING` in `auth/permissions.ts` is that one list of permissions, shared by the
+course page and the player.
+
+**Consequence.** An enrolment made on a draft before this is kept, hidden, and shows up
+once the course is published. The mock client follows the same rules.
