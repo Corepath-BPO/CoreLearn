@@ -64,11 +64,22 @@ API's integration tests, not by the seed.)
 The variable is the whole switch: set, the app builds an `HttpApiClient`; unset, it falls
 back to the mock. Nothing else in the app knows which it got.
 
+### Organisations and addresses
+
+Every organisation is a subdomain: `corepath.corelearn.app` in production, and
+`corepath.localhost:3001` locally — browsers send every `*.localhost` name to this
+machine, so there is nothing to configure. Plain `localhost:3001` opens
+`DEFAULT_TENANT_SLUG`. The browser reaches the API through the app's own origin
+(`/api/v1`), which the webapp forwards to `NEXT_PUBLIC_API_URL`.
+
 ### A new organisation
 
-There is no sign-up: people are invited by an administrator. The first administrator of
-a new organisation is invited by a command, which creates the organisation and emails the
-invitation through `MAIL_TRANSPORT` (Mailpit unless you say `graph`):
+An owner signs up at `/signup` (the marketing site's "Start free"): the form emails a link
+— to Mailpit locally — and following it creates the organisation, on its own subdomain,
+with them signed in as its administrator. Everybody after them is invited.
+
+An organisation can also be made by a command, which invites its first administrator by
+email through `MAIL_TRANSPORT` (Mailpit unless you say `graph`):
 
 ```bash
 pnpm --filter @corelearn/api build

@@ -25,6 +25,64 @@ Updated at the end of every milestone.
 | —   | Cleanup after M17          | ✅ Complete — awaiting review |
 | M18 | Email and reminders        | ✅ Complete — awaiting review |
 | M19 | File storage               | ✅ Complete — awaiting review |
+| M20 | Owner sign-up              | ✅ Complete — awaiting review |
+
+---
+
+## M20 — Owner sign-up ✅
+
+"Start free" went to the sign-in page: nobody could create an organisation without
+somebody running a command for them. Decided with the owner at the start: each
+organisation on its own subdomain, the owner confirms their email before anything is
+created, and no 10-person limit until there is billing.
+
+### Exit criteria
+
+| Criterion                                       | Result                                                             |
+| ----------------------------------------------- | ------------------------------------------------------------------ |
+| An owner can create an organisation             | ✅ `/signup`, from "Start free" and from the sign-in page          |
+| Nothing exists until the email is confirmed     | ✅ the link creates the organisation, once, within 24 hours        |
+| The owner lands signed in, on their own address | ✅ `{address}.corelearn.app/admin`, as administrator               |
+| Each organisation is its own subdomain          | ✅ API through the app's origin; a cookie per subdomain            |
+| Taken and reserved addresses are refused early  | ✅ checked as typed; checked again on asking and on confirming     |
+| Pending sign-ups cannot leak                    | ✅ app role has no access; two narrow SECURITY DEFINER functions   |
+| Format, lint, types, tests, build               | ✅ 1,129 tests, cache bypassed; e2e: 58 on the API, 53 on the mock |
+
+### What changed
+
+**Subdomains, end to end** (DECISIONS 193). The browser calls `/api/v1` on the page's own
+origin and the webapp forwards it to the API, which reads the organisation from the
+forwarded host. Locally `corepath.localhost:3001` is Corepath; email links point at each
+organisation's own subdomain.
+
+**Sign-up** (194). The form suggests an address from the organisation's name and checks it
+as it is typed. Asking emails a link; following it creates the organisation, makes the
+person its administrator and signs them in. Requests sit in a table the application cannot
+read, reached through two functions; the organisation is created in the same transaction
+that claims the link, so losing a race for an address gives the link back.
+
+### Tests
+
+- API: sign-up end to end against the database — addresses, the email, confirming on the
+  right and wrong hosts, once only, a race for one address, and the cookie working only on
+  its own subdomain (16); `*.localhost` resolution (1).
+- e2e, both backends: the address follows the name and is checked as typed; signing up
+  shows "check your email". Against the API: the email arrives, its link opens on the new
+  subdomain, and the owner lands on the dashboard. The organisation is deleted afterwards.
+- The whole API e2e run (58) now goes through the same-origin route.
+
+### Known gaps
+
+- **No "find my organisation"** on the bare domain: people need their address.
+- **No limit on people, and no billing.** "Free for up to 10 people" is still copy.
+- **No captcha.** Sign-up is rate-limited per address and every request costs an email.
+- **One flaky accessibility check**, unrelated: a data-table row on Reports intermittently
+  fails colour contrast under axe, in light and dark. Pre-existing.
+
+### Proposed next
+
+Deploy to staging, which this milestone made concrete: a wildcard DNS record and
+certificate for `*.corelearn.app`, the webapp in front, and `/api/v1` routed to the API.
 
 ---
 

@@ -3574,3 +3574,67 @@ never missing for anyone else. The seeder names the organisations it leaves alon
 **Consequence.** Re-seeding takes about two seconds, as before, and an organisation made
 with `org:create` survives it. A database seeded by the old truncating version needs nothing
 special. Uploaded bytes for Northwind stay in the local bucket, as they did before.
+
+---
+
+## 193 — Every organisation is a subdomain, and the browser reaches the API through it
+
+**Context.** Owner sign-up means many organisations, and the owner chose subdomains —
+`corepath.corelearn.app` — over one shared address. The API already resolved the tenant
+from the Host header. But the webapp sent every request straight to the API's own address
+(`localhost:4000`), where the Host names no organisation, and the session cookie belonged
+to that one API host, shared by all of them.
+
+**Decision.** The browser calls `/api/v1` on the page's own origin, and the webapp's
+`next.config.ts` rewrites it to the API; `NEXT_PUBLIC_API_URL` still names where the API
+is. Next forwards the original host as `X-Forwarded-Host`, and the tenant middleware reads
+`request.hostname`, which Express takes from that header because the app trusts one proxy
+hop. Trusting it gives a caller nothing they could not get by typing that organisation's
+address: sessions belong to one organisation, so a borrowed host finds nobody signed in.
+The session cookie is now set by, and only sent to, the organisation's own subdomain.
+
+Locally, `*.localhost` names an organisation whatever the base domain — browsers send them
+all to this machine — so `corepath.localhost:3001` is Corepath and plain `localhost:3001`
+is the default. Email links default to `http://{tenant}.localhost:3001`.
+
+**Consequence.** No CSP or CORS change: everything is `'self'`. The end-to-end API run
+passes with every request going through the rewrite. The rate limits read
+`X-Forwarded-For` as before, which Next passes through untouched, so in production the
+load balancer in front must append the client's address — as it already had to. The bare
+domain has no "find my organisation" page yet: somebody has to know their address.
+
+---
+
+## 194 — An owner signs up by confirming their email; the link creates the organisation
+
+**Context.** "Start free" went to the sign-in page, and the only way to make an
+organisation was a command (`org:create`). The owner chose: confirm the email first, and
+no 10-person limit until there is billing.
+
+**Decision.** `/signup` takes the organisation's name and address and its owner's name,
+email and password. `POST /signup` records a request — the password already
+argon2-hashed, the token stored as a sha256 — and emails a link to
+`https://{address}.corelearn.app/signup/confirm/<token>`. Following it creates the
+organisation, makes the person its administrator and signs them in, on its own subdomain,
+which is where the cookie has to be set; opened at any other address the link is refused
+and left unused.
+
+Requests belong to no organisation, so `signup_requests` has no row level security and the
+application role has no grant on it at all. It is reached through two SECURITY DEFINER
+functions, `app_create_signup_request` and `app_claim_signup_request` (which marks a
+request confirmed and returns it, once) — the arrangement `app_resolve_tenant` already
+uses, so a bug in the API cannot list pending sign-ups. The organisation row is created by
+the application role from inside its own tenant context (the policy allows exactly that),
+in the same transaction as the claim: if the address was taken meanwhile, the claim rolls
+back too. The sign-up routes are outside the tenant middleware, and the session guard no
+longer looks for a session where there is no organisation.
+
+The confirmation email is sent during the request rather than queued: the outbox belongs
+to an organisation and there is none yet, and someone waiting on "check your email" is
+better told at once that it failed. Asking is limited to five a minute per address.
+
+**Consequence.** Address rules — format, length, reserved names — live in the contracts
+and are applied by the form, the mock and the API alike. Unconfirmed requests expire after
+24 hours and are cleared a week later. The mock checks addresses and shows "check your
+email", then says it cannot create organisations. No limit on people, no captcha, and no
+"find my organisation" page yet.
