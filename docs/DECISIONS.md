@@ -3934,3 +3934,40 @@ course page and the player.
 
 **Consequence.** An enrolment made on a draft before this is kept, hidden, and shows up
 once the course is published. The mock client follows the same rules.
+
+---
+
+## 205 — Certificates get typefaces, paper, patterns, a portrait page, a seal and a watermark
+
+**Context.** With the designer in use, the owner asked for more control: more font
+styles, a background colour, and a watermark whose size, look, opacity and angle they
+can set — "and others that help us create our templates".
+
+**Decision.** The design gains, each with a default so every design saved before reads
+exactly as it did and no migration is needed:
+
+- **Typefaces**, two choices: the heading and course title (your brand's, an elegant
+  serif, a book serif, engraved capitals, a clean sans, a typewriter), and the learner's
+  name, which may also be a script or a handwritten face; signatures follow the name.
+  They are Playfair Display, Cormorant Garamond, Cinzel, Montserrat, Courier Prime, Great
+  Vibes and Dancing Script, self-hosted through `next/font` with `preload: false`, so the
+  CSP's `font-src 'self'` holds and a page without a certificate downloads none of them.
+  The designer shows each in itself.
+- **Paper**: follow the light or dark theme (as before), six presets, or any colour. The
+  ink is the theme's near-black or near-white, chosen by the paper's relative luminance,
+  so no paper leaves the type unreadable. The presets live in the contracts, since
+  components may not hold colours.
+- **Pattern**: none, dots, lines or grid, faint, in the accent colour.
+- **Page**: landscape or portrait. Sizes are multiples of `--u`, a hundredth of the
+  sheet's width in landscape and 1.35 of that in portrait, so type prints at much the
+  same size either way; a portrait sheet prints on a named portrait `@page`.
+- **A seal**: a rosette in the accent colour, drawn as SVG so it takes the template's
+  colour and prints sharp. **Logo size**: small, medium or large.
+- **A watermark**: words (blank uses the organisation's name) or the logo; size, opacity
+  (2–40%, so it cannot drown the name), an angle from −90° to 90° with Level, Slanted,
+  Diagonal and Upright as shortcuts, the certificate's or the text's colour, and one
+  large mark or a repeated tile. A single mark turns about its own centre; a tile covers
+  a field twice the sheet's size, turned as a whole.
+
+**Consequence.** A logo watermark is the logo file as uploaded, so a logo with its own
+background shows that background, faintly; a transparent PNG or SVG shows the mark alone.

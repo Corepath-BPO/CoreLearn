@@ -117,6 +117,68 @@ export type CertificateSignatory = z.infer<typeof CertificateSignatorySchema>;
  * administrator chooses still comes out balanced and legible; see
  * docs/DECISIONS.md 198. Every line of wording is the organisation's own.
  */
+const HexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, "A colour like #1F6F5C");
+
+/** Faces for the heading and course title. Names describe the look, not the font file. */
+export const CertificateTitleFontSchema = z.enum([
+  "brand",
+  "serif",
+  "garamond",
+  "engraved",
+  "geometric",
+  "typewriter",
+]);
+export type CertificateTitleFont = z.infer<typeof CertificateTitleFontSchema>;
+
+/** The title faces, and two hands for the name. */
+export const CertificateNameFontSchema = z.enum([
+  ...CertificateTitleFontSchema.options,
+  "script",
+  "handwriting",
+]);
+export type CertificateNameFont = z.infer<typeof CertificateNameFontSchema>;
+
+/**
+ * A mark across the paper, behind the type: words, or the organisation's logo.
+ * Faint by default; how faint, how big, at what angle and whether it repeats
+ * are the administrator's. DECISIONS 205.
+ */
+export const CertificateWatermarkSchema = z.object({
+  kind: z.enum(["none", "text", "logo"]),
+  /** For a text mark. Empty uses the organisation's name. */
+  text: z.string().trim().max(40, "Keep it under 40 characters"),
+  /** Hundredths of the sheet's width, for the height of the letters or the logo. */
+  size: z.number().int().min(4).max(40),
+  /** Percent. A watermark that competes with the name is not a watermark. */
+  opacity: z.number().int().min(2).max(40),
+  /** Degrees, anticlockwise from level: 0 lies flat, 90 stands upright. */
+  angle: z.number().int().min(-90).max(90),
+  color: z.enum(["accent", "ink"]),
+  /** One large mark in the middle, or the same mark tiled across the sheet. */
+  layout: z.enum(["single", "tiled"]),
+});
+export type CertificateWatermark = z.infer<typeof CertificateWatermarkSchema>;
+
+export const NO_WATERMARK: CertificateWatermark = {
+  kind: "none",
+  text: "",
+  size: 14,
+  opacity: 8,
+  angle: 30,
+  color: "accent",
+  layout: "single",
+};
+
+/** Papers offered in the designer; any other colour can be picked too. */
+export const CERTIFICATE_PAPERS: readonly { name: string; color: string }[] = [
+  { name: "White", color: "#ffffff" },
+  { name: "Ivory", color: "#fbf7ee" },
+  { name: "Parchment", color: "#f1e6cc" },
+  { name: "Mist", color: "#e8eef2" },
+  { name: "Charcoal", color: "#22252a" },
+  { name: "Navy", color: "#14213d" },
+];
+
 export const CertificateDesignSchema = z.object({
   /** Classic: a double rule and centred type. Modern: a band of colour across the top. Minimal: left-aligned, a rule down the side. */
   style: z.enum(["classic", "modern", "minimal"]),
@@ -140,6 +202,24 @@ export const CertificateDesignSchema = z.object({
   showLogo: z.boolean(),
   showIssuer: z.boolean(),
   showVerificationCode: z.boolean(),
+
+  /*
+   * Added after the first designer (DECISIONS 205). Each has a default, so a
+   * design saved before them still parses and looks as it did.
+   */
+  /** The heading and the course title. */
+  titleFont: CertificateTitleFontSchema.default("brand"),
+  /** The learner's name — the one place a script face reads well. */
+  nameFont: CertificateNameFontSchema.default("brand"),
+  /** Null follows the app's light or dark theme; a colour is the paper itself. */
+  backgroundColor: HexColorSchema.nullable().default(null),
+  /** A faint texture in the accent colour, behind everything. */
+  pattern: z.enum(["none", "dots", "lines", "grid"]).default("none"),
+  orientation: z.enum(["landscape", "portrait"]).default("landscape"),
+  /** A rosette in the accent colour, by the signatures. */
+  showSeal: z.boolean().default(false),
+  logoSize: z.enum(["small", "medium", "large"]).default("medium"),
+  watermark: CertificateWatermarkSchema.default(NO_WATERMARK),
 });
 export type CertificateDesign = z.infer<typeof CertificateDesignSchema>;
 

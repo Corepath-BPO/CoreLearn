@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 
 import { DevToolbar } from "@/components/dev-toolbar";
 import { Providers } from "@/components/providers";
-import { fontDisplay, fontSans } from "@/lib/fonts";
+import { certificateFontVariables, fontDisplay, fontSans } from "@/lib/fonts";
 
 import "./globals.css";
 
@@ -69,7 +69,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   return (
     <html
       lang="en"
-      className={`${fontSans.variable} ${fontDisplay.variable}`}
+      className={`${fontSans.variable} ${fontDisplay.variable} ${certificateFontVariables}`}
       // The script writes custom properties onto this element before React
       // hydrates, so the client always carries a style attribute the server
       // HTML does not. That difference is the point, not a mismatch.

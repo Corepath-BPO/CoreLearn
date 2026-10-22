@@ -89,6 +89,13 @@ logo set without a full one no longer brings back CoreLearn's mark.
 
 ---
 
+### After review: richer certificate templates (DECISIONS 205)
+
+Templates can now choose a heading and a name typeface (eight faces, including script and
+handwriting), a paper colour with type that adapts to it, a background pattern, portrait
+or landscape, a seal, the logo's size, and a watermark — words or the logo, with size,
+opacity, angle and single or repeated layout.
+
 ### After review: drafts stay with their builders (DECISIONS 204)
 
 A draft could be assigned, and then showed on learners' home pages and was announced by

@@ -155,6 +155,118 @@ describe("certificate templates", () => {
     expect(renamed.design).toEqual(design);
   });
 
+  it("keep their typefaces, paper, pattern, page and seal", async () => {
+    const created = CertificateTemplateSummarySchema.parse(
+      (
+        await api()
+          .post("/api/v1/certificates/templates")
+          .set("Cookie", admin)
+          .send({
+            name: "Dressed up",
+            expiresAfterDays: null,
+            design: {
+              ...DEFAULT_CERTIFICATE_DESIGN,
+              titleFont: "engraved",
+              nameFont: "script",
+              backgroundColor: "#14213d",
+              pattern: "grid",
+              orientation: "portrait",
+              showSeal: true,
+              logoSize: "large",
+              watermark: {
+                kind: "text",
+                text: "ORIGINAL",
+                size: 8,
+                opacity: 12,
+                angle: 90,
+                color: "ink",
+                layout: "tiled",
+              },
+            },
+          })
+          .expect(201)
+      ).body,
+    );
+    expect(created.design).toMatchObject({
+      titleFont: "engraved",
+      nameFont: "script",
+      backgroundColor: "#14213d",
+      pattern: "grid",
+      orientation: "portrait",
+      showSeal: true,
+      logoSize: "large",
+      watermark: { kind: "text", text: "ORIGINAL", angle: 90, layout: "tiled" },
+    });
+  });
+
+  it("read a design saved before typefaces and paper existed as the standard ones", async () => {
+    const created = CertificateTemplateSummarySchema.parse(
+      (
+        await api()
+          .post("/api/v1/certificates/templates")
+          .set("Cookie", admin)
+          .send({ name: "From before", expiresAfterDays: null })
+          .expect(201)
+      ).body,
+    );
+    // As the first designer stored it: none of the newer fields.
+    await fixture.owner.certificateTemplate.update({
+      where: { id: created.id },
+      data: {
+        design: {
+          style: "classic",
+          accentColor: null,
+          heading: "Certificate of completion",
+          intro: "This certifies that",
+          completion: "has completed",
+          closing: "",
+          signatories: [],
+          showLogo: true,
+          showIssuer: true,
+          showVerificationCode: true,
+        },
+      },
+    });
+
+    const list = await api()
+      .get("/api/v1/certificates/templates")
+      .set("Cookie", admin)
+      .expect(200);
+    const read = (list.body as { id: string; design: unknown }[]).find(
+      (template) => template.id === created.id,
+    );
+    expect(read?.design).toMatchObject({
+      style: "classic",
+      titleFont: "brand",
+      nameFont: "brand",
+      backgroundColor: null,
+      pattern: "none",
+      orientation: "landscape",
+      showSeal: false,
+      logoSize: "medium",
+      watermark: { kind: "none" },
+    });
+  });
+
+  it("are refused a watermark that would drown the certificate", async () => {
+    await api()
+      .post("/api/v1/certificates/templates")
+      .set("Cookie", admin)
+      .send({
+        name: "Too loud",
+        expiresAfterDays: null,
+        design: {
+          ...DEFAULT_CERTIFICATE_DESIGN,
+          watermark: {
+            ...DEFAULT_CERTIFICATE_DESIGN.watermark,
+            kind: "text",
+            opacity: 90,
+          },
+        },
+      })
+      .expect(422);
+  });
+
   it("are refused a design that does not hold together", async () => {
     await api()
       .post("/api/v1/certificates/templates")
