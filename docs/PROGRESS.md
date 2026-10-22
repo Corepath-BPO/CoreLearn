@@ -26,6 +26,59 @@ Updated at the end of every milestone.
 | M18 | Email and reminders        | ✅ Complete — awaiting review |
 | M19 | File storage               | ✅ Complete — awaiting review |
 | M20 | Owner sign-up              | ✅ Complete — awaiting review |
+| M21 | Organisation settings      | ✅ Complete — awaiting review |
+
+---
+
+## M21 — Organisation settings ✅
+
+The settings page was hard to follow and missing what an owner needs. Reviewed with the
+owner, who chose every addition offered.
+
+### Exit criteria
+
+| Criterion                         | Result                                                             |
+| --------------------------------- | ------------------------------------------------------------------ |
+| One way of saving, everywhere     | ✅ each section has Save and Discard; numbers checked on save      |
+| Plain language                    | ✅ no "square mark", "sunken area" or contrast ratios              |
+| Easy to find your way             | ✅ a section list alongside; across the top on a phone             |
+| Sign-in address and help contact  | ✅ address with Copy; help contact on the sign-in page             |
+| Time zone                         | ✅ dates in emails written in it                                   |
+| Allowed email domains             | ✅ invitations outside them refused, in the dialog and the API     |
+| An owner                          | ✅ handed over, never deactivated; alone can change admins         |
+| Email sender details              | ✅ sender name; replies to reply-to, else the help contact         |
+| Reminder timing                   | ✅ "due soon" days per organisation; weekly summary off for all    |
+| Default certificate               | ✅ new courses start with it                                       |
+| Export and delete                 | ✅ owner only; JSON download; delete with the address typed        |
+| Format, lint, types, tests, build | ✅ 1,150 tests, cache bypassed; e2e: 67 on the API, 62 on the mock |
+
+### What changed
+
+**The page** (DECISIONS 196) is General, Branding, Learning, Email and reminders, Who can
+join, Owner, and — the owner's alone — Danger zone. The sign-in page's footer names the
+help contact; the Users list marks the owner and offers Deactivate only where it is
+allowed; the invite dialog says which domains it takes; personal preferences say the
+organisation's number of days and hide the weekly summary when it is off.
+
+**Existing organisations** got an owner (their earliest administrator) and, where they had
+no certificate template, "Certificate of completion" as their default.
+
+### Tests
+
+- API: organisation settings end to end — general fields, reminder timing, allowed domains
+  on invitations, sender and reply-to on a delivered email, the default certificate,
+  switching the weekly summary off, owner rules, handover, export and deletion (13); the
+  reply-to in a Graph message (1).
+- e2e, both backends: sections save on their own and a typed 120 stays 120; the help
+  contact on the sign-in page; allowed domains in the invite dialog; the owner's export
+  download and typed delete confirmation; handover removing the danger zone.
+
+### Known gaps
+
+- **Deletion is immediate.** No grace period and no undo; the export comes first.
+- **The reminder schedule** is still the installation's; only the window is per
+  organisation.
+- **No layout editor for certificates**, carried over from M20.
 
 ---
 

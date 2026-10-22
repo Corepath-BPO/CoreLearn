@@ -3663,3 +3663,52 @@ piece of work, and a fixed, legible certificate is better than none.
 only. Organisations made before this — Corepath and Texra locally — have no template until
 an administrator adds one, which is one click. No background image, logo placement or
 signature yet.
+
+---
+
+## 196 — Organisation settings: one page in sections, an owner, and the settings an owner needs
+
+**Context.** The settings page mixed two ways of saving — a button for the top half, every
+keystroke for the bottom, so a typed "120" was sent as 1, 12 and 120 and a minimum of 5
+turned the "1" into 5 — and explained itself in implementation terms ("square mark", "a
+sunken area", contrast ratios). It also lacked what an organisation's owner needs. The
+owner chose all eight additions offered: the sign-in address and a help contact, a time
+zone, allowed email domains, an owner role, email sender details, reminder timing, a
+default certificate, and export and deletion.
+
+**Decision.** One page with a section list alongside (across the top on a phone): General,
+Branding, Learning, Email and reminders, Who can join, Owner, and — for the owner only —
+Danger zone. Every section saves the same way: its own Save and Discard, "Saved" after,
+a warning before leaving with changes. Numbers are checked when saved, not clamped while
+typed.
+
+Storage. Columns on `tenants`: `support_email`, `time_zone` (IANA, default UTC),
+`allowed_email_domains`, `email_from_name`, `reply_to_email`, `due_soon_days`,
+`weekly_summary_enabled`, `default_certificate_template_id` and `owner_id`. The help
+contact and time zone are on the public `Tenant` — the sign-in page shows the contact;
+reminder timing joins the learning settings there. The rest is behind
+`GET/PATCH /settings/organisation` (`settings:manage`): which domains an organisation
+invites from and who owns it are its own business.
+
+The owner is one administrator, not a new role: `tenants.owner_id`. Whoever signs up or is
+first invited by `org:create` owns the organisation; the migration made each existing
+organisation's earliest administrator its owner. Only the owner can hand ownership over (to
+an active administrator), deactivate another administrator, export everything, or delete
+the organisation; nobody can deactivate the owner. The API enforces all of it, and the
+screens do not offer what would be refused.
+
+What the settings do. Invitations outside the allowed domains are refused, all or none,
+naming the addresses. Emails come from the sender name, with replies to the reply-to
+address or else the help contact, and dates written in the organisation's time zone.
+"Due soon" uses the organisation's number of days (the `DUE_SOON_DAYS` variable is gone);
+the weekly summary can be switched off for everybody. New courses start with the default
+certificate; new organisations get "Certificate of completion" as theirs, and the
+migration gave one to any organisation without a template. Export is one JSON document —
+people, groups, courses, paths, enrolments, certificates, hand-ins — without password
+hashes, tokens or uploaded files. Deletion needs the address typed out, deletes the rows
+(certificates first) and then the uploaded files, and signs the owner out.
+
+**Consequence.** The daily reminder job still runs on the installation's schedule; only
+what it counts as "due soon" is per organisation. The sign-in address is shown as the page's
+own origin. Deletion is immediate — no grace period or undo. The demo mock keeps the same
+rules but will not delete its organisation.
