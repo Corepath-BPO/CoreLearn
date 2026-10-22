@@ -375,7 +375,7 @@ export function AdminGrading() {
     return (
       <>
         <PageHeader title="Grading" description="Work waiting for a person to read it." />
-        <div className="max-w-2xl space-y-2" aria-busy>
+        <div className="space-y-3 pt-6" aria-busy>
           {[0, 1, 2].map((row) => (
             <Skeleton key={row} className="h-24 w-full rounded-card" />
           ))}
@@ -442,7 +442,7 @@ export function AdminGrading() {
           body="Everything handed in has been read. New submissions land here as they arrive."
         />
       ) : (
-        <ul className="max-w-2xl space-y-3">
+        <ul className="space-y-3 pt-6">
           {items.map((row) =>
             row.kind === "SUBMISSION" ? (
               <li key={row.submission.id}>

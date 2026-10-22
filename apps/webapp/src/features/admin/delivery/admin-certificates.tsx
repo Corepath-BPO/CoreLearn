@@ -158,7 +158,7 @@ export function AdminCertificates() {
       />
 
       {revoking ? (
-        <div className="mb-6 flex max-w-3xl flex-wrap items-center gap-3 rounded-card border border-destructive/40 bg-destructive/5 p-4">
+        <div className="mb-6 flex flex-wrap items-center gap-3 rounded-card border border-destructive/40 bg-destructive/5 p-4">
           <p className="min-w-0 flex-1 text-pretty">
             Revoke {revoking.certificate.learnerName}&rsquo;s {revoking.courseTitle}{" "}
             certificate? The public check link stops working straight away, and there is
