@@ -89,6 +89,12 @@ logo set without a full one no longer brings back CoreLearn's mark.
 
 ---
 
+### After review: uploads over 10MB (DECISIONS 201)
+
+Uploads over 10MB failed with a 500 after thirty seconds: Next's `/api/v1` rewrite forwards
+at most 10MB of a request body. `POST /api/v1/files` now has a route that streams the
+upload to the API instead; checked up to 300MB.
+
 ### After review: previewing a draft's lessons (DECISIONS 200)
 
 Course Preview now opens a draft's lessons for whoever builds courses, unenrolled, marked

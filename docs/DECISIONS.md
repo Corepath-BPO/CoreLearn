@@ -3846,3 +3846,27 @@ queue; enrolling yourself is how to try them as a learner.
 
 **Consequence.** An enrolled author is not previewing — they are a learner on that course,
 with progress, as before. Notes taken in a preview are the author's own, as anywhere.
+
+---
+
+## 201 — Uploads stream past the /api/v1 rewrite, which stops at 10MB
+
+**Context.** The owner's first real lesson video failed with "Something went wrong on our
+side". Uploads of 9.9MB worked and 10.1MB did not: Next forwards a rewritten request from
+a copy of its body that it caps at `proxyClientMaxBodySize`, 10MB by default, and keeps in
+memory. Past the cap the copy simply ends, the API waits for the rest of a multipart body
+that never arrives, and after thirty seconds Next answers 500. It applies to every
+rewritten request whether or not `proxy.ts` matches it. The tests had used a 250KB video.
+
+**Decision.** `POST /api/v1/files` has a route handler of its own, which outranks the
+rewrite for that one path and pipes the request to the API with Node's http client: the
+same headers the API reads (cookie, content type and length, X-Forwarded-Host from the
+page's host, X-Forwarded-For), byte for byte, with backpressure, nothing held in memory
+and no timeout but the API's. Every other `/api/v1` request still goes through the
+rewrite. Raising the cap instead would have meant holding each upload, up to a gigabyte,
+in the webapp's memory. `apiTarget()` is shared by the rewrite and the route so the two
+cannot disagree about where the API is.
+
+**Consequence.** Where a load balancer sends `/api` straight to the API in production, this
+route is never reached and nothing changes. Uploads were checked at 10.1, 20, 40, 150 and
+300MB, with the last byte read back.

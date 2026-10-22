@@ -1,6 +1,8 @@
 import path from "node:path";
 import type { NextConfig } from "next";
 
+import { apiTarget } from "./src/lib/api-target";
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   // Workspace packages ship TypeScript source, not build output.
@@ -38,8 +40,9 @@ const nextConfig: NextConfig = {
    * Nothing to forward on the mock.
    */
   rewrites() {
-    const api = process.env.NEXT_PUBLIC_API_URL;
-    const target = api && !api.startsWith("/") ? api.replace(/\/+$/, "") : null;
+    // Uploads skip this, through src/app/api/v1/files/route.ts: a rewrite
+    // forwards at most 10MB of a request body. DECISIONS 201.
+    const target = apiTarget();
     return Promise.resolve(
       target ? [{ source: "/api/v1/:path*", destination: `${target}/:path*` }] : [],
     );
