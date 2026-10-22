@@ -34,8 +34,8 @@ const NOTIFICATION_ROWS: {
     label: "Something is due soon",
     // Certificates ride on this one: renewing is something coming due, and a
     // sixth switch for a once-a-year reminder would be clutter (DECISIONS 185).
-    description:
-      "Three days before a deadline, and before a certificate of yours expires.",
+    // The number of days is the organisation's, so it is filled in below.
+    description: "Before a deadline, and before a certificate of yours expires.",
   },
   {
     key: "overdue",
@@ -267,13 +267,20 @@ export function Settings({ title = "Settings" }: { title?: string } = {}) {
             In-app notifications always arrive. This is about email.
           </p>
 
-          {NOTIFICATION_ROWS.map((row, index) => (
+          {NOTIFICATION_ROWS.filter(
+            // Switched off for the whole organisation: nothing to opt out of.
+            (row) => row.key !== "weeklySummary" || tenant.settings.weeklySummaryEnabled,
+          ).map((row, index) => (
             <div key={row.key}>
               {index > 0 ? <Separator /> : null}
               <SettingToggle
                 id={`notify-${row.key}`}
                 label={row.label}
-                description={row.description}
+                description={
+                  row.key === "dueSoon"
+                    ? `${String(tenant.settings.dueSoonDays)} ${tenant.settings.dueSoonDays === 1 ? "day" : "days"} before a deadline, and before a certificate of yours expires.`
+                    : row.description
+                }
                 checked={preferences.notifications[row.key]}
                 disabled={updatePreferences.isPending}
                 onChange={(next) => {

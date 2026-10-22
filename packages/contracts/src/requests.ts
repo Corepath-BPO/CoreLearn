@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import {
   AssetPathSchema,
+  EmailSchema,
   IdSchema,
   IsoDateTimeSchema,
   LogoSourceSchema,
@@ -18,7 +19,7 @@ import {
 } from "./enums";
 import { CompletionCriteriaSchema, UnitContentSchema } from "./course";
 import { CertificateSchema } from "./enrollment";
-import { TenantSettingsSchema, UserSummarySchema } from "./org";
+import { TenantSettingsSchema, TimeZoneSchema, UserSummarySchema } from "./org";
 import { QuestionSchema } from "./assessment";
 
 /**
@@ -299,6 +300,9 @@ export const UpdateTenantRequestSchema = z.object({
   logoUrl: LogoSourceSchema.nullable().optional(),
   /** Null goes back to shrinking the full logo. */
   markUrl: LogoSourceSchema.nullable().optional(),
+  /** Null goes back to "ask your organisation's administrator". */
+  supportEmail: EmailSchema.nullable().optional(),
+  timeZone: TimeZoneSchema.optional(),
   settings: TenantSettingsSchema.optional(),
 });
 export type UpdateTenantRequest = z.infer<typeof UpdateTenantRequestSchema>;

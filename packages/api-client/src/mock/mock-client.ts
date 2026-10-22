@@ -44,6 +44,8 @@ import {
   CertificateTemplateSchema,
   DEFAULT_CERTIFICATE_FIELDS,
   FILE_RULES,
+  OrganisationSettingsSchema,
+  emailDomainAllowed,
   describeExtensions,
   extensionOf,
   formatFileLimit,
@@ -72,7 +74,13 @@ import {
 import type { z } from "zod";
 
 import type { ApiClient } from "../client";
-import { ApiClientError, notFound, unauthenticated, validationFailed } from "../errors";
+import {
+  ApiClientError,
+  forbidden,
+  notFound,
+  unauthenticated,
+  validationFailed,
+} from "../errors";
 import { LATENCY_RANGES, type MockConfigStore, type Persona } from "./config";
 import { SEED_LEVELS } from "./seed";
 import { loadStore, saveStore, type MockStore } from "./store";
@@ -943,7 +951,7 @@ export class MockApiClient implements ApiClient {
         instructorIds: [this.#currentUser().id],
         prerequisiteCourseIds: [],
         completionRule: "ALL_UNITS",
-        certificateTemplateId: null,
+        certificateTemplateId: this.#store.organisation.defaultCertificateTemplateId,
         dueInDays: null,
         unitCount: 0,
         updatedAt: new Date().toISOString(),
@@ -2401,6 +2409,13 @@ export class MockApiClient implements ApiClient {
 
     invite: async (input) => {
       await this.#settle();
+      const domains = this.#store.organisation.allowedEmailDomains;
+      const outside = input.emails.filter((email) => !emailDomainAllowed(email, domains));
+      if (outside.length > 0) {
+        throw notAllowedError(
+          `Invitations here only go to ${domains.map((d) => `@${d}`).join(", ")} addresses. Take out ${outside.join(", ")}, or change the allowed domains in Settings.`,
+        );
+      }
       return { invited: input.emails.length };
     },
 
@@ -2409,6 +2424,15 @@ export class MockApiClient implements ApiClient {
       const index = this.#store.users.findIndex((u) => u.id === userId);
       const existing = this.#store.users[index];
       if (index === -1 || !existing) throw notFound("That person");
+      const ownerId = this.#store.organisation.ownerId;
+      if (userId === ownerId) {
+        throw notAllowedError(
+          "This is the organisation's owner. They have to hand ownership to another administrator first.",
+        );
+      }
+      if (existing.role === "ADMIN" && this.#currentUser().id !== ownerId) {
+        throw notAllowedError("Only the owner can deactivate another administrator.");
+      }
       const updated = UserSchema.parse({ ...existing, status: "DEACTIVATED" });
       this.#store.users[index] = updated;
       this.#commit();
@@ -2692,6 +2716,10 @@ export class MockApiClient implements ApiClient {
         ...(input.logoUrl === undefined ? {} : { logoUrl: input.logoUrl }),
         ...(input.markUrl === undefined ? {} : { markUrl: input.markUrl }),
         ...(input.productName === undefined ? {} : { productName: input.productName }),
+        ...(input.supportEmail === undefined
+          ? {}
+          : { supportEmail: input.supportEmail?.toLowerCase() ?? null }),
+        ...(input.timeZone === undefined ? {} : { timeZone: input.timeZone }),
         ...(input.settings === undefined ? {} : { settings: input.settings }),
       });
       this.#store.tenant = updated;
@@ -2703,7 +2731,98 @@ export class MockApiClient implements ApiClient {
       await this.#settle();
       return TenantSchema.parse(this.#store.tenant);
     },
+
+    organisation: async () => {
+      await this.#settle();
+      return this.#organisationSettings();
+    },
+
+    updateOrganisation: async (input) => {
+      await this.#settle();
+      const templateId = input.defaultCertificateTemplateId;
+      if (
+        templateId &&
+        !this.#store.certificateTemplates.some((t) => t.id === templateId)
+      ) {
+        throw validationFailed({
+          defaultCertificateTemplateId: ["That certificate template no longer exists."],
+        });
+      }
+      this.#store.organisation = {
+        ...this.#store.organisation,
+        ...(input.allowedEmailDomains === undefined
+          ? {}
+          : { allowedEmailDomains: [...new Set(input.allowedEmailDomains)].sort() }),
+        ...(input.emailFromName === undefined
+          ? {}
+          : { emailFromName: input.emailFromName }),
+        ...(input.replyToEmail === undefined
+          ? {}
+          : { replyToEmail: input.replyToEmail?.toLowerCase() ?? null }),
+        ...(templateId === undefined ? {} : { defaultCertificateTemplateId: templateId }),
+      };
+      this.#commit();
+      return this.#organisationSettings();
+    },
+
+    transferOwnership: async (input) => {
+      await this.#settle();
+      if (this.#currentUser().id !== this.#store.organisation.ownerId) throw forbidden();
+      const target = this.#store.users.find((u) => u.id === input.userId);
+      if (!target) throw notFound("That person");
+      if (target.role !== "ADMIN" || target.status !== "ACTIVE") {
+        throw notAllowedError(
+          "Ownership can only go to an active administrator. Make them an administrator first.",
+        );
+      }
+      this.#store.organisation = { ...this.#store.organisation, ownerId: target.id };
+      this.#commit();
+      return this.#organisationSettings();
+    },
+
+    exportData: async () => {
+      await this.#settle();
+      if (this.#currentUser().id !== this.#store.organisation.ownerId) throw forbidden();
+      const { personaUserIds: _personas, ...data } = this.#store;
+      const day = new Date().toISOString().slice(0, 10);
+      const body = JSON.stringify(
+        { exportedAt: new Date().toISOString(), ...data },
+        null,
+        2,
+      );
+      return {
+        fileName: `${this.#store.tenant.slug}-export-${day}.json`,
+        data: new Blob([body], { type: "application/json" }),
+      };
+    },
+
+    deleteOrganisation: async () => {
+      await this.#settle();
+      throw notAllowedError(
+        "The demo cannot delete its organisation. Run the app against the API to try it.",
+      );
+    },
   };
+
+  #organisationSettings() {
+    const organisation = this.#store.organisation;
+    const owner = this.#store.users.find((u) => u.id === organisation.ownerId) ?? null;
+    return OrganisationSettingsSchema.parse({
+      allowedEmailDomains: organisation.allowedEmailDomains,
+      emailFromName: organisation.emailFromName,
+      replyToEmail: organisation.replyToEmail,
+      defaultCertificateTemplateId: organisation.defaultCertificateTemplateId,
+      owner: owner
+        ? {
+            id: owner.id,
+            firstName: owner.firstName,
+            lastName: owner.lastName,
+            email: owner.email,
+          }
+        : null,
+      viewerIsOwner: this.#currentUser().id === organisation.ownerId,
+    });
+  }
 
   /* ---- files ---------------------------------------------------------- */
 
@@ -2838,6 +2957,11 @@ async function standIn(purpose: FilePurpose, file: File): Promise<string> {
     case "SUBMISSION":
       return "/media/sample-guide.pdf";
   }
+}
+
+/** A request that is fine on its face but cannot be done, as the API words it. */
+function notAllowedError(message: string): ApiClientError {
+  return new ApiClientError({ code: "NOT_ALLOWED", message }, 422);
 }
 
 /** A refusal about a file, worded for a toast and placed for a form. */

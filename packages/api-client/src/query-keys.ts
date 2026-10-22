@@ -142,6 +142,7 @@ export const queryKeys = {
 
   settings: {
     tenant: () => [QUERY_KEY_ROOT, "settings", "tenant"] as const,
+    organisation: () => [QUERY_KEY_ROOT, "settings", "organisation"] as const,
   },
 } as const;
 

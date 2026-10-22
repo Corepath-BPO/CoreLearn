@@ -120,6 +120,16 @@ export type MockStore = {
     INSTRUCTOR: string;
     ADMIN: string;
   };
+  /** The administrators' settings and the owner — see OrganisationSettings. */
+  organisation: MockOrganisation;
+};
+
+export type MockOrganisation = {
+  allowedEmailDomains: string[];
+  emailFromName: string | null;
+  replyToEmail: string | null;
+  defaultCertificateTemplateId: string | null;
+  ownerId: string;
 };
 
 /**
@@ -165,6 +175,13 @@ export const MockStoreSchema: z.ZodType<MockStore> = z.object({
     NEW_LEARNER: z.string(),
     INSTRUCTOR: z.string(),
     ADMIN: z.string(),
+  }),
+  organisation: z.object({
+    allowedEmailDomains: z.array(z.string()),
+    emailFromName: z.string().nullable(),
+    replyToEmail: z.string().nullable(),
+    defaultCertificateTemplateId: z.string().nullable(),
+    ownerId: z.string(),
   }),
 });
 
@@ -384,12 +401,16 @@ export function buildSeed(): MockStore {
     logoUrl: "/media/northwind-logo.svg",
     markUrl: "/media/northwind-mark.svg",
     brandColor: "#7bc043",
+    supportEmail: null,
+    timeZone: "UTC",
     settings: {
       weeklyGoalMinutes: 90,
       gamificationEnabled: true,
       leaderboardsEnabled: true,
       selfEnrolmentEnabled: true,
       certificateExpiryRemindersDays: 30,
+      dueSoonDays: 3,
+      weeklySummaryEnabled: true,
     },
   });
 
@@ -1356,6 +1377,14 @@ export function buildSeed(): MockStore {
       NEW_LEARNER: newLearner.id,
       INSTRUCTOR: instructors[0]!.id,
       ADMIN: admins[0]!.id,
+    },
+    // The persona administrator owns Northwind, as in the database seed.
+    organisation: {
+      allowedEmailDomains: [],
+      emailFromName: null,
+      replyToEmail: null,
+      defaultCertificateTemplateId: certificateTemplates[0]?.id ?? null,
+      ownerId: admins[0]!.id,
     },
   };
 }

@@ -19,6 +19,7 @@ import type {
   CourseSummary,
   CreateCourseRequest,
   CursorParams,
+  DeleteOrganisationRequest,
   CreateNoteRequest,
   CreateSectionRequest,
   CreateUnitRequest,
@@ -47,6 +48,7 @@ import type {
   Note,
   NoteWithContext,
   Notification,
+  OrganisationSettings,
   Paginated,
   PendingAnswer,
   PathDetail,
@@ -76,7 +78,9 @@ import type {
   Submission,
   SubmitAssignmentRequest,
   Tenant,
+  TransferOwnershipRequest,
   UpdateCourseRequest,
+  UpdateOrganisationSettingsRequest,
   UpdateTenantRequest,
   UpdateUnitRequest,
   UploadFileParams,
@@ -288,6 +292,17 @@ export interface ApiClient {
   readonly settings: {
     tenant(): Promise<Tenant>;
     updateTenant(input: UpdateTenantRequest): Promise<Tenant>;
+    /** What only administrators see: allowed domains, email, default certificate, owner. */
+    organisation(): Promise<OrganisationSettings>;
+    updateOrganisation(
+      input: UpdateOrganisationSettingsRequest,
+    ): Promise<OrganisationSettings>;
+    /** Owner only. To an active administrator. */
+    transferOwnership(input: TransferOwnershipRequest): Promise<OrganisationSettings>;
+    /** Owner only. Everything, as one JSON file. */
+    exportData(): Promise<{ fileName: string; data: Blob }>;
+    /** Owner only, with the address typed out. Signs the owner out. */
+    deleteOrganisation(input: DeleteOrganisationRequest): Promise<void>;
   };
 
   /**

@@ -33,6 +33,7 @@ export class MailpitTransport implements MailTransport {
           Subject: email.subject,
           Text: email.text,
           HTML: email.html,
+          ...(email.replyTo ? { ReplyTo: [{ Email: email.replyTo }] } : {}),
         }),
       });
     } catch (error) {

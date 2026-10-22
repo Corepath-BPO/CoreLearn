@@ -1,8 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { deriveBrandTokens, LIGHT_SURFACES } from "@corelearn/ui/lib/brand";
-import { contrastRatio } from "@corelearn/ui/lib/color";
+import { deriveBrandTokens } from "@corelearn/ui/lib/brand";
 
 /**
  * What the colour you typed will actually look like.
@@ -21,9 +20,6 @@ export function BrandPreview({ brandColor }: { brandColor: string }) {
   const tokens = useMemo(() => deriveBrandTokens(brandColor), [brandColor]);
 
   const adjusted = tokens.primaryStrong !== tokens.primary;
-  // The same surface the derivation measured against, rather than a copy of
-  // it: the number shown has to be the number that was guaranteed.
-  const textRatio = contrastRatio(tokens.primaryStrong, LIGHT_SURFACES.background);
 
   return (
     <div className="mt-3 max-w-lg rounded-card border border-border p-4">
@@ -56,19 +52,9 @@ export function BrandPreview({ brandColor }: { brandColor: string }) {
       </div>
 
       <p className="max-w-reading pt-3 text-sm text-pretty text-muted-foreground">
-        {adjusted ? (
-          <>
-            Buttons and fills use <code className="font-mono">{tokens.primary}</code>{" "}
-            exactly. Text and focus rings use{" "}
-            <code className="font-mono">{tokens.primaryStrong}</code> — the closest shade
-            of it that stays readable, at {textRatio.toFixed(1)}:1 against the page.
-          </>
-        ) : (
-          <>
-            Your colour is dark enough to use everywhere, including as text, at{" "}
-            {textRatio.toFixed(1)}:1 against the page.
-          </>
-        )}
+        {adjusted
+          ? "Buttons use your colour exactly. Text and links use a slightly darker shade of it, so they stay easy to read."
+          : "Your colour is dark enough to use everywhere, text included."}
       </p>
     </div>
   );

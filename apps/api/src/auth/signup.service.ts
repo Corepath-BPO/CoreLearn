@@ -100,6 +100,7 @@ export class SignupService {
       await this.transport.send({
         to: { address: email, name: `${input.firstName} ${input.lastName}` },
         fromName: "CoreLearn",
+        replyTo: null,
         ...renderEmail(
           message,
           {
@@ -160,8 +161,9 @@ export class SignupService {
           select: { id: true, slug: true, name: true },
         });
 
-        await tx.certificateTemplate.create({
+        const template = await tx.certificateTemplate.create({
           data: { tenantId, ...DEFAULT_CERTIFICATE_TEMPLATE },
+          select: { id: true },
         });
 
         const user = await tx.user.create({
@@ -189,6 +191,12 @@ export class SignupService {
             lastActiveAt: new Date(),
           },
           select: { id: true },
+        });
+
+        // The person who made it owns it, and new courses award its certificate.
+        await tx.tenant.update({
+          where: { id: tenantId },
+          data: { ownerId: user.id, defaultCertificateTemplateId: template.id },
         });
 
         return { tenant, userId: user.id };

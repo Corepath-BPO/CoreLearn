@@ -120,6 +120,10 @@ export type TenantRow = {
   leaderboardsEnabled: boolean;
   selfEnrolmentEnabled: boolean;
   certificateExpiryRemindersDays: number;
+  dueSoonDays: number;
+  weeklySummaryEnabled: boolean;
+  supportEmail: string | null;
+  timeZone: string;
 };
 
 export function toTenant(row: TenantRow): Tenant {
@@ -131,12 +135,16 @@ export function toTenant(row: TenantRow): Tenant {
     logoUrl: row.logoUrl,
     markUrl: row.markUrl,
     brandColor: row.brandColor,
+    supportEmail: row.supportEmail,
+    timeZone: row.timeZone,
     settings: {
       weeklyGoalMinutes: row.weeklyGoalMinutes,
       gamificationEnabled: row.gamificationEnabled,
       leaderboardsEnabled: row.leaderboardsEnabled,
       selfEnrolmentEnabled: row.selfEnrolmentEnabled,
       certificateExpiryRemindersDays: row.certificateExpiryRemindersDays,
+      dueSoonDays: row.dueSoonDays,
+      weeklySummaryEnabled: row.weeklySummaryEnabled,
     },
   });
 }
@@ -189,4 +197,8 @@ export const TENANT_SELECT = {
   leaderboardsEnabled: true,
   selfEnrolmentEnabled: true,
   certificateExpiryRemindersDays: true,
+  dueSoonDays: true,
+  weeklySummaryEnabled: true,
+  supportEmail: true,
+  timeZone: true,
 } as const;

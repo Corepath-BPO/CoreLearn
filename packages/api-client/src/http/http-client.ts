@@ -35,6 +35,7 @@ import {
   QuizAttemptSchema,
   QuizForLearnerSchema,
   QuizSchema,
+  OrganisationSettingsSchema,
   SessionSchema,
   SignupStartedSchema,
   SlugAvailabilitySchema,
@@ -53,6 +54,7 @@ import {
   type CreateSectionRequest,
   type CreateUnitRequest,
   type CursorParams,
+  type DeleteOrganisationRequest,
   type EnrolRequest,
   type EnrollmentListParams,
   type ForgotPasswordRequest,
@@ -77,7 +79,9 @@ import {
   type SaveQuizRequest,
   type SetGroupMembersRequest,
   type SubmitAssignmentRequest,
+  type TransferOwnershipRequest,
   type UpdateCourseRequest,
+  type UpdateOrganisationSettingsRequest,
   type UpdateTenantRequest,
   type UpdateUnitRequest,
   type UploadFileParams,
@@ -571,6 +575,26 @@ export class HttpApiClient implements ApiClient {
 
     updateTenant: (input: UpdateTenantRequest) =>
       this.#http.request(TenantSchema, "/settings", { method: "PATCH", body: input }),
+
+    organisation: () =>
+      this.#http.request(OrganisationSettingsSchema, "/settings/organisation"),
+
+    updateOrganisation: (input: UpdateOrganisationSettingsRequest) =>
+      this.#http.request(OrganisationSettingsSchema, "/settings/organisation", {
+        method: "PATCH",
+        body: input,
+      }),
+
+    transferOwnership: (input: TransferOwnershipRequest) =>
+      this.#http.request(OrganisationSettingsSchema, "/settings/organisation/owner", {
+        method: "POST",
+        body: input,
+      }),
+
+    exportData: () => this.#http.download("/settings/organisation/export"),
+
+    deleteOrganisation: (input: DeleteOrganisationRequest) =>
+      this.#http.send("/settings/organisation", { method: "DELETE", body: input }),
   };
 
   readonly files: ApiClient["files"] = {

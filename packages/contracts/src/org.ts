@@ -19,9 +19,29 @@ export const TenantSettingsSchema = z.object({
   leaderboardsEnabled: z.boolean(),
   /** Learners can enrol themselves from the catalog. */
   selfEnrolmentEnabled: z.boolean(),
-  certificateExpiryRemindersDays: z.number().int().nonnegative(),
+  /** How many days ahead a certificate counts as expiring soon. */
+  certificateExpiryRemindersDays: z.number().int().min(1).max(365),
+  /** How many days before a due date "due soon" reminders start. */
+  dueSoonDays: z.number().int().min(1).max(30),
+  /** Off sends nobody the weekly summary, whatever their own preference. */
+  weeklySummaryEnabled: z.boolean(),
 });
 export type TenantSettings = z.infer<typeof TenantSettingsSchema>;
+
+/** Whether this is a time zone the platform can write dates in, like America/Chicago. */
+export function isTimeZone(value: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const TimeZoneSchema = z
+  .string()
+  .min(1)
+  .refine(isTimeZone, { message: "Choose a time zone from the list" });
 
 export const TenantSchema = z.object({
   id: IdSchema,
@@ -53,6 +73,13 @@ export const TenantSchema = z.object({
    */
   markUrl: LogoSourceSchema.nullable(),
   brandColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  /**
+   * Who people contact for help, shown on the sign-in page. Null falls back to
+   * "ask your organisation's administrator".
+   */
+  supportEmail: EmailSchema.nullable(),
+  /** The organisation's time zone, which dates in its emails are written in. */
+  timeZone: TimeZoneSchema,
   settings: TenantSettingsSchema,
 });
 export type Tenant = z.infer<typeof TenantSchema>;

@@ -74,7 +74,7 @@ export function LogoPreview({
             setBroken(url);
           }}
         />
-        <span className="text-sm text-muted-foreground">On a card</span>
+        <span className="text-sm text-muted-foreground">On white</span>
       </div>
       <div className="flex items-center gap-4 border-t border-border bg-muted p-4">
         <img
@@ -85,7 +85,7 @@ export function LogoPreview({
             setBroken(url);
           }}
         />
-        <span className="text-sm text-muted-foreground">On a sunken area</span>
+        <span className="text-sm text-muted-foreground">On grey</span>
       </div>
       <div
         data-theme="dark"
@@ -99,7 +99,7 @@ export function LogoPreview({
             setBroken(url);
           }}
         />
-        <span className="text-sm text-muted-foreground">On the dark theme</span>
+        <span className="text-sm text-muted-foreground">In dark mode</span>
       </div>
 
       {lopsided ? (

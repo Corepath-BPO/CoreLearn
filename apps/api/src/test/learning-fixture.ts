@@ -108,6 +108,13 @@ export async function buildLearningFixture(): Promise<LearningFixture> {
     ],
   });
 
+  // Every organisation has an owner; here, the administrator.
+  const eve = await owner.user.findFirstOrThrow({
+    where: { tenantId: tenant.id, email: "eve@fixture.example" },
+    select: { id: true },
+  });
+  await owner.tenant.update({ where: { id: tenant.id }, data: { ownerId: eve.id } });
+
   const course = await owner.course.create({
     data: {
       tenantId: tenant.id,

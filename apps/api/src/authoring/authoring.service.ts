@@ -73,6 +73,11 @@ export class AuthoringService {
 
     return this.prisma.transaction(async (tx) => {
       const slug = await this.uniqueSlug(tx, input.title);
+      // What the organisation awards by default, chosen under Settings.
+      const { defaultCertificateTemplateId } = await tx.tenant.findUniqueOrThrow({
+        where: { id: session.tenantId },
+        select: { defaultCertificateTemplateId: true },
+      });
 
       const course = await tx.course.create({
         data: {
@@ -93,7 +98,7 @@ export class AuthoringService {
           estimatedMinutes: 0,
           unitCount: 0,
           completionRule: "ALL_UNITS",
-          certificateTemplateId: null,
+          certificateTemplateId: defaultCertificateTemplateId,
           dueInDays: null,
           /*
            * Whoever created it teaches it. Without this an instructor makes a

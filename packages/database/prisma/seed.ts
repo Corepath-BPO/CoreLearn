@@ -615,6 +615,19 @@ async function main(): Promise<void> {
    * moment it existed, and a wrong number is worse than a missing one.
    */
 
+  // -------------------------------------------------------------------------
+  // The owner and the default certificate — last, because both point at rows
+  // created above. The persona administrator owns Northwind.
+  // -------------------------------------------------------------------------
+
+  await prisma.tenant.update({
+    where: { id: tenantId },
+    data: {
+      ownerId: store.personaUserIds.ADMIN,
+      defaultCertificateTemplateId: store.certificateTemplates[0]?.id ?? null,
+    },
+  });
+
   const counts = {
     users: store.users.length,
     groups: store.groups.length,

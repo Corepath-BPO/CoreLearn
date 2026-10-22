@@ -84,8 +84,13 @@ async function main(): Promise<void> {
       data: { name, slug: slug.data, ...ORGANISATION_DEFAULTS },
       select: { id: true, slug: true, name: true },
     });
-    await owner.certificateTemplate.create({
+    const template = await owner.certificateTemplate.create({
       data: { tenantId: tenant.id, ...DEFAULT_CERTIFICATE_TEMPLATE },
+      select: { id: true },
+    });
+    await owner.tenant.update({
+      where: { id: tenant.id },
+      data: { defaultCertificateTemplateId: template.id },
     });
   } finally {
     await owner.$disconnect();
@@ -161,6 +166,12 @@ async function main(): Promise<void> {
           });
 
           await notify.invitation(tx, { id: invite.id, userId: user.id });
+          // The first administrator owns it, from the start.
+          await tx.tenant.update({
+            where: { id: tenant.id },
+            data: { ownerId: user.id },
+          });
+
           return invite.id;
         });
 

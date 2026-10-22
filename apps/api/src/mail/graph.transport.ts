@@ -63,6 +63,9 @@ export class GraphTransport implements MailTransport {
                 },
               },
             ],
+            ...(email.replyTo
+              ? { replyTo: [{ emailAddress: { address: email.replyTo } }] }
+              : {}),
           },
           // A no-reply mailbox does not need a copy of every invitation it
           // has ever sent, each with a live link in it.

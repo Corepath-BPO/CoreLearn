@@ -11,6 +11,7 @@ import {
 import type {
   AcceptInviteRequest,
   ConfirmSignupRequest,
+  DeleteOrganisationRequest,
   AdminDashboard,
   Assignment,
   Badge,
@@ -49,6 +50,7 @@ import type {
   Note,
   NoteWithContext,
   Notification,
+  OrganisationSettings,
   Paginated,
   PathDetail,
   PendingAnswer,
@@ -76,7 +78,9 @@ import type {
   Submission,
   SubmitAssignmentRequest,
   Tenant,
+  TransferOwnershipRequest,
   UpdateCourseRequest,
+  UpdateOrganisationSettingsRequest,
   UpdateTenantRequest,
   UpdateUnitRequest,
   UploadFileParams,
@@ -1296,6 +1300,73 @@ export function useRemoveBadge(): UseMutationResult<void, Error, string> {
       await queryClient.invalidateQueries({
         queryKey: [QUERY_KEY_ROOT, "gamification"],
       });
+    },
+  });
+}
+
+/** What only administrators see. Owner-only actions read `viewerIsOwner`. */
+export function useOrganisationSettings(): UseQueryResult<OrganisationSettings> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.settings.organisation(),
+    queryFn: () => api.settings.organisation(),
+  });
+}
+
+export function useUpdateOrganisationSettings(): UseMutationResult<
+  OrganisationSettings,
+  Error,
+  UpdateOrganisationSettingsRequest
+> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: UpdateOrganisationSettingsRequest) =>
+      api.settings.updateOrganisation(input),
+    onSuccess: (settings) => {
+      queryClient.setQueryData(queryKeys.settings.organisation(), settings);
+    },
+  });
+}
+
+export function useTransferOwnership(): UseMutationResult<
+  OrganisationSettings,
+  Error,
+  TransferOwnershipRequest
+> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: TransferOwnershipRequest) =>
+      api.settings.transferOwnership(input),
+    onSuccess: (settings) => {
+      queryClient.setQueryData(queryKeys.settings.organisation(), settings);
+    },
+  });
+}
+
+export function useExportOrganisation(): UseMutationResult<
+  { fileName: string; data: Blob },
+  Error,
+  void
+> {
+  const api = useApiClient();
+  return useMutation({ mutationFn: () => api.settings.exportData() });
+}
+
+/** Deletes the organisation; the session goes with it, so everything cached goes too. */
+export function useDeleteOrganisation(): UseMutationResult<
+  void,
+  Error,
+  DeleteOrganisationRequest
+> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: DeleteOrganisationRequest) =>
+      api.settings.deleteOrganisation(input),
+    onSuccess: () => {
+      queryClient.clear();
     },
   });
 }

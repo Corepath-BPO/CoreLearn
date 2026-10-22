@@ -236,10 +236,34 @@ model Tenant {
   selfEnrolmentEnabled           Boolean @map("self_enrolment_enabled")
   certificateExpiryRemindersDays Int     @map("certificate_expiry_reminders_days")
 
+  /// Organisation settings an administrator sets (M21, DECISIONS 196).
+  ///
+  /// Who to contact for help: shown on the sign-in page, and where replies go
+  /// when no reply-to address is set.
+  supportEmail                 String?              @map("support_email")
+  /// IANA, e.g. America/Chicago. Dates in emails are written in it.
+  timeZone                     String               @default("UTC") @map("time_zone")
+  /// Lower-case domains invitations may go to; empty means any.
+  allowedEmailDomains          String[]             @default([]) @map("allowed_email_domains")
+  /// The name emails come from; null is the platform's name.
+  emailFromName                String?              @map("email_from_name")
+  replyToEmail                 String?              @map("reply_to_email")
+  /// How many days before a due date "due soon" reminders start.
+  dueSoonDays                  Int                  @default(3) @map("due_soon_days")
+  /// Off sends nobody the weekly summary, whatever their own setting.
+  weeklySummaryEnabled         Boolean              @default(true) @map("weekly_summary_enabled")
+  /// What a new course awards until somebody chooses otherwise.
+  defaultCertificateTemplateId String?              @map("default_certificate_template_id")
+  defaultCertificateTemplate   CertificateTemplate? @relation("DefaultCertificateTemplate", fields: [defaultCertificateTemplateId], references: [id], onDelete: SetNull)
+  /// The administrator who owns the organisation: the only one who can hand
+  /// it over, change another administrator, export everything or delete it.
+  ownerId                      String?              @unique @map("owner_id")
+  owner                        User?                @relation("OrganisationOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  users                User[]
+  users                User[]                @relation("TenantMembers")
   groups               Group[]
   courses              Course[]
   sections             Section[]
@@ -252,7 +276,7 @@ model Tenant {
   enrollments          Enrollment[]
   unitProgress         UnitProgress[]
   paths                LearningPath[]
-  certificateTemplates CertificateTemplate[]
+  certificateTemplates CertificateTemplate[] @relation("TenantTemplates")
   certificates         Certificate[]
   badges               Badge[]
   earnedBadges         EarnedBadge[]
@@ -312,7 +336,10 @@ model User {
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation("TenantMembers", fields: [tenantId], references: [id], onDelete: Cascade)
+
+  /// The organisation this person owns, if they own it.
+  ownedTenant Tenant? @relation("OrganisationOwner")
 
   groupMemberships  GroupMember[]
   instructorOn      CourseInstructor[]
@@ -818,7 +845,10 @@ model CertificateTemplate {
   /// Null means it never expires.
   expiresAfterDays Int? @map("expires_after_days")
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation("TenantTemplates", fields: [tenantId], references: [id], onDelete: Cascade)
+
+  /// Organisations that start new courses with this template.
+  defaultFor Tenant[] @relation("DefaultCertificateTemplate")
 
   courses      Course[]
   paths        LearningPath[]

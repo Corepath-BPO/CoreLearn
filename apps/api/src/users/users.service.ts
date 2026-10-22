@@ -3,6 +3,7 @@ import { Injectable } from "@nestjs/common";
 import { type Prisma } from "@corelearn/database";
 import {
   EmailSchema,
+  emailDomainAllowed,
   UserDetailSchema,
   type InviteUsersRequest,
   type Paginated,
@@ -137,6 +138,24 @@ export class UsersService {
       throw notAllowed("None of those looked like an email address.");
     }
 
+    /*
+     * The organisation's own rule about who it invites. All or nothing: half
+     * an invitation list sent is harder to sort out than none, and the message
+     * names the addresses to take out.
+     */
+    const { allowedEmailDomains } = await this.prisma.scoped.tenant.findUniqueOrThrow({
+      where: { id: session.tenantId },
+      select: { allowedEmailDomains: true },
+    });
+    const outside = addresses.filter(
+      (email) => !emailDomainAllowed(email, allowedEmailDomains),
+    );
+    if (outside.length > 0) {
+      throw notAllowed(
+        `Invitations here only go to ${allowedEmailDomains.map((d) => `@${d}`).join(", ")} addresses. Take out ${outside.join(", ")}, or change the allowed domains in Settings.`,
+      );
+    }
+
     return this.prisma.transaction(
       async (tx) => {
         const existing = await tx.user.findMany({
@@ -247,6 +266,27 @@ export class UsersService {
       });
 
       if (!user) throw notFound("That person");
+
+      /*
+       * The owner is nobody's to deactivate, and another administrator only
+       * the owner's — so two administrators cannot lock each other out, and
+       * an organisation always keeps the one person who can delete it.
+       */
+      const { ownerId } = await tx.tenant.findUniqueOrThrow({
+        where: { id: session.tenantId },
+        select: { ownerId: true },
+      });
+      if (userId === ownerId) {
+        throw notAllowed(
+          "This is the organisation's owner. They have to hand ownership to another administrator first.",
+        );
+      }
+      if (
+        (user.role === "ADMIN" || user.role === "SUPER_ADMIN") &&
+        session.userId !== ownerId
+      ) {
+        throw notAllowed("Only the owner can deactivate another administrator.");
+      }
 
       // Otherwise an organisation can lock itself out of its own settings.
       if (user.role === "ADMIN" || user.role === "SUPER_ADMIN") {

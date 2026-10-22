@@ -6,12 +6,14 @@ import { EnvelopeSimple, Prohibit, UserPlus } from "@phosphor-icons/react/dist/s
 import {
   useGroups,
   useInviteUsers,
+  useOrganisationSettings,
   useSession,
   useSetUserActive,
   useUsers,
 } from "@corelearn/api-client";
 import {
   UserStatusSchema,
+  emailDomainAllowed,
   toId,
   type Role,
   type User,
@@ -92,6 +94,10 @@ function InviteDialog({
     .map((value) => value.trim())
     .filter((value) => value.length > 0);
   const invalid = emails.filter((email) => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email));
+  const allowedDomains = useOrganisationSettings().data?.allowedEmailDomains ?? [];
+  const outside = emails.filter(
+    (email) => !invalid.includes(email) && !emailDomainAllowed(email, allowedDomains),
+  );
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -108,7 +114,7 @@ function InviteDialog({
           className="space-y-4"
           onSubmit={(event) => {
             event.preventDefault();
-            if (emails.length === 0 || invalid.length > 0) return;
+            if (emails.length === 0 || invalid.length > 0 || outside.length > 0) return;
             invite.mutate(
               { emails, role, groupIds: groupIds.map(toId) },
               {
@@ -125,6 +131,9 @@ function InviteDialog({
             <Label htmlFor="invite-emails">Email addresses</Label>
             <p className="pt-1 pb-2 text-sm text-muted-foreground">
               One per line, or separated by commas.
+              {allowedDomains.length > 0
+                ? ` Only ${allowedDomains.map((d) => `@${d}`).join(", ")} addresses can be invited.`
+                : ""}
             </p>
             <Textarea
               id="invite-emails"
@@ -140,6 +149,12 @@ function InviteDialog({
                 {invalid.length === 1
                   ? `"${invalid[0] ?? ""}" is not an email address.`
                   : `${String(invalid.length)} of these are not email addresses.`}
+              </p>
+            ) : outside.length > 0 ? (
+              <p role="alert" className="pt-2 text-sm text-destructive">
+                {outside.join(", ")} {outside.length === 1 ? "is" : "are"} not at an
+                allowed domain. Change the allowed domains under Settings to invite{" "}
+                {outside.length === 1 ? "them" : "these people"}.
               </p>
             ) : emails.length > 0 ? (
               <p className="pt-2 text-sm text-muted-foreground">
@@ -208,7 +223,12 @@ function InviteDialog({
             </Button>
             <Button
               type="submit"
-              disabled={emails.length === 0 || invalid.length > 0 || invite.isPending}
+              disabled={
+                emails.length === 0 ||
+                invalid.length > 0 ||
+                outside.length > 0 ||
+                invite.isPending
+              }
             >
               {invite.isPending
                 ? "Sending…"
@@ -247,6 +267,9 @@ export function AdminUsers() {
   const groups = useGroups();
   const setActive = useSetUserActive();
   const myId = useSession().data?.user.id;
+  const organisation = useOrganisationSettings().data;
+  const ownerId = organisation?.owner?.id;
+  const viewerIsOwner = organisation?.viewerIsOwner ?? false;
 
   const columns = useMemo<DataTableColumn<User>[]>(
     () => [
@@ -260,6 +283,11 @@ export function AdminUsers() {
             className="font-medium underline-offset-4 hover:underline"
           >
             {row.original.firstName} {row.original.lastName}
+            {row.original.id === ownerId ? (
+              <Badge variant="outline" className="ml-2 align-middle">
+                Owner
+              </Badge>
+            ) : null}
           </Link>
         ),
       },
@@ -314,6 +342,10 @@ export function AdminUsers() {
           // Not on your own row: the API refuses it, and an organisation whose
           // only administrator deactivated themselves has nobody to undo it.
           if (row.original.id === myId) return null;
+          // The owner is nobody's to deactivate, and another administrator only
+          // the owner's — the API says the same, this just does not offer it.
+          if (row.original.id === ownerId) return null;
+          if (row.original.role === "ADMIN" && !viewerIsOwner) return null;
           const active = row.original.status !== "DEACTIVATED";
           return (
             <Button
@@ -337,7 +369,7 @@ export function AdminUsers() {
         },
       },
     ],
-    [setActive, myId],
+    [setActive, myId, ownerId, viewerIsOwner],
   );
 
   const filtered = role !== ALL || status !== ALL || groupId !== ALL;

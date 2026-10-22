@@ -144,9 +144,6 @@ export const EnvSchema = z.object({
   WEEKLY_SUMMARY_CRON: z.string().min(1).default("0 8 * * 1"),
   JOBS_TIMEZONE: z.string().min(1).default("UTC"),
 
-  /** How far ahead "due soon" looks. */
-  DUE_SOON_DAYS: z.coerce.number().int().min(1).max(30).default(3),
-
   /**
    * Where uploaded files go, resolved in `loadEnv` the way MAIL_TRANSPORT is.
    *

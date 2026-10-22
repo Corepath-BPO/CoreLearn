@@ -1,7 +1,25 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Patch } from "@nestjs/common";
 import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Patch,
+  Post,
+  Res,
+} from "@nestjs/common";
+import { type Response } from "express";
+import {
+  DeleteOrganisationRequestSchema,
+  TransferOwnershipRequestSchema,
+  UpdateOrganisationSettingsRequestSchema,
   UpdateTenantRequestSchema,
+  type DeleteOrganisationRequest,
+  type OrganisationSettings,
   type Tenant,
+  type TransferOwnershipRequest,
+  type UpdateOrganisationSettingsRequest,
   type UpdateTenantRequest,
 } from "@corelearn/contracts";
 
@@ -42,5 +60,53 @@ export class SettingsController {
     @Body(zodBody(UpdateTenantRequestSchema)) body: UpdateTenantRequest,
   ): Promise<Tenant> {
     return this.settings.updateTenant(body);
+  }
+
+  /** The settings only administrators see; ownership, export and deletion below. */
+  @RequirePermission("settings:manage")
+  @Get("organisation")
+  organisation(): Promise<OrganisationSettings> {
+    return this.settings.organisationSettings();
+  }
+
+  @RequirePermission("settings:manage")
+  @Patch("organisation")
+  @HttpCode(HttpStatus.OK)
+  updateOrganisation(
+    @Body(zodBody(UpdateOrganisationSettingsRequestSchema))
+    body: UpdateOrganisationSettingsRequest,
+  ): Promise<OrganisationSettings> {
+    return this.settings.updateOrganisationSettings(body);
+  }
+
+  /* The owner's own: the service refuses anybody else with a 403. */
+
+  @RequirePermission("settings:manage")
+  @Post("organisation/owner")
+  @HttpCode(HttpStatus.OK)
+  transferOwnership(
+    @Body(zodBody(TransferOwnershipRequestSchema)) body: TransferOwnershipRequest,
+  ): Promise<OrganisationSettings> {
+    return this.settings.transferOwnership(body.userId);
+  }
+
+  @RequirePermission("settings:manage")
+  @Get("organisation/export")
+  async exportData(@Res() response: Response): Promise<void> {
+    const { fileName, body } = await this.settings.exportData();
+    response.setHeader("Content-Type", "application/json; charset=utf-8");
+    response.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+    response.setHeader("Cache-Control", "no-store");
+    response.send(body);
+  }
+
+  @RequirePermission("settings:manage")
+  @Delete("organisation")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  deleteOrganisation(
+    @Body(zodBody(DeleteOrganisationRequestSchema)) body: DeleteOrganisationRequest,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<void> {
+    return this.settings.deleteOrganisation(body, response);
   }
 }

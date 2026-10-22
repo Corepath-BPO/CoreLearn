@@ -138,6 +138,10 @@ export class DeliveryService {
           productName: true,
           brandColor: true,
           weeklyGoalMinutes: true,
+          timeZone: true,
+          emailFromName: true,
+          replyToEmail: true,
+          supportEmail: true,
         },
       });
 
@@ -146,7 +150,9 @@ export class DeliveryService {
         productName,
         organisationName: settings.name,
         appUrl: appUrlFor(this.env, tenant.slug),
-        date: dateFormatFor(this.env.JOBS_TIMEZONE),
+        // In the organisation's own time zone: a due date is a day in Texas,
+        // not in wherever the server happens to be.
+        date: dateFormatFor(settings.timeZone),
         now,
         weeklyGoalMinutes: settings.weeklyGoalMinutes,
       };
@@ -181,7 +187,10 @@ export class DeliveryService {
 
       const email: OutgoingEmail = {
         to: { address: delivery.user.email, name: null },
-        fromName: productName,
+        fromName: settings.emailFromName ?? productName,
+        // Replies reach a person: the reply-to address, or else whoever the
+        // organisation named for help.
+        replyTo: settings.replyToEmail ?? settings.supportEmail,
         ...rendered,
       };
       return { send: true as const, email };
