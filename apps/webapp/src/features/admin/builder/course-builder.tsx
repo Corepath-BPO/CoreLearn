@@ -12,7 +12,7 @@ import {
 import {
   useAdminCourse,
   useArchiveCourse,
-  useCourseCategories,
+  useAllCourseCategories,
   usePublishCheck,
   usePublishCourse,
 } from "@corelearn/api-client";
@@ -146,7 +146,7 @@ type Tab = "outline" | "settings";
 export function CourseBuilder({ courseId }: { courseId: string }) {
   const course = useAdminCourse(courseId);
   const check = usePublishCheck(courseId);
-  const categories = useCourseCategories();
+  const categories = useAllCourseCategories();
   const publishCourse = usePublishCourse(courseId);
   const archiveCourse = useArchiveCourse(courseId);
 

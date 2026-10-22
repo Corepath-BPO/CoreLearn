@@ -261,6 +261,15 @@ export function useCourseCategories(): UseQueryResult<string[]> {
   });
 }
 
+/** Every category in use, drafts included — for the admin's filter and suggestions. */
+export function useAllCourseCategories(): UseQueryResult<string[]> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.courses.allCategories(),
+    queryFn: () => api.courses.allCategories(),
+  });
+}
+
 export function useCourse(slug: string): UseQueryResult<CourseDetail> {
   const api = useApiClient();
   return useQuery({
@@ -915,9 +924,13 @@ export function useCreateCourse(): UseMutationResult<Course, Error, CreateCourse
   return useMutation({
     mutationFn: (input: CreateCourseRequest) => api.courses.create(input),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({
-        queryKey: [QUERY_KEY_ROOT, "courses", "list"],
-      });
+      await Promise.all(
+        [
+          [QUERY_KEY_ROOT, "courses", "list"],
+          // A new course can bring a new category with it.
+          queryKeys.courses.categories(),
+        ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      );
     },
   });
 }
@@ -937,6 +950,7 @@ export function useUpdateCourse(
           queryKeys.courses.publishCheck(courseId),
           [QUERY_KEY_ROOT, "courses", "list"],
           [QUERY_KEY_ROOT, "courses", "detail"],
+          queryKeys.courses.categories(),
         ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
       );
     },

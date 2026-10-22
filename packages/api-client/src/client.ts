@@ -122,7 +122,10 @@ export interface ApiClient {
   readonly courses: {
     list(params?: CourseListParams): Promise<Paginated<CourseSummary>>;
     catalog(params?: CatalogParams): Promise<Paginated<CourseSummary>>;
+    /** The catalogue's: published, catalogue-visible courses only. */
     categories(): Promise<string[]>;
+    /** Every category any course uses, drafts and hidden ones included. Admin. */
+    allCategories(): Promise<string[]>;
     bySlug(slug: string): Promise<CourseDetail>;
     /** The admin side works in ids; slugs are a learner-facing thing. */
     byId(courseId: string): Promise<CourseDetail>;

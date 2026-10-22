@@ -109,6 +109,21 @@ export class CoursesService {
     return rows.map((row) => row.category);
   }
 
+  /**
+   * Every category any course here uses — drafts, archived and hidden ones
+   * included. The admin side filters and suggests from this; the catalogue's
+   * list above would leave out a category whose only course is a draft.
+   */
+  async allCategories(): Promise<string[]> {
+    const rows = await this.prisma.scoped.course.findMany({
+      select: { category: true },
+      distinct: ["category"],
+      orderBy: { category: "asc" },
+    });
+
+    return rows.map((row) => row.category);
+  }
+
   /** Learner-facing: slugs are what appear in a learner's address bar. */
   async bySlug(slug: string): Promise<CourseDetail> {
     const row = await this.prisma.scoped.course.findFirst({

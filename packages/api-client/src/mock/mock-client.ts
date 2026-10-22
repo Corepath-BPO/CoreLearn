@@ -878,6 +878,12 @@ export class MockApiClient implements ApiClient {
       return [...new Set(this.#store.courses.map((c) => c.category))].sort();
     },
 
+    allCategories: async () => {
+      await this.#settle();
+      if (this.#emptyMode) return [];
+      return [...new Set(this.#store.courses.map((c) => c.category))].sort();
+    },
+
     bySlug: async (slug) => {
       await this.#settle();
       const course = this.#store.courses.find((c) => c.slug === slug);

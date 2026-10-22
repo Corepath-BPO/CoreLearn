@@ -6,7 +6,7 @@ import { useMemo, useState } from "react";
 import { Plus } from "@phosphor-icons/react/dist/ssr";
 import {
   useAdminCourses,
-  useCourseCategories,
+  useAllCourseCategories,
   useCreateCourse,
 } from "@corelearn/api-client";
 import {
@@ -183,14 +183,10 @@ export function AdminCourses() {
   };
 
   const courses = useAdminCourses(params);
-  const categories = useCourseCategories();
-  // The catalogue's categories are the published ones; drafts have theirs too.
-  const knownCategories = [
-    ...new Set([
-      ...(categories.data ?? []),
-      ...(courses.data?.items ?? []).map((course) => course.category),
-    ]),
-  ];
+  // Every category in use, drafts and hidden courses included — not just the
+  // catalogue's, which left a draft-only category out of the filter.
+  const categories = useAllCourseCategories();
+  const knownCategories = categories.data ?? [];
 
   const columns = useMemo<DataTableColumn<CourseSummary>[]>(
     () => [
