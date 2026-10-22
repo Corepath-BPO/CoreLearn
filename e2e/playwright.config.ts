@@ -83,7 +83,9 @@ const apiServers = againstApi
         env: {
           MAIL_TRANSPORT: "mailpit",
           MAILPIT_URL: MAILPIT_URL,
-          WEBAPP_URL: WEBAPP,
+          // Each organisation's own subdomain, as in production: the sign-up
+          // link has to land on the new one, and an invitation on Northwind's.
+          WEBAPP_URL: `http://{tenant}.localhost:${WEBAPP_PORT}`,
           /*
            * Uploads go to docker-compose's S3Mock whatever .env says, so a
            * developer trying their real bucket out does not have the suite

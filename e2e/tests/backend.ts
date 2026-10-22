@@ -1,4 +1,7 @@
 import { exec } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import { buildSeed } from "@corelearn/api-client";
 import type { Page } from "@playwright/test";
@@ -126,4 +129,33 @@ export async function reseed(): Promise<void> {
      */
     cwd: new URL("../..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"),
   });
+}
+
+/**
+ * Deletes an organisation a test created, and everything in it.
+ *
+ * Re-seeding puts Northwind back and leaves every other organisation alone
+ * (DECISIONS 192), so one made by the sign-up spec would otherwise be there
+ * for every run after. Certificates first, past their one RESTRICT key, as
+ * the seeder does.
+ */
+export async function deleteOrganisation(slug: string): Promise<void> {
+  if (!/^[a-z0-9-]+$/.test(slug)) throw new Error(`Not a slug: ${slug}`);
+  const dir = await mkdtemp(join(tmpdir(), "corelearn-e2e-"));
+  const file = join(dir, "delete-organisation.sql");
+  try {
+    await writeFile(
+      file,
+      `DELETE FROM public.certificates WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug = '${slug}');\n` +
+        `DELETE FROM public.tenants WHERE slug = '${slug}';\n`,
+    );
+    await run(
+      `pnpm --filter @corelearn/database exec prisma db execute --file "${file}"`,
+      {
+        cwd: new URL("../..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"),
+      },
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 }
