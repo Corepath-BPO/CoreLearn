@@ -29,6 +29,17 @@ export class SessionGuard implements CanActivate {
       execution.getClass(),
     ]);
 
+    /*
+     * No organisation, no session to look for: sessions belong to one. Only
+     * the routes the tenant middleware leaves out get here — health and
+     * signing up — and they are public. Anything else that did would be
+     * refused rather than resolved against nothing.
+     */
+    if (this.context.peek() === null) {
+      if (isPublic) return true;
+      throw unauthenticated();
+    }
+
     const request = execution.switchToHttp().getRequest<Request>();
     const session = await this.sessions.resolve(request);
 

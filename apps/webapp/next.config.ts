@@ -13,25 +13,28 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: path.join(import.meta.dirname, "../.."),
 
   /*
-   * Uploaded files, served from the app's own origin.
+   * The API, through the app's own origin.
    *
-   * A logo, a cover, a lesson's PDF and its audio are all read by the browser
-   * from `/api/v1/files/<id>`, a path on this origin, so they load under the
-   * page's own `'self'` policy and with the session cookie first-party. The
-   * API's helmet defaults would refuse them cross-origin anyway
-   * (Cross-Origin-Resource-Policy: same-origin). Here they are handed on to
-   * the API; in production the same path can be routed to the API by
-   * whatever sits in front of both. See docs/DECISIONS.md 191.
+   * Every request the browser makes — data, uploads, the files it reads back
+   * — goes to `/api/v1` on whichever organisation's subdomain the page is on,
+   * and is handed on here to the API. Next forwards the original host as
+   * X-Forwarded-Host, which is how the API knows the organisation; the
+   * session cookie is set on that subdomain and nowhere else; and every file
+   * loads under the page's own `'self'` policy. See docs/DECISIONS.md 191 and
+   * 193.
    *
-   * Nothing to forward on the mock, which hands back pictures and bundled
-   * samples rather than addresses here.
+   * In production the same path can be routed to the API by whatever sits in
+   * front of both. Either way the API's rate limits read the client's address
+   * from X-Forwarded-For, which Next passes on as it arrived: what makes that
+   * address true is the load balancer in front appending it, as before.
+   *
+   * Nothing to forward on the mock.
    */
   rewrites() {
-    const api = process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, "");
+    const api = process.env.NEXT_PUBLIC_API_URL;
+    const target = api && !api.startsWith("/") ? api.replace(/\/+$/, "") : null;
     return Promise.resolve(
-      api
-        ? [{ source: "/api/v1/files/:fileId", destination: `${api}/files/:fileId` }]
-        : [],
+      target ? [{ source: "/api/v1/:path*", destination: `${target}/:path*` }] : [],
     );
   },
 };

@@ -91,6 +91,19 @@ export class AuthService {
     return this.sessionFor(user.id);
   }
 
+  /**
+   * Signs somebody in who has just proved who they are another way — by
+   * following the link that created their organisation. Inside that
+   * organisation's context, like every other sign-in.
+   */
+  async signIn(userId: string, request: Request, response: Response): Promise<Session> {
+    await this.sessions.issue(response, request, {
+      id: userId,
+      tenantId: this.context.tenantId(),
+    });
+    return this.sessionFor(userId);
+  }
+
   async logout(response: Response): Promise<void> {
     const session = this.context.session();
 

@@ -145,7 +145,12 @@ export class AppModule implements NestModule {
      */
     consumer
       .apply(TenantMiddleware)
-      .exclude({ path: "health", method: RequestMethod.ALL })
+      .exclude(
+        { path: "health", method: RequestMethod.ALL },
+        // Signing up happens before the organisation exists. See SignupService.
+        { path: "signup", method: RequestMethod.ALL, version: "1" },
+        { path: "signup/*path", method: RequestMethod.ALL, version: "1" },
+      )
       .forRoutes({ path: "*path", method: RequestMethod.ALL });
   }
 }

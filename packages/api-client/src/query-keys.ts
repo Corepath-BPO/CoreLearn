@@ -29,6 +29,11 @@ export const queryKeys = {
   all: [QUERY_KEY_ROOT] as const,
   resource: (resource: ApiResource) => [QUERY_KEY_ROOT, resource] as const,
 
+  signup: {
+    availability: (slug: string) =>
+      [QUERY_KEY_ROOT, "signup", "availability", slug] as const,
+  },
+
   auth: {
     session: () => [QUERY_KEY_ROOT, "auth", "session"] as const,
     invitePreview: (token: string) => [QUERY_KEY_ROOT, "auth", "invite", token] as const,

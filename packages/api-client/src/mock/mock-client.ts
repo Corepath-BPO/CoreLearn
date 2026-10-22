@@ -45,6 +45,7 @@ import {
   describeExtensions,
   extensionOf,
   formatFileLimit,
+  slugProblem,
   submissionRules,
   type ApiError,
   type FilePurpose,
@@ -2698,6 +2699,46 @@ export class MockApiClient implements ApiClient {
       return stored;
     },
   };
+
+  /* ---- signup --------------------------------------------------------- */
+
+  /**
+   * The mock is one organisation and has nowhere to make another. It checks
+   * addresses and accepts the form, so the form can be reviewed; confirming
+   * says plainly that the demo stops there.
+   */
+  readonly signup: ApiClient["signup"] = {
+    availability: async (slug) => {
+      await this.#settle();
+      const problem = slugProblem(slug) ?? this.#slugTaken(slug);
+      return { slug, available: problem === null, reason: problem };
+    },
+
+    request: async (input) => {
+      await this.#settle();
+      const problem = slugProblem(input.slug) ?? this.#slugTaken(input.slug);
+      if (problem !== null) throw validationFailed({ slug: [problem] });
+      return { email: input.email.toLowerCase() };
+    },
+
+    confirm: async () => {
+      await this.#settle();
+      throw new ApiClientError(
+        {
+          code: "NOT_ALLOWED",
+          message:
+            "The demo cannot create organisations. Run the app against the API to sign up for real.",
+        },
+        422,
+      );
+    },
+  };
+
+  #slugTaken(slug: string): string | null {
+    return slug === this.#store.tenant.slug
+      ? "That address is taken. Try another."
+      : null;
+  }
 
   #submissionRules(assignmentId: string | undefined) {
     if (!assignmentId) {

@@ -81,12 +81,15 @@ export const EnvSchema = z.object({
    * `{tenant}` is replaced with the organisation's slug, so production is
    * `https://{tenant}.corelearn.app` and an email to Northwind links to
    * Northwind's own address. Without the placeholder every tenant shares one
-   * address — a single-tenant installation, or localhost.
+   * address — a single-tenant installation.
+   *
+   * Locally the default is the same shape, on `*.localhost`, which every
+   * browser sends to this machine.
    */
   WEBAPP_URL: z
     .string()
     .min(1)
-    .default("http://localhost:3001")
+    .default("http://{tenant}.localhost:3001")
     .refine((value) => URL.canParse(value.replaceAll("{tenant}", "tenant")), {
       message: "WEBAPP_URL must be a URL, optionally containing {tenant}",
     }),

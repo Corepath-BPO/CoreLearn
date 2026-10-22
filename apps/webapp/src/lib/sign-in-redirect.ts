@@ -21,6 +21,8 @@ const PUBLIC_PREFIXES = [
   "/forgot-password",
   "/reset-password",
   "/invite",
+  // Creating an organisation, and confirming it: nobody has an account yet.
+  "/signup",
   // Certificate verification is, by definition, done by a stranger.
   "/verify",
   // The design system pages, which exist only in development.

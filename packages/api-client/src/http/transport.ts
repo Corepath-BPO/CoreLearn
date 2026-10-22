@@ -109,7 +109,9 @@ export class HttpTransport {
   }
 
   async #fetch(path: string, options: RequestOptions): Promise<Response> {
-    const url = new URL(`${this.#baseUrl}${path}`);
+    // A base like "/api/v1" is resolved against the page it is called from,
+    // which is what keeps every organisation's requests on its own subdomain.
+    const url = new URL(`${this.#baseUrl}${path}`, globalThis.location?.href);
 
     for (const [key, value] of Object.entries(options.query ?? {})) {
       if (value === undefined || value === null) continue;

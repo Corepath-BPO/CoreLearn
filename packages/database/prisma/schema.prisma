@@ -230,11 +230,11 @@ model Tenant {
   /// TenantSettings, flattened. It is a fixed five-field shape that admin
   /// screens filter and report on, so columns beat a jsonb blob here — unlike
   /// the content unions, there is nothing variant about it.
-  weeklyGoalMinutes               Int     @map("weekly_goal_minutes")
-  gamificationEnabled             Boolean @map("gamification_enabled")
-  leaderboardsEnabled             Boolean @map("leaderboards_enabled")
-  selfEnrolmentEnabled            Boolean @map("self_enrolment_enabled")
-  certificateExpiryRemindersDays  Int     @map("certificate_expiry_reminders_days")
+  weeklyGoalMinutes              Int     @map("weekly_goal_minutes")
+  gamificationEnabled            Boolean @map("gamification_enabled")
+  leaderboardsEnabled            Boolean @map("leaderboards_enabled")
+  selfEnrolmentEnabled           Boolean @map("self_enrolment_enabled")
+  certificateExpiryRemindersDays Int     @map("certificate_expiry_reminders_days")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -301,12 +301,12 @@ model User {
   theme            ThemePreference
   leaderboardOptIn Boolean         @map("leaderboard_opt_in")
 
-  notifyCourseAssigned   Boolean @map("notify_course_assigned")
-  notifyDueSoon          Boolean @map("notify_due_soon")
-  notifyOverdue          Boolean @map("notify_overdue")
-  notifySubmissionGraded Boolean @map("notify_submission_graded")
+  notifyCourseAssigned    Boolean @map("notify_course_assigned")
+  notifyDueSoon           Boolean @map("notify_due_soon")
+  notifyOverdue           Boolean @map("notify_overdue")
+  notifySubmissionGraded  Boolean @map("notify_submission_graded")
   notifyCertificateEarned Boolean @map("notify_certificate_earned")
-  notifyWeeklySummary    Boolean @map("notify_weekly_summary")
+  notifyWeeklySummary     Boolean @map("notify_weekly_summary")
 
   lastActiveAt DateTime? @map("last_active_at")
   createdAt    DateTime  @default(now()) @map("created_at")
@@ -319,7 +319,7 @@ model User {
   enrollments       Enrollment[]
   quizAttempts      QuizAttempt[]
   submissions       Submission[]
-  gradedSubmissions Submission[]        @relation("GradedBy")
+  gradedSubmissions Submission[]         @relation("GradedBy")
   certificates      Certificate[]
   earnedBadges      EarnedBadge[]
   pointsEvents      PointsEvent[]
@@ -329,7 +329,7 @@ model User {
   activity          ActivityEvent[]
   authSessions      AuthSession[]
   passwordResets    PasswordResetToken[]
-  invitesSent       Invite[]            @relation("InvitedBy")
+  invitesSent       Invite[]             @relation("InvitedBy")
   emailDeliveries   EmailDelivery[]
   storedFiles       StoredFile[]
 
@@ -434,14 +434,14 @@ model Course {
   tenant              Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   certificateTemplate CertificateTemplate? @relation(fields: [certificateTemplateId], references: [id], onDelete: SetNull)
 
-  sections      Section[]
-  instructors   CourseInstructor[]
-  prerequisites CoursePrerequisite[] @relation("Dependent")
-  requiredBy    CoursePrerequisite[] @relation("Prerequisite")
-  enrollments   Enrollment[]
-  pathCourses   PathCourse[]
-  certificates  Certificate[]
-  notes         Note[]
+  sections        Section[]
+  instructors     CourseInstructor[]
+  prerequisites   CoursePrerequisite[]    @relation("Dependent")
+  requiredBy      CoursePrerequisite[]    @relation("Prerequisite")
+  enrollments     Enrollment[]
+  pathCourses     PathCourse[]
+  certificates    Certificate[]
+  notes           Note[]
   groupAutoEnroll GroupAutoEnrollCourse[]
 
   @@unique([tenantId, slug])
@@ -513,7 +513,7 @@ model Unit {
   /// migration.
   completionCriteria Json @map("completion_criteria")
 
-  tenant  Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   section Section @relation(fields: [sectionId], references: [id], onDelete: Cascade)
 
   quiz         Quiz?
@@ -535,12 +535,12 @@ model Quiz {
   unitId   String @unique @map("unit_id")
   tenantId String @map("tenant_id")
 
-  title             String
-  passMark          Int          @map("pass_mark")
-  timeLimitSeconds  Int?         @map("time_limit_seconds")
-  attemptsAllowed   Int?         @map("attempts_allowed")
-  shuffleQuestions  Boolean      @map("shuffle_questions")
-  feedbackMode      FeedbackMode @map("feedback_mode")
+  title            String
+  passMark         Int          @map("pass_mark")
+  timeLimitSeconds Int?         @map("time_limit_seconds")
+  attemptsAllowed  Int?         @map("attempts_allowed")
+  shuffleQuestions Boolean      @map("shuffle_questions")
+  feedbackMode     FeedbackMode @map("feedback_mode")
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   unit   Unit   @relation(fields: [unitId], references: [id], onDelete: Cascade)
@@ -615,13 +615,13 @@ model Assignment {
   unitId   String @unique @map("unit_id")
   tenantId String @map("tenant_id")
 
-  title            String
-  instructions     String
-  dueAt            DateTime? @map("due_at")
-  allowFiles       Boolean   @map("allow_files")
-  allowText        Boolean   @map("allow_text")
-  acceptedFileTypes String[] @map("accepted_file_types")
-  maxFileSizeBytes Int       @map("max_file_size_bytes")
+  title             String
+  instructions      String
+  dueAt             DateTime? @map("due_at")
+  allowFiles        Boolean   @map("allow_files")
+  allowText         Boolean   @map("allow_text")
+  acceptedFileTypes String[]  @map("accepted_file_types")
+  maxFileSizeBytes  Int       @map("max_file_size_bytes")
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   unit   Unit   @relation(fields: [unitId], references: [id], onDelete: Cascade)
@@ -1227,4 +1227,35 @@ model StoredFile {
   /// The daily sweep's question: this organisation's uploads older than a day.
   @@index([tenantId, createdAt])
   @@map("stored_files")
+}
+
+/// Somebody asking for a new organisation, waiting for them to confirm their
+/// email. Belongs to no tenant — there is none yet — so it has no row level
+/// security and the application role has no access to it at all: the API
+/// reaches it only through `app_create_signup_request` and
+/// `app_claim_signup_request`, two SECURITY DEFINER functions that do exactly
+/// one thing each. See docs/DECISIONS.md 194.
+model SignupRequest {
+  id String @id @default(uuid(7))
+
+  email            String
+  firstName        String @map("first_name")
+  lastName         String @map("last_name")
+  organisationName String @map("organisation_name")
+  /// The address asked for. Checked when asked and again when confirmed —
+  /// somebody else may have taken it in between.
+  slug             String
+  /// argon2id, from the password chosen on the sign-up form, so confirming
+  /// needs nothing but the link.
+  passwordHash     String @map("password_hash")
+  /// sha256 of the token in the confirmation link. The token itself is only
+  /// ever in the email.
+  tokenHash        String @unique @map("token_hash")
+
+  expiresAt   DateTime  @map("expires_at")
+  confirmedAt DateTime? @map("confirmed_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@index([email])
+  @@map("signup_requests")
 }

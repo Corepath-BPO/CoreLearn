@@ -138,6 +138,13 @@ export function LoginForm() {
         believing the screen. `useMockConfig` returns null when a real client
         is supplied, which is exactly the question being asked.
       */}
+      <p className="text-center text-sm text-muted-foreground">
+        New to CoreLearn?{" "}
+        <Link href="/signup" className="font-medium text-primary-strong hover:underline">
+          Create an organisation
+        </Link>
+      </p>
+
       {onMockData ? (
         <p className="text-center text-xs text-muted-foreground">
           This is running on mock data: any password works, and the account you land on

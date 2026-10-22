@@ -38,6 +38,9 @@ export function DocumentTitle() {
 
   useEffect(() => {
     if (productName === VENDOR) return;
+    // Signing up is the vendor's page: whichever organisation the address
+    // happens to resolve to is not the one being created.
+    if (pathname === "/signup" || pathname.startsWith("/signup/")) return;
 
     const suffix = ` · ${VENDOR}`;
 

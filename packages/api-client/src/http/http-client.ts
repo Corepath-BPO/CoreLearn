@@ -35,6 +35,8 @@ import {
   QuizForLearnerSchema,
   QuizSchema,
   SessionSchema,
+  SignupStartedSchema,
+  SlugAvailabilitySchema,
   StoredFileSchema,
   SubmissionSchema,
   TenantSchema,
@@ -77,6 +79,8 @@ import {
   type UpdateTenantRequest,
   type UpdateUnitRequest,
   type UploadFileParams,
+  type ConfirmSignupRequest,
+  type SignupRequest,
   type UserListParams,
   type UserPreferences,
 } from "@corelearn/contracts";
@@ -558,6 +562,22 @@ export class HttpApiClient implements ApiClient {
         form,
       });
     },
+  };
+
+  readonly signup: ApiClient["signup"] = {
+    availability: (slug: string) =>
+      this.#http.request(SlugAvailabilitySchema, "/signup/availability", {
+        query: { slug },
+      }),
+
+    request: (input: SignupRequest) =>
+      this.#http.request(SignupStartedSchema, "/signup", { method: "POST", body: input }),
+
+    confirm: (input: ConfirmSignupRequest) =>
+      this.#http.request(SessionSchema, "/signup/confirm", {
+        method: "POST",
+        body: input,
+      }),
   };
 }
 

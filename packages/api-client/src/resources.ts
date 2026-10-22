@@ -24,6 +24,7 @@ export const API_RESOURCES = [
   "reports",
   "settings",
   "files",
+  "signup",
 ] as const;
 
 export type ApiResource = (typeof API_RESOURCES)[number];

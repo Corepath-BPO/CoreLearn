@@ -8,6 +8,7 @@ import type {
   CertificateListParams,
   CertificateRow,
   CertificateVerification,
+  ConfirmSignupRequest,
   Course,
   CourseCompletion,
   CourseCompletionRow,
@@ -64,6 +65,9 @@ import type {
   SaveGroupRequest,
   SavePathRequest,
   SetGroupMembersRequest,
+  SignupRequest,
+  SignupStarted,
+  SlugAvailability,
   StoredFile,
   ResetPasswordRequest,
   Session,
@@ -282,5 +286,15 @@ export interface ApiClient {
    */
   readonly files: {
     upload(params: UploadFileParams, file: File): Promise<StoredFile>;
+  };
+
+  /**
+   * Creating an organisation. Asking sends an email; its link confirms, which
+   * creates the organisation and signs its first administrator in there.
+   */
+  readonly signup: {
+    availability(slug: string): Promise<SlugAvailability>;
+    request(input: SignupRequest): Promise<SignupStarted>;
+    confirm(input: ConfirmSignupRequest): Promise<Session>;
   };
 }

@@ -29,6 +29,12 @@ describe("reading a tenant from a hostname", () => {
     expect(tenantSlugFromHost("ACME.CoreLearn.App", options)).toBe("acme");
   });
 
+  it("reads a subdomain of localhost the same way, for development", () => {
+    expect(tenantSlugFromHost("corepath.localhost:3001", options)).toBe("corepath");
+    expect(tenantSlugFromHost("www.localhost", options)).toBe("northwind");
+    expect(tenantSlugFromHost("a.b.localhost", options)).toBe("northwind");
+  });
+
   it("accepts a hyphenated slug", () => {
     expect(tenantSlugFromHost("northwind-group.corelearn.app", options)).toBe(
       "northwind-group",

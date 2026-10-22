@@ -15,7 +15,7 @@ export const CONTACT_EMAIL = "hello@corelearn.example";
 export const SALES_EMAIL = "sales@corelearn.example";
 
 export const signInUrl = `${APP_URL}/login`;
-export const signUpUrl = `${APP_URL}/login`;
+export const signUpUrl = `${APP_URL}/signup`;
 
 /** Marketing nav. Kept here so the header and the footer cannot disagree. */
 export const NAV_LINKS = [

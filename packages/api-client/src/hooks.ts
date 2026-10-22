@@ -10,6 +10,7 @@ import {
 } from "@tanstack/react-query";
 import type {
   AcceptInviteRequest,
+  ConfirmSignupRequest,
   AdminDashboard,
   Assignment,
   Badge,
@@ -66,6 +67,9 @@ import type {
   SaveQuizRequest,
   Session,
   SetGroupMembersRequest,
+  SignupRequest,
+  SignupStarted,
+  SlugAvailability,
   StoredFile,
   Submission,
   SubmitAssignmentRequest,
@@ -158,6 +162,44 @@ export function useForgotPassword(): UseMutationResult<
 export function useResetPassword(): UseMutationResult<void, Error, ResetPasswordRequest> {
   const api = useApiClient();
   return useMutation({ mutationFn: (input) => api.auth.resetPassword(input) });
+}
+
+/**
+ * Whether an address can be had. Disabled for an empty one; the form passes
+ * the address once somebody has stopped typing.
+ */
+export function useSlugAvailability(slug: string): UseQueryResult<SlugAvailability> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.signup.availability(slug),
+    queryFn: () => api.signup.availability(slug),
+    enabled: slug.length > 0,
+    staleTime: 30_000,
+  });
+}
+
+export function useSignup(): UseMutationResult<SignupStarted, Error, SignupRequest> {
+  const api = useApiClient();
+  return useMutation({
+    mutationFn: (input: SignupRequest) => api.signup.request(input),
+  });
+}
+
+/** Confirming creates the organisation and signs its administrator in. */
+export function useConfirmSignup(): UseMutationResult<
+  Session,
+  Error,
+  ConfirmSignupRequest
+> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: ConfirmSignupRequest) => api.signup.confirm(input),
+    onSuccess: (session) => {
+      queryClient.clear();
+      queryClient.setQueryData(queryKeys.auth.session(), session);
+    },
+  });
 }
 
 export function useAcceptInvite(): UseMutationResult<
