@@ -88,6 +88,33 @@ test("a certificate template is made, and a course awards it", async ({ page }) 
   await expect(page.getByLabel("Certificate")).toContainText("Forklift licence");
 });
 
+test("deleting a section asks in a dialog, where it can be seen", async ({ page }) => {
+  await page.goto("/admin/courses/crs_workplace-safety-essentials");
+  await page.getByRole("button", { name: "Add a section" }).click();
+  const added = page.getByRole("button", { name: /^Actions for Section \d+$/ }).last();
+  const name = ((await added.getAttribute("aria-label")) ?? "").replace(
+    "Actions for ",
+    "",
+  );
+
+  await added.click();
+  await page.getByRole("menuitem", { name: "Delete section" }).click();
+  const dialog = page.getByRole("alertdialog", { name: `Delete “${name}”?` });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("It has no lessons");
+
+  // Keeping it closes the question and leaves the section where it was.
+  await dialog.getByRole("button", { name: "Keep it" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("button", { name: `Actions for ${name}` })).toBeVisible();
+
+  await page.getByRole("button", { name: `Actions for ${name}` }).click();
+  await page.getByRole("menuitem", { name: "Delete section" }).click();
+  await dialog.getByRole("button", { name: "Delete section" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("button", { name: `Actions for ${name}` })).toHaveCount(0);
+});
+
 test("an administrator cannot deactivate themselves", async ({ page }) => {
   await page.goto("/admin/users");
   await page.getByRole("button", { name: /^Account menu for/ }).click();

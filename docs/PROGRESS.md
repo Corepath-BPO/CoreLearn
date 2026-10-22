@@ -89,6 +89,12 @@ logo set without a full one no longer brings back CoreLearn's mark.
 
 ---
 
+### After review: course builder layout and confirmations (DECISIONS 202)
+
+The builder puts the checklist and a course summary beside the outline on wide screens.
+Deleting a section or a badge and revoking a certificate ask in a dialog, which cannot be
+scrolled out of sight, instead of a banner elsewhere on the page.
+
 ### After review: uploads over 10MB (DECISIONS 201)
 
 Uploads over 10MB failed with a 500 after thirty seconds: Next's `/api/v1` rewrite forwards

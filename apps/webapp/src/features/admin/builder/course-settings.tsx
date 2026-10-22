@@ -106,7 +106,7 @@ export function CourseSettings({
 
   return (
     <form
-      className="max-w-2xl space-y-6"
+      className="space-y-6"
       onSubmit={(event) => {
         event.preventDefault();
         if (dirty && form.category.trim().length > 0) save();

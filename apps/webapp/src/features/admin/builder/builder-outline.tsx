@@ -33,7 +33,8 @@ import { InlineEditableText } from "@corelearn/ui/components/inline-editable-tex
 import { SortableGroups } from "@corelearn/ui/components/sortable-groups";
 import { NoCoursesIllustration } from "@corelearn/ui/components/illustrations";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
-import { formatDuration } from "@corelearn/ui/lib/format";
+import { ConfirmDialog } from "@corelearn/ui/components/confirm-dialog";
+import { formatDuration, formatUnitCount } from "@corelearn/ui/lib/format";
 import { cn } from "@corelearn/ui/lib/utils";
 
 import { UNIT_ICONS, UNIT_LABELS, UNIT_TYPES } from "@/features/admin/builder/unit-icons";
@@ -155,8 +156,11 @@ export function BuilderOutline({
     );
   }
 
+  const deleting = confirmingSection === null ? undefined : sectionOf(confirmingSection);
+  const deletingLessons = deleting?.units.length ?? 0;
+
   return (
-    <div className="max-w-3xl">
+    <div>
       <SortableGroups
         label="Course outline"
         groups={groups}
@@ -196,7 +200,11 @@ export function BuilderOutline({
 
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon-sm" aria-label="Section actions">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Actions for ${section.title}`}
+                  >
                     <DotsThree weight="bold" />
                   </Button>
                 </DropdownMenuTrigger>
@@ -376,36 +384,33 @@ export function BuilderOutline({
         ) : null}
       </div>
 
-      {confirmingSection !== null ? (
-        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-card border border-destructive/40 bg-destructive/5 p-4">
-          <p className="flex-1 text-pretty">
-            Delete &ldquo;{sectionOf(confirmingSection)?.title}&rdquo;? Its{" "}
-            {sectionOf(confirmingSection)?.units.length ?? 0} lessons go with it, along
-            with everyone&rsquo;s progress on them.
-          </p>
-          <Button
-            variant="destructive"
-            disabled={removeSection.isPending}
-            onClick={() => {
-              removeSection.mutate(confirmingSection, {
-                onSuccess: () => {
-                  setConfirmingSection(null);
-                },
-              });
-            }}
-          >
-            {removeSection.isPending ? "Deleting…" : "Delete it"}
-          </Button>
-          <Button
-            variant="ghost"
-            onClick={() => {
+      <ConfirmDialog
+        open={confirmingSection !== null}
+        title={`Delete “${deleting?.title ?? "this section"}”?`}
+        body={
+          deletingLessons === 0
+            ? "It has no lessons, so nothing else goes with it."
+            : deletingLessons === 1
+              ? "Its one lesson goes with it, along with everyone’s progress on it. This cannot be undone."
+              : `Its ${formatUnitCount(deletingLessons)} go with it, along with everyone’s progress on them. This cannot be undone.`
+        }
+        confirmLabel="Delete section"
+        pendingLabel="Deleting…"
+        pending={removeSection.isPending}
+        error={removeSection.error?.message ?? null}
+        onConfirm={() => {
+          if (confirmingSection === null) return;
+          removeSection.mutate(confirmingSection, {
+            onSuccess: () => {
               setConfirmingSection(null);
-            }}
-          >
-            Keep it
-          </Button>
-        </div>
-      ) : null}
+            },
+          });
+        }}
+        onCancel={() => {
+          removeSection.reset();
+          setConfirmingSection(null);
+        }}
+      />
     </div>
   );
 }

@@ -3870,3 +3870,25 @@ cannot disagree about where the API is.
 **Consequence.** Where a load balancer sends `/api` straight to the API in production, this
 route is never reached and nothing changes. Uploads were checked at 10.1, 20, 40, 150 and
 300MB, with the last byte read back.
+
+---
+
+## 202 — The course builder uses the page; "are you sure" is a dialog
+
+**Context.** The course builder had the same narrow left column as the pages fixed in 198:
+the publish checklist and the outline stopped two-thirds of the way across, under a
+full-width header. And deleting a section asked its question in a banner under the
+outline, out of view of the menu that asked for it, so Delete seemed to do nothing — the
+same was true of deleting a badge (under the badge grid) and revoking a certificate
+(above the table). The section's question also read "Its 0 lessons go with it".
+
+**Decision.** On wide screens the builder has two columns: the outline or settings on the
+left, and on the right, kept in view, the publish checklist and the course at a glance
+(lessons, length, category, who can take it, certificate, last changed). Below that
+width the checklist sits above the work and the summary is left out, since it only
+repeats Settings and would push the lessons down. Confirmations that sat away from their
+button are now `ConfirmDialog`, in `@corelearn/ui`: an alert dialog, focus on the safe
+choice, Escape to keep things as they are, and open until the action has finished or
+failed, with the error inside it. Confirmations already next to their button — in the
+lesson and quiz drawers, and the danger zone — are unchanged. Each section's menu is
+named for its section, as lessons' already were.

@@ -25,6 +25,7 @@ import { EmptyState } from "@corelearn/ui/components/empty-state";
 import { Input } from "@corelearn/ui/components/input";
 import { Label } from "@corelearn/ui/components/label";
 import { PageHeader } from "@corelearn/ui/components/page-header";
+import { ConfirmDialog } from "@corelearn/ui/components/confirm-dialog";
 import { SettingToggle } from "@corelearn/ui/components/setting-toggle";
 import { Skeleton } from "@corelearn/ui/components/skeleton";
 import { Textarea } from "@corelearn/ui/components/textarea";
@@ -392,35 +393,27 @@ export function AdminGamification() {
             </ul>
           )}
 
-          {confirmingDelete ? (
-            <div className="mt-4 flex flex-wrap items-center gap-3 rounded-card border border-destructive/40 bg-destructive/5 p-4">
-              <p className="min-w-0 flex-1 text-pretty">
-                Delete &ldquo;{confirmingDelete.name}&rdquo;? Anyone who earned it loses
-                it — a medal with nothing behind it is worse than no medal.
-              </p>
-              <Button
-                variant="destructive"
-                disabled={removeBadge.isPending}
-                onClick={() => {
-                  removeBadge.mutate(confirmingDelete.id, {
-                    onSuccess: () => {
-                      setConfirmingDelete(null);
-                    },
-                  });
-                }}
-              >
-                {removeBadge.isPending ? "Deleting…" : "Yes, delete it"}
-              </Button>
-              <Button
-                variant="ghost"
-                onClick={() => {
+          <ConfirmDialog
+            open={confirmingDelete !== null}
+            title={`Delete “${confirmingDelete?.name ?? "this badge"}”?`}
+            body="Anyone who earned it loses it. This cannot be undone."
+            confirmLabel="Delete badge"
+            pendingLabel="Deleting…"
+            pending={removeBadge.isPending}
+            error={removeBadge.error?.message ?? null}
+            onConfirm={() => {
+              if (confirmingDelete === null) return;
+              removeBadge.mutate(confirmingDelete.id, {
+                onSuccess: () => {
                   setConfirmingDelete(null);
-                }}
-              >
-                Keep it
-              </Button>
-            </div>
-          ) : null}
+                },
+              });
+            }}
+            onCancel={() => {
+              removeBadge.reset();
+              setConfirmingDelete(null);
+            }}
+          />
         </section>
 
         {updateTenant.error ? (

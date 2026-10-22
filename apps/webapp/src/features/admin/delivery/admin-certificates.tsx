@@ -11,6 +11,7 @@ import {
 
 import { Badge } from "@corelearn/ui/components/badge";
 import { Button } from "@corelearn/ui/components/button";
+import { ConfirmDialog } from "@corelearn/ui/components/confirm-dialog";
 import { DataTable, type DataTableColumn } from "@corelearn/ui/components/data-table";
 import { EmptyState } from "@corelearn/ui/components/empty-state";
 import { Label } from "@corelearn/ui/components/label";
@@ -157,42 +158,31 @@ export function AdminCertificates() {
         description="Everything the organisation has issued, and what is lapsing."
       />
 
-      {revoking ? (
-        <div className="mb-6 flex flex-wrap items-center gap-3 rounded-card border border-destructive/40 bg-destructive/5 p-4">
-          <p className="min-w-0 flex-1 text-pretty">
-            Revoke {revoking.certificate.learnerName}&rsquo;s {revoking.courseTitle}{" "}
-            certificate? The public check link stops working straight away, and there is
-            no undo.
-          </p>
-          <Button
-            variant="destructive"
-            disabled={revoke.isPending}
-            onClick={() => {
-              revoke.mutate(revoking.certificate.id, {
-                onSuccess: () => {
-                  setRevoking(null);
-                },
-              });
-            }}
-          >
-            {revoke.isPending ? "Revoking…" : "Yes, revoke it"}
-          </Button>
-          <Button
-            variant="ghost"
-            onClick={() => {
+      <ConfirmDialog
+        open={revoking !== null}
+        title="Revoke this certificate?"
+        body={
+          revoking
+            ? `${revoking.certificate.learnerName}’s ${revoking.courseTitle} certificate stops being valid, and its public check link says so straight away. There is no undo.`
+            : ""
+        }
+        confirmLabel="Revoke certificate"
+        pendingLabel="Revoking…"
+        pending={revoke.isPending}
+        error={revoke.error?.message ?? null}
+        onConfirm={() => {
+          if (revoking === null) return;
+          revoke.mutate(revoking.certificate.id, {
+            onSuccess: () => {
               setRevoking(null);
-            }}
-          >
-            Keep it
-          </Button>
-        </div>
-      ) : null}
-
-      {revoke.error ? (
-        <p role="alert" className="pb-4 text-sm text-destructive">
-          {revoke.error.message}
-        </p>
-      ) : null}
+            },
+          });
+        }}
+        onCancel={() => {
+          revoke.reset();
+          setRevoking(null);
+        }}
+      />
 
       <DataTable
         columns={columns}

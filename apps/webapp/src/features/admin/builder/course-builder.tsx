@@ -16,7 +16,7 @@ import {
   usePublishCheck,
   usePublishCourse,
 } from "@corelearn/api-client";
-import type { CourseStatus, Unit } from "@corelearn/contracts";
+import type { CourseDetail, CourseStatus, Unit } from "@corelearn/contracts";
 
 import { Badge } from "@corelearn/ui/components/badge";
 import { Button } from "@corelearn/ui/components/button";
@@ -24,6 +24,11 @@ import { PageHeader } from "@corelearn/ui/components/page-header";
 import { SegmentedControl } from "@corelearn/ui/components/segmented-control";
 import { Skeleton } from "@corelearn/ui/components/skeleton";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
+import {
+  formatDuration,
+  formatRelativeDay,
+  formatUnitCount,
+} from "@corelearn/ui/lib/format";
 import { cn } from "@corelearn/ui/lib/utils";
 
 import { HomeError } from "@/features/home/home-error";
@@ -51,6 +56,73 @@ function BuilderSkeleton() {
       <Skeleton className="h-5 w-1/3" />
       <Skeleton className="h-64 w-full max-w-3xl rounded-card" />
     </div>
+  );
+}
+
+/** The course in five lines, so nobody has to open Settings to check one. */
+function CourseAtAGlance({
+  course,
+  onOpenSettings,
+}: {
+  course: CourseDetail;
+  /** Null on the Settings tab, which is already where it would go. */
+  onOpenSettings: (() => void) | null;
+}) {
+  const rows = [
+    {
+      label: "Lessons",
+      value:
+        course.unitCount === 0
+          ? "None yet"
+          : `${formatUnitCount(course.unitCount)} in ${String(course.sections.length)} ${
+              course.sections.length === 1 ? "section" : "sections"
+            }`,
+    },
+    {
+      label: "Length",
+      value: course.estimatedMinutes > 0 ? formatDuration(course.estimatedMinutes) : "—",
+    },
+    { label: "Category", value: course.category },
+    {
+      label: "Who can take it",
+      value:
+        course.visibility === "CATALOG"
+          ? "Anyone, from the catalogue"
+          : "Only people it is assigned to",
+    },
+    {
+      label: "Certificate",
+      value: course.certificateTemplateId === null ? "None" : "Awarded on finishing",
+    },
+    { label: "Last changed", value: formatRelativeDay(new Date(course.updatedAt)) },
+  ];
+
+  return (
+    <section
+      aria-labelledby="at-a-glance"
+      // Beside the outline only. Stacked above it on a narrower screen it
+      // pushed the lessons down the page, and Settings says the same things.
+      className="hidden rounded-card border border-border bg-card p-4 xl:block"
+    >
+      <div className="flex items-center justify-between gap-2 pb-2">
+        <h2 id="at-a-glance" className="font-medium">
+          This course
+        </h2>
+        {onOpenSettings ? (
+          <Button variant="ghost" size="sm" className="-mr-2" onClick={onOpenSettings}>
+            Edit settings
+          </Button>
+        ) : null}
+      </div>
+      <dl className="divide-y divide-border text-sm">
+        {rows.map((row) => (
+          <div key={row.label} className="flex justify-between gap-4 py-2">
+            <dt className="text-muted-foreground">{row.label}</dt>
+            <dd className="text-right font-medium">{row.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
 
@@ -241,22 +313,44 @@ export function CourseBuilder({ courseId }: { courseId: string }) {
         </p>
       ) : null}
 
-      <div className="max-w-3xl pb-6">
-        <PublishPanel courseId={courseId} />
-      </div>
+      {/*
+        The work on the left, and what stands between it and learners on the
+        right — the checklist and the course at a glance, kept in view while
+        the outline scrolls. One column below xl, checklist first.
+      */}
+      <div className="grid items-start gap-6 pt-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <aside className="space-y-4 xl:sticky xl:top-20 xl:order-last">
+          <PublishPanel courseId={courseId} />
+          <CourseAtAGlance
+            course={data}
+            onOpenSettings={
+              tab === "settings"
+                ? null
+                : () => {
+                    setTab("settings");
+                  }
+            }
+          />
+        </aside>
 
-      {tab === "outline" ? (
-        <BuilderOutline
-          course={data}
-          problemUnitIds={problemUnitIds}
-          onEditUnit={setEditingUnit}
-          onEditQuiz={(quizId, unitTitle) => {
-            setEditingQuiz({ id: quizId, title: unitTitle });
-          }}
-        />
-      ) : (
-        <CourseSettings course={data} categories={categories.data ?? [data.category]} />
-      )}
+        <div className="min-w-0">
+          {tab === "outline" ? (
+            <BuilderOutline
+              course={data}
+              problemUnitIds={problemUnitIds}
+              onEditUnit={setEditingUnit}
+              onEditQuiz={(quizId, unitTitle) => {
+                setEditingQuiz({ id: quizId, title: unitTitle });
+              }}
+            />
+          ) : (
+            <CourseSettings
+              course={data}
+              categories={categories.data ?? [data.category]}
+            />
+          )}
+        </div>
+      </div>
 
       {/* Keyed on the unit, so opening a different lesson starts a fresh draft
           rather than carrying the last one's edits across. */}
