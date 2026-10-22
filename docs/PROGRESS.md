@@ -46,7 +46,7 @@ created, and no 10-person limit until there is billing.
 | Each organisation is its own subdomain          | ✅ API through the app's origin; a cookie per subdomain            |
 | Taken and reserved addresses are refused early  | ✅ checked as typed; checked again on asking and on confirming     |
 | Pending sign-ups cannot leak                    | ✅ app role has no access; two narrow SECURITY DEFINER functions   |
-| Format, lint, types, tests, build               | ✅ 1,129 tests, cache bypassed; e2e: 58 on the API, 53 on the mock |
+| Format, lint, types, tests, build               | ✅ 1,136 tests, cache bypassed; e2e: 62 on the API, 58 on the mock |
 
 ### What changed
 
@@ -70,6 +70,25 @@ that claims the link, so losing a race for an address gives the link back.
   shows "check your email". Against the API: the email arrives, its link opens on the new
   subdomain, and the owner lands on the dashboard. The organisation is deleted afterwards.
 - The whole API e2e run (58) now goes through the same-origin route.
+
+### Finishing the administration area
+
+Found by signing up a new organisation and using it as its administrator:
+
+- **The account menu** in administration listed the learner's pages and "Switch to admin".
+  It now holds the person's preferences — at `/admin/preferences`, inside administration —
+  the organisation's settings and sign out.
+- **No first course.** The category picker listed the categories already in use, so a new
+  organisation could not create a course at all. Category is now a text box with
+  suggestions: the organisation's own, plus a short starter list.
+- **No certificates.** Nothing could award one (DECISIONS 195). Templates are made and
+  edited under Certificates, chosen in a course's settings or the path builder, and every
+  new organisation starts with one.
+- **Self-deactivation.** An administrator's own row no longer offers Deactivate, which the
+  API refused anyway.
+- **Demo addresses** (`@northwind.example`) no longer appear as examples on sign-in,
+  password reset and invitations; and the preferences page tells an administrator where
+  to change their own details rather than to ask one.
 
 ### Known gaps
 

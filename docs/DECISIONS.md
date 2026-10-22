@@ -3638,3 +3638,28 @@ and are applied by the form, the mock and the API alike. Unconfirmed requests ex
 24 hours and are cleared a week later. The mock checks addresses and shows "check your
 email", then says it cannot create organisations. No limit on people, no captcha, and no
 "find my organisation" page yet.
+
+---
+
+## 195 — Organisations make their own certificate templates; the layout is the standard one
+
+**Context.** Signing up a new organisation and using it showed that no course could award a
+certificate. Templates only ever came from the seed, so a new organisation had none, and
+there was nowhere to make one or to choose one for a course or a path.
+
+**Decision.** Templates can be listed, created and changed — a name, and how long its
+certificates last, or never — under Certificates, by whoever holds `certificate:manage`;
+they are listed for anyone who builds courses or paths, because that is where one is
+chosen. A course's settings and the path builder have a Certificate picker. Every new
+organisation, by sign-up or `org:create`, starts with "Certificate of completion", which
+never expires. Choosing a template checks it belongs to the organisation: the foreign key
+alone would accept another organisation's.
+
+The layout is not editable. Every template uses DEFAULT_CERTIFICATE_FIELDS — the learner's
+name, the course, the date and the verification code — because a layout editor is its own
+piece of work, and a fixed, legible certificate is better than none.
+
+**Consequence.** Changing a template's lifetime affects certificates issued afterwards
+only. Organisations made before this — Corepath and Texra locally — have no template until
+an administrator adds one, which is one click. No background image, logo placement or
+signature yet.
