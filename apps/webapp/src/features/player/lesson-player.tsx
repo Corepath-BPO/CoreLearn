@@ -11,6 +11,7 @@ import {
   Keyboard,
   Lock,
   NotePencil,
+  PencilSimple,
   TextColumns,
   X,
 } from "@phosphor-icons/react/dist/ssr";
@@ -27,7 +28,10 @@ import { EmptyState } from "@corelearn/ui/components/empty-state";
 import { ProgressBar } from "@corelearn/ui/components/progress-bar";
 import { Skeleton } from "@corelearn/ui/components/skeleton";
 import { PLAYER_SHORTCUTS, ShortcutSheet } from "@corelearn/ui/components/shortcut-sheet";
-import { ErrorIllustration } from "@corelearn/ui/components/illustrations";
+import {
+  ErrorIllustration,
+  NoCoursesIllustration,
+} from "@corelearn/ui/components/illustrations";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { cn } from "@corelearn/ui/lib/utils";
 
@@ -93,7 +97,8 @@ export function LessonPlayer({
   const [position, setPosition] = useState(0);
   const [completion, setCompletion] = useState<CourseCompletion | null>(null);
 
-  const enrollmentId = player.data?.enrollment.id ?? "";
+  // Empty in a preview, which turns every write below into nothing.
+  const enrollmentId = player.data?.enrollment?.id ?? "";
   const { reportPosition } = useUnitProgressReporter({
     courseSlug,
     enrollmentId,
@@ -197,7 +202,11 @@ export function LessonPlayer({
 
   const { unit, enrollment, progress, courseTitle, sectionTitle, index, totalUnits } =
     player.data;
-  const isComplete = progress.status === "COMPLETED";
+  // Somebody who builds courses, on one they are not enrolled on: they see
+  // what learners get, and nothing they do is recorded. DECISIONS 200.
+  const preview = enrollment === null;
+  const builderHref = `/admin/courses/${courseId}`;
+  const isComplete = progress?.status === "COMPLETED";
   const earnsCompletion =
     unit.completionCriteria.kind === "PASSED_QUIZ" ||
     unit.completionCriteria.kind === "SUBMITTED";
@@ -213,7 +222,7 @@ export function LessonPlayer({
   // second specifically.
   const seekTo = Number(searchParams.get("t"));
   const resumeAt =
-    Number.isFinite(seekTo) && seekTo > 0 ? seekTo : progress.positionSeconds;
+    Number.isFinite(seekTo) && seekTo > 0 ? seekTo : (progress?.positionSeconds ?? 0);
 
   function renderUnit() {
     if (unit.isLocked) {
@@ -225,6 +234,32 @@ export function LessonPlayer({
           action={
             <Button asChild>
               <Link href={`/courses/${courseSlug}` as never}>See the outline</Link>
+            </Button>
+          }
+        />
+      );
+    }
+
+    // A preview attempt would be saved against the person previewing, and a
+    // preview hand-in would land in the marking queue.
+    if (preview && (unit.content.type === "QUIZ" || unit.content.type === "ASSIGNMENT")) {
+      const isQuiz = unit.content.type === "QUIZ";
+      return (
+        <EmptyState
+          illustration={<NoCoursesIllustration size={72} />}
+          title={
+            isQuiz
+              ? "Quizzes are not taken in a preview"
+              : "Work is not handed in from a preview"
+          }
+          body={
+            isQuiz
+              ? "Answering here would save an attempt in your name. Check the questions in the builder, or enrol yourself to take it as a learner."
+              : "A hand-in here would go to the marking queue. Check the brief in the builder, or enrol yourself to try it as a learner."
+          }
+          action={
+            <Button asChild>
+              <Link href={builderHref as never}>Open the builder</Link>
             </Button>
           }
         />
@@ -317,14 +352,32 @@ export function LessonPlayer({
             </Link>
           </Button>
 
-          <div className="mx-auto hidden max-w-sm flex-1 md:block">
-            <ProgressBar
-              size="sm"
-              value={enrollment.progressPercent}
-              label={`${courseTitle} progress`}
-              minutesRemaining={enrollment.minutesRemaining}
-            />
-          </div>
+          {enrollment ? (
+            <div className="mx-auto hidden max-w-sm flex-1 md:block">
+              <ProgressBar
+                size="sm"
+                value={enrollment.progressPercent}
+                label={`${courseTitle} progress`}
+                minutesRemaining={enrollment.minutesRemaining}
+              />
+            </div>
+          ) : (
+            <div className="mx-auto flex min-w-0 items-center gap-2 text-sm">
+              <span className="shrink-0 rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning-foreground">
+                Preview
+              </span>
+              <span className="hidden truncate text-muted-foreground md:inline">
+                What learners see. Nothing you do here is recorded.
+              </span>
+              <Button variant="ghost" size="sm" asChild className="shrink-0">
+                <Link href={builderHref as never}>
+                  <PencilSimple weight={ICON_WEIGHT} aria-hidden />
+                  <span className="hidden sm:inline">Back to the builder</span>
+                  <span className="sm:hidden">Builder</span>
+                </Link>
+              </Button>
+            </div>
+          )}
 
           {/*
             Every one of these keeps its name when its label goes.
@@ -453,6 +506,10 @@ export function LessonPlayer({
             <span className="flex items-center gap-2 text-sm text-muted-foreground">
               <Lock size={16} weight={ICON_WEIGHT} aria-hidden />
               Locked
+            </span>
+          ) : preview ? (
+            <span className="hidden text-sm text-muted-foreground sm:inline">
+              Lessons are not marked complete in a preview
             </span>
           ) : isComplete ? (
             <span className="flex items-center gap-2 text-sm font-medium text-primary-strong">

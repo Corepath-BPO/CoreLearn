@@ -89,6 +89,12 @@ logo set without a full one no longer brings back CoreLearn's mark.
 
 ---
 
+### After review: previewing a draft's lessons (DECISIONS 200)
+
+Course Preview now opens a draft's lessons for whoever builds courses, unenrolled, marked
+as a preview with a way back to the builder. Nothing is recorded; quizzes and assignments
+show a notice rather than saving an attempt or a hand-in.
+
 ### After review: video lessons uploaded or linked (DECISIONS 199)
 
 - **Upload or link.** A video lesson takes an uploaded MP4/WebM (up to 1GB, with progress

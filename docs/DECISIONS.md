@@ -3824,3 +3824,25 @@ upload starts again; resumable uploads would need direct-to-bucket multipart upl
 which is the next step if large files become common. A `.mov` can be linked but not
 uploaded, because many are not H.264 and would not play. Learners watching a linked
 YouTube video can still find it on YouTube; completion only counts what is watched here.
+
+---
+
+## 200 — Whoever builds courses can preview a lesson without being enrolled
+
+**Context.** The builder's Preview link opened the course page, but every lesson on a
+draft said "That lesson no longer exists": the player's endpoint answered 404 to anybody
+not enrolled, and nobody is enrolled on a draft — the course cannot be assigned until it
+is published. So the one time an author most wants to see a lesson as learners will, they
+could not.
+
+**Decision.** The player's endpoint answers somebody who holds a course permission
+(`course:create`, `course:edit`, `course:publish` or `course:delete`) even when they are
+not enrolled, with `enrollment` and `progress` both null — a preview. A learner who is not
+enrolled still gets 404. In a preview the player shows a "Preview" marker, says nothing is
+recorded, and links back to the builder; it reports no position and offers no "Mark
+complete". Quizzes and assignments show a notice instead of their form, because an
+attempt would be saved in the author's name and a hand-in would land in the marking
+queue; enrolling yourself is how to try them as a learner.
+
+**Consequence.** An enrolled author is not previewing — they are a learner on that course,
+with progress, as before. Notes taken in a preview are the author's own, as anywhere.

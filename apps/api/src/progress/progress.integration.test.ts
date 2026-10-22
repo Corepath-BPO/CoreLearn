@@ -345,3 +345,25 @@ describe("the player", () => {
       .expect(404);
   });
 });
+
+describe("previewing a lesson", () => {
+  it("opens for somebody who builds courses, unenrolled, with nothing to record", async () => {
+    const admin = await signIn(fixture.adminEmail);
+    const response = await api()
+      .get(`/api/v1/progress/course/${fixture.courseSlug}/unit/${fixture.videoUnitId}`)
+      .set("Cookie", admin)
+      .expect(200);
+
+    const player = PlayerUnitSchema.parse(response.body);
+    expect(player.unit.id).toBe(fixture.videoUnitId);
+    expect(player.enrollment).toBeNull();
+    expect(player.progress).toBeNull();
+  });
+
+  it("is still not there for a learner who is not enrolled", async () => {
+    await api()
+      .get(`/api/v1/progress/course/${fixture.courseSlug}/unit/${fixture.videoUnitId}`)
+      .set("Cookie", bo)
+      .expect(404);
+  });
+});

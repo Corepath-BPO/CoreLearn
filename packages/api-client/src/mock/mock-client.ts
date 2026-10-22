@@ -1397,17 +1397,23 @@ export class MockApiClient implements ApiClient {
       const enrollment = this.#store.enrollments.find(
         (e) => e.userId === user.id && e.courseId === course.id,
       );
-      if (!enrollment) throw notFound("Your enrolment on that course");
+      // A preview for whoever builds courses, as the API does.
+      const previewing =
+        !enrollment &&
+        PERMISSIONS_BY_ROLE[user.role].some((p) => p.startsWith("course:"));
+      if (!enrollment && !previewing) throw notFound("Your enrolment on that course");
 
-      const progress = this.#store.unitProgress.find(
-        (p) => p.enrollmentId === enrollment.id && p.unitId === unitId,
-      ) ?? {
-        enrollmentId: enrollment.id,
-        unitId,
-        status: "NOT_STARTED" as const,
-        positionSeconds: 0,
-        completedAt: null,
-      };
+      const progress = enrollment
+        ? (this.#store.unitProgress.find(
+            (p) => p.enrollmentId === enrollment.id && p.unitId === unitId,
+          ) ?? {
+            enrollmentId: enrollment.id,
+            unitId,
+            status: "NOT_STARTED" as const,
+            positionSeconds: 0,
+            completedAt: null,
+          })
+        : null;
 
       return this.#respond(PlayerUnitSchema, {
         unit,
@@ -1415,7 +1421,7 @@ export class MockApiClient implements ApiClient {
         courseTitle: course.title,
         courseSlug: course.slug,
         sectionTitle: section.title,
-        enrollment,
+        enrollment: enrollment ?? null,
         progress,
         previousUnitId: units[index - 1]?.id ?? null,
         nextUnitId: units[index + 1]?.id ?? null,

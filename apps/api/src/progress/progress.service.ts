@@ -25,6 +25,14 @@ import { PrismaService } from "../prisma/prisma.service.js";
 import { RequestContext } from "../tenancy/request-context.js";
 import { EnrollmentRollup } from "./rollup.service.js";
 
+/** Whoever holds one of these may preview a course's lessons without being on it. */
+const COURSE_EDITING = [
+  "course:create",
+  "course:edit",
+  "course:publish",
+  "course:delete",
+] as const;
+
 /**
  * Playing a unit, and recording that it was played.
  *
@@ -60,8 +68,11 @@ export class ProgressService {
       });
 
       // Not a 403. Somebody who is not enrolled has not been refused access to
-      // a lesson, they have asked for a page that does not exist for them.
-      if (!enrollment) throw notFound("That lesson");
+      // a lesson, they have asked for a page that does not exist for them —
+      // unless they build courses, when it is a preview of what learners get.
+      const previewing =
+        !enrollment && COURSE_EDITING.some((p) => session.permissions.includes(p));
+      if (!enrollment && !previewing) throw notFound("That lesson");
 
       const units = await tx.unit.findMany({
         where: { section: { courseId: course.id } },
@@ -84,16 +95,18 @@ export class ProgressService {
 
       const unit = units[index]!;
 
-      const progress = await tx.unitProgress.findUnique({
-        where: { enrollmentId_unitId: { enrollmentId: enrollment.id, unitId } },
-        select: {
-          enrollmentId: true,
-          unitId: true,
-          status: true,
-          positionSeconds: true,
-          completedAt: true,
-        },
-      });
+      const progress = enrollment
+        ? await tx.unitProgress.findUnique({
+            where: { enrollmentId_unitId: { enrollmentId: enrollment.id, unitId } },
+            select: {
+              enrollmentId: true,
+              unitId: true,
+              status: true,
+              positionSeconds: true,
+              completedAt: true,
+            },
+          })
+        : null;
 
       return PlayerUnitSchema.parse({
         unit: {
@@ -111,18 +124,20 @@ export class ProgressService {
         courseTitle: course.title,
         courseSlug: course.slug,
         sectionTitle: unit.section.title,
-        enrollment: toEnrollment(enrollment),
+        enrollment: enrollment ? toEnrollment(enrollment) : null,
         // A unit nobody has opened has no row yet, and the player needs
         // something to resume from rather than a null it has to handle.
-        progress: toUnitProgress(
-          progress ?? {
-            enrollmentId: enrollment.id,
-            unitId,
-            status: "NOT_STARTED",
-            positionSeconds: 0,
-            completedAt: null,
-          },
-        ),
+        progress: enrollment
+          ? toUnitProgress(
+              progress ?? {
+                enrollmentId: enrollment.id,
+                unitId,
+                status: "NOT_STARTED",
+                positionSeconds: 0,
+                completedAt: null,
+              },
+            )
+          : null,
         previousUnitId: units[index - 1]?.id ?? null,
         nextUnitId: units[index + 1]?.id ?? null,
         index,
