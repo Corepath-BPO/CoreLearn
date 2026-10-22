@@ -185,6 +185,8 @@ export const PublishIssueSchema = z.object({
   message: z.string().min(1),
   /** Where to go and fix it. */
   unitId: IdSchema.nullable(),
+  /** The section, for one with no lessons, so the checklist can go to it. */
+  sectionId: IdSchema.nullable().optional(),
   blocking: z.boolean(),
 });
 export type PublishIssue = z.infer<typeof PublishIssueSchema>;

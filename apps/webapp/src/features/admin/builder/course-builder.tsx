@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { flushSync } from "react-dom";
 import {
   ArrowLeft,
+  ArrowRight,
   ArrowSquareOut,
   CheckCircle,
   Info,
@@ -16,7 +18,12 @@ import {
   usePublishCheck,
   usePublishCourse,
 } from "@corelearn/api-client";
-import type { CourseDetail, CourseStatus, Unit } from "@corelearn/contracts";
+import type {
+  CourseDetail,
+  CourseStatus,
+  PublishIssue,
+  Unit,
+} from "@corelearn/contracts";
 
 import { Badge } from "@corelearn/ui/components/badge";
 import { Button } from "@corelearn/ui/components/button";
@@ -133,7 +140,23 @@ function CourseAtAGlance({
  * reader's attention on the thing that was not stopping them. Each item says
  * what is wrong in the author's own terms rather than naming a rule.
  */
-function PublishPanel({ courseId }: { courseId: string }) {
+/** What each kind of issue's button says; where it goes is the builder's to decide. */
+const FIX_LABELS: Record<PublishIssue["code"], string> = {
+  NO_SUMMARY: "Write it",
+  NO_COVER_IMAGE: "Add one",
+  EMPTY_SECTION: "Show me",
+  EMPTY_UNIT: "Open the lesson",
+  QUIZ_WITHOUT_CORRECT_ANSWER: "Open the quiz",
+};
+
+function PublishPanel({
+  courseId,
+  onFix,
+}: {
+  courseId: string;
+  /** Takes the author to the thing that needs fixing. */
+  onFix: (issue: PublishIssue) => void;
+}) {
   const check = usePublishCheck(courseId);
 
   if (check.isPending) return <Skeleton className="h-28 w-full rounded-card" />;
@@ -179,7 +202,10 @@ function PublishPanel({ courseId }: { courseId: string }) {
 
       <ul className="space-y-2">
         {[...blocking, ...warnings].map((issue) => (
-          <li key={`${issue.code}-${issue.unitId ?? "course"}`} className="flex gap-3">
+          <li
+            key={`${issue.code}-${issue.unitId ?? issue.sectionId ?? "course"}`}
+            className="flex gap-3"
+          >
             <span
               aria-hidden
               className={cn(
@@ -193,12 +219,24 @@ function PublishPanel({ courseId }: { courseId: string }) {
                 <Info size={16} weight={ICON_WEIGHT} />
               )}
             </span>
-            <p className="text-sm text-pretty">
-              {issue.message}
-              {!issue.blocking ? (
-                <span className="text-muted-foreground">{" Not blocking."}</span>
-              ) : null}
-            </p>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm text-pretty">
+                {issue.message}
+                {!issue.blocking ? (
+                  <span className="text-muted-foreground">{" Not blocking."}</span>
+                ) : null}
+              </p>
+              <button
+                type="button"
+                className="mt-1 inline-flex items-center gap-1 text-sm font-medium text-primary-strong underline-offset-4 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+                onClick={() => {
+                  onFix(issue);
+                }}
+              >
+                {FIX_LABELS[issue.code]}
+                <ArrowRight size={14} weight={ICON_WEIGHT} aria-hidden />
+              </button>
+            </div>
           </li>
         ))}
       </ul>
@@ -227,7 +265,6 @@ export function CourseBuilder({ courseId }: { courseId: string }) {
   const [editingQuiz, setEditingQuiz] = useState<{ id: string; title: string } | null>(
     null,
   );
-
   if (course.isPending) return <BuilderSkeleton />;
 
   if (course.error || !course.data) {
@@ -242,6 +279,61 @@ export function CourseBuilder({ courseId }: { courseId: string }) {
 
   const data = course.data;
   const canPublish = check.data?.canPublish ?? false;
+
+  /**
+   * Shows a tab and brings one thing on it into view. The tab is rendered
+   * before the element is looked for, so it is there to find.
+   */
+  function reveal(nextTab: Tab, elementId: string) {
+    flushSync(() => {
+      setTab(nextTab);
+    });
+    const element = document.getElementById(elementId);
+    if (!element) return;
+
+    element.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (element.matches("input, textarea, button, select")) {
+      element.focus({ preventScroll: true });
+      return;
+    }
+    // Not something to type into: lit up for a moment so the eye finds it.
+    element.classList.add("ring-2", "ring-primary");
+    window.setTimeout(() => {
+      element.classList.remove("ring-2", "ring-primary");
+    }, 1600);
+  }
+
+  /** Where each checklist button goes: the field, the section, or the lesson. */
+  function goToFix(issue: PublishIssue) {
+    switch (issue.code) {
+      case "NO_SUMMARY":
+        reveal("settings", "course-summary");
+        return;
+      case "NO_COVER_IMAGE":
+        reveal("settings", "course-cover-field");
+        return;
+      case "EMPTY_SECTION":
+        reveal(
+          "outline",
+          issue.sectionId ? `section-${issue.sectionId}` : "add-first-section",
+        );
+        return;
+      case "EMPTY_UNIT":
+      case "QUIZ_WITHOUT_CORRECT_ANSWER": {
+        const unit = data.sections
+          .flatMap((section) => section.units)
+          .find((candidate) => candidate.id === issue.unitId);
+        if (!unit) return;
+        setTab("outline");
+        if (unit.content.type === "QUIZ") {
+          setEditingQuiz({ id: unit.content.quizId, title: unit.title });
+        } else {
+          setEditingUnit(unit);
+        }
+        return;
+      }
+    }
+  }
   const problemUnitIds = new Set<string>(
     (check.data?.issues ?? []).flatMap((issue) =>
       issue.unitId === null ? [] : [issue.unitId as string],
@@ -320,7 +412,7 @@ export function CourseBuilder({ courseId }: { courseId: string }) {
       */}
       <div className="grid items-start gap-6 pt-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <aside className="space-y-4 xl:sticky xl:top-20 xl:order-last">
-          <PublishPanel courseId={courseId} />
+          <PublishPanel courseId={courseId} onFix={goToFix} />
           <CourseAtAGlance
             course={data}
             onOpenSettings={

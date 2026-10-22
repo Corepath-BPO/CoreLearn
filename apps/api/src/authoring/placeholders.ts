@@ -1,4 +1,5 @@
 import {
+  COURSE_SUMMARY_PLACEHOLDER,
   VIDEO_PLACEHOLDER_URL,
   type CompletionCriteria,
   type UnitContent,
@@ -129,4 +130,4 @@ export const ASSIGNMENT_UNIT_MINUTES = 15;
  * used the same sentence, so a newly created course reads the way it did when
  * the builder was designed.
  */
-export const PLACEHOLDER_SUMMARY = "Add a summary so people know what this covers.";
+export const PLACEHOLDER_SUMMARY = COURSE_SUMMARY_PLACEHOLDER;

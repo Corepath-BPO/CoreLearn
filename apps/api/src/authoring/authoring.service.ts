@@ -231,6 +231,7 @@ export class AuthoringService {
       code: PublishIssue["code"];
       message: string;
       unitId: string | null;
+      sectionId?: string;
       blocking: boolean;
     };
 
@@ -277,6 +278,7 @@ export class AuthoringService {
           code: "EMPTY_SECTION",
           message: `"${section.title}" has no lessons in it.`,
           unitId: null,
+          sectionId: section.id,
           blocking: true,
         });
       }

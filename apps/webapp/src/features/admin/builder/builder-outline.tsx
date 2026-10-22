@@ -143,6 +143,7 @@ export function BuilderOutline({
         body="Start with a section — a chapter heading learners will see — then add lessons to it."
         action={
           <Button
+            id="add-first-section"
             disabled={createSection.isPending}
             onClick={() => {
               createSection.mutate("Section 1");
@@ -176,7 +177,11 @@ export function BuilderOutline({
           const index = course.sections.indexOf(section);
 
           return (
-            <div className="flex items-center gap-2 border-b border-border px-3 py-2.5">
+            <div
+              // Where the publish checklist's "Show me" lands.
+              id={`section-${sectionId}`}
+              className="flex scroll-mt-24 items-center gap-2 rounded-t-card border-b border-border px-3 py-2.5 transition-shadow duration-300"
+            >
               {handle}
 
               <div className="min-w-0 flex-1">

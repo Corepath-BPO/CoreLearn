@@ -89,6 +89,12 @@ logo set without a full one no longer brings back CoreLearn's mark.
 
 ---
 
+### After review: a checklist that says where (DECISIONS 203)
+
+Each publish checklist item has a button to its fix — the summary box, the cover image,
+the empty section, or the lesson's editor — and a new course's stand-in summary shows as
+an empty box rather than as if it had been written.
+
 ### After review: course builder layout and confirmations (DECISIONS 202)
 
 The builder puts the checklist and a course summary beside the outline on wide screens.

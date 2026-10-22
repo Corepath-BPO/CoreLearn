@@ -42,6 +42,7 @@ import {
   UserDetailSchema,
   UserSchema,
   CertificateTemplateSchema,
+  COURSE_SUMMARY_PLACEHOLDER,
   DEFAULT_CERTIFICATE_DESIGN,
   VIDEO_PLACEHOLDER_URL,
   DEFAULT_CERTIFICATE_FIELDS,
@@ -949,7 +950,7 @@ export class MockApiClient implements ApiClient {
         tenantId: this.#store.tenant.id,
         title: input.title,
         slug: `${slug}-${String(this.#store.courses.length + 1)}`,
-        summary: "Add a summary so people know what this covers.",
+        summary: COURSE_SUMMARY_PLACEHOLDER,
         description: "",
         coverImageUrl: null,
         category: input.category,
@@ -994,6 +995,7 @@ export class MockApiClient implements ApiClient {
         code: string;
         message: string;
         unitId: string | null;
+        sectionId?: string;
         blocking: boolean;
       }[] = [];
 
@@ -1017,8 +1019,9 @@ export class MockApiClient implements ApiClient {
         if (section.units.length === 0) {
           issues.push({
             code: "EMPTY_SECTION",
-            message: `"${section.title}" has no units in it.`,
+            message: `"${section.title}" has no lessons in it.`,
             unitId: null,
+            sectionId: section.id,
             blocking: true,
           });
         }

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Trash } from "@phosphor-icons/react/dist/ssr";
 import { useUpdateCourse } from "@corelearn/api-client";
 import {
+  COURSE_SUMMARY_PLACEHOLDER,
   FILE_RULES,
   toId,
   type CourseDetail,
@@ -53,9 +54,14 @@ export function CourseSettings({
 }) {
   const updateCourse = useUpdateCourse(course.id);
 
+  // The stand-in a new course is created with is shown as an empty box, not
+  // as a summary somebody wrote — which is what it looked like.
+  const storedSummary =
+    course.summary === COURSE_SUMMARY_PLACEHOLDER ? "" : course.summary;
+
   const [form, setForm] = useState({
     title: course.title,
-    summary: course.summary,
+    summary: storedSummary,
     description: course.description,
     category: course.category,
     coverImageUrl: course.coverImageUrl ?? "",
@@ -68,7 +74,7 @@ export function CourseSettings({
 
   const dirty =
     form.title !== course.title ||
-    form.summary !== course.summary ||
+    form.summary !== storedSummary ||
     form.description !== course.description ||
     form.category !== course.category ||
     form.coverImageUrl !== (course.coverImageUrl ?? "") ||
@@ -87,7 +93,8 @@ export function CourseSettings({
   function save() {
     const input: UpdateCourseRequest = {
       title: form.title.trim(),
-      summary: form.summary.trim(),
+      // Left blank, the stand-in stays: a course always has a summary.
+      summary: form.summary.trim() === "" ? undefined : form.summary.trim(),
       description: form.description,
       category: form.category.trim(),
       coverImageUrl: form.coverImageUrl === "" ? null : form.coverImageUrl,
@@ -137,6 +144,7 @@ export function CourseSettings({
             id="course-summary"
             rows={2}
             value={form.summary}
+            placeholder="What somebody will be able to do after it, in one sentence."
             onChange={(event) => {
               set("summary", event.target.value);
             }}
@@ -164,7 +172,8 @@ export function CourseSettings({
           />
         </div>
 
-        <div>
+        {/* The id is where the publish checklist's "Add one" lands. */}
+        <div id="course-cover-field" className="scroll-mt-24">
           {/* Labelled by the upload control below; this names the group. */}
           <span className="text-sm leading-none font-medium">Cover image</span>
           <p className="pt-1 pb-2 text-sm text-muted-foreground">

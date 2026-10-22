@@ -3892,3 +3892,21 @@ choice, Escape to keep things as they are, and open until the action has finishe
 failed, with the error inside it. Confirmations already next to their button — in the
 lesson and quiz drawers, and the danger zone — are unchanged. Each section's menu is
 named for its section, as lessons' already were.
+
+---
+
+## 203 — The publish checklist takes you to each fix, and a stand-in summary looks empty
+
+**Context.** "Write a summary" on the publish checklist did not say where. The summary is
+on the Settings tab — and there its box was already filled in, with the stand-in every new
+course is created with ("Add a summary so people know what this covers."), so it looked as
+if a summary had been written and the checklist was wrong.
+
+**Decision.** Every checklist item has a button that goes to its fix: "Write it" and "Add
+one" switch to Settings and bring the summary box (with the cursor in it) or the cover
+image into view; "Show me" scrolls to the empty section and lights it up briefly; "Open the
+lesson" and "Open the quiz" open that lesson's editor or the quiz's. Empty-section issues
+now say which section (`sectionId`), which they did not. The summary box shows the stand-in
+as an empty box with a hint; left empty, saving other settings keeps the stand-in, because
+a course always has a summary. The stand-in is `COURSE_SUMMARY_PLACEHOLDER` in the
+contracts, shared by the API, the mock and the form.

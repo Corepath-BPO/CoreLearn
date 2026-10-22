@@ -86,6 +86,14 @@ export function videoSourceOf(url: string): VideoSource | null {
 }
 
 /**
+ * A new course's summary until somebody writes one. The publish check treats a
+ * course still carrying it as having none, and the builder shows its summary
+ * box empty rather than seeming already filled in.
+ */
+export const COURSE_SUMMARY_PLACEHOLDER =
+  "Add a summary so people know what this covers.";
+
+/**
  * What a new video lesson points at until somebody chooses its video. The
  * publish check treats a lesson still on it as unfinished.
  */
