@@ -3738,3 +3738,44 @@ exactly as the header does, so it records the shape before saving.
 loaded, then drops it: never wrong, briefly redundant. A square logo that contains the
 name in small type — a stacked lockup — gets the name again beside it, which at 32px is the
 legible one.
+
+---
+
+## 198 — Certificates are designed from a panel, not placed freely; and admin pages use their width
+
+**Context.** An audit of the administration area for Virgo found two things the owner
+asked to fix. Certificates could be named and given a lifetime but not changed in any
+other way: every one said "Certificate of completion", in the brand colour, with the same
+wording (195). And several pages capped their content at a narrow column under a
+full-width header — a person's page, Gamification, Grading, the certificate templates —
+so cards and empty states sat off to the left of the page they belonged to, and the
+dashboard showed four action cards and a stray fifth.
+
+**Decision.** A template has a design, set on its own page (`/admin/certificates/templates/
+[id]`, and `/new`), with the real certificate as a live preview beside the form. The owner
+chose a design panel over a drag-and-drop canvas: a style (classic, modern or minimal),
+an accent colour or the brand colour, every line of wording (heading, the line before the
+name, the line before the course, an optional closing line), up to two signatures (a name
+and a role), and whether the logo, the issuer and the verification code are shown. Any
+combination still comes out balanced, which free placement would not promise.
+
+It is stored as a nullable `design` JSONB column on `certificate_templates`; null is the
+standard design, so no existing template changed. The positioned `fields` column (an
+unused earlier idea of a layout) is left as it was. A certificate is returned with its
+template's design as it is now: a new design changes how already-issued certificates
+look, never what they certify — the name, the course, the dates and the code are the
+certificate's own. A stored design that no longer parses reads as the standard one rather
+than breaking a certificate. Accent text is mixed with the foreground colour, so a pale or
+dark accent stays readable in both themes; the frame and rules take it as chosen.
+
+Admin pages fill their width: lists, stats and empty states span the page (empty states in
+a dashed frame, so they are centred in something visible), Gamification puts its settings
+and levels side by side above the badges, and the dashboard's action cards are whole-card
+links laid out as many-across-as-fit, so five share one row on a laptop. Forms that are
+edited field by field (settings, a course's settings, the path builder, a group) keep
+their reading-width column. An administrator's own profile no longer offers a Deactivate
+button the API was always going to refuse.
+
+**Consequence.** No signature images, background images or custom fonts yet; each would
+be a field on the same design. The verification code can be hidden, and the designer says
+what that costs: a printed copy can no longer be checked.

@@ -89,6 +89,22 @@ logo set without a full one no longer brings back CoreLearn's mark.
 
 ---
 
+### After review: certificate designer and admin layout (DECISIONS 198)
+
+An audit of the administration area, page by page, on Virgo.
+
+- **Certificates can be designed.** Templates open a designer with the real certificate as
+  a live preview: classic, modern or minimal; brand colour or any accent; every line of
+  wording; up to two signatures; logo, issuer and code on or off. Issued certificates show
+  their template's current design. The templates list shows each one as a thumbnail.
+  Migration `20261023120000_certificate_design` adds a nullable `design` column.
+- **Layout.** A person's page, Gamification, Grading and the certificates banner use the
+  page's width instead of a narrow left column; empty states sit in a dashed frame; the
+  dashboard's five action cards share one row; your own profile has no Deactivate button.
+- **Tests.** API 434 and webapp 138 pass, with new API tests for saving and validating a
+  design. The template e2e spec was rewritten for the designer page but not run: the
+  local dev server was in API mode against real organisations.
+
 ## M20 — Owner sign-up ✅
 
 "Start free" went to the sign-in page: nobody could create an organisation without
