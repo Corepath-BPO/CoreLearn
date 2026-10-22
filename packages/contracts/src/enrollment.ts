@@ -115,6 +115,34 @@ export const CertificateTemplateSchema = z.object({
 });
 export type CertificateTemplate = z.infer<typeof CertificateTemplateSchema>;
 
+/**
+ * The layout every template starts with: the learner's name large in the
+ * middle, the course under it, then the date and the code that verifies it.
+ * There is no layout editor yet, so it is also the layout every template has.
+ */
+export const DEFAULT_CERTIFICATE_FIELDS: CertificateField[] =
+  CertificateFieldSchema.array().parse([
+    { id: "f1", text: "{learnerName}", x: 50, y: 42, fontSize: 36, align: "center" },
+    { id: "f2", text: "{courseTitle}", x: 50, y: 56, fontSize: 20, align: "center" },
+    {
+      id: "f3",
+      text: "Issued {issuedDate}",
+      x: 50,
+      y: 74,
+      fontSize: 12,
+      align: "center",
+    },
+    { id: "f4", text: "{verificationCode}", x: 50, y: 82, fontSize: 10, align: "center" },
+  ]);
+
+/** What the pickers and the templates list need: no layout. */
+export const CertificateTemplateSummarySchema = CertificateTemplateSchema.pick({
+  id: true,
+  name: true,
+  expiresAfterDays: true,
+});
+export type CertificateTemplateSummary = z.infer<typeof CertificateTemplateSummarySchema>;
+
 export const CertificateSchema = z.object({
   id: IdSchema,
   tenantId: IdSchema,

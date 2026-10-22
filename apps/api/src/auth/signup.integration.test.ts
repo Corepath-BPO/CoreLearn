@@ -177,6 +177,19 @@ describe("following the link", () => {
       .set("Cookie", cookie)
       .expect(401);
 
+    // It starts with a certificate its first course can award.
+    const templates = await api(`${slug}.localhost:3001`)
+      .get("/api/v1/certificates/templates")
+      .set("Cookie", cookie)
+      .expect(200);
+    expect(templates.body).toEqual([
+      {
+        id: expect.any(String),
+        name: "Certificate of completion",
+        expiresAfterDays: null,
+      },
+    ]);
+
     // And the password chosen on the form signs them in from now on.
     await api(`${slug}.localhost:3001`)
       .post("/api/v1/auth/login")

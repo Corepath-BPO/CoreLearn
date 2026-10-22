@@ -348,3 +348,22 @@ export const CreateNoteRequestSchema = z.object({
   positionSeconds: z.number().nonnegative().nullable(),
 });
 export type CreateNoteRequest = z.infer<typeof CreateNoteRequestSchema>;
+
+/** Creating or changing a certificate template: what it is called, and how long it lasts. */
+export const SaveCertificateTemplateRequestSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, "Give the template a name")
+    .max(80, "Keep it under 80 characters"),
+  /** Null: it never expires. */
+  expiresAfterDays: z
+    .number()
+    .int("Whole days")
+    .positive("At least one day")
+    .max(3650, "Ten years at most")
+    .nullable(),
+});
+export type SaveCertificateTemplateRequest = z.infer<
+  typeof SaveCertificateTemplateRequestSchema
+>;

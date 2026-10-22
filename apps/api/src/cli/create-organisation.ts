@@ -9,7 +9,10 @@ import { NestFactory } from "@nestjs/core";
 import { EmailSchema, SlugSchema } from "@corelearn/contracts";
 import { createOwnerClient } from "@corelearn/database";
 
-import { ORGANISATION_DEFAULTS } from "../tenancy/organisation-defaults.js";
+import {
+  DEFAULT_CERTIFICATE_TEMPLATE,
+  ORGANISATION_DEFAULTS,
+} from "../tenancy/organisation-defaults.js";
 
 /*
  * Creates an organisation and invites its first administrator.
@@ -80,6 +83,9 @@ async function main(): Promise<void> {
     tenant = await owner.tenant.create({
       data: { name, slug: slug.data, ...ORGANISATION_DEFAULTS },
       select: { id: true, slug: true, name: true },
+    });
+    await owner.certificateTemplate.create({
+      data: { tenantId: tenant.id, ...DEFAULT_CERTIFICATE_TEMPLATE },
     });
   } finally {
     await owner.$disconnect();

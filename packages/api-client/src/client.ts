@@ -7,6 +7,7 @@ import type {
   Certificate,
   CertificateListParams,
   CertificateRow,
+  CertificateTemplateSummary,
   CertificateVerification,
   ConfirmSignupRequest,
   Course,
@@ -62,6 +63,7 @@ import type {
   RecordProgressRequest,
   ReportRange,
   SaveBadgeRequest,
+  SaveCertificateTemplateRequest,
   SaveGroupRequest,
   SavePathRequest,
   SetGroupMembersRequest,
@@ -225,6 +227,15 @@ export interface ApiClient {
      * which is the whole point of revoking it.
      */
     revoke(certificateId: string): Promise<void>;
+    /** The organisation's templates, for choosing one on a course or path. */
+    templates(): Promise<CertificateTemplateSummary[]>;
+    createTemplate(
+      input: SaveCertificateTemplateRequest,
+    ): Promise<CertificateTemplateSummary>;
+    updateTemplate(
+      templateId: string,
+      input: SaveCertificateTemplateRequest,
+    ): Promise<CertificateTemplateSummary>;
   };
 
   readonly gamification: {

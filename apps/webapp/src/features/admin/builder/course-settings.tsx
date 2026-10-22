@@ -5,6 +5,7 @@ import { Trash } from "@phosphor-icons/react/dist/ssr";
 import { useUpdateCourse } from "@corelearn/api-client";
 import {
   FILE_RULES,
+  toId,
   type CourseDetail,
   type UpdateCourseRequest,
 } from "@corelearn/contracts";
@@ -24,6 +25,8 @@ import {
 import { formatDuration } from "@corelearn/ui/lib/format";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 
+import { CategoryField } from "@/features/admin/builder/category-field";
+import { CertificatePicker } from "@/features/admin/delivery/certificate-picker";
 import { UploadButton } from "@/features/files/upload-button";
 import { describeRules } from "@/lib/check-upload";
 import { useUnsavedChangesWarning } from "@/lib/use-unsaved-changes";
@@ -59,6 +62,7 @@ export function CourseSettings({
     visibility: course.visibility,
     completionRule: course.completionRule,
     dueInDays: course.dueInDays === null ? NO_DUE : String(course.dueInDays),
+    certificateTemplateId: course.certificateTemplateId as string | null,
   });
   const [saved, setSaved] = useState(false);
 
@@ -70,7 +74,8 @@ export function CourseSettings({
     form.coverImageUrl !== (course.coverImageUrl ?? "") ||
     form.visibility !== course.visibility ||
     form.completionRule !== course.completionRule ||
-    form.dueInDays !== (course.dueInDays === null ? NO_DUE : String(course.dueInDays));
+    form.dueInDays !== (course.dueInDays === null ? NO_DUE : String(course.dueInDays)) ||
+    form.certificateTemplateId !== course.certificateTemplateId;
 
   useUnsavedChangesWarning(dirty);
 
@@ -84,11 +89,13 @@ export function CourseSettings({
       title: form.title.trim(),
       summary: form.summary.trim(),
       description: form.description,
-      category: form.category,
+      category: form.category.trim(),
       coverImageUrl: form.coverImageUrl === "" ? null : form.coverImageUrl,
       visibility: form.visibility,
       completionRule: form.completionRule,
       dueInDays: form.dueInDays === NO_DUE ? null : Number(form.dueInDays),
+      certificateTemplateId:
+        form.certificateTemplateId === null ? null : toId(form.certificateTemplateId),
     };
     updateCourse.mutate(input, {
       onSuccess: () => {
@@ -102,7 +109,7 @@ export function CourseSettings({
       className="max-w-2xl space-y-6"
       onSubmit={(event) => {
         event.preventDefault();
-        if (dirty) save();
+        if (dirty && form.category.trim().length > 0) save();
       }}
     >
       <section className="space-y-4 rounded-card border border-border bg-card p-6">
@@ -205,25 +212,19 @@ export function CourseSettings({
           </div>
         </div>
 
-        <div className="max-w-56">
+        <div className="max-w-64">
           <Label htmlFor="course-category">Category</Label>
-          <Select
+          <CategoryField
+            id="course-category"
             value={form.category}
-            onValueChange={(value) => {
+            known={categories}
+            onChange={(value) => {
               set("category", value);
             }}
-          >
-            <SelectTrigger id="course-category" className="mt-2 w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {categories.map((name) => (
-                <SelectItem key={name} value={name}>
-                  {name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          />
+          {form.category.trim().length === 0 ? (
+            <p className="pt-1.5 text-sm text-destructive">Give the course a category.</p>
+          ) : null}
         </div>
       </section>
 
@@ -288,6 +289,14 @@ export function CourseSettings({
             </SelectContent>
           </Select>
         </div>
+
+        <CertificatePicker
+          id="course-certificate"
+          value={form.certificateTemplateId}
+          onChange={(templateId) => {
+            set("certificateTemplateId", templateId);
+          }}
+        />
       </section>
 
       <section className="rounded-card border border-border bg-muted p-6">
@@ -320,7 +329,10 @@ export function CourseSettings({
       ) : null}
 
       <div className="flex items-center gap-3">
-        <Button type="submit" disabled={!dirty || updateCourse.isPending}>
+        <Button
+          type="submit"
+          disabled={!dirty || form.category.trim().length === 0 || updateCourse.isPending}
+        >
           {updateCourse.isPending ? "Saving…" : "Save changes"}
         </Button>
         <p aria-live="polite" className="text-sm text-muted-foreground">

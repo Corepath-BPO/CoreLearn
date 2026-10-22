@@ -6,6 +6,7 @@ import { EnvelopeSimple, Prohibit, UserPlus } from "@phosphor-icons/react/dist/s
 import {
   useGroups,
   useInviteUsers,
+  useSession,
   useSetUserActive,
   useUsers,
 } from "@corelearn/api-client";
@@ -129,7 +130,7 @@ function InviteDialog({
               id="invite-emails"
               rows={5}
               value={raw}
-              placeholder={"ana.oliveira@northwind.example\nsam.patel@northwind.example"}
+              placeholder={"ana@yourcompany.com\nsam@yourcompany.com"}
               onChange={(event) => {
                 setRaw(event.target.value);
               }}
@@ -245,6 +246,7 @@ export function AdminUsers() {
   });
   const groups = useGroups();
   const setActive = useSetUserActive();
+  const myId = useSession().data?.user.id;
 
   const columns = useMemo<DataTableColumn<User>[]>(
     () => [
@@ -309,6 +311,9 @@ export function AdminUsers() {
         id: "actions",
         header: "",
         cell: ({ row }) => {
+          // Not on your own row: the API refuses it, and an organisation whose
+          // only administrator deactivated themselves has nobody to undo it.
+          if (row.original.id === myId) return null;
           const active = row.original.status !== "DEACTIVATED";
           return (
             <Button
@@ -332,7 +337,7 @@ export function AdminUsers() {
         },
       },
     ],
-    [setActive],
+    [setActive, myId],
   );
 
   const filtered = role !== ALL || status !== ALL || groupId !== ALL;

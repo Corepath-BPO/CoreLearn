@@ -100,6 +100,7 @@ export const queryKeys = {
     verify: (code: string) => [QUERY_KEY_ROOT, "certificates", "verify", code] as const,
     list: (params?: CertificateListParams) =>
       [QUERY_KEY_ROOT, "certificates", "list", params ?? {}] as const,
+    templates: () => [QUERY_KEY_ROOT, "certificates", "templates"] as const,
   },
 
   gamification: {

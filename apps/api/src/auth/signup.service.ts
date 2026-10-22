@@ -19,7 +19,10 @@ import { renderEmail } from "../mail/render.js";
 import { MAIL_TRANSPORT, type MailTransport } from "../mail/transport.js";
 import { appUrlFor, dateFormatFor } from "../notify/links.js";
 import { PrismaService } from "../prisma/prisma.service.js";
-import { ORGANISATION_DEFAULTS } from "../tenancy/organisation-defaults.js";
+import {
+  DEFAULT_CERTIFICATE_TEMPLATE,
+  ORGANISATION_DEFAULTS,
+} from "../tenancy/organisation-defaults.js";
 import { RequestContext } from "../tenancy/request-context.js";
 import { tenantSlugFromHost } from "../tenancy/tenant-host.js";
 import { AuthService } from "./auth.service.js";
@@ -155,6 +158,10 @@ export class SignupService {
             ...ORGANISATION_DEFAULTS,
           },
           select: { id: true, slug: true, name: true },
+        });
+
+        await tx.certificateTemplate.create({
+          data: { tenantId, ...DEFAULT_CERTIFICATE_TEMPLATE },
         });
 
         const user = await tx.user.create({

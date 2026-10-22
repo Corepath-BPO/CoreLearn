@@ -133,6 +133,23 @@ export const SectionSchema = z.object({
 });
 export type Section = z.infer<typeof SectionSchema>;
 
+/**
+ * Categories a new organisation is offered before it has any of its own.
+ * Suggestions only: a category is free text, and an organisation's own show
+ * up beside these as soon as it uses them.
+ */
+export const SUGGESTED_COURSE_CATEGORIES = [
+  "Compliance",
+  "Health and safety",
+  "Onboarding",
+  "Customer service",
+  "Leadership",
+  "Product knowledge",
+  "Sales",
+  "Technical skills",
+  "Wellbeing",
+] as const;
+
 export const CourseSchema = z.object({
   id: IdSchema,
   tenantId: IdSchema,

@@ -41,6 +41,8 @@ import {
   UnitSchema,
   UserDetailSchema,
   UserSchema,
+  CertificateTemplateSchema,
+  DEFAULT_CERTIFICATE_FIELDS,
   FILE_RULES,
   describeExtensions,
   extensionOf,
@@ -2034,6 +2036,46 @@ export class MockApiClient implements ApiClient {
         issuedAt: certificate.issuedAt,
         expiresAt: certificate.expiresAt,
       });
+    },
+
+    templates: async () => {
+      await this.#settle();
+      return [...this.#store.certificateTemplates]
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map(({ id, name, expiresAfterDays }) => ({ id, name, expiresAfterDays }));
+    },
+
+    createTemplate: async (input) => {
+      await this.#settle();
+      const template = CertificateTemplateSchema.parse({
+        id: `tpl_${String(Date.now())}`,
+        tenantId: this.#store.tenant.id,
+        name: input.name,
+        backgroundUrl: null,
+        fields: DEFAULT_CERTIFICATE_FIELDS,
+        expiresAfterDays: input.expiresAfterDays,
+      });
+      this.#store.certificateTemplates.push(template);
+      this.#commit();
+      return {
+        id: template.id,
+        name: template.name,
+        expiresAfterDays: template.expiresAfterDays,
+      };
+    },
+
+    updateTemplate: async (templateId, input) => {
+      await this.#settle();
+      const template = this.#store.certificateTemplates.find((t) => t.id === templateId);
+      if (!template) throw notFound("That certificate template");
+      template.name = input.name;
+      template.expiresAfterDays = input.expiresAfterDays;
+      this.#commit();
+      return {
+        id: template.id,
+        name: template.name,
+        expiresAfterDays: template.expiresAfterDays,
+      };
     },
   };
 

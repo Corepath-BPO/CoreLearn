@@ -111,7 +111,7 @@ export function LearnerShell({ children }: { children: ReactNode }) {
             {session.data ? <StreakSlot /> : null}
             <NotificationsPopover />
             {session.data ? (
-              <AvatarMenu session={session.data} />
+              <AvatarMenu session={session.data} area="learner" />
             ) : (
               <Skeleton className="size-9 rounded-full" />
             )}

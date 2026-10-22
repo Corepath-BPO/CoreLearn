@@ -45,6 +45,7 @@ import {
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { formatDuration, formatShortDate } from "@corelearn/ui/lib/format";
 
+import { CategoryField } from "@/features/admin/builder/category-field";
 import { useFilterParam } from "@/lib/use-filter-param";
 
 const ALL = "__all__";
@@ -81,9 +82,9 @@ function NewCourseDialog({
   const router = useRouter();
   const createCourse = useCreateCourse();
   const [title, setTitle] = useState("");
-  const [category, setCategory] = useState(categories[0] ?? "General");
+  const [category, setCategory] = useState("");
 
-  const canSubmit = title.trim().length > 0 && category.length > 0;
+  const canSubmit = title.trim().length > 0 && category.trim().length > 0;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -101,7 +102,7 @@ function NewCourseDialog({
             event.preventDefault();
             if (!canSubmit) return;
             createCourse.mutate(
-              { title: title.trim(), category, templateId: null },
+              { title: title.trim(), category: category.trim(), templateId: null },
               {
                 onSuccess: (course) => {
                   onOpenChange(false);
@@ -127,18 +128,12 @@ function NewCourseDialog({
 
           <div>
             <Label htmlFor="new-course-category">Category</Label>
-            <Select value={category} onValueChange={setCategory}>
-              <SelectTrigger id="new-course-category" className="mt-2 w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {categories.map((name) => (
-                  <SelectItem key={name} value={name}>
-                    {name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <CategoryField
+              id="new-course-category"
+              value={category}
+              known={categories}
+              onChange={setCategory}
+            />
           </div>
 
           {createCourse.error ? (
@@ -189,6 +184,13 @@ export function AdminCourses() {
 
   const courses = useAdminCourses(params);
   const categories = useCourseCategories();
+  // The catalogue's categories are the published ones; drafts have theirs too.
+  const knownCategories = [
+    ...new Set([
+      ...(categories.data ?? []),
+      ...(courses.data?.items ?? []).map((course) => course.category),
+    ]),
+  ];
 
   const columns = useMemo<DataTableColumn<CourseSummary>[]>(
     () => [
@@ -365,7 +367,7 @@ export function AdminCourses() {
       <NewCourseDialog
         open={creating}
         onOpenChange={setCreating}
-        categories={categories.data ?? ["General"]}
+        categories={knownCategories}
       />
     </>
   );

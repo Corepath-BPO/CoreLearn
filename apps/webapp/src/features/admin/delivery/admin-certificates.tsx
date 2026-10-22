@@ -26,6 +26,7 @@ import { CertificateIllustration } from "@corelearn/ui/components/illustrations"
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { daysUntil, formatShortDate } from "@corelearn/ui/lib/format";
 
+import { CertificateTemplates } from "@/features/admin/delivery/certificate-templates";
 import { useFilterParam } from "@/lib/use-filter-param";
 
 const ALL = "__all__";
@@ -261,6 +262,8 @@ export function AdminCertificates() {
           />
         }
       />
+
+      <CertificateTemplates />
     </>
   );
 }

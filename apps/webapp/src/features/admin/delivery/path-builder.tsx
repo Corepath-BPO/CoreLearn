@@ -32,6 +32,7 @@ import { formatDuration } from "@corelearn/ui/lib/format";
 
 import { HomeError } from "@/features/home/home-error";
 import { useUnsavedChangesWarning } from "@/lib/use-unsaved-changes";
+import { CertificatePicker } from "@/features/admin/delivery/certificate-picker";
 
 function BuilderSkeleton() {
   return (
@@ -64,6 +65,7 @@ export function PathBuilder({ pathId }: { pathId: string }) {
     description: string;
     courseIds: string[];
     enforceOrder: boolean;
+    certificateTemplateId: string | null;
   } | null>(null);
   const [adding, setAdding] = useState("");
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -74,6 +76,7 @@ export function PathBuilder({ pathId }: { pathId: string }) {
     description: data?.description ?? "",
     courseIds: data?.courseIds ?? [],
     enforceOrder: data?.enforceOrder ?? true,
+    certificateTemplateId: (data?.certificateTemplateId ?? null) as string | null,
   };
 
   /**
@@ -86,6 +89,7 @@ export function PathBuilder({ pathId }: { pathId: string }) {
     (draft.title !== data.title ||
       draft.description !== data.description ||
       draft.enforceOrder !== data.enforceOrder ||
+      draft.certificateTemplateId !== data.certificateTemplateId ||
       draft.courseIds.join() !== data.courseIds.join());
 
   useUnsavedChangesWarning(dirty);
@@ -147,7 +151,10 @@ export function PathBuilder({ pathId }: { pathId: string }) {
                     description: current.description.trim(),
                     courseIds: current.courseIds.map(toId),
                     enforceOrder: current.enforceOrder,
-                    certificateTemplateId: data.certificateTemplateId,
+                    certificateTemplateId:
+                      current.certificateTemplateId === null
+                        ? null
+                        : toId(current.certificateTemplateId),
                   },
                   {
                     onSuccess: () => {
@@ -210,6 +217,13 @@ export function PathBuilder({ pathId }: { pathId: string }) {
               </SelectContent>
             </Select>
           </div>
+          <CertificatePicker
+            id="path-certificate"
+            value={current.certificateTemplateId}
+            onChange={(templateId) => {
+              setDraft({ ...current, certificateTemplateId: templateId });
+            }}
+          />
         </section>
 
         <section className="space-y-4 rounded-card border border-border bg-card p-6">

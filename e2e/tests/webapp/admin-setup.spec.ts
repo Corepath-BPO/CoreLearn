@@ -1,0 +1,98 @@
+import { expect, freshData, signInAs, test } from "../fixtures";
+
+/**
+ * What an administrator setting an organisation up meets first.
+ *
+ * Each of these was found by signing up a new organisation and trying to use
+ * it: the account menu offered the learner's pages, a course could not be
+ * created without a category that did not exist yet, nothing could award a
+ * certificate, and the only administrator could deactivate themselves.
+ */
+
+test.beforeEach(async ({ page }) => {
+  await freshData(page);
+  await signInAs(page, "ADMIN");
+});
+
+test("the account menu in administration is the administrator's own", async ({
+  page,
+}) => {
+  await page.goto("/admin");
+  await page.getByRole("button", { name: /^Account menu for/ }).click();
+
+  const menu = page.getByRole("menu");
+  await expect(menu.getByRole("menuitem", { name: "Your preferences" })).toBeVisible();
+  await expect(
+    menu.getByRole("menuitem", { name: "Organisation settings" }),
+  ).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Sign out" })).toBeVisible();
+  // The learner's pages, and a way into the area they are already in, are not.
+  await expect(menu.getByRole("menuitem", { name: "Achievements" })).toHaveCount(0);
+  await expect(menu.getByRole("menuitem", { name: "Switch to admin" })).toHaveCount(0);
+
+  // And preferences open without leaving administration.
+  await menu.getByRole("menuitem", { name: "Your preferences" }).click();
+  await expect(page).toHaveURL(/\/admin\/preferences$/);
+  await expect(page.getByRole("heading", { name: "Your preferences" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "View as learner" })).toBeVisible();
+});
+
+test("a course can be created in a category nobody has used yet", async ({ page }) => {
+  await page.goto("/admin/courses");
+  await page.getByRole("button", { name: "New course" }).first().click();
+
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Title").fill("Loading bay basics");
+  await dialog.getByLabel("Category").fill("Warehouse");
+  await dialog.getByRole("button", { name: "Create and open" }).click();
+
+  await expect(page.getByRole("heading", { name: "Loading bay basics" })).toBeVisible();
+  await page.getByRole("radio", { name: "Settings" }).click();
+  await expect(page.getByLabel("Category")).toHaveValue("Warehouse");
+});
+
+test("a certificate template is made, and a course awards it", async ({ page }) => {
+  await page.goto("/admin/certificates");
+  await page.getByRole("button", { name: "New template" }).click();
+
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Name").fill("Forklift licence");
+  await dialog.getByLabel("Certificates from this expire").check();
+  await dialog.getByLabel("After how many days").fill("365");
+  await dialog.getByRole("button", { name: "Create template" }).click();
+  await expect(dialog).toBeHidden();
+
+  const templates = page.getByRole("region", { name: "Templates" });
+  await expect(templates.getByText("Forklift licence")).toBeVisible();
+  await expect(templates.getByText("Lasts a year").first()).toBeVisible();
+
+  await page.goto("/admin/courses/crs_workplace-safety-essentials");
+  await page.getByRole("radio", { name: "Settings" }).click();
+  await page.getByLabel("Certificate").click();
+  await page.getByRole("option", { name: /^Forklift licence/ }).click();
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText(/^Saved$/)).toBeVisible();
+
+  await page.reload();
+  await page.getByRole("radio", { name: "Settings" }).click();
+  await expect(page.getByLabel("Certificate")).toContainText("Forklift licence");
+});
+
+test("an administrator cannot deactivate themselves", async ({ page }) => {
+  await page.goto("/admin/users");
+  await page.getByRole("button", { name: /^Account menu for/ }).click();
+  const me = (
+    (await page.getByRole("menu").getByRole("paragraph").last().textContent()) ?? ""
+  ).trim();
+  await page.keyboard.press("Escape");
+
+  // Found by searching, because the list is paged and they may not be on page one.
+  await page.getByPlaceholder("Search by name or email").fill(me);
+  const myRow = page.getByRole("row").filter({ hasText: me });
+  await expect(myRow).toHaveCount(1);
+  await expect(myRow.getByRole("button", { name: "Deactivate" })).toHaveCount(0);
+
+  // Everybody else can be.
+  await page.getByPlaceholder("Search by name or email").fill("");
+  await expect(page.getByRole("button", { name: "Deactivate" }).first()).toBeVisible();
+});

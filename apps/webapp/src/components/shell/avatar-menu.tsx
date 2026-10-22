@@ -2,8 +2,13 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { SignOut, SlidersHorizontal } from "@phosphor-icons/react/dist/ssr";
-import type { Session } from "@corelearn/contracts";
+import {
+  Buildings,
+  GearSix,
+  SignOut,
+  SlidersHorizontal,
+} from "@phosphor-icons/react/dist/ssr";
+import { hasPermission, type Session } from "@corelearn/contracts";
 import { useLogout } from "@corelearn/api-client";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@corelearn/ui/components/avatar";
@@ -23,10 +28,26 @@ function initials(session: Session): string {
   return `${session.user.firstName[0] ?? ""}${session.user.lastName[0] ?? ""}`.toUpperCase();
 }
 
-export function AvatarMenu({ session }: { session: Session }) {
+/**
+ * The person's own menu, under their initials.
+ *
+ * Two versions, because the two areas are for different jobs. In learning it
+ * holds the learner's own pages — achievements, certificates, notes — and the
+ * way into administration. In administration those are somebody else's
+ * concern: it holds this person's preferences and, for whoever may change
+ * them, the organisation's settings. Going the other way is the header's
+ * "View as learner".
+ */
+export function AvatarMenu({
+  session,
+  area,
+}: {
+  session: Session;
+  area: "learner" | "admin";
+}) {
   const router = useRouter();
   const logout = useLogout();
-  const showAdminLink = canAccessAdmin(session.permissions);
+  const showAdminLink = area === "learner" && canAccessAdmin(session.permissions);
 
   return (
     <DropdownMenu>
@@ -59,17 +80,36 @@ export function AvatarMenu({ session }: { session: Session }) {
 
         <DropdownMenuSeparator />
 
-        {LEARNER_SECONDARY_NAV.map((item) => {
-          const Icon = item.icon;
-          return (
-            <DropdownMenuItem key={item.href} asChild>
-              <Link href={item.href}>
-                <Icon size={16} weight={ICON_WEIGHT} aria-hidden />
-                {item.label}
+        {area === "learner" ? (
+          LEARNER_SECONDARY_NAV.map((item) => {
+            const Icon = item.icon;
+            return (
+              <DropdownMenuItem key={item.href} asChild>
+                <Link href={item.href}>
+                  <Icon size={16} weight={ICON_WEIGHT} aria-hidden />
+                  {item.label}
+                </Link>
+              </DropdownMenuItem>
+            );
+          })
+        ) : (
+          <>
+            <DropdownMenuItem asChild>
+              <Link href="/admin/preferences">
+                <GearSix size={16} weight={ICON_WEIGHT} aria-hidden />
+                Your preferences
               </Link>
             </DropdownMenuItem>
-          );
-        })}
+            {hasPermission(session, "settings:manage") ? (
+              <DropdownMenuItem asChild>
+                <Link href="/admin/settings">
+                  <Buildings size={16} weight={ICON_WEIGHT} aria-hidden />
+                  Organisation settings
+                </Link>
+              </DropdownMenuItem>
+            ) : null}
+          </>
+        )}
 
         {showAdminLink ? (
           <>

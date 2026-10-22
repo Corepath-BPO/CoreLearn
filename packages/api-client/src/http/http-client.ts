@@ -4,6 +4,7 @@ import {
   BadgeSchema,
   CertificateRowSchema,
   CertificateSchema,
+  CertificateTemplateSummarySchema,
   CertificateVerificationSchema,
   CourseDetailSchema,
   CourseOutlineSchema,
@@ -70,6 +71,7 @@ import {
   type ReportRange,
   type ResetPasswordRequest,
   type SaveBadgeRequest,
+  type SaveCertificateTemplateRequest,
   type SaveGroupRequest,
   type SavePathRequest,
   type SaveQuizRequest,
@@ -426,6 +428,25 @@ export class HttpApiClient implements ApiClient {
 
     revoke: (certificateId: string) =>
       this.#http.send(`/certificates/${encode(certificateId)}`, { method: "DELETE" }),
+
+    templates: () =>
+      this.#http.request(
+        z.array(CertificateTemplateSummarySchema),
+        "/certificates/templates",
+      ),
+
+    createTemplate: (input: SaveCertificateTemplateRequest) =>
+      this.#http.request(CertificateTemplateSummarySchema, "/certificates/templates", {
+        method: "POST",
+        body: input,
+      }),
+
+    updateTemplate: (templateId: string, input: SaveCertificateTemplateRequest) =>
+      this.#http.request(
+        CertificateTemplateSummarySchema,
+        `/certificates/templates/${encode(templateId)}`,
+        { method: "PATCH", body: input },
+      ),
   };
 
   /* ---- engagement ------------------------------------------------------ */

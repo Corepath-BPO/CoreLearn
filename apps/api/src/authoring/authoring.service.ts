@@ -32,6 +32,7 @@ import {
   toCourseDetail,
 } from "../courses/course.mappers.js";
 import { abilityFor, asCourse } from "../auth/permissions.js";
+import { assertOwnTemplate } from "../certificates/certificates.service.js";
 import { FilesService } from "../files/files.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { RequestContext } from "../tenancy/request-context.js";
@@ -118,6 +119,7 @@ export class AuthoringService {
         "COURSE_COVER",
         "coverImageUrl",
       );
+      await assertOwnTemplate(tx, input.certificateTemplateId);
 
       if (input.prerequisiteCourseIds) {
         await this.setPrerequisites(tx, courseId, input.prerequisiteCourseIds);

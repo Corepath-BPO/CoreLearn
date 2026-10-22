@@ -1,0 +1,13 @@
+import type { Metadata } from "next";
+
+import { Settings } from "@/features/settings/settings";
+
+export const metadata: Metadata = {
+  title: "Your preferences",
+  description: "How this behaves for you.",
+};
+
+/** The same preferences as /settings, without leaving administration. */
+export default function AdminPreferencesPage() {
+  return <Settings title="Your preferences" />;
+}

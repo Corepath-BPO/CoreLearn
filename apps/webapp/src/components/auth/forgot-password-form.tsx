@@ -89,7 +89,7 @@ export function ForgotPasswordForm() {
                   <Input
                     type="email"
                     autoComplete="email"
-                    placeholder="you@northwind.example"
+                    placeholder="you@yourcompany.com"
                     {...field}
                   />
                 </FormControl>

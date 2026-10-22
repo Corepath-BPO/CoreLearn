@@ -17,6 +17,7 @@ import type {
   CatalogParams,
   Certificate,
   CertificateListParams,
+  CertificateTemplateSummary,
   CertificateVerification,
   Course,
   CourseDetail,
@@ -62,6 +63,7 @@ import type {
   ReportRange,
   ResetPasswordRequest,
   SaveBadgeRequest,
+  SaveCertificateTemplateRequest,
   SaveGroupRequest,
   SavePathRequest,
   SaveQuizRequest,
@@ -1175,6 +1177,41 @@ export function useRevokeCertificate(): UseMutationResult<void, Error, string> {
     onSuccess: async () => {
       await queryClient.invalidateQueries({
         queryKey: [QUERY_KEY_ROOT, "certificates"],
+      });
+    },
+  });
+}
+
+export function useCertificateTemplates(): UseQueryResult<CertificateTemplateSummary[]> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.certificates.templates(),
+    queryFn: () => api.certificates.templates(),
+  });
+}
+
+/** Creates a template, or with `templateId`, changes one. */
+export function useSaveCertificateTemplate(): UseMutationResult<
+  CertificateTemplateSummary,
+  Error,
+  { templateId: string | null; input: SaveCertificateTemplateRequest }
+> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      templateId,
+      input,
+    }: {
+      templateId: string | null;
+      input: SaveCertificateTemplateRequest;
+    }) =>
+      templateId === null
+        ? api.certificates.createTemplate(input)
+        : api.certificates.updateTemplate(templateId, input),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.certificates.templates(),
       });
     },
   });

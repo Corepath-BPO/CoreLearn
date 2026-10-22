@@ -8,6 +8,7 @@ import {
   type SavePathRequest,
 } from "@corelearn/contracts";
 
+import { assertOwnTemplate } from "../certificates/certificates.service.js";
 import { conflict, notFound } from "../common/api-error.js";
 import { iso } from "../common/mappers.js";
 import { COURSE_SUMMARY_SELECT, toCourseSummary } from "../courses/course.mappers.js";
@@ -194,6 +195,8 @@ export class PathsService {
       if (input.courseIds.length !== new Set(input.courseIds).size) {
         throw conflict("A path cannot contain the same course twice.");
       }
+
+      await assertOwnTemplate(tx, input.certificateTemplateId);
 
       const pathId = input.pathId
         ? (

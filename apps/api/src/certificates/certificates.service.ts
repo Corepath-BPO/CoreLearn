@@ -9,9 +9,12 @@ import {
   type CertificateRow,
   type CertificateVerification,
   type Paginated,
+  DEFAULT_CERTIFICATE_FIELDS,
+  type CertificateTemplateSummary,
+  type SaveCertificateTemplateRequest,
 } from "@corelearn/contracts";
 
-import { notFound } from "../common/api-error.js";
+import { notFound, validationFailed } from "../common/api-error.js";
 import { USER_SUMMARY_SELECT, iso, isoOrNull, toUserSummary } from "../common/mappers.js";
 import { decodeCursor, paginate } from "../common/pagination.js";
 import { PrismaService } from "../prisma/prisma.service.js";
@@ -224,6 +227,54 @@ export class CertificatesService {
     // both cases there is no live certificate with that id.
     if (updated.count === 0) throw notFound("That certificate");
   }
+
+  /** The organisation's templates, for the pickers on courses and paths. */
+  async templates(): Promise<CertificateTemplateSummary[]> {
+    const rows = await this.prisma.scoped.certificateTemplate.findMany({
+      select: TEMPLATE_SUMMARY_SELECT,
+      orderBy: { name: "asc" },
+    });
+    return rows.map(toTemplateSummary);
+  }
+
+  /** A new template, with the standard layout; see DEFAULT_CERTIFICATE_FIELDS. */
+  async createTemplate(
+    input: SaveCertificateTemplateRequest,
+  ): Promise<CertificateTemplateSummary> {
+    const row = await this.prisma.scoped.certificateTemplate.create({
+      data: {
+        tenantId: this.context.tenantId(),
+        name: input.name,
+        backgroundUrl: null,
+        fields: DEFAULT_CERTIFICATE_FIELDS,
+        expiresAfterDays: input.expiresAfterDays,
+      },
+      select: TEMPLATE_SUMMARY_SELECT,
+    });
+    return toTemplateSummary(row);
+  }
+
+  /**
+   * Renames a template or changes how long its certificates last. Certificates
+   * already issued keep the expiry they were issued with.
+   */
+  async updateTemplate(
+    templateId: string,
+    input: SaveCertificateTemplateRequest,
+  ): Promise<CertificateTemplateSummary> {
+    const existing = await this.prisma.scoped.certificateTemplate.findUnique({
+      where: { id: templateId },
+      select: { id: true },
+    });
+    if (!existing) throw notFound("That certificate template");
+
+    const row = await this.prisma.scoped.certificateTemplate.update({
+      where: { id: templateId },
+      data: { name: input.name, expiresAfterDays: input.expiresAfterDays },
+      select: TEMPLATE_SUMMARY_SELECT,
+    });
+    return toTemplateSummary(row);
+  }
 }
 
 /**
@@ -249,5 +300,40 @@ function stateFilter(
       };
     default:
       return {};
+  }
+}
+
+const TEMPLATE_SUMMARY_SELECT = { id: true, name: true, expiresAfterDays: true } as const;
+
+function toTemplateSummary(row: {
+  id: string;
+  name: string;
+  expiresAfterDays: number | null;
+}): CertificateTemplateSummary {
+  return {
+    id: row.id as CertificateTemplateSummary["id"],
+    name: row.name,
+    expiresAfterDays: row.expiresAfterDays,
+  };
+}
+
+/**
+ * Checks a template a course or path is about to name belongs to this
+ * organisation. The foreign key alone would accept another organisation's
+ * template id; inside a tenant transaction its row is simply not there.
+ */
+export async function assertOwnTemplate(
+  tx: Prisma.TransactionClient,
+  templateId: string | null | undefined,
+): Promise<void> {
+  if (templateId === null || templateId === undefined) return;
+  const template = await tx.certificateTemplate.findUnique({
+    where: { id: templateId },
+    select: { id: true },
+  });
+  if (!template) {
+    throw validationFailed({
+      certificateTemplateId: ["That certificate template no longer exists."],
+    });
   }
 }
