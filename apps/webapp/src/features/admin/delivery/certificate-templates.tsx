@@ -1,26 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import Link from "next/link";
 import { PencilSimple, Plus } from "@phosphor-icons/react/dist/ssr";
-import {
-  useCertificateTemplates,
-  useSaveCertificateTemplate,
-} from "@corelearn/api-client";
-import type { CertificateTemplateSummary } from "@corelearn/contracts";
+import { useCertificateTemplates, useTenant } from "@corelearn/api-client";
 
 import { Button } from "@corelearn/ui/components/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@corelearn/ui/components/dialog";
-import { Input } from "@corelearn/ui/components/input";
-import { Label } from "@corelearn/ui/components/label";
 import { Skeleton } from "@corelearn/ui/components/skeleton";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
+
+import { CertificateSheet } from "@/features/certificates/certificate-sheet";
 
 /** "Never expires", "Lasts a year", "Lasts 90 days". */
 export function describeExpiry(days: number | null): string {
@@ -29,210 +17,99 @@ export function describeExpiry(days: number | null): string {
   return `Lasts ${String(days)} ${days === 1 ? "day" : "days"}`;
 }
 
+/** A stand-in for a learner, so a thumbnail looks like a certificate rather than a form. */
+const SAMPLE = {
+  learnerName: "Alex Morgan",
+  title: "Workplace safety essentials",
+  issuedAt: "2026-01-15T09:00:00.000Z",
+  verificationCode: "AB12-CD34",
+};
+
 /**
- * What the organisation can award, by name and lifetime.
+ * What the organisation can award, each shown as it looks.
  *
  * A course or path names one of these in its settings, and finishing it
- * issues a certificate from it. Every organisation starts with one; this is
- * where more are added and where a lifetime is set — a forklift licence that
- * lapses after a year is a different certificate from an induction that never
- * does. The layout is the standard one for now; see docs/DECISIONS.md 195.
+ * issues a certificate from it. Every organisation starts with one; the
+ * designer is where more are made and where each one's look, wording and
+ * lifetime are set — a forklift licence that lapses after a year is a
+ * different certificate from an induction that never does. DECISIONS 195, 198.
  */
 export function CertificateTemplates() {
   const templates = useCertificateTemplates();
-  const [editing, setEditing] = useState<CertificateTemplateSummary | "new" | null>(null);
+  const tenant = useTenant();
 
   return (
-    <section
-      aria-labelledby="templates-heading"
-      className="mt-10 max-w-3xl rounded-card border border-border bg-card p-6"
-    >
-      <div className="flex flex-wrap items-start justify-between gap-3 pb-4">
+    <section aria-labelledby="templates-heading" className="mt-10">
+      <div className="flex flex-wrap items-end justify-between gap-3 pb-4">
         <div>
-          <h2 id="templates-heading" className="font-medium">
+          <h2 id="templates-heading" className="font-display text-xl">
             Templates
           </h2>
           <p className="pt-1 text-sm text-pretty text-muted-foreground">
-            What a course or path awards. Choose one in a course&rsquo;s settings or in
-            the path builder.
+            What a course or path awards, and how it looks. Choose one in a course&rsquo;s
+            settings or in the path builder.
           </p>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            setEditing("new");
-          }}
-        >
-          <Plus weight={ICON_WEIGHT} aria-hidden />
-          New template
+        <Button variant="outline" size="sm" asChild>
+          <Link href="/admin/certificates/templates/new">
+            <Plus weight={ICON_WEIGHT} aria-hidden />
+            New template
+          </Link>
         </Button>
       </div>
 
       {templates.isPending ? (
-        <div className="space-y-2" aria-busy>
-          <Skeleton className="h-12 w-full" />
-          <Skeleton className="h-12 w-full" />
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-busy>
+          <Skeleton className="h-64 rounded-card" />
+          <Skeleton className="h-64 rounded-card" />
         </div>
       ) : templates.error ? (
         <p role="alert" className="text-sm text-destructive">
           {templates.error.message}
         </p>
       ) : templates.data.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
+        <p className="rounded-card border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
           No templates yet. Add one, and courses can start awarding certificates.
         </p>
       ) : (
-        <ul className="divide-y divide-border rounded-control border border-border">
+        <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {templates.data.map((template) => (
-            <li key={template.id} className="flex items-center gap-3 px-4 py-3">
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-medium">{template.name}</p>
-                <p className="text-sm text-muted-foreground">
-                  {describeExpiry(template.expiresAfterDays)}
-                </p>
+            <li
+              key={template.id}
+              className="group relative flex flex-col overflow-hidden rounded-card border border-border bg-card transition-colors hover:border-primary/50"
+            >
+              <div className="bg-muted/40 p-4">
+                <CertificateSheet
+                  certificate={SAMPLE}
+                  organizationName={tenant.data?.name ?? ""}
+                  design={template.design}
+                  decorative
+                  className="pointer-events-none"
+                />
               </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-label={`Edit ${template.name}`}
-                onClick={() => {
-                  setEditing(template);
-                }}
-              >
-                <PencilSimple weight={ICON_WEIGHT} aria-hidden />
-                Edit
-              </Button>
+              <div className="flex items-center gap-3 border-t border-border px-4 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium">{template.name}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {describeExpiry(template.expiresAfterDays)}
+                  </p>
+                </div>
+                <Button variant="ghost" size="sm" asChild>
+                  <Link
+                    href={`/admin/certificates/templates/${template.id}` as never}
+                    aria-label={`Edit ${template.name}`}
+                    // The whole card is the target; the button is where it says so.
+                    className="after:absolute after:inset-0 after:content-['']"
+                  >
+                    <PencilSimple weight={ICON_WEIGHT} aria-hidden />
+                    Edit
+                  </Link>
+                </Button>
+              </div>
             </li>
           ))}
         </ul>
       )}
-
-      {editing !== null ? (
-        <TemplateDialog
-          key={editing === "new" ? "new" : editing.id}
-          template={editing === "new" ? null : editing}
-          onClose={() => {
-            setEditing(null);
-          }}
-        />
-      ) : null}
     </section>
-  );
-}
-
-function TemplateDialog({
-  template,
-  onClose,
-}: {
-  template: CertificateTemplateSummary | null;
-  onClose: () => void;
-}) {
-  const save = useSaveCertificateTemplate();
-  const [name, setName] = useState(template?.name ?? "Certificate of completion");
-  const [expires, setExpires] = useState(template?.expiresAfterDays != null);
-  const [days, setDays] = useState(String(template?.expiresAfterDays ?? 365));
-
-  const dayCount = Number(days);
-  const daysValid =
-    !expires || (Number.isInteger(dayCount) && dayCount >= 1 && dayCount <= 3650);
-  const canSave = name.trim().length > 0 && daysValid && !save.isPending;
-
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{template ? "Edit template" : "New template"}</DialogTitle>
-          <DialogDescription>
-            {template
-              ? "Certificates already issued keep the expiry they were issued with."
-              : "It uses the standard layout: the learner's name, the course, the date and a code anybody can check."}
-          </DialogDescription>
-        </DialogHeader>
-
-        <form
-          className="space-y-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!canSave) return;
-            save.mutate(
-              {
-                templateId: template?.id ?? null,
-                input: { name: name.trim(), expiresAfterDays: expires ? dayCount : null },
-              },
-              { onSuccess: onClose },
-            );
-          }}
-        >
-          <div>
-            <Label htmlFor="template-name">Name</Label>
-            <Input
-              id="template-name"
-              value={name}
-              className="mt-2"
-              onChange={(event) => {
-                setName(event.target.value);
-              }}
-            />
-          </div>
-
-          <div className="space-y-2">
-            <label className="flex items-center gap-3 text-sm">
-              <input
-                type="checkbox"
-                checked={expires}
-                className="size-4 accent-[var(--primary)]"
-                onChange={(event) => {
-                  setExpires(event.target.checked);
-                }}
-              />
-              Certificates from this expire
-            </label>
-            {expires ? (
-              <div className="max-w-40">
-                <Label htmlFor="template-days">After how many days</Label>
-                <Input
-                  id="template-days"
-                  type="number"
-                  min={1}
-                  max={3650}
-                  value={days}
-                  className="mt-2"
-                  aria-invalid={!daysValid}
-                  onChange={(event) => {
-                    setDays(event.target.value);
-                  }}
-                />
-                {!daysValid ? (
-                  <p className="pt-1.5 text-sm text-destructive">
-                    Between 1 and 3650 days.
-                  </p>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-
-          {save.error ? (
-            <p role="alert" className="text-sm text-destructive">
-              {save.error.message}
-            </p>
-          ) : null}
-
-          <DialogFooter>
-            <Button type="button" variant="ghost" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={!canSave}>
-              {save.isPending ? "Saving…" : template ? "Save changes" : "Create template"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
   );
 }

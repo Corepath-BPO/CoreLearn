@@ -1214,8 +1214,10 @@ export function useSaveCertificateTemplate(): UseMutationResult<
         ? api.certificates.createTemplate(input)
         : api.certificates.updateTemplate(templateId, input),
     onSuccess: async () => {
+      // A new design changes how every certificate from the template looks,
+      // so certificates are stale too, not just the templates list.
       await queryClient.invalidateQueries({
-        queryKey: queryKeys.certificates.templates(),
+        queryKey: queryKeys.resource("certificates"),
       });
     },
   });

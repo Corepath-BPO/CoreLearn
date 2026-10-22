@@ -1,7 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import request from "supertest";
 import { type INestApplication } from "@nestjs/common";
-import { SessionSchema, SlugAvailabilitySchema } from "@corelearn/contracts";
+import {
+  DEFAULT_CERTIFICATE_DESIGN,
+  SessionSchema,
+  SlugAvailabilitySchema,
+} from "@corelearn/contracts";
 import { createOwnerClient, type PrismaClient } from "@corelearn/database";
 
 import { MAIL_TRANSPORT, type MemoryTransport } from "../mail/transport.js";
@@ -187,6 +191,7 @@ describe("following the link", () => {
         id: expect.any(String),
         name: "Certificate of completion",
         expiresAfterDays: null,
+        design: DEFAULT_CERTIFICATE_DESIGN,
       },
     ]);
 

@@ -9,7 +9,10 @@ import {
   type CertificateRow,
   type CertificateVerification,
   type Paginated,
+  CertificateDesignSchema,
+  DEFAULT_CERTIFICATE_DESIGN,
   DEFAULT_CERTIFICATE_FIELDS,
+  type CertificateDesign,
   type CertificateTemplateSummary,
   type SaveCertificateTemplateRequest,
 } from "@corelearn/contracts";
@@ -34,6 +37,7 @@ const CERTIFICATE_SELECT = {
   verificationCode: true,
   issuedAt: true,
   expiresAt: true,
+  template: { select: { design: true } },
 } as const;
 
 type CertificateRowData = {
@@ -48,7 +52,19 @@ type CertificateRowData = {
   verificationCode: string;
   issuedAt: Date;
   expiresAt: Date | null;
+  template: { design: Prisma.JsonValue };
 };
+
+/**
+ * A stored design, or the standard one. A design written by an older version
+ * that no longer parses falls back too, rather than leaving a certificate
+ * nobody can open.
+ */
+function toDesign(stored: Prisma.JsonValue): CertificateDesign {
+  if (stored === null) return DEFAULT_CERTIFICATE_DESIGN;
+  const parsed = CertificateDesignSchema.safeParse(stored);
+  return parsed.success ? parsed.data : DEFAULT_CERTIFICATE_DESIGN;
+}
 
 function toCertificate(row: CertificateRowData): Certificate {
   return CertificateSchema.parse({
@@ -63,6 +79,7 @@ function toCertificate(row: CertificateRowData): Certificate {
     verificationCode: row.verificationCode,
     issuedAt: iso(row.issuedAt),
     expiresAt: isoOrNull(row.expiresAt),
+    design: toDesign(row.template.design),
   });
 }
 
@@ -247,6 +264,7 @@ export class CertificatesService {
         name: input.name,
         backgroundUrl: null,
         fields: DEFAULT_CERTIFICATE_FIELDS,
+        design: input.design ?? DEFAULT_CERTIFICATE_DESIGN,
         expiresAfterDays: input.expiresAfterDays,
       },
       select: TEMPLATE_SUMMARY_SELECT,
@@ -255,8 +273,10 @@ export class CertificatesService {
   }
 
   /**
-   * Renames a template or changes how long its certificates last. Certificates
-   * already issued keep the expiry they were issued with.
+   * Renames a template, changes how long its certificates last, or changes how
+   * they look. Certificates already issued keep the expiry they were issued
+   * with, but take on the new design: it changes how they look, never what
+   * they certify.
    */
   async updateTemplate(
     templateId: string,
@@ -270,7 +290,11 @@ export class CertificatesService {
 
     const row = await this.prisma.scoped.certificateTemplate.update({
       where: { id: templateId },
-      data: { name: input.name, expiresAfterDays: input.expiresAfterDays },
+      data: {
+        name: input.name,
+        expiresAfterDays: input.expiresAfterDays,
+        ...(input.design ? { design: input.design } : {}),
+      },
       select: TEMPLATE_SUMMARY_SELECT,
     });
     return toTemplateSummary(row);
@@ -303,17 +327,24 @@ function stateFilter(
   }
 }
 
-const TEMPLATE_SUMMARY_SELECT = { id: true, name: true, expiresAfterDays: true } as const;
+const TEMPLATE_SUMMARY_SELECT = {
+  id: true,
+  name: true,
+  expiresAfterDays: true,
+  design: true,
+} as const;
 
 function toTemplateSummary(row: {
   id: string;
   name: string;
   expiresAfterDays: number | null;
+  design: Prisma.JsonValue;
 }): CertificateTemplateSummary {
   return {
     id: row.id as CertificateTemplateSummary["id"],
     name: row.name,
     expiresAfterDays: row.expiresAfterDays,
+    design: toDesign(row.design),
   };
 }
 

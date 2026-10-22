@@ -42,6 +42,7 @@ import {
   UserDetailSchema,
   UserSchema,
   CertificateTemplateSchema,
+  DEFAULT_CERTIFICATE_DESIGN,
   DEFAULT_CERTIFICATE_FIELDS,
   FILE_RULES,
   OrganisationSettingsSchema,
@@ -54,6 +55,7 @@ import {
   type ApiError,
   type FilePurpose,
   type StoredFile,
+  type Certificate,
   type Course,
   type CourseDetail,
   type Enrollment,
@@ -1951,6 +1953,14 @@ export class MockApiClient implements ApiClient {
 
   /* ---- certificates ---------------------------------------------------- */
 
+  /** A certificate as the API returns it: with its template's design as it is now. */
+  #withDesign(certificate: Certificate): Certificate {
+    const template = this.#store.certificateTemplates.find(
+      (t) => t.id === certificate.templateId,
+    );
+    return { ...certificate, design: template?.design ?? DEFAULT_CERTIFICATE_DESIGN };
+  }
+
   readonly certificates: ApiClient["certificates"] = {
     mine: async () => {
       await this.#settle();
@@ -1958,14 +1968,14 @@ export class MockApiClient implements ApiClient {
       const user = this.#currentUser();
       return this.#store.certificates
         .filter((c) => c.userId === user.id)
-        .map((c) => CertificateSchema.parse(c));
+        .map((c) => CertificateSchema.parse(this.#withDesign(c)));
     },
 
     get: async (certificateId) => {
       await this.#settle();
       const certificate = this.#store.certificates.find((c) => c.id === certificateId);
       if (!certificate) throw notFound("That certificate");
-      return CertificateSchema.parse(certificate);
+      return CertificateSchema.parse(this.#withDesign(certificate));
     },
 
     list: async (params) => {
@@ -2050,7 +2060,12 @@ export class MockApiClient implements ApiClient {
       await this.#settle();
       return [...this.#store.certificateTemplates]
         .sort((a, b) => a.name.localeCompare(b.name))
-        .map(({ id, name, expiresAfterDays }) => ({ id, name, expiresAfterDays }));
+        .map(({ id, name, expiresAfterDays, design }) => ({
+          id,
+          name,
+          expiresAfterDays,
+          design,
+        }));
     },
 
     createTemplate: async (input) => {
@@ -2061,6 +2076,7 @@ export class MockApiClient implements ApiClient {
         name: input.name,
         backgroundUrl: null,
         fields: DEFAULT_CERTIFICATE_FIELDS,
+        design: input.design ?? DEFAULT_CERTIFICATE_DESIGN,
         expiresAfterDays: input.expiresAfterDays,
       });
       this.#store.certificateTemplates.push(template);
@@ -2069,6 +2085,7 @@ export class MockApiClient implements ApiClient {
         id: template.id,
         name: template.name,
         expiresAfterDays: template.expiresAfterDays,
+        design: template.design,
       };
     },
 
@@ -2078,11 +2095,13 @@ export class MockApiClient implements ApiClient {
       if (!template) throw notFound("That certificate template");
       template.name = input.name;
       template.expiresAfterDays = input.expiresAfterDays;
+      if (input.design) template.design = input.design;
       this.#commit();
       return {
         id: template.id,
         name: template.name,
         expiresAfterDays: template.expiresAfterDays,
+        design: template.design,
       };
     },
   };

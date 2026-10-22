@@ -53,15 +53,25 @@ test("a course can be created in a category nobody has used yet", async ({ page 
 
 test("a certificate template is made, and a course awards it", async ({ page }) => {
   await page.goto("/admin/certificates");
-  await page.getByRole("button", { name: "New template" }).click();
+  await page.getByRole("link", { name: "New template" }).click();
 
-  const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("Name").fill("Forklift licence");
-  await dialog.getByLabel("Certificates from this expire").check();
-  await dialog.getByLabel("After how many days").fill("365");
-  await dialog.getByRole("button", { name: "Create template" }).click();
-  await expect(dialog).toBeHidden();
+  await page.getByLabel("Name", { exact: true }).fill("Forklift licence");
+  await page.getByRole("switch", { name: "Certificates from this expire" }).click();
+  await page.getByLabel("Days until it expires").fill("365");
+  await page.getByRole("radio", { name: "Classic" }).click();
+  await page.getByRole("button", { name: "Add a signature" }).click();
+  await page.getByLabel("Name", { exact: true }).nth(1).fill("Sam Rivera");
+  await page.getByRole("button", { name: "Create template" }).click();
+  await expect(page).toHaveURL(/\/admin\/certificates\/templates\/[^/]+$/);
+  await expect(page.getByRole("heading", { name: "Forklift licence" })).toBeVisible();
+  // What was chosen is what was kept.
+  await expect(page.getByRole("radio", { name: "Classic" })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  await expect(page.getByLabel("Name", { exact: true }).nth(1)).toHaveValue("Sam Rivera");
 
+  await page.goto("/admin/certificates");
   const templates = page.getByRole("region", { name: "Templates" });
   await expect(templates.getByText("Forklift licence")).toBeVisible();
   await expect(templates.getByText("Lasts a year").first()).toBeVisible();

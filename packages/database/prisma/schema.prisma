@@ -842,6 +842,10 @@ model CertificateTemplate {
   /// coordinates and an alignment. A layout document, stored as one.
   fields Json
 
+  /// CertificateDesign — style, colour, wording and signatures, set in the
+  /// template designer. Null is the standard design. See DECISIONS 198.
+  design Json?
+
   /// Null means it never expires.
   expiresAfterDays Int? @map("expires_after_days")
 

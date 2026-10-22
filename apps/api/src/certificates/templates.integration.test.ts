@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
 import { type INestApplication } from "@nestjs/common";
-import { CertificateTemplateSummarySchema } from "@corelearn/contracts";
+import {
+  CertificateTemplateSummarySchema,
+  DEFAULT_CERTIFICATE_DESIGN,
+} from "@corelearn/contracts";
 
 import {
   DEMO_PASSWORD,
@@ -105,6 +108,71 @@ describe("certificate templates", () => {
       name: "Site induction",
       expiresAfterDays: null,
     });
+  });
+
+  it("start with the standard design, and keep the one they are given", async () => {
+    const created = CertificateTemplateSummarySchema.parse(
+      (
+        await api()
+          .post("/api/v1/certificates/templates")
+          .set("Cookie", admin)
+          .send({ name: "Designed", expiresAfterDays: null })
+          .expect(201)
+      ).body,
+    );
+    expect(created.design).toEqual(DEFAULT_CERTIFICATE_DESIGN);
+
+    const design = {
+      ...DEFAULT_CERTIFICATE_DESIGN,
+      style: "classic",
+      accentColor: "#1f6f5c",
+      heading: "Certificate of achievement",
+      closing: "Recognised under the site safety policy.",
+      signatories: [{ name: "Sam Rivera", role: "Head of Training" }],
+      showVerificationCode: false,
+    };
+    const updated = CertificateTemplateSummarySchema.parse(
+      (
+        await api()
+          .patch(`/api/v1/certificates/templates/${created.id}`)
+          .set("Cookie", admin)
+          .send({ name: "Designed", expiresAfterDays: null, design })
+          .expect(200)
+      ).body,
+    );
+    expect(updated.design).toEqual(design);
+
+    // Renaming without a design leaves the design alone.
+    const renamed = CertificateTemplateSummarySchema.parse(
+      (
+        await api()
+          .patch(`/api/v1/certificates/templates/${created.id}`)
+          .set("Cookie", admin)
+          .send({ name: "Designed, renamed", expiresAfterDays: null })
+          .expect(200)
+      ).body,
+    );
+    expect(renamed.design).toEqual(design);
+  });
+
+  it("are refused a design that does not hold together", async () => {
+    await api()
+      .post("/api/v1/certificates/templates")
+      .set("Cookie", admin)
+      .send({
+        name: "Too many signatures",
+        expiresAfterDays: null,
+        design: {
+          ...DEFAULT_CERTIFICATE_DESIGN,
+          accentColor: "green",
+          signatories: [
+            { name: "A", role: "" },
+            { name: "B", role: "" },
+            { name: "C", role: "" },
+          ],
+        },
+      })
+      .expect(422);
   });
 
   it("are refused a nonsense lifetime", async () => {

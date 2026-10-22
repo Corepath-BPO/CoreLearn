@@ -18,7 +18,7 @@ import {
   UserStatusSchema,
 } from "./enums";
 import { CompletionCriteriaSchema, UnitContentSchema } from "./course";
-import { CertificateSchema } from "./enrollment";
+import { CertificateDesignSchema, CertificateSchema } from "./enrollment";
 import { TenantSettingsSchema, TimeZoneSchema, UserSummarySchema } from "./org";
 import { QuestionSchema } from "./assessment";
 
@@ -353,8 +353,13 @@ export const CreateNoteRequestSchema = z.object({
 });
 export type CreateNoteRequest = z.infer<typeof CreateNoteRequestSchema>;
 
-/** Creating or changing a certificate template: what it is called, and how long it lasts. */
+/**
+ * Creating or changing a certificate template: what it is called, how long it
+ * lasts, and how its certificates look. Leaving the design out keeps the one
+ * it has — or, for a new template, starts it with the standard one.
+ */
 export const SaveCertificateTemplateRequestSchema = z.object({
+  design: CertificateDesignSchema.optional(),
   name: z
     .string()
     .trim()
