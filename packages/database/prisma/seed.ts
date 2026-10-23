@@ -3,7 +3,7 @@ import * as argon2 from "argon2";
 import { buildSeed, SEED_LEVELS, type MockStore } from "@corelearn/api-client";
 import type { Question, Submission } from "@corelearn/contracts";
 
-import type { Prisma } from "@prisma/client";
+import type { Prisma } from "../src/generated/prisma/client";
 
 import { createOwnerClient } from "../src/client";
 import { ARGON2_OPTIONS } from "../src/password";

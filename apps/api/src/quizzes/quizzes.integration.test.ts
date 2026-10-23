@@ -459,4 +459,59 @@ describe("marking written answers", () => {
   it("is refused to a learner", async () => {
     await api().get("/api/v1/quizzes/marking-queue").set("Cookie", ada).expect(403);
   });
+
+  it("counts on the dashboard what the queue lists, two answers being two", async () => {
+    // A second written question, so one attempt carries two answers to read.
+    // The dashboard used to count attempts and the queue lists answers, which
+    // made this one on the card and two on the screen it opens.
+    const second = await fixture.owner.question.create({
+      data: {
+        quizId: fixture.quizId,
+        tenantId: fixture.tenantId,
+        order: 2,
+        type: "FREE_TEXT",
+        prompt: "And what would you do next?",
+        explanation: null,
+        points: 10,
+        body: { sampleAnswer: "Report it." },
+      },
+      select: { id: true },
+    });
+
+    const attemptId = await startAttempt(ada);
+    await api()
+      .post(`/api/v1/quizzes/attempts/${attemptId}/submit`)
+      .set("Cookie", ada)
+      .send({
+        answers: [
+          { type: "FREE_TEXT", questionId: writtenQuestionId, text: "First." },
+          { type: "FREE_TEXT", questionId: second.id, text: "Second." },
+        ],
+      })
+      .expect(200);
+
+    const boRow = {
+      tenantId_email: { tenantId: fixture.tenantId, email: "bo@fixture.example" },
+    };
+    await fixture.owner.user.update({ where: boRow, data: { role: "ADMIN" } });
+
+    try {
+      const marker = await signIn(fixture.otherLearnerEmail);
+
+      const [dashboard, answers, submissions] = await Promise.all([
+        api().get("/api/v1/reports/dashboard").set("Cookie", marker).expect(200),
+        api().get("/api/v1/quizzes/marking-queue").set("Cookie", marker).expect(200),
+        api().get("/api/v1/assignments/grading-queue").set("Cookie", marker).expect(200),
+      ]);
+
+      expect(answers.body.total).toBe(2);
+
+      const card = (dashboard.body.actions as { kind: string; count: number }[]).find(
+        (action) => action.kind === "SUBMISSIONS_TO_GRADE",
+      );
+      expect(card?.count).toBe(answers.body.total + submissions.body.total);
+    } finally {
+      await fixture.owner.user.update({ where: boRow, data: { role: "LEARNER" } });
+    }
+  });
 });

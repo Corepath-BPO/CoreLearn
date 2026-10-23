@@ -9,6 +9,7 @@ import {
   assertNotPrivileged,
   createAppClient,
   forTenant,
+  listTenants,
   resolveTenantBySlug,
   verifyCertificateByCode,
   withTenantTransaction,
@@ -100,5 +101,10 @@ export class PrismaService implements OnModuleInit, OnApplicationShutdown {
    */
   verifyCertificate(code: string): Promise<CertificateVerificationRow | null> {
     return verifyCertificateByCode(this.client, code);
+  }
+
+  /** Every organisation, for the scheduled jobs. See `listTenants`. */
+  listTenants(): Promise<{ id: string; slug: string; name: string }[]> {
+    return listTenants(this.client);
   }
 }

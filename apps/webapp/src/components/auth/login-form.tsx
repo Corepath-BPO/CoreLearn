@@ -1,7 +1,8 @@
 "use client";
 
+import type { Route } from "next";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { ApiClientError, useLogin, useMockConfig } from "@corelearn/api-client";
@@ -21,9 +22,12 @@ import { Separator } from "@corelearn/ui/components/separator";
 
 import { FormError } from "@/components/auth/form-error";
 import { SsoButtons } from "@/components/auth/sso-buttons";
+import { safeReturnPath } from "@/lib/sign-in-redirect";
 
 export function LoginForm() {
   const router = useRouter();
+  // Set by the proxy when it sent somebody here from a page they asked for.
+  const next = useSearchParams().get("next");
   const login = useLogin();
   // Null when the app is running against the real API.
   const onMockData = useMockConfig() !== null;
@@ -36,7 +40,9 @@ export function LoginForm() {
   function onSubmit(values: LoginRequest) {
     login.mutate(values, {
       onSuccess: () => {
-        router.push("/");
+        // A checked string rather than a typed route: it came from the
+        // address bar, and safeReturnPath is what makes it a path of ours.
+        router.push(safeReturnPath(next) as Route);
       },
       onError: (error) => {
         // Field errors belong on the field; everything else goes to the banner.

@@ -24,8 +24,26 @@
 //    fields that are already validated by zod at every boundary. The
 //    discriminant is a real column so it stays queryable and indexable.
 
+// Generated into the package, not into node_modules.
+//
+// `prisma-client-js` is deprecated in Prisma 7, and its replacement requires
+// an `output` — there is no magic generation into node_modules any more. That
+// requirement is the reason to move: the old generator wrote the client into
+// pnpm's virtual store, somewhere no package-relative build-tool glob could
+// name, so Turbo could not declare it as an output and had to leave this
+// package's build uncached. Now the client is a directory in src/, and
+// therefore a declarable build artefact. See docs/DECISIONS.md 170 and 177.
+//
+// `moduleFormat` and `runtime` are set rather than inferred. Inference reads
+// the surrounding package, which would get this right today — the package is
+// CommonJS and runs under Node — but it makes the generated code depend on
+// ambient state, and this package is consumed from an ESM app. Writing both
+// down means the emit is the same wherever generate runs.
 generator client {
-  provider = "prisma-client-js"
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  runtime      = "nodejs"
+  moduleFormat = "cjs"
 }
 
 // No `url` here, and that is not an omission. Prisma 7 dropped the bundled
@@ -246,6 +264,7 @@ model Tenant {
   authSessions         AuthSession[]
   invites              Invite[]
   passwordResets       PasswordResetToken[]
+  emailDeliveries      EmailDelivery[]
 
   @@map("tenants")
 }
@@ -310,6 +329,7 @@ model User {
   authSessions      AuthSession[]
   passwordResets    PasswordResetToken[]
   invitesSent       Invite[]            @relation("InvitedBy")
+  emailDeliveries   EmailDelivery[]
 
   /// Email is unique per organisation, not globally: the same person can hold
   /// an account at two customers, and making it global would let one customer
@@ -1089,4 +1109,73 @@ model Invite {
 
   @@index([tenantId, email])
   @@map("invites")
+}
+
+/// What an email is for. One per template.
+enum EmailKind {
+  INVITATION
+  PASSWORD_RESET
+  COURSE_ASSIGNED
+  SUBMISSION_GRADED
+  CERTIFICATE_EARNED
+  DUE_SOON
+  OVERDUE
+  CERTIFICATE_EXPIRING
+  WEEKLY_SUMMARY
+}
+
+enum EmailStatus {
+  /// Waiting for the job that sends it.
+  QUEUED
+  /// The transport accepted it. Not the same as delivered — Graph's 202 means
+  /// "accepted for delivery" — but as far as this system can know.
+  SENT
+  /// Refused for good, or out of retries. `lastError` says which.
+  FAILED
+  /// The person turned this kind of email off. Recorded anyway, because the
+  /// row is also what stops a reminder being considered again tomorrow.
+  SKIPPED
+}
+
+/// Every email the API sends, one row each.
+///
+/// Three jobs in one table. It is the outbox: a row is written in the same
+/// transaction as the event it is about, with the job that sends it, so an
+/// invitation cannot be committed without its email being queued. It is the
+/// audit log: what went to whom and when, and why it failed. And it is what
+/// makes the reminders idempotent: `dedupeKey` is unique per tenant, so the
+/// daily job can offer every overdue enrolment every day and only the ones it
+/// has not already chased get through. See docs/DECISIONS.md 181.
+///
+/// No message bodies and no tokens. The job reads current data by `subjectId`
+/// and renders at send time, and an invitation's link is minted then too — a
+/// queued email is not a stored credential.
+model EmailDelivery {
+  id       String @id @default(uuid(7))
+  tenantId String @map("tenant_id")
+  userId   String @map("user_id")
+
+  kind EmailKind
+
+  /// `overdue:<enrollmentId>:<isoWeek>`, `notification:<id>`, and so on.
+  dedupeKey String @map("dedupe_key")
+
+  /// What the email is about: an invitation, an enrolment, a certificate, a
+  /// notification. Interpreted by kind.
+  subjectId String? @map("subject_id")
+
+  status    EmailStatus
+  attempts  Int         @default(0)
+  lastError String?     @map("last_error")
+  sentAt    DateTime?   @map("sent_at")
+  createdAt DateTime    @default(now()) @map("created_at")
+  updatedAt DateTime    @updatedAt @map("updated_at")
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, dedupeKey])
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+  @@map("email_deliveries")
 }

@@ -12,6 +12,7 @@ import {
 import { notAllowed, notFound } from "../common/api-error.js";
 import { decodeCursor, paginate } from "../common/pagination.js";
 import { PointsService } from "../gamification/points.service.js";
+import { NotifyService } from "../notify/notify.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { EnrollmentRollup } from "../progress/rollup.service.js";
 import { RequestContext } from "../tenancy/request-context.js";
@@ -37,6 +38,7 @@ export class AssignmentsService {
     private readonly context: RequestContext,
     private readonly rollup: EnrollmentRollup,
     private readonly points: PointsService,
+    private readonly notify: NotifyService,
   ) {}
 
   async get(assignmentId: string): Promise<Assignment> {
@@ -320,6 +322,11 @@ export class AssignmentsService {
           description: `Work marked on ${submission.assignment.title}`,
         });
       }
+
+      await this.notify.submissionMarked(tx, {
+        id: submission.id,
+        userId: submission.userId,
+      });
 
       return this.load(tx, submission.id);
     });

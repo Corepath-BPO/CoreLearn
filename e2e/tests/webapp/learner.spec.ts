@@ -1,6 +1,4 @@
-import { expect, test } from "@playwright/test";
-
-import { freshData, signInAs } from "../fixtures";
+import { expect, freshData, signInAs, test } from "../fixtures";
 
 /**
  * What a learner actually does: find the course they owe, open it, get

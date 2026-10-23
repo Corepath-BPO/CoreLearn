@@ -3,7 +3,11 @@
 import { useMemo, useState } from "react";
 import { ArrowSquareOut, Warning } from "@phosphor-icons/react/dist/ssr";
 import { useAdminCertificates, useRevokeCertificate } from "@corelearn/api-client";
-import type { CertificateListParams, CertificateRow } from "@corelearn/contracts";
+import {
+  CertificateListParamsSchema,
+  type CertificateListParams,
+  type CertificateRow,
+} from "@corelearn/contracts";
 
 import { Badge } from "@corelearn/ui/components/badge";
 import { Button } from "@corelearn/ui/components/button";
@@ -22,7 +26,12 @@ import { CertificateIllustration } from "@corelearn/ui/components/illustrations"
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { daysUntil, formatShortDate } from "@corelearn/ui/lib/format";
 
+import { useFilterParam } from "@/lib/use-filter-param";
+
 const ALL = "__all__";
+
+/** The states the list can be filtered to, from the contract that defines them. */
+const STATES = CertificateListParamsSchema.shape.state.unwrap().options;
 
 /** Expiry, as a word rather than a date to work out. */
 function ExpiryCell({ row }: { row: CertificateRow }) {
@@ -61,7 +70,8 @@ function ExpiryCell({ row }: { row: CertificateRow }) {
  * the entire point, and also the reason to be sure.
  */
 export function AdminCertificates() {
-  const [state, setState] = useState(ALL);
+  // In the address, so the dashboard's "expiring soon" card opens on them.
+  const [state, setState] = useFilterParam("state", STATES, ALL);
   const [revoking, setRevoking] = useState<CertificateRow | null>(null);
 
   const params: CertificateListParams = {

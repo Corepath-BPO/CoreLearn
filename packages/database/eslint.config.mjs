@@ -3,7 +3,12 @@ import { baseConfig } from "@corelearn/config/eslint/base";
 export default [
   ...baseConfig,
   {
-    ignores: ["dist/**", "prisma/migrations/**"],
+    /*
+     * src/generated is the Prisma client. It carries its own `eslint-disable`
+     * banner, but it is still parsed and still resolved against a tsconfig
+     * project, which for 3.6MB of generated types is slow for no finding.
+     */
+    ignores: ["dist/**", "prisma/migrations/**", "src/generated/**"],
   },
   {
     /*

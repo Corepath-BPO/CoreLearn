@@ -13,11 +13,19 @@ import {
   type PublishIssue,
   type ReorderSectionsRequest,
   type ReorderUnitsRequest,
+  type UnitContent,
   type UpdateCourseRequest,
   type UpdateUnitRequest,
 } from "@corelearn/contracts";
 
-import { conflict, forbidden, notAllowed, notFound } from "../common/api-error.js";
+import {
+  conflict,
+  forbidden,
+  notAllowed,
+  notFound,
+  validationFailed,
+} from "../common/api-error.js";
+import { sanitizeRichText } from "../common/rich-text.js";
 import {
   COURSE_SELECT,
   SECTION_SELECT,
@@ -117,7 +125,9 @@ export class AuthoringService {
         data: {
           ...(input.title === undefined ? {} : { title: input.title }),
           ...(input.summary === undefined ? {} : { summary: input.summary }),
-          ...(input.description === undefined ? {} : { description: input.description }),
+          ...(input.description === undefined
+            ? {}
+            : { description: sanitizeRichText(input.description) }),
           ...(input.category === undefined ? {} : { category: input.category }),
           ...(input.visibility === undefined ? {} : { visibility: input.visibility }),
           ...(input.completionRule === undefined
@@ -511,6 +521,8 @@ export class AuthoringService {
         );
       }
 
+      const content = input.content && cleanContent(input.content);
+
       await tx.unit.update({
         where: { id: unitId },
         data: {
@@ -518,7 +530,7 @@ export class AuthoringService {
           ...(input.estimatedMinutes === undefined
             ? {}
             : { estimatedMinutes: input.estimatedMinutes }),
-          ...(input.content === undefined ? {} : { content: input.content }),
+          ...(content === undefined ? {} : { content }),
           ...(input.completionCriteria === undefined
             ? {}
             : { completionCriteria: input.completionCriteria }),
@@ -786,6 +798,29 @@ export class AuthoringService {
       "There are already fifty courses with names like that one. Try something more specific.",
     );
   }
+}
+
+/**
+ * A unit's content as it may be stored.
+ *
+ * Only TEXT carries markup. A lesson that was nothing *but* markup the editor
+ * cannot write cleans down to an empty string, which the contract rejects on
+ * the way back out — so it is refused here, on the field, rather than saved
+ * and left to break the course outline for everybody who opens it.
+ */
+function cleanContent(content: UnitContent): UnitContent {
+  if (content.type !== "TEXT") return content;
+
+  const html = sanitizeRichText(content.html);
+  if (html.trim().length === 0) {
+    throw validationFailed({
+      "content.html": [
+        "Nothing is left of this lesson once unsupported markup is removed.",
+      ],
+    });
+  }
+
+  return { ...content, html };
 }
 
 /** Still carrying the text it was created with. */

@@ -1,4 +1,4 @@
-import { type Prisma, type PrismaClient } from "@prisma/client";
+import { type Prisma, type PrismaClient } from "./generated/prisma/client";
 
 /**
  * Scoping a client to one tenant.
@@ -141,6 +141,22 @@ export async function resolveTenantBySlug(
   >`SELECT id, slug, name FROM app_resolve_tenant(${slug})`;
 
   return rows[0] ?? null;
+}
+
+/**
+ * Every organisation, for work that runs without a request.
+ *
+ * The scheduled reminders visit each tenant in turn, inside its own
+ * `withTenantTransaction`; this is how they learn which tenants there are.
+ * Through `app_list_tenants`, the SECURITY DEFINER function that returns the
+ * same three columns `app_resolve_tenant` does, for all of them.
+ */
+export async function listTenants(
+  client: PrismaClient,
+): Promise<{ id: string; slug: string; name: string }[]> {
+  return client.$queryRaw<
+    { id: string; slug: string; name: string }[]
+  >`SELECT id, slug, name FROM app_list_tenants()`;
 }
 
 /** What `app_verify_certificate` returns, before it is shaped into a contract. */

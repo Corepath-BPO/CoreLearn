@@ -21,6 +21,256 @@ Updated at the end of every milestone.
 | M14 | The rest of the endpoints  | ✅ Complete                   |
 | M15 | The client swap            | ✅ Complete                   |
 | M16 | Continuous integration     | ✅ Complete — awaiting review |
+| M17 | Hardening                  | ✅ Complete — awaiting review |
+| —   | Cleanup after M17          | ✅ Complete — awaiting review |
+| M18 | Email and reminders        | ✅ Complete — awaiting review |
+
+---
+
+## M18 — Email and reminders ✅
+
+Until now the API could not send an email. Invitation and reset links went to a debug log,
+nothing that happened ever reached the bell, and the six "Email me when" switches governed
+nothing. Scope chosen at the start: everything, reminders included. Transport chosen: the
+owner's Microsoft 365, through an Entra app registration.
+
+### Exit criteria
+
+| Criterion                                    | Result                                                               |
+| -------------------------------------------- | -------------------------------------------------------------------- |
+| Invitations and resets are emailed           | ✅ and the link in the email is the one that works                   |
+| Events notify in-app and by email            | ✅ enrolled, work marked, quiz marked, certificate earned            |
+| Each person's email switches are honoured    | ✅ in-app always; email only when on                                 |
+| Daily reminders: due soon, overdue, expiring | ✅ deduplicated — overdue at most weekly                             |
+| Weekly summary                               | ✅ skipped for a week with nothing to say                            |
+| Sending never blocks a request               | ✅ pg-boss in the same Postgres; enqueued in the event's transaction |
+| No credential stored in the queue            | ✅ links are minted when the email is sent                           |
+| Nothing real is mailed by accident           | ✅ Mailpit locally and in CI; Graph only when explicitly chosen      |
+| Format, lint, types, tests, build            | ✅ 1,060 tests, cache bypassed                                       |
+
+### What changed
+
+**Three transports behind one interface** (DECISIONS 180): Microsoft Graph for real
+mail, Mailpit — now in `docker-compose.yml`, inbox at http://localhost:8025 — for
+development and CI, and memory for tests. Production refuses to start without choosing.
+
+**Every email is a row** (181) in `email_deliveries`, written in the transaction of the
+event it is about, with its job. The row is the outbox, the log and the dedupe key; the job
+renders from current data, so a reminder about a course finished since is skipped, not
+sent.
+
+**Links are minted at send time** (182). The request stores a hash of a token nobody sees;
+the job mints the real one. The queue never holds a working credential.
+
+**pg-boss as the application role** (183), in a `pgboss` schema the role may create in.
+`app_list_tenants()` lets the scheduler visit each organisation in turn, each in its own
+tenant context.
+
+**Notifications at last** (184). Enrolment by the wizard, marking, and certificates now
+create the in-app notification and, if wanted, the email — from the same message, so the
+bell and the inbox say the same thing.
+
+**The daily run makes overdue true before chasing it** (185). An enrolment whose due date
+passed with no activity used to stay "in progress" for ever; the dashboard could not see
+it. Certificate expiry reminders ride on "Something is due soon", and the settings screen
+now says so.
+
+**A catalog test for tenant isolation** (186): every table with a `tenant_id` must have
+forced row-level security and a policy, and the app role may own nothing in `public`.
+Proven by breaking it on purpose.
+
+**A build race from the cleanup, fixed** (187). The database package's lint ran while its
+build regenerated the Prisma client under it.
+
+### Verified
+
+- **1,060 unit and integration tests**, cache bypassed, Postgres up — including 14
+  that drive the real routes and then read the email: the invitation's link accepts the
+  invitation, the reset's link sets a password that then signs in, overdue is chased once
+  a week across three daily runs, a switched-off preference still notifies in-app.
+- **The Graph requests**, against Microsoft's documentation: the token form, the sendMail
+  URL and body, token reuse and expiry, which failures are permanent.
+- **e2e against the real API and Postgres: 54 of 54**, including a new one that invites
+  somebody through the admin screen, finds the email in Mailpit, follows its link signed
+  out, and lands on home signed in as them. The API ran its real queue to send it.
+- **e2e against the mock:** 59 passed, 3 skipped — the two redirect specs and the email
+  spec, which need the real API.
+- **By eye:** the invitation as it arrives, in Mailpit.
+- **A live send through Microsoft Graph**, on 2026-10-22, with the owner's go-ahead: one
+  message from `no-reply@texasrenters.com` to the owner's own address, through the API's
+  `GraphTransport` and email layout. Graph answered `202 Accepted`, and the owner confirmed
+  it arrived. That proves the app registration, the admin-consented `Mail.Send` permission
+  and the mailbox end to end. Sent by a one-off script rather than through the app, so
+  nothing was written to the database.
+
+### Known gaps
+
+- **The mock creates no notifications on events** (184). Nothing tests the bell after an
+  event, so the backends can differ here unnoticed.
+- **Reminders run in the installation's time zone**, UTC by default. Organisations have no
+  time zone of their own.
+- **No unsubscribe link.** Preferences are in the app's settings, which every email says;
+  a one-click `List-Unsubscribe` header would need a signed link and an endpoint.
+- **No resend button for a failed invitation.** The delivery row says it failed; an admin
+  cannot yet send it again from the screen.
+- **`Mail.Send` should be scoped to the one mailbox** with an Exchange application access
+  policy before production — a Microsoft-side setting.
+- **The client secret was shared in a chat transcript** and should be rotated in Entra.
+
+---
+
+## Cleanup after M17 ✅
+
+Three loose ends from the M17 review, none of which needed a decision from anybody — and
+a fourth that verifying the first one turned up.
+
+### What changed
+
+**The Prisma client is generated into the package** (DECISIONS 177). Written in a parallel
+session on 2026-09-24 and left uncommitted in its worktree; landed here after being
+verified again. `prisma-client` replaces the deprecated `prisma-client-js`, writes to
+`packages/database/src/generated/`, and that directory is a declared build output — so
+the database build is cached again, which 170 had had to switch off. Nothing outside the
+package changed.
+
+**Builds emit everything, every time** (178). Found by deleting `dist` to check the cache:
+incremental `tsc` trusted a leftover buildinfo, emitted three of the package's four
+files, and Turbo cached the result. `incremental: false` in the three build configs; Turbo
+is the incremental layer. Older than 177 and present in `contracts` and `api` too — 177
+only made it sticky. CI could never see it: a clean runner has no buildinfo.
+
+**The dashboard's cards open the rows they count** (179). The filters behind
+`?status=OVERDUE`, `?status=DRAFT`, `?state=expiring` and `?status=INVITED` now live in
+the address, through one small hook. The enrolments screen gains the status filter it
+never had.
+
+**`format:check` stops walking into other sessions' worktrees.** `.claude/worktrees/` in
+`.prettierignore`. It had been failing locally on 43 files that were not part of this
+checkout.
+
+### Verified
+
+- `format:check`, `lint`, `typecheck`, `build` — all green, and `format:check` now green
+  locally as well as in CI.
+- **1,004 unit and integration tests**, Turbo cache bypassed, Postgres up — the 995 from
+  M17 plus 9 for reading and writing a filter in the address.
+- **The cache, by hand:** delete the generated client and `dist` with a stale buildinfo
+  left behind, build, and get all four files; delete them again and get both back,
+  complete, from `cache hit, replaying logs`.
+- **e2e against the mock:** 59 passed, 2 skipped — the 57 from M17 plus a test per
+  filtered card that follows the link and counts the rows. The intermittent axe check
+  from M17 passed.
+- **e2e against the real API and Postgres:** 53 of 53 — M17's 49 plus the four cards. This
+  is the run that proves the relocated client at runtime: Playwright starts the API from
+  its fresh build, and the seeder, which imports the client directly, re-seeds before
+  every test.
+- **By hand, in the browser:** "10 enrolments overdue → See who" opens ten overdue rows
+  with "Overdue" in the new select; choosing another status rewrites the address,
+  "Any status" removes the parameter, and `?status=bogus` falls back to everything.
+
+### Still open
+
+- **The seeded audio file does not exist** — unchanged; it needs a recording.
+- The parallel session's worktree still holds its uncommitted copy of 177. It is now
+  redundant and can be removed with that session.
+
+---
+
+## M17 — Hardening ✅
+
+The security work phase 2 promised and did not deliver, found by reading the code during a
+review of the whole app: author-written HTML was stored as sent and rendered as HTML for
+everybody, nothing told the browser to refuse injected script, and the sign-in redirect
+decisions 012 and 033 deferred to phase 2 had never been written. Plus the dashboard bug
+the same review turned up.
+
+### Exit criteria
+
+| Criterion                                   | Result                                                                    |
+| ------------------------------------------- | ------------------------------------------------------------------------- |
+| Rich text cleaned by the API before storing | ✅ lesson text and course descriptions, DOMPurify on jsdom                |
+| Non-web addresses refused                   | ✅ `UrlSchema` is http/https only, in both backends                       |
+| Content-Security-Policy on every page       | ✅ nonce-based, no `'unsafe-inline'` for scripts                          |
+| …that refuses injected script               | ✅ an injected `onerror` is blocked, in a browser, by a test              |
+| …and breaks nothing of ours                 | ✅ the whole e2e suite fails on any violation; production checked by hand |
+| Signed-out visitors sent to sign in         | ✅ `proxy.ts`, real API only, and back where they were going              |
+| Dashboard marking card matches its queue    | ✅ mock and API, one function each side                                   |
+| Format, lint, types, tests, build           | ✅ 995 unit and integration tests, none cached                            |
+
+### What changed
+
+**Author-written HTML is cleaned on the way in** (DECISIONS 171). An instructor could
+`PATCH` a lesson with `<img src=x onerror=…>` — the editor would never produce it, but
+nothing obliged them to use the editor — and it would run in every learner's and
+administrator's browser with their session. The API now cleans lesson text and course
+descriptions to exactly what Tiptap's StarterKit writes: no images, no handlers, no
+`class` or `style`, links in new tabs forced to `noopener`. A lesson that was nothing but
+an attack is refused on the field rather than stored empty.
+
+**A URL in a contract is a web address** (172). `z.url()` accepts `javascript:` and
+`data:`, and every such field ends up in an `src`. Found while looking for other ways
+author input reaches the page.
+
+**A nonce-based CSP on every page** (173). Scripts by nonce and `'strict-dynamic'`, never
+`'unsafe-inline'` — the attack _is_ inline script. It costs static rendering: Next can
+only nonce what it renders per request, so all 33 webapp pages are now dynamic, which
+reverses the premise of 106. Images, media, frames and connections allow any https origin
+until storage and a video provider pin them to known hosts.
+
+**`proxy.ts` sends somebody with no session cookie to sign in** (174), against the real
+API only, and the sign-in form sends them back — through a check that refuses
+`//evil.example` and its relatives, because a sign-in page that forwards anywhere is an
+open redirect. The cookie's name now lives in `@corelearn/contracts`, since the API sets it
+and the proxy reads it and a mismatch would bounce everybody forever.
+
+**The e2e suite fails on any CSP violation** (175), on every page every spec opens, so
+the existing specs became checks that the policy breaks nothing.
+
+**The dashboard counts what the queue lists** (176). The mock said 3 above a queue of 5:
+it had never been brought in line with the API after M13 — wrong count, "Send reminders"
+that sent nothing, expired certificates counted as expiring, empty cards hidden. The API
+counted written answers by attempt while the queue lists them by answer. Both now count
+through the function that builds the queue, and the mock's five cards are the API's.
+
+### Verified
+
+- **995 unit and integration tests**, run with the Turbo cache bypassed and Postgres up —
+  84 more than M16. The new API integration tests store an `onerror` payload through the
+  real route and read the row back clean.
+- **57 e2e specs against the mock**, every one now also a CSP check: 54 passed, 2 skipped
+  (the sign-in redirect tests, which need a real cookie), 1 failed once and passed in 41
+  re-runs — an axe colour-contrast check on reports in dark mode, on a page M17 did not
+  touch.
+- **49 e2e specs against the real API and Postgres**, all passed: the 44 from M16 plus the
+  sign-in redirect and back, the refused `//evil.example` return address, the marking
+  card against the queue, and both policy checks — serial, re-seeded before each.
+- **The production build by hand**, because the e2e suite runs `next dev`, which allows
+  `eval`: the external HLS video, the PDF worker, the sandboxed embed, the lazy Tiptap
+  editor, the dashboard, reports, settings, and the brand paint before first frame — no
+  CSP refusals, no nonce or hydration warnings.
+
+### Found along the way, not fixed
+
+- **The seeded audio file does not exist.** `/media/sample-lesson.mp3` is referenced by
+  the seed and was never committed, so every audio lesson fails to load, on both
+  backends. It needs a real recording, not a code change.
+- **The dashboard's cards link with filters the screens ignore** — `?status=OVERDUE` and
+  three others (176). "10 enrolments overdue → See who" opens the whole list.
+
+### Known gaps
+
+- **The marketing site has no CSP.** It renders no user content and is fully static; a
+  nonce would make it dynamic for nothing.
+- **`https:` on four directives** narrows when object storage and a video provider exist.
+- **Styles allow `'unsafe-inline'`.** React's server-rendered `style` attributes and two
+  libraries' runtime `<style>` elements cannot carry a nonce.
+- **The e2e suite still runs `next dev`**, so an `eval` only production refuses would not
+  be caught by it. Moving it to a production build was already a known gap from M16; this
+  milestone adds a reason.
+- **`SESSION_COOKIE_DOMAIN` is now required in any deployment where the API and the app
+  are on different hosts.** Without it, everybody signs in and is redirected straight back
+  to sign-in. Written into `.env.example`; a deployment milestone should check it at
+  startup.
 
 ---
 

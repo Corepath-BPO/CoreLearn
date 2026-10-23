@@ -399,6 +399,117 @@ describe("the outline", () => {
   });
 });
 
+/**
+ * What an author can store.
+ *
+ * Every request here is one the builder would never send: its editor cannot
+ * produce an event handler or a `javascript:` address. That is the point. The
+ * person sending them is an instructor with a session and a terminal, and what
+ * they store is rendered as HTML for every learner and administrator who opens
+ * the course — the admin included, whose session is the prize.
+ */
+describe("what an author can store", () => {
+  let courseId: string;
+  let sectionId: string;
+
+  beforeEach(async () => {
+    courseId = await newCourse(cleo);
+
+    const response = await api()
+      .post("/api/v1/sections")
+      .set("Cookie", cleo)
+      .send({ courseId, title: "First section" })
+      .expect(201);
+
+    sectionId = response.body.sections[0].id as string;
+  });
+
+  async function newTextUnit(): Promise<string> {
+    const created = await api()
+      .post("/api/v1/units")
+      .set("Cookie", cleo)
+      .send({ sectionId, title: "A lesson", type: "TEXT" })
+      .expect(201);
+
+    return created.body.sections[0].units[0].id as string;
+  }
+
+  it("cleans lesson text before it is stored, not only before it is shown", async () => {
+    const unitId = await newTextUnit();
+
+    const response = await api()
+      .patch(`/api/v1/units/${unitId}`)
+      .set("Cookie", cleo)
+      .send({
+        content: {
+          type: "TEXT",
+          html: "<p>Read this.</p><img src=x onerror=\"fetch('/api/v1/users')\">",
+        },
+      })
+      .expect(200);
+
+    const unit = CourseDetailSchema.parse(response.body).sections[0]?.units[0];
+    expect(unit?.content).toEqual({ type: "TEXT", html: "<p>Read this.</p>" });
+
+    // The row itself, because a cleaner that only ran on the way out would
+    // leave the payload waiting for the first reader that forgot to call it.
+    const row = await fixture.owner.unit.findUniqueOrThrow({
+      where: { id: unitId },
+      select: { content: true },
+    });
+    expect(row.content).toEqual({ type: "TEXT", html: "<p>Read this.</p>" });
+  });
+
+  it("cleans a course description the same way", async () => {
+    const response = await api()
+      .patch(`/api/v1/courses/id/${courseId}`)
+      .set("Cookie", cleo)
+      .send({
+        description: '<p onmouseover="alert(1)">Welcome.</p><script>alert(2)</script>',
+      })
+      .expect(200);
+
+    expect(CourseDetailSchema.parse(response.body).description).toBe("<p>Welcome.</p>");
+  });
+
+  it("refuses a lesson that was nothing but an attack, on the field", async () => {
+    const unitId = await newTextUnit();
+
+    const response = await api()
+      .patch(`/api/v1/units/${unitId}`)
+      .set("Cookie", cleo)
+      .send({ content: { type: "TEXT", html: "<script>alert(1)</script>" } })
+      .expect(422);
+
+    expect(response.body.code).toBe("VALIDATION_FAILED");
+    expect(response.body.fieldErrors).toHaveProperty("content.html");
+  });
+
+  it("refuses an address that is not a web address", async () => {
+    // The embed is rendered in an iframe and the video in a player; neither
+    // has any business being handed a `javascript:` or `data:` URL.
+    const created = await api()
+      .post("/api/v1/units")
+      .set("Cookie", cleo)
+      .send({ sectionId, title: "An embed", type: "EMBED" })
+      .expect(201);
+    const unitId = created.body.sections[0].units[0].id as string;
+
+    for (const embedUrl of [
+      "javascript:alert(1)",
+      "data:text/html,<script>alert(1)</script>",
+    ]) {
+      const response = await api()
+        .patch(`/api/v1/units/${unitId}`)
+        .set("Cookie", cleo)
+        .send({ content: { type: "EMBED", embedUrl, aspectRatio: "16/9" } })
+        .expect(422);
+
+      expect(response.body.fieldErrors, embedUrl).toHaveProperty("content.embedUrl");
+    }
+  });
+});
+
 describe("publishing", () => {
   let courseId: string;
   let sectionId: string;

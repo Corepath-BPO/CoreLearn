@@ -1,6 +1,4 @@
-import { expect, test } from "@playwright/test";
-
-import { freshData, signInAs } from "../fixtures";
+import { expect, freshData, signInAs, test } from "../fixtures";
 
 /** The name off a picker row, without depending on which element holds it. */
 function firstLine(text: string): string {
@@ -185,3 +183,81 @@ test("a written quiz answer can be marked", async ({ page }) => {
   await expect(sheet).toBeHidden();
   await expect(page.getByRole("button", { name: /written answer/i })).toHaveCount(1);
 });
+
+/**
+ * M17: the dashboard's marking card counts what the grading screen lists.
+ *
+ * It used to count assignments only, so it read 3 above a queue of 5 — on the
+ * mock, which had never learned about written answers, and on the API, which
+ * counted the attempts they came in rather than the answers.
+ */
+test("the marking card counts what the grading screen lists", async ({ page }) => {
+  await page.goto("/admin");
+
+  const card = page.getByRole("listitem").filter({ hasText: /pieces? of work to mark/i });
+  await expect(card).toBeVisible();
+  const onCard = Number((await card.locator("p").first().innerText()).trim());
+
+  await card.getByRole("link", { name: /start marking/i }).click();
+  await expect(page).toHaveURL(/\/admin\/grading$/);
+
+  await expect(page.getByText(/^\d+ waiting$/)).toBeVisible();
+  const waiting = Number(
+    (await page.getByText(/^\d+ waiting$/).innerText()).split(" ")[0],
+  );
+
+  expect(onCard).toBeGreaterThan(0);
+  expect(onCard).toBe(waiting);
+});
+
+/**
+ * The other four cards link to filtered lists, and the lists used to ignore
+ * the filter: "10 enrolments overdue → See who" opened every enrolment, on a
+ * screen that had no status filter at all. Each card's number should be the
+ * number of rows its link opens, with the filter showing what was applied.
+ */
+const FILTERED_CARDS = [
+  {
+    card: /enrolments? overdue/i,
+    url: /\/admin\/enrollments\?status=OVERDUE$/,
+    filter: "Status",
+    shows: "Overdue",
+  },
+  {
+    card: /courses? still (a )?drafts?/i,
+    url: /\/admin\/courses\?status=DRAFT$/,
+    filter: "Status",
+    shows: "Draft",
+  },
+  {
+    card: /certificates? expiring soon/i,
+    url: /\/admin\/certificates\?state=expiring$/,
+    filter: "Expiry",
+    shows: "Expiring soon",
+  },
+  {
+    card: /invitations? unanswered/i,
+    url: /\/admin\/users\?status=INVITED$/,
+    filter: "Status",
+    shows: "Invited",
+  },
+] as const;
+
+for (const { card: label, url, filter, shows } of FILTERED_CARDS) {
+  test(`the card for ${label.source} opens the rows it counts`, async ({ page }) => {
+    await page.goto("/admin");
+
+    const card = page.getByRole("listitem").filter({ hasText: label });
+    await expect(card).toBeVisible();
+    const onCard = Number((await card.locator("p").first().innerText()).trim());
+    expect(onCard, "the seed should give every card something to count").toBeGreaterThan(
+      0,
+    );
+
+    await card.getByRole("link").click();
+    await expect(page).toHaveURL(url);
+
+    await expect(page.getByRole("combobox", { name: filter })).toHaveText(shows);
+    await expect(page.locator("tbody tr")).toHaveCount(onCard);
+  });
+}

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { Injectable, Logger } from "@nestjs/common";
+import { Injectable } from "@nestjs/common";
 import { type Prisma } from "@corelearn/database";
 import {
   EmailSchema,
@@ -21,6 +21,7 @@ import {
 } from "../common/mappers.js";
 import { decodeCursor, paginate } from "../common/pagination.js";
 import { EnrollmentsService } from "../enrollments/enrollments.service.js";
+import { NotifyService } from "../notify/notify.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { RequestContext } from "../tenancy/request-context.js";
 
@@ -29,12 +30,11 @@ const DAY_MS = 86_400_000;
 
 @Injectable()
 export class UsersService {
-  private readonly logger = new Logger(UsersService.name);
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly context: RequestContext,
     private readonly enrollments: EnrollmentsService,
+    private readonly notify: NotifyService,
   ) {}
 
   async list(params: UserListParams = {}): Promise<Paginated<User>> {
@@ -195,25 +195,29 @@ export class UsersService {
             });
           }
 
-          const token = randomBytes(32).toString("base64url");
+          /*
+           * A hash of a token nobody will ever see. The column is unique and
+           * required, and the real link is minted by the job that sends the
+           * email, which replaces this hash with its own — so the token that
+           * works is never in the queue, never in a log, and never anywhere
+           * but the invitee's inbox (DECISIONS 182).
+           */
+          const placeholder = randomBytes(32).toString("base64url");
 
-          await tx.invite.create({
+          const invite = await tx.invite.create({
             data: {
               tenantId: session.tenantId,
               email,
               role: input.role,
               invitedById: session.userId,
-              tokenHash: sha256(token),
+              tokenHash: sha256(placeholder),
               expiresAt: new Date(now.getTime() + INVITE_VALID_DAYS * DAY_MS),
             },
+            select: { id: true },
           });
 
-          /*
-           * No mail transport yet, so the link is logged rather than sent.
-           * Debug level and never in production: an invitation token in a
-           * production log is a working credential in a second place.
-           */
-          this.logger.debug(`Invitation for ${email}: token=${token}`);
+          // Queued in this transaction: no invitation without its email.
+          await this.notify.invitation(tx, { id: invite.id, userId: user.id });
         }
 
         return { invited: fresh.length };

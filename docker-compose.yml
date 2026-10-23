@@ -50,5 +50,24 @@ services:
       retries: 20
       start_period: 10s
 
+  # Every email the API sends in development and CI lands here instead of in
+  # somebody's inbox. http://localhost:8025 is the inbox; the API posts to
+  # its HTTP send endpoint, and the e2e suite reads messages back through the
+  # same API to follow an invitation link the way a person would.
+  #
+  # Nothing reaches a real address unless MAIL_TRANSPORT=graph — the seed's
+  # people are all @northwind.example, which would bounce into the sending
+  # mailbox by the dozen. See docs/DECISIONS.md 180.
+  mailpit:
+    image: axllent/mailpit:v1.31.6
+    restart: unless-stopped
+    ports:
+      - "${MAILPIT_PORT:-8025}:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
 volumes:
   postgres-data:

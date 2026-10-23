@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import type { ReactNode } from "react";
 
 import { DevToolbar } from "@/components/dev-toolbar";
@@ -56,7 +57,15 @@ export const metadata: Metadata = {
  */
 const PAINT_BRAND = `try{var r=document.documentElement;var p=localStorage.getItem("corelearn.theme.v1")||"system";r.dataset.theme=p==="system"?(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):p;var s=localStorage.getItem("corelearn.brand.v1");if(s){var t=JSON.parse(s);for(var k in t)if(k.slice(0,2)==="--")r.style.setProperty(k,t[k])}}catch(e){}`;
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  /*
+   * The CSP nonce the proxy minted for this request. Reading a request header
+   * is also what makes every page render per request, which a nonce requires:
+   * see proxy.ts. Absent only if the proxy did not run, in which case there is
+   * no policy for the script to satisfy either.
+   */
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
+
   return (
     <html
       lang="en"
@@ -74,7 +83,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           route knows whose product it is naming in phase 1.
         */}
         <link rel="manifest" href="/manifest.webmanifest" crossOrigin="use-credentials" />
-        <script dangerouslySetInnerHTML={{ __html: PAINT_BRAND }} />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: PAINT_BRAND }} />
       </head>
       <body className="min-h-dvh bg-background text-foreground">
         <Providers>
