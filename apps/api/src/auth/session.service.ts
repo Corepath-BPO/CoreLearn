@@ -1,14 +1,13 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
 import { type CookieOptions, type Request, type Response } from "express";
+import { SESSION_COOKIE } from "@corelearn/contracts";
 
 import { ENV } from "../config/config.module.js";
 import { type Env } from "../config/env.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { type SessionContext } from "../tenancy/request-context.js";
 import { permissionsFor } from "./permissions.js";
-
-export const SESSION_COOKIE = "corelearn.sid";
 
 const DAY_MS = 86_400_000;
 

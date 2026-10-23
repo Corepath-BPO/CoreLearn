@@ -27,17 +27,20 @@ const NOTIFICATION_ROWS: {
   {
     key: "dueSoon",
     label: "Something is due soon",
-    description: "Three days before the deadline.",
+    // Certificates ride on this one: renewing is something coming due, and a
+    // sixth switch for a once-a-year reminder would be clutter (DECISIONS 185).
+    description:
+      "Three days before a deadline, and before a certificate of yours expires.",
   },
   {
     key: "overdue",
     label: "Something is overdue",
-    description: "The day after a deadline passes.",
+    description: "When a deadline passes, then at most once a week until it is done.",
   },
   {
     key: "submissionGraded",
     label: "My work has been marked",
-    description: "An assignment comes back with feedback.",
+    description: "An assignment, or a quiz's written answers, comes back marked.",
   },
   {
     key: "certificateEarned",
@@ -47,7 +50,7 @@ const NOTIFICATION_ROWS: {
   {
     key: "weeklySummary",
     label: "Weekly summary",
-    description: "One email on Monday with what is coming up.",
+    description: "One email on Monday: last week's learning, and what is coming up.",
   },
 ];
 

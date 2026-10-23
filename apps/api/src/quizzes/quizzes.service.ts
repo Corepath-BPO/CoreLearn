@@ -1,7 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { type Prisma } from "@corelearn/database";
 import {
-  PendingAnswerSchema,
   type CursorParams,
   type MarkQuizAnswerRequest,
   type Paginated,
@@ -15,19 +14,22 @@ import {
 } from "@corelearn/contracts";
 
 import { conflict, forbidden, notAllowed, notFound } from "../common/api-error.js";
-import { iso } from "../common/mappers.js";
 import { decodeCursor, paginate } from "../common/pagination.js";
 import { PointsService } from "../gamification/points.service.js";
+import { NotifyService } from "../notify/notify.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { EnrollmentRollup } from "../progress/rollup.service.js";
 import { RequestContext } from "../tenancy/request-context.js";
 import { forLearner, gradeAnswer, scoreAttempt } from "./grading.js";
 import {
+  PENDING_ATTEMPT_SELECT,
+  PENDING_ATTEMPT_WHERE,
+  pendingAnswers,
+} from "./pending-answers.js";
+import {
   ATTEMPT_SELECT,
   QUIZ_SELECT,
-  storedAnswers,
   storedResults,
-  toQuestion,
   toQuiz,
   toQuizAttempt,
 } from "./quiz.mappers.js";
@@ -39,6 +41,7 @@ export class QuizzesService {
     private readonly context: RequestContext,
     private readonly rollup: EnrollmentRollup,
     private readonly points: PointsService,
+    private readonly notify: NotifyService,
   ) {}
 
   /**
@@ -388,90 +391,17 @@ export class QuizzesService {
     });
   }
 
-  /**
-   * Written answers nobody has read yet, oldest first.
-   *
-   * One row per answer rather than per attempt, because a marker works through
-   * answers and an attempt with two written questions is two decisions.
-   */
+  /** Written answers nobody has read yet, oldest first. See pending-answers.ts. */
   async markingQueue(params: CursorParams = {}): Promise<Paginated<PendingAnswer>> {
     const page = decodeCursor(params.cursor, params.limit);
 
     const attempts = await this.prisma.scoped.quizAttempt.findMany({
-      where: { awaitingMarking: true, submittedAt: { not: null } },
-      select: {
-        id: true,
-        userId: true,
-        answers: true,
-        results: true,
-        submittedAt: true,
-        quiz: {
-          select: {
-            title: true,
-            questions: {
-              select: {
-                id: true,
-                prompt: true,
-                points: true,
-                body: true,
-                type: true,
-                explanation: true,
-              },
-            },
-            unit: {
-              select: { section: { select: { course: { select: { title: true } } } } },
-            },
-          },
-        },
-      },
+      where: PENDING_ATTEMPT_WHERE,
+      select: PENDING_ATTEMPT_SELECT,
       orderBy: { submittedAt: "asc" },
     });
 
-    /*
-     * Expanded in memory rather than in SQL. The rows are attempts and the
-     * queue is answers, and the answers live inside a jsonb array — so there
-     * is no join that produces the right shape. The set is small by
-     * construction: it is only what is waiting to be marked.
-     */
-    const pending: PendingAnswer[] = [];
-
-    for (const attempt of attempts) {
-      const answers = storedAnswers(attempt.answers);
-      const results = storedResults(attempt.results);
-
-      for (const result of results) {
-        if (!result.needsMarking) continue;
-
-        const question = attempt.quiz.questions.find(
-          (candidate) => candidate.id === result.questionId,
-        );
-        if (!question) continue;
-
-        const parsed = toQuestion(question);
-        if (parsed.type !== "FREE_TEXT") continue;
-
-        const answer = answers.find(
-          (candidate) => candidate.questionId === result.questionId,
-        );
-        if (answer?.type !== "FREE_TEXT") continue;
-
-        pending.push(
-          PendingAnswerSchema.parse({
-            attemptId: attempt.id,
-            questionId: result.questionId,
-            userId: attempt.userId,
-            quizTitle: attempt.quiz.title,
-            courseTitle: attempt.quiz.unit.section.course.title,
-            prompt: parsed.prompt,
-            sampleAnswer: parsed.sampleAnswer,
-            answerText: answer.text,
-            pointsAvailable: parsed.points,
-            submittedAt: iso(attempt.submittedAt!),
-          }),
-        );
-      }
-    }
-
+    const pending = pendingAnswers(attempts);
     const slice = pending.slice(page.skip, page.skip + page.take);
     return paginate(slice, pending.length, page);
   }
@@ -553,6 +483,12 @@ export class QuizzesService {
           score,
           now,
         });
+      }
+
+      // Once the last written answer is read, not after each: the learner
+      // cares about the result, and the result only exists now.
+      if (!stillWaiting) {
+        await this.notify.attemptMarked(tx, { id: attempt.id, userId: attempt.userId });
       }
 
       return toQuizAttempt(updated);

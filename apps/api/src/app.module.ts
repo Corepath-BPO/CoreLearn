@@ -29,6 +29,9 @@ import { MeModule } from "./me/me.module.js";
 import { ProgressModule } from "./progress/progress.module.js";
 import { QuizzesModule } from "./quizzes/quizzes.module.js";
 import { HealthController } from "./health/health.controller.js";
+import { JobsModule } from "./jobs/jobs.module.js";
+import { MailModule } from "./mail/mail.module.js";
+import { NotifyModule } from "./notify/notify.module.js";
 import { PrismaModule } from "./prisma/prisma.module.js";
 import { TenantMiddleware } from "./tenancy/tenant.middleware.js";
 
@@ -36,6 +39,9 @@ import { TenantMiddleware } from "./tenancy/tenant.middleware.js";
   imports: [
     ConfigModule,
     PrismaModule,
+    MailModule,
+    JobsModule,
+    NotifyModule,
 
     LoggerModule.forRoot({
       pinoHttp: {

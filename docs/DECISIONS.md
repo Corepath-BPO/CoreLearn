@@ -2947,6 +2947,518 @@ into the milestone that is meant to make green mean something.
 
 ---
 
+## 171 — Author-written HTML is cleaned by the API before it is stored
+
+**Context.** Lesson text and course descriptions are stored as HTML and rendered with
+`dangerouslySetInnerHTML`. 079 noted that Tiptap only emits nodes in its schema, and that
+this was "not a substitute for sanitising on the server in phase 2". Phase 2 arrived in
+M12–M14 and the server still stored whatever it was sent.
+
+That mattered more than it sounds. An instructor may edit their own courses (128, 142),
+and nothing obliges them to do it through the editor: one `PATCH` with
+`<img src=x onerror=…>` stores script that then runs in the browser of every learner and
+every administrator who opens the lesson — with that person's session, against an API
+that accepts their cookie from the app's origin. An instructor could have had an admin
+promote them.
+
+**Decision.** `sanitizeRichText` in `apps/api/src/common/rich-text.ts`, applied where the
+two fields are written: `AuthoringService.update` (the description) and `updateUnit`
+(TEXT content). DOMPurify on jsdom, with an allowlist that is exactly what StarterKit
+writes — paragraphs, headings, the inline marks, lists, quotes, code, rules and links — and
+no `class`, `style` or `data-*`. A link that opens a new tab has its `rel` forced to
+`noopener noreferrer nofollow`.
+
+- **DOMPurify rather than a tokenizer-based cleaner** (sanitize-html and its kind),
+  because the output is parsed again by a browser and the bug that matters is the cleaner
+  and the browser disagreeing about what a string means. jsdom parses to the spec.
+- **jsdom at its latest version, pinned beside DOMPurify** rather than with the test
+  tooling, because DOMPurify's README says older jsdom mis-parses in ways that produce XSS
+  from clean output. The catalog moved 30.1.0 → 30.1.3 for both.
+- **The allowlist is "what the editor can produce", not "safe HTML".** An `<img>` is
+  safe; the editor cannot make one, so a lesson containing one was not written in it.
+- **No `class` or `style`** even though neither runs script: both let a lesson dress up
+  as the interface around it, and a fake "Your session has ended" banner in the app's own
+  colours is a phishing page on our domain.
+
+**Consequence.** A lesson that cleans down to nothing — it was only an attack — is
+refused with a 422 on `content.html` rather than stored, because an empty `html` breaks
+the contract on the way back out and would take the course outline with it.
+
+Cleaned on write, not on read: the row is then the truth, and every reader is safe
+without having to remember. **There is no backfill**, because nothing has been deployed
+and the only stored content is the seed, which is the mock's own and passes the cleaner
+unchanged (tested).
+
+**The mock does not clean.** It is not a boundary — its data never leaves the tab — and
+putting a sanitiser in the browser bundle to protect a sessionStorage store from its own
+author buys nothing. The API integration tests cover the behaviour instead.
+
+---
+
+## 172 — A URL in a contract is http or https
+
+**Context.** `UrlSchema` was `z.url()`, which accepts anything the WHATWG parser does —
+`javascript:alert(1)`, `data:text/html,…`, `vbscript:`. Found while checking where
+author-supplied values reach the page: every `UrlSchema` field ends up in an `src` — an
+embed's iframe, the video player, a cover image, an avatar.
+
+**Decision.** `z.url({ protocol: /^https?$/ })`. `AssetPathSchema` and `LogoSourceSchema`
+already pinned their schemes and are unchanged.
+
+**Consequence.** One line, in the package both backends validate against, so the mock,
+the API and the HTTP client all refuse the same addresses. Every seeded URL is https. React
+19 already blocks `javascript:` in `src`, but a framework's guard is a reason the attack
+fails, not a reason to accept the input.
+
+---
+
+## 173 — A nonce-based Content-Security-Policy, and every page renders per request
+
+**Context.** 171 closes the hole on the way in. A CSP is the second line: if a payload
+ever got past the cleaner, the browser should refuse to run it.
+
+The only kind of CSP that does that is one without `'unsafe-inline'` for scripts — the
+attack _is_ inline script. Next's own bootstrap is inline, so the choice is nonces or
+hashes. Hashes mean `experimental.sri`, which covers script files but not the per-page
+inline flight data, and is experimental. Nonces mean, per Next's own documentation, that
+**every page must render per request**: a nonce is minted per request and a prerendered
+page was rendered before there was one.
+
+**Decision.** Nonces. `proxy.ts` mints one per request and sets the policy on the request
+(Next reads the nonce from it while rendering) and the response. The root layout reads
+`x-nonce` for the one inline script that is ours, the brand paint, which also makes the
+whole tree dynamic.
+
+```
+script-src 'self' 'nonce-…' 'strict-dynamic'   (+ 'unsafe-eval' in development)
+style-src 'self' 'unsafe-inline'
+img-src 'self' data: blob: https:     media-src 'self' blob: https:
+connect-src 'self' <API origin> https:  frame-src https:   worker-src 'self' blob:
+object-src 'none'  base-uri 'none'  form-action 'self'  frame-ancestors 'none'
+upgrade-insecure-requests                       (production only)
+```
+
+**Consequence.** This **reverses the premise of 106**, which kept thirty-three pages
+prerendered by not putting the tenant in their descriptions. They now render per
+request regardless. For an authenticated app whose screens fetch their data client-side,
+the server render is a thin shell and the cost is small — and phase 2's own plan, the
+tenant's name and colours rendered from the request's host (098, 088), needs per-request
+rendering anyway. 106's test still holds the descriptions vendor-neutral, which is still
+right for the link-preview reason it gives.
+
+The looser directives, and why each is loose today:
+
+- **`style-src 'unsafe-inline'`.** A style nonce would be stricter, but React writes
+  `style` attributes into server HTML, and the toaster and the media player inject
+  `<style>` elements at runtime where no nonce can reach. Styles cannot run script, and
+  171 strips `style` and `class` from stored content.
+- **`https:` on images, media, frames and connections.** An author can point a cover, a
+  video or an embed anywhere, and the HLS player fetches segments from wherever the
+  manifest lives. These narrow to known hosts when object storage and a video provider
+  arrive.
+- **`worker-src` is named** because under `'strict-dynamic'` a worker falling back to
+  `script-src` finds `'self'` ignored. The PDF viewer's worker is a file of ours; the HLS
+  player's is a blob.
+- **`'unsafe-eval'` only in development**, where React rebuilds server error stacks with
+  `eval`. **`upgrade-insecure-requests` only in production**, because in development the
+  API is `http://localhost:4000` and upgrading it points at a port with no TLS.
+
+**The marketing site gets no CSP.** It renders no user content, is fully static, and a
+nonce would make it dynamic for nothing.
+
+---
+
+## 174 — `proxy.ts` sends somebody with no session cookie to sign in, against the API only
+
+**Context.** 012 and 033 deferred this to phase 2: an optimistic redirect for UX, not a
+security boundary. Without it a signed-out visitor to `/admin` gets a shell that loads,
+fails, and then tells them to sign in.
+
+**Decision.** In the same proxy as 173. No `corelearn.sid` cookie, a page that is not
+public, and a real API configured → redirect to `/login?next=<where they were going>`.
+The sign-in form sends them there afterwards, and "Your session has ended" carries the
+same return path for the expired-cookie case the proxy cannot see.
+
+- **Presence, not validity.** The proxy cannot check the signature and does not try; the
+  API refuses an invalid session whatever the proxy did. 012 still stands.
+- **Never on the mock**, where there is no cookie — the dev toolbar's persona is the
+  session — and redirecting on its absence would lock every reviewer out.
+- **The cookie's name moved into `@corelearn/contracts`** as `SESSION_COOKIE`. The API
+  sets it and the proxy looks for it, and if the two ever disagreed nothing would fail
+  loudly: everybody would just be bounced to sign-in forever.
+- **`next` is resolved the way a browser would and compared by origin.**
+  `//evil.example` and `/\evil.example` are paths to a string-matcher and other sites to a
+  browser, and a sign-in page that forwards anywhere is an open redirect — real sign-in,
+  then a fake page.
+
+**Consequence.** **A deployment requirement, written into `.env.example`:** wherever the
+API and the webapp are on different hosts, `SESSION_COOKIE_DOMAIN` must cover both. A
+host-only cookie on the API's host is invisible to the webapp's, so everybody would sign
+in successfully and be redirected straight back to the sign-in page.
+
+The proxy's tests use `unstable_doesMiddlewareMatch`. Next's online docs call it
+`unstable_doesProxyMatch`; the installed 16.3.5 exports only the old name.
+
+---
+
+## 175 — The end-to-end suite fails on any CSP violation
+
+**Context.** A policy fails in two directions. Too loose, and the attack runs — covered by
+the tests in 171–173. Too tight, and something of ours stops working: a worker that will
+not start, a style that never lands. That failure is silent: the page renders and a
+console nobody reads says why part of it does not.
+
+**Decision.** `test` in `e2e/tests/fixtures.ts` extends Playwright's with an automatic
+fixture that listens for the browser's own `securitypolicyviolation` event on every page
+and fails the test that caused one. Reported through `page.exposeFunction`, so it survives
+navigation. Every spec imports `test` from the fixtures now. `failOnCspViolation: false`
+is for the one test that sets out to cause a violation — an injected `onerror` that must
+be refused, and must not run.
+
+**Consequence.** All 52 existing specs became CSP tests for free, against both backends.
+The suite runs `next dev`, which allows `'unsafe-eval'`, so an `eval` that only production
+would refuse is not caught here — the production build was checked by hand for M17, and
+moving e2e onto a production build (a known gap since M16) would close that too.
+
+---
+
+## 176 — The dashboard counts what the queue lists, through the same function
+
+**Context.** The admin dashboard's marking card read 3 above a grading queue of 5. Two
+causes. The **mock** had never been brought in line with the API after M13: it counted
+assignment submissions only, its "Send reminders" button linked to the reports page and
+sent nothing, its expiring count included certificates that had already expired, and it
+hid the cards at zero where the API shows all five. The **API** counted written answers,
+but by attempt, while the queue lists them by answer — so a quiz with two written
+questions was one on the card and two on the screen it opened.
+
+**Decision.** In the API, the expansion from attempts to answers moved into
+`apps/api/src/quizzes/pending-answers.ts`, and both the marking queue and the dashboard
+call it. In the mock, the same, as `#pendingAnswers()`; and its five cards now match the
+API's card for card — words, links, tones and counts.
+
+**Consequence.** Tested at every level the bug lived at: a mock unit test, an API
+integration test with two written answers in one attempt, and an end-to-end test that
+reads the number off the card, follows its link, and compares it with the queue — on both
+backends.
+
+**Known gap, not fixed.** The cards link with filters — `?status=OVERDUE`,
+`?status=DRAFT`, `?state=expiring`, `?status=INVITED` — that the four screens they open do
+not read. "10 enrolments overdue → See who" opens the whole list. The API has linked this
+way since M14. It is four screens of `useSearchParams` and belongs with the next pass over
+those screens rather than in a security milestone. Closed by 179.
+
+---
+
+## 177 — The Prisma client is generated into the package
+
+**Context.** 170 turned caching off for `@corelearn/database#build` and named itself a
+stopgap. `prisma-client-js` writes the client into pnpm's virtual store, which no
+package-relative `outputs` glob can name, so Turbo could not be told what the task
+produces — and a task whose outputs cannot be declared must not be cached.
+
+That generator is deprecated. Its replacement, `prisma-client`, **requires** an `output`
+and does no magic generation into `node_modules` at all. The thing 170 worked around is
+one Prisma had already decided to remove.
+
+**Decision.** Migrate. `output = "../src/generated/prisma"`, `src/generated/**` added to
+the `build` task's outputs, and the `cache: false` override deleted.
+
+`runtime` and `moduleFormat` are written down rather than inferred. Inference reads the
+surrounding package and would get both right today — this package is CommonJS and runs
+under Node — but it makes the emit depend on ambient state, in a package whose consumer
+(`apps/api`) is ESM. Two lines buy a generate that produces the same bytes wherever it
+runs.
+
+The generated directory is **not committed**. It is 3.6MB derived entirely from
+`schema.prisma` and rewritten by every `prisma generate`, so tracking it would mean an
+unreviewable diff on every schema change and a conflict on every concurrent one. `build`
+runs `prisma generate` first, so a clean clone has it before anything needs it. Git,
+Prettier and ESLint all ignore it.
+
+**Consequence.** The build is cacheable again, and this time the cache holds everything
+the task produces rather than half of it. Nothing outside `packages/database` changed:
+`src/index.ts` already re-exported `Prisma`, `PrismaClient` and all nineteen enums
+specifically so that nothing else imported `@prisma/client` directly, and repointing that
+one file was the whole migration.
+
+`@prisma/client` remains a dependency: the generated code imports its runtime from
+`@prisma/client/runtime/client`. What moved into the package is the generated surface,
+not the engine behind it.
+
+**Provenance.** Written in a parallel session on 2026-09-24 and left uncommitted in its
+worktree, where it numbered itself 171; M17 took 171–176 in the meantime. Landed here
+after being verified again rather than taken on its word — delete `src/generated` and
+`dist`, build, and watch `cache hit, replaying logs` restore both — and that verification
+is what found 178.
+
+---
+
+## 178 — Builds emit everything, every time; Turbo is the incremental layer
+
+**Context.** Verifying 177 meant deleting `packages/database/dist` and rebuilding. The
+rebuild was a cache miss, as it should have been — the inputs had changed — and the API's
+integration tests then failed with `Cannot find module './password'`.
+
+`dist/password.js` was missing because the base tsconfig sets `incremental: true`, and
+the build configs of `contracts`, `database` and `api` kept their buildinfo in a
+`.tsbuildinfo-build` beside the package. Incremental `tsc -p` trusts its buildinfo over
+the disk. With `dist` gone and the buildinfo still there, it emitted only the files whose
+source had changed since the buildinfo was written — `client`, `index`, `tenant` — and
+skipped `password.ts` as already built. Turbo then cached that half-built `dist` as the
+output of those inputs, and replayed it.
+
+The hazard is older than 177 and is in all three packages; 177 made it sticky. While the
+database build was uncached, a bad emit lasted until somebody rebuilt. Cached, it is the
+answer for those inputs until they change.
+
+**Decision.** `incremental: false` in the three `tsconfig.build.json` files, and the
+`tsBuildInfoFile` entries removed. The typecheck configs keep incremental, because
+`--noEmit` has no outputs to fall out of step with.
+
+**Consequence.** A cache miss costs a full emit — a few seconds, mostly the generated
+client — and a cache hit costs nothing, as before. Reproduced before and after: with the
+stale buildinfo left in place, delete `dist` and the generated client and build. Before,
+three of four files; after, all four, and a second deletion is restored complete from
+the cache.
+
+Not something CI could have caught. A clean runner has no buildinfo, so its first emit is
+always complete. It is a developer-machine failure, which is the kind a cache spreads.
+
+---
+
+## 179 — A list filter that a link can set lives in the address
+
+**Context.** 176's known gap: the dashboard's cards link with `?status=OVERDUE`,
+`?status=DRAFT`, `?state=expiring` and `?status=INVITED`, and the screens kept their
+filters in component state, so every link opened the whole list. The enrolments screen
+had no status filter at all, although the contract and both backends supported one.
+
+**Decision.** `useFilterParam(key, allowed, none)` in `apps/webapp/src/lib`: the filter's
+value is read from the query string and written back with `history.replaceState`, which
+Next's router syncs into `useSearchParams` without a server round trip. The four screens'
+status (or expiry) select use it; the enrolments screen gains the select, with an empty
+state that says what was filtered rather than "Nobody is enrolled on anything".
+
+- **Only values the screen offers are read.** Anything else in the address — a stale link,
+  the wrong case — means no filter, rather than a select showing a value it has no option
+  for above a list filtered by something nobody can see.
+- **Replace, not push.** A filter is a view of the page, and the back button should leave
+  the list rather than step back through every select somebody touched.
+- **"No filter" is never written into the address.** It is the absence of the parameter.
+- **Only the filters a link sets.** Category, role and group stay component state; moving
+  them too would be consistency for its own sake.
+
+**Consequence.** Each card's number is now the number of rows its link opens, with the
+select showing the filter that was applied — asserted card by card in the e2e suite, on
+both backends.
+
+---
+
+## 180 — Mail goes through Microsoft Graph, behind a transport the environment chooses
+
+**Context.** Invitations and password resets wrote their links to a debug log; nothing in
+the API could send an email. Asked, the answer was a Microsoft Entra app registration and
+a no-reply mailbox on Microsoft 365. Asked and confirmed, as a paid service.
+
+**Decision.** A `MailTransport` interface with three implementations, chosen by
+`MAIL_TRANSPORT`:
+
+- **`graph`** — a client-credentials token from Entra, then `POST /users/{mailbox}/sendMail`,
+  both written against the documented protocol rather than through MSAL and the Graph SDK.
+  Two requests do not need two dependency trees. The token is cached until a minute
+  before it expires; a 401 drops it so the retry asks again. Errors are classed permanent
+  (a 400, a 403) or transient (429, 5xx) so the queue does not retry what cannot work.
+- **`mailpit`** — the catcher added to `docker-compose.yml`, through its HTTP send API.
+  HTTP rather than SMTP so development needs no mail library production does not use.
+- **`memory`** — an array, for tests that assert on what was sent.
+
+**The default depends on NODE_ENV, and production has none.** Tests get memory, development
+gets Mailpit, production refuses to start until told — because both possible defaults look
+like a working deployment there, one sending nothing and the other sending into a container
+that does not exist. Graph is never chosen just because its four variables are set: the
+local `.env` carries the real registration, and the seed's people are all
+`@northwind.example`.
+
+**Consequence.** Graph's JSON `sendMail` carries one body, so production sends HTML only;
+the plain-text version goes to Mailpit and to tests. `Mail.Send` as an application
+permission can send as _any_ mailbox in the Microsoft 365 tenant; an Exchange application
+access policy should restrict it to the one mailbox before production. That is a setting
+in Microsoft's admin centre rather than in this repo, and is in `.env.example`.
+
+**Verified against Microsoft** on 2026-10-22, with the owner's go-ahead: one test message
+through this transport, from the no-reply mailbox to the owner's own address. Graph
+answered `202 Accepted` and the owner confirmed it arrived. The request shape is also
+unit-tested against the documentation.
+
+---
+
+## 181 — Every email is a delivery row, written with the event, sent by a job
+
+**Context.** Sending inside the request would put Microsoft's latency and outages in front
+of every invitation, and a crash between "invited" and "sent" would lose the email.
+
+**Decision.** `email_deliveries`, one row per email, written in the same transaction as
+the event it is about, with its pg-boss job enqueued in that transaction through
+`fromPrisma(tx)`. The job sends it later and records the outcome.
+
+The row does three jobs. It is the **outbox**: the invitation and its email commit or roll
+back together. It is the **log**: what went to whom, when, and if it failed, why. And it is
+**what makes reminders idempotent**: `(tenant_id, dedupe_key)` is unique, so the daily job
+can offer every overdue enrolment every day and `createManyAndReturn` with
+`skipDuplicates` lets through only the ones not already chased.
+
+No bodies are stored. The job reads current data by `subject_id` and renders at send time,
+so an email says what is true when it goes — and a reminder about a course finished in the
+meantime is skipped, with the reason on the row.
+
+**Consequence.** A row is `QUEUED`, `SENT`, `FAILED` or `SKIPPED`. `SKIPPED` covers a
+preference switched off — still written, because the row is what stops tomorrow's run
+offering the reminder again — and anything that stopped being true before sending. The
+daily run re-queues anything still `QUEUED` an hour on.
+
+---
+
+## 182 — A credential is minted when its email is sent, not when it is queued
+
+**Context.** An invitation or reset link carries a token. The request used to mint it and
+log it. Queued, it would sit in `pgboss.job` as plaintext for as long as the job does — a
+working credential in a table, which is the exact thing 120 stored session tokens hashed
+to avoid.
+
+**Decision.** The request stores a hash of a throwaway token nobody will see. The job that
+sends the email mints the real token, replaces the hash in the same transaction as it
+counts the attempt, and puts the token in the email. The job's payload is a tenant id and
+a delivery id.
+
+**Consequence.** The working link exists in the inbox and nowhere else. A retry mints a
+fresh one, so a link from a failed attempt cannot linger. Tested by watching the hash
+change and by reading the delivery row for anything token-shaped.
+
+---
+
+## 183 — pg-boss, in the same database, as the application role
+
+**Context.** Email delivery and the reminders need a queue and a scheduler. Asked; the
+choice offered was pg-boss, Postgres-backed, so the API needs nothing it does not already
+have.
+
+**Decision.** pg-boss 12 in a `pgboss` schema. The migration creates the schema and grants
+`USAGE, CREATE` on it to `corelearn_app`; pg-boss runs as that role with
+`createSchema: false`, installs and migrates its own tables, and creates a partition per
+queue. Three queues: email delivery (six retries, backing off to ten minutes), daily
+reminders and weekly summaries. pg-boss's schedule fires once across every running
+instance. Off under test (`JOBS_ENABLED`), where tests call the delivery service directly
+so an assertion never races a worker.
+
+**Consequence.** The application role now owns tables — in `pgboss`, never in `public`.
+Ownership is what lets a role read past its own row-level security, and the tenancy design
+rests on the app role owning nothing that has a policy. A test now checks exactly that:
+nothing in `public` belongs to `corelearn_app` (186). pg-boss's tables hold job ids and
+tenant ids, not a tenant's data.
+
+Jobs run with no request, so no tenant. `app_list_tenants()` is the third
+SECURITY DEFINER function allowed to see across tenants (122 has the other two): it
+returns the id, slug and name of every organisation, the same three columns
+`app_resolve_tenant` already gives any hostname. Each job opens a `RequestContext` for one
+tenant at a time — which is what that class's own error message said a scheduled job
+should do.
+
+---
+
+## 184 — Events notify in-app always, and by email when the person wants it
+
+**Context.** The API created no in-app notifications at all. The bell showed what the seed
+put there; enrolling somebody, marking their work or issuing their certificate told them
+nothing. The settings screen promised "in-app notifications always arrive" and offered six
+email switches that governed nothing.
+
+**Decision.** `NotifyService`, called inside the transaction of each event: enrolment by
+the wizard, an assignment marked or returned, the last written answer in a quiz attempt
+marked, a certificate issued. Each writes the in-app notification and a delivery row; the
+row is `QUEUED` if the person is active and has that kind switched on, `SKIPPED`
+otherwise. The notification's title and body come from the same message the email does,
+so the bell and the inbox cannot disagree. Invitations and resets are email only — there
+is no bell yet to ring — and ignore preferences nobody has had the chance to set.
+
+**Consequence.** Self-enrolment notifies nobody: the person did it. Somebody invited but
+not yet signed up gets the in-app notification and no email, because the email's button
+would lead to a sign-in they cannot complete.
+
+**The mock does not do this.** It still serves seeded notifications and creates none on
+events. The e2e suite asserts email only against the API, and nothing yet asserts
+notifications in the bell after an event — so the two backends can differ here without a
+test noticing. Flagged rather than half-done.
+
+---
+
+## 185 — The daily run makes "overdue" true first; certificates ride on "due soon"
+
+**Context.** `OVERDUE` was only ever set by the progress rollup, which runs on activity. An
+enrolment whose due date passed with no activity at all — exactly the one worth chasing —
+stayed `IN_PROGRESS` in the database, and the dashboard's overdue count could not see it.
+
+**Decision.** The daily run, per tenant, in order:
+
+1. Enrolments past their due date and not finished become `OVERDUE`.
+2. **Overdue** — at most once per enrolment per ISO week, for as long as it lasts.
+3. **Due soon** — within `DUE_SOON_DAYS` (three, which is what the settings screen says),
+   once per enrolment per due date, so moving the date earns another reminder.
+4. **Certificates expiring** inside the organisation's own reminder window, once per
+   certificate per expiry date.
+
+The weekly run records a summary for everybody active with it switched on; whether there
+is anything to say — learning last week, something in progress, something due — is decided
+at send time, and an empty week is skipped.
+
+**Certificate reminders are governed by "Something is due soon"** and shown in the bell as
+`DUE_SOON`. Renewing a certificate is something coming due, and a sixth switch for a
+reminder most people get once a year would be clutter. The settings screen's description
+now says so.
+
+**Consequence.** Times are the installation's (`JOBS_TIMEZONE`, UTC by default), because
+an organisation has no time zone of its own yet. That is a known gap for a customer whose
+08:00 is not UTC's.
+
+---
+
+## 186 — Every tenant table's isolation is checked in the catalog
+
+**Context.** The row_level_security migration looped over the catalog once, when every
+table existed. `email_deliveries` was the first table added since, and its policy had to be
+written by hand. Forgetting would have been silent: the table readable across tenants,
+nothing erroring.
+
+**Decision.** Two tests in `packages/database/src/tenant.test.ts`, against the real
+catalog: every table in `public` with a `tenant_id` has row-level security enabled,
+forced, and a `tenant_isolation` policy; and nothing in `public` is owned by
+`corelearn_app`.
+
+**Consequence.** Proven to bite by switching `FORCE ROW LEVEL SECURITY` off the new table
+and watching the test name the table and the problem.
+
+---
+
+## 187 — The database package's lint, typecheck and tests wait for its own build
+
+**Context.** Found running M18's full checks: `pnpm lint` failed in
+`packages/database/prisma/seed.ts` on types that "could not be resolved", and passed when
+run alone. Turbo ran the package's `lint` alongside its `build` — the API's tasks need that
+build — and `prisma generate` rewrote `src/generated` while ESLint was reading it. The
+package's `typecheck` ran its own `prisma generate` too, a second writer in the same race.
+
+177 introduced it: the generated client used to live in pnpm's store, and now lives in the
+package beside the files being linted. #6's CI passed on timing.
+
+**Decision.** `@corelearn/database#lint`, `#typecheck` and `#test` depend on the package's
+own `build` as well as `^build`, and `typecheck` no longer generates.
+
+**Consequence.** Green on two consecutive runs with the cache bypassed, where the database
+lint had failed the run before. Committed on the cleanup branch as well, where the bug came
+from.
+
+---
+
 ## 206 — Node 24.22.1, and the API refuses compressed request bodies
 
 **Context.** The Node.js security releases of 21 October 2026 fix a Brotli decoder

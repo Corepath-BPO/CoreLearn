@@ -1,0 +1,73 @@
+/**
+ * Who gets sent to sign in, and where they come back to.
+ *
+ * The proxy uses this to redirect somebody with no session cookie before a
+ * page renders; the sign-in form uses it to send them back afterwards. Neither
+ * is a security boundary — decision 012 — and nothing here pretends to be.
+ * The API refuses every request without a valid session whatever the proxy
+ * did, and a cookie being *present* says nothing about it being valid. What
+ * this buys is that a signed-out person sees the sign-in page instead of a
+ * shell that loads, fails, and then tells them to sign in.
+ */
+
+/**
+ * Pages somebody without a session has to be able to reach.
+ *
+ * Matched by whole segment, so `/login` does not also open `/loginx`, and
+ * `/invite/abc` is covered by `/invite`.
+ */
+const PUBLIC_PREFIXES = [
+  "/login",
+  "/forgot-password",
+  "/reset-password",
+  "/invite",
+  // Certificate verification is, by definition, done by a stranger.
+  "/verify",
+  // The design system pages, which exist only in development.
+  "/dev",
+] as const;
+
+export function isPublicPath(pathname: string): boolean {
+  return PUBLIC_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  );
+}
+
+/** `/login`, carrying where the person was trying to go. */
+export function signInPathFor(pathname: string, search: string): string {
+  const destination = `${pathname}${search}`;
+  // Nothing to come back to on the home page, and `?next=%2F` on the address
+  // somebody sees first is noise.
+  return destination === "/"
+    ? "/login"
+    : `/login?next=${encodeURIComponent(destination)}`;
+}
+
+/**
+ * Where to go after signing in, from a `next` parameter anybody could write.
+ *
+ * Only a path on this site. `//evil.example` and `/\evil.example` are both
+ * paths to a string-matcher and both other sites to a browser, so the answer
+ * is decided by resolving it the way the browser will and comparing origins.
+ * Anything doubtful goes home rather than failing: the person has just signed
+ * in, and the worst outcome of a bad link should be landing on the home page.
+ */
+export function safeReturnPath(next: string | null | undefined): string {
+  if (!next?.startsWith("/")) return "/";
+
+  const base = "https://return.invalid";
+  let resolved: URL;
+  try {
+    resolved = new URL(next, base);
+  } catch {
+    return "/";
+  }
+
+  if (resolved.origin !== base) return "/";
+
+  const path = `${resolved.pathname}${resolved.search}${resolved.hash}`;
+  // Back to sign-in after signing in would look like the form had failed.
+  if (isPublicPath(resolved.pathname)) return "/";
+
+  return path;
+}

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { Injectable, Logger } from "@nestjs/common";
+import { Injectable } from "@nestjs/common";
 import { type Request, type Response } from "express";
 import { hashPassword, needsRehash, verifyPassword } from "@corelearn/database";
 import {
@@ -15,6 +15,7 @@ import {
 
 import { notFound, unauthenticated, notAllowed } from "../common/api-error.js";
 import { TENANT_SELECT, USER_SELECT, toTenant, toUser } from "../common/mappers.js";
+import { NotifyService } from "../notify/notify.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { RequestContext } from "../tenancy/request-context.js";
 import { canViewAsLearner, permissionsFor } from "./permissions.js";
@@ -33,12 +34,11 @@ const HOUR_MS = 3_600_000;
  */
 @Injectable()
 export class AuthService {
-  private readonly logger = new Logger(AuthService.name);
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly sessions: SessionService,
     private readonly context: RequestContext,
+    private readonly notify: NotifyService,
   ) {}
 
   async login(
@@ -128,25 +128,24 @@ export class AuthService {
 
     if (!user || user.status === "DEACTIVATED") return;
 
-    const token = randomBytes(32).toString("base64url");
+    await this.prisma.transaction(async (tx) => {
+      const reset = await tx.passwordResetToken.create({
+        data: {
+          userId: user.id,
+          tenantId,
+          // A placeholder hash; the job that sends the email mints the real
+          // link and replaces it, so the working token exists only in the
+          // inbox (DECISIONS 182).
+          tokenHash: sha256(randomBytes(32).toString("base64url")),
+          // Short, because a reset link is a live credential sitting in an
+          // inbox. An hour is enough to walk to the kitchen and back.
+          expiresAt: new Date(Date.now() + HOUR_MS),
+        },
+        select: { id: true },
+      });
 
-    await this.prisma.scoped.passwordResetToken.create({
-      data: {
-        userId: user.id,
-        tenantId,
-        tokenHash: sha256(token),
-        // Short, because a reset link is a live credential sitting in an
-        // inbox. An hour is enough to walk to the kitchen and back.
-        expiresAt: new Date(Date.now() + HOUR_MS),
-      },
+      await this.notify.passwordReset(tx, { id: reset.id, userId: user.id });
     });
-
-    /*
-     * There is no mail transport yet, so the link is logged rather than sent.
-     * Logged at debug and only outside production: a reset token in a
-     * production log file is the same credential in a second place.
-     */
-    this.logger.debug(`Password reset for ${input.email}: token=${token}`);
   }
 
   async resetPassword(input: ResetPasswordRequest): Promise<void> {

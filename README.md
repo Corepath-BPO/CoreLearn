@@ -64,6 +64,23 @@ API's integration tests, not by the seed.)
 The variable is the whole switch: set, the app builds an `HttpApiClient`; unset, it falls
 back to the mock. Nothing else in the app knows which it got.
 
+### Email
+
+Against the real API, everything that sends email — invitations, password resets, "you've
+been enrolled", marked work, certificates, and the daily and weekly reminders — sends it
+to **Mailpit**, which `pnpm db:up` starts beside Postgres. Every message lands at
+http://localhost:8025, whoever it is addressed to. Nothing reaches a real inbox.
+
+Real email goes through Microsoft 365, via Microsoft Graph, as one mailbox. Fill in the
+four `MICROSOFT_*` variables in `.env` (see `.env.example`) and set `MAIL_TRANSPORT=graph`.
+The seed's people are all `@northwind.example`, which does not exist, so invite yourself
+before expecting anything to arrive.
+
+Sending happens in a job queue (pg-boss, in the same Postgres), so a request never waits
+on Microsoft. The reminders run on a schedule — 08:00 daily and Mondays by default, set
+by `REMINDERS_CRON`, `WEEKLY_SUMMARY_CRON` and `JOBS_TIMEZONE`. Every email the API sends
+is a row in `email_deliveries`, with its status and, if it failed, why.
+
 ## Commands
 
 ```bash
@@ -167,3 +184,10 @@ docs/
 - Server components by default; `"use client"` only at the leaves that need it.
 - Tenant isolation is enforced by Postgres row-level security, not by remembering to add
   a `where` clause.
+- Author-written HTML is cleaned by the API before it is stored
+  (`apps/api/src/common/rich-text.ts`). Anything rendered with
+  `dangerouslySetInnerHTML` must have come through it.
+- Every webapp page is served with a nonce-based Content-Security-Policy from
+  `apps/webapp/src/proxy.ts`, so every page renders per request. The e2e suite fails on
+  any CSP violation; a new third-party origin belongs in
+  `apps/webapp/src/lib/content-security-policy.ts`, with a reason.

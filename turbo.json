@@ -6,29 +6,22 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
-      "outputs": [".next/**", "!.next/cache/**", "dist/**"]
-    },
-    /*
-     * Not cached, because half of what it produces is somewhere Turbo cannot
-     * see.
-     *
-     * `prisma generate` writes the client into the root node_modules/.prisma,
-     * outside this package and therefore outside any `outputs` glob. So a cache
-     * hit restored dist/, skipped the generate, and left the client absent —
-     * which fails as `Cannot find module '.prisma/client/default'` from the
-     * seeder, several steps later and nowhere near the cause.
-     *
-     * A task whose outputs cannot be declared must not be cached. It costs a
-     * few seconds, and it is the only version of this that is correct.
-     *
-     * The real fix is Prisma's own: `prisma-client-js` is deprecated in
-     * Prisma 7 in favour of `prisma-client`, which requires an explicit output
-     * path and does no magic generation into node_modules. That is a migration
-     * of its own rather than a line in a build config.
-     */
-    "@corelearn/database#build": {
-      "dependsOn": ["^build"],
-      "cache": false
+      /*
+       * `src/generated/**` is the Prisma client, which `prisma generate`
+       * writes into packages/database as part of that package's build.
+       *
+       * It is listed here rather than in a package-specific override because
+       * that is how this task already works: `.next/**` means nothing to a
+       * library and `dist/**` means nothing to a Next app. Each entry names a
+       * kind of build output, and packages match the ones they produce.
+       *
+       * Listing it is what makes this package's build cacheable at all. Under
+       * the old `prisma-client-js` generator the client landed in pnpm's
+       * virtual store, which no package-relative glob can name, so a cache hit
+       * restored dist/, skipped the generate, and left the client absent. That
+       * had to be `"cache": false`. See docs/DECISIONS.md 170 and 177.
+       */
+      "outputs": [".next/**", "!.next/cache/**", "dist/**", "src/generated/**"]
     },
     /*
      * `^build` rather than `^topo` from here down.
@@ -58,6 +51,27 @@
     },
     "test": {
       "dependsOn": ["^build"]
+    },
+    /*
+     * The database package reads its own build output.
+     *
+     * Its lint, typecheck and tests all resolve the Prisma client in
+     * src/generated, which only its own `build` writes. With `^build` alone
+     * they ran alongside that build — Turbo builds the package anyway, for the
+     * API — and `prisma generate` rewrote the client while ESLint was reading
+     * it, failing as "type that could not be resolved" on whichever file it
+     * happened to be on. Waiting for the package's own build ends the race.
+     * See docs/DECISIONS.md 187.
+     */
+    "@corelearn/database#lint": {
+      "dependsOn": ["^build", "build"]
+    },
+    "@corelearn/database#typecheck": {
+      "dependsOn": ["^build", "build"],
+      "outputs": ["*.tsbuildinfo"]
+    },
+    "@corelearn/database#test": {
+      "dependsOn": ["^build", "build"]
     },
     "e2e": {
       "cache": false,

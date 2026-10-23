@@ -1,7 +1,62 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type Page } from "@playwright/test";
+import { expect, test as base, type Page } from "@playwright/test";
 
 import { reseed, signInThroughApi, target, type Persona } from "./backend";
+
+/**
+ * Every spec's `test`: Playwright's, plus a check that the page broke no rule
+ * of its Content-Security-Policy.
+ *
+ * The policy is written to stop one attack — script injected into stored
+ * HTML — and the way it fails in practice is the other direction: something
+ * of ours stops working because the policy refuses it, quietly, in a console
+ * nobody reads. A worker that will not start, a style that never lands. So the
+ * whole suite listens, on every page it opens, and a violation fails the test
+ * that caused it rather than waiting for somebody to notice a blank PDF.
+ *
+ * Listened for with the browser's own `securitypolicyviolation` event rather
+ * than by reading console text, and reported through an exposed function so
+ * it survives navigation — an array on `window` would be thrown away with the
+ * page that held it.
+ *
+ * `failOnCspViolation: false` is for the test that sets out to cause one.
+ */
+type CspFixtures = {
+  failOnCspViolation: boolean;
+  cspViolations: string[];
+};
+
+export const test = base.extend<CspFixtures>({
+  failOnCspViolation: [true, { option: true }],
+
+  cspViolations: [
+    async ({ page, failOnCspViolation }, use) => {
+      const violations: string[] = [];
+
+      await page.exposeFunction("__e2eCspViolation", (report: string) => {
+        violations.push(report);
+      });
+      await page.addInitScript(() => {
+        document.addEventListener("securitypolicyviolation", (event) => {
+          const report = (window as unknown as { __e2eCspViolation: (r: string) => void })
+            .__e2eCspViolation;
+          report(
+            `${event.effectiveDirective} refused ${event.blockedURI || "inline code"} on ${location.pathname}`,
+          );
+        });
+      });
+
+      await use(violations);
+
+      if (failOnCspViolation) {
+        expect(violations, violations.join("\n")).toEqual([]);
+      }
+    },
+    { auto: true },
+  ],
+});
+
+export { expect };
 
 /**
  * Signing in, for a mock that has no sign-in.

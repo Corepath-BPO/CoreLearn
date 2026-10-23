@@ -47,6 +47,8 @@ const WEBAPP = `http://localhost:${WEBAPP_PORT}`;
  */
 const againstApi = process.env.E2E_TARGET === "api";
 const API_URL = process.env.E2E_API_URL ?? "http://localhost:4000/api/v1";
+/** The mail catcher from docker-compose. Shared with the specs via tests/mailpit.ts. */
+const MAILPIT_URL = process.env.MAILPIT_URL ?? "http://localhost:8025";
 
 /**
  * The API, started the same way the two apps are.
@@ -73,6 +75,16 @@ const apiServers = againstApi
         // gets theirs; CI always starts its own.
         reuseExistingServer: !process.env.CI,
         timeout: 60_000,
+        /*
+         * Email goes to Mailpit, where the invitation spec reads it back, and
+         * its links point at the webapp this run started — which is not
+         * necessarily on 3001 when WEBAPP_PORT moved it.
+         */
+        env: {
+          MAIL_TRANSPORT: "mailpit",
+          MAILPIT_URL: MAILPIT_URL,
+          WEBAPP_URL: WEBAPP,
+        },
         /*
          * Ignored, which is the default, and spelled out because the obvious
          * choice is wrong. The API logs every request as a line of JSON

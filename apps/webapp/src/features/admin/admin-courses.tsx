@@ -9,7 +9,12 @@ import {
   useCourseCategories,
   useCreateCourse,
 } from "@corelearn/api-client";
-import type { CourseListParams, CourseStatus, CourseSummary } from "@corelearn/contracts";
+import {
+  CourseStatusSchema,
+  type CourseListParams,
+  type CourseStatus,
+  type CourseSummary,
+} from "@corelearn/contracts";
 
 import { Badge } from "@corelearn/ui/components/badge";
 import { Button } from "@corelearn/ui/components/button";
@@ -39,6 +44,8 @@ import {
 } from "@corelearn/ui/components/illustrations";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { formatDuration, formatShortDate } from "@corelearn/ui/lib/format";
+
+import { useFilterParam } from "@/lib/use-filter-param";
 
 const ALL = "__all__";
 
@@ -168,7 +175,9 @@ function NewCourseDialog({
  * the opposite of the learner side where the tab you are on is the question.
  */
 export function AdminCourses() {
-  const [status, setStatus] = useState(ALL);
+  // In the address, so the dashboard's "courses still drafts" card can link
+  // straight to them.
+  const [status, setStatus] = useFilterParam("status", CourseStatusSchema.options, ALL);
   const [category, setCategory] = useState(ALL);
   const [creating, setCreating] = useState(false);
 

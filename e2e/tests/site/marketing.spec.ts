@@ -1,6 +1,4 @@
-import { expect, test } from "@playwright/test";
-
-import { expectNoAxeViolations } from "../fixtures";
+import { expect, expectNoAxeViolations, test } from "../fixtures";
 
 /**
  * The marketing site.

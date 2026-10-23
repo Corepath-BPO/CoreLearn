@@ -9,6 +9,7 @@ export { ARGON2_OPTIONS, hashPassword, needsRehash, verifyPassword } from "./pas
 
 export {
   forTenant,
+  listTenants,
   resolveTenantBySlug,
   verifyCertificateByCode,
   withTenantTransaction,
@@ -18,10 +19,16 @@ export {
 
 /*
  * Re-exported so the API has one import for the database rather than two, and
- * so nothing outside this package ever reaches for @prisma/client directly —
- * which is what keeps `createAppClient` the only way a client gets built.
+ * so nothing outside this package ever reaches for the generated client
+ * directly — which is what keeps `createAppClient` the only way a client gets
+ * built.
+ *
+ * Since Prisma 7's `prisma-client` generator, that client is src/generated/
+ * rather than node_modules/@prisma/client: untracked, rebuilt by
+ * `prisma generate`, and compiled into dist alongside everything else here.
+ * Nothing outside the package could import it by name even if it wanted to.
  */
-export { Prisma, PrismaClient } from "@prisma/client";
+export { Prisma, PrismaClient } from "./generated/prisma/client";
 export type {
   ActivityAction,
   ActivityTargetType,
@@ -29,6 +36,8 @@ export type {
   CompletionRule,
   CourseStatus,
   CourseVisibility,
+  EmailKind,
+  EmailStatus,
   EnrollmentSource,
   EnrollmentStatus,
   FeedbackMode,
@@ -42,4 +51,4 @@ export type {
   UnitProgressStatus,
   UnitType,
   UserStatus,
-} from "@prisma/client";
+} from "./generated/prisma/client";

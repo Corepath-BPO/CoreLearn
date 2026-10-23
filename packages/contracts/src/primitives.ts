@@ -42,7 +42,15 @@ export type Email = z.infer<typeof EmailSchema>;
 export const IsoDateTimeSchema = z.iso.datetime();
 export type IsoDateTime = z.infer<typeof IsoDateTimeSchema>;
 
-export const UrlSchema = z.url();
+/**
+ * A web address, and only a web address.
+ *
+ * `z.url()` on its own accepts anything the WHATWG parser does, which includes
+ * `javascript:alert(1)` and `data:text/html,…`. Every one of these ends up in
+ * an `src` — an iframe, a video, an image — so the scheme is pinned to the two
+ * that mean "fetch this from a server".
+ */
+export const UrlSchema = z.url({ protocol: /^https?$/ });
 export type Url = z.infer<typeof UrlSchema>;
 
 /**
