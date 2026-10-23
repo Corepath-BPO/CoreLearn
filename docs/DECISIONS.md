@@ -2944,3 +2944,26 @@ path and does no magic generation into `node_modules` — precisely so that buil
 see it. Migrating generators changes how the client is imported across the API, the seeder
 and the tests, so it is a change of its own rather than a line in a build config smuggled
 into the milestone that is meant to make green mean something.
+
+---
+
+## 206 — Node 24.22.1, and the API refuses compressed request bodies
+
+**Context.** The Node.js security releases of 21 October 2026 fix a Brotli decoder
+out-of-bounds write that permits remote code execution (CVE-2026-111497), with TLS
+hostname, DNS, keep-alive socket and entropy-cache fixes alongside. The repo pinned
+24.18.0; the fixed 24.x is 24.22.1. Express 5's body-parser decompresses gzip, deflate
+and Brotli request bodies by default, ahead of every guard, so on an unpatched Node anybody
+who could reach the API — signed in or not, at sign-in for one — could hand bytes
+straight to the vulnerable decoder.
+
+**Decision.** `.nvmrc` is 24.22.1, which CI reads, and `engines` rises to
+`>=24.22.1 <25`, so pnpm warns on an unpatched Node. Separately, the JSON and urlencoded
+parsers are mounted with `inflate: false`: a compressed request body is refused with a
+415 before anything decompresses it. Nothing CoreLearn sends compresses a request.
+urlencoded is named in `configureApp` only so Nest does not mount its own, which inflates.
+`bootstrap.test.ts` checks both against the real `configureApp`, without a database.
+
+**Consequence.** The decoder is out of reach from a request whatever Node runs the API,
+now and for the next zlib advisory. A client that compresses its request bodies would be
+refused; there is none. Every machine needs Node 24.22.1 installed by hand.
