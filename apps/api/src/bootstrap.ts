@@ -69,8 +69,18 @@ export async function configureApp(
    * Express defaults to 100kb, which is plenty for JSON but not for the logo
    * upload: that arrives as a base64 data URL and the contract caps those at
    * 256KB, which needs room for the encoding overhead on top.
+   *
+   * Neither parser inflates. By default body-parser decompresses a gzip,
+   * deflate or Brotli body before reading it, and it runs ahead of every
+   * guard — so anybody who can reach the API, signed in or not, can hand
+   * bytes straight to zlib. CVE-2026-111497 made that remote code execution
+   * on an unpatched Node. Nothing CoreLearn sends compresses a request, so a
+   * compressed one is refused with a 415 instead. urlencoded is named here,
+   * with Nest's own `extended`, only so that Nest does not mount its default,
+   * which inflates. See docs/DECISIONS.md 206.
    */
-  app.useBodyParser("json", { limit: "1mb" });
+  app.useBodyParser("json", { limit: "1mb", inflate: false });
+  app.useBodyParser("urlencoded", { extended: true, inflate: false });
 
   /*
    * Mounts Nest's router. Everything registered after this sits behind every

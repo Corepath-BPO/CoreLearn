@@ -11,7 +11,7 @@ the mock by default, Postgres when you point it at one. See
 
 ## Requirements
 
-- Node 24.18.0 (`.nvmrc`)
+- Node 24.22.1 (`.nvmrc`)
 - pnpm 11 (`corepack enable`)
 - Docker, for the API only — the apps run without it
 
