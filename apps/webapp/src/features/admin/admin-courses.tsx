@@ -46,6 +46,11 @@ import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { formatDuration, formatShortDate } from "@corelearn/ui/lib/format";
 
 import { CategoryField } from "@/features/admin/builder/category-field";
+import {
+  CourseActionDialog,
+  CourseActionsMenu,
+  type CourseAction,
+} from "@/features/admin/course-actions";
 import { useFilterParam } from "@/lib/use-filter-param";
 
 const ALL = "__all__";
@@ -175,6 +180,10 @@ export function AdminCourses() {
   const [status, setStatus] = useFilterParam("status", CourseStatusSchema.options, ALL);
   const [category, setCategory] = useState(ALL);
   const [creating, setCreating] = useState(false);
+  const [acting, setActing] = useState<{
+    course: CourseSummary;
+    action: CourseAction;
+  } | null>(null);
 
   const params: CourseListParams = {
     ...(status === ALL ? {} : { status: status as CourseStatus }),
@@ -238,6 +247,20 @@ export function AdminCourses() {
           <span className="text-muted-foreground tabular-nums">
             {formatShortDate(new Date(row.original.updatedAt))}
           </span>
+        ),
+      },
+      {
+        id: "actions",
+        header: "",
+        cell: ({ row }) => (
+          <div className="flex justify-end">
+            <CourseActionsMenu
+              course={row.original}
+              onChoose={(action) => {
+                setActing({ course: row.original, action });
+              }}
+            />
+          </div>
         ),
       },
     ],
@@ -364,6 +387,14 @@ export function AdminCourses() {
         open={creating}
         onOpenChange={setCreating}
         categories={knownCategories}
+      />
+
+      <CourseActionDialog
+        course={acting?.course ?? null}
+        action={acting?.action ?? null}
+        onClose={() => {
+          setActing(null);
+        }}
       />
     </>
   );

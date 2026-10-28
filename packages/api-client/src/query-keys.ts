@@ -58,6 +58,8 @@ export const queryKeys = {
       [QUERY_KEY_ROOT, "courses", "outline", courseId] as const,
     publishCheck: (courseId: string) =>
       [QUERY_KEY_ROOT, "courses", "publish-check", courseId] as const,
+    deleteCheck: (courseId: string) =>
+      [QUERY_KEY_ROOT, "courses", "delete-check", courseId] as const,
   },
 
   enrollments: {

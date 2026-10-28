@@ -4131,3 +4131,34 @@ graphic still on the stand-in picture is flagged by the publish check, like an i
 **Consequence.** Nothing a learner does with these is kept: a card turned over, a tab
 opened or a step reached is forgotten when the page is left. The chart's pie and ring leave
 out negative numbers, which have no slice; bars and the line show them below the zero line.
+
+---
+
+## 215 — A course nobody has been enrolled on can be deleted; the rest are archived
+
+**Context.** Courses could only be archived, and only once published — so a draft, or a
+published course nobody ever took, had no way out of the list. Archiving was never a delete
+by design: deleting a course deletes, by cascade, everyone's enrolment, progress and
+certificate on it.
+
+**Decision.** Delete, for administrators (`course:delete`), on any course nobody has been
+enrolled on and nobody holds a certificate for. Its sections, lessons, quizzes and
+assignments go with it; it comes out of any learning path, group auto-enrolment and other
+course's prerequisites; its uploads are left to the daily sweep. A course somebody has been
+enrolled on is refused with 409, and the question says why and offers Archive instead.
+
+The question is asked from the API first (`GET /courses/id/:id/delete-check`), so the dialog
+says what goes and what else is undone before anybody presses Delete — and the delete
+checks again, since somebody could be enrolled in between.
+
+**Restore is Publish.** An archived course goes back to published, not to draft, because
+learners already on an archived course still see it, and a draft would vanish from their
+home page. It goes through the publishing checklist, as Publish does: the builder's button
+reads Restore on an archived course and is held back by the same checklist.
+
+The course list has a "…" on each row — open, archive, restore, delete — and those ask
+before they act, since a slip on a list lands on the wrong row, and the dialog is where a
+refusal shows. The builder has Delete under a "…" beside Publish.
+
+**Consequence.** Nothing keeps a deleted course: there is no bin to restore it from. The
+dialog says so, and only administrators see it.

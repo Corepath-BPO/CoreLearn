@@ -13,6 +13,7 @@ import type {
   Course,
   CourseCompletion,
   CourseCompletionRow,
+  CourseDeleteCheck,
   CourseDetail,
   CourseListParams,
   CourseOutline,
@@ -139,8 +140,12 @@ export interface ApiClient {
     create(input: CreateCourseRequest): Promise<Course>;
     update(courseId: string, input: UpdateCourseRequest): Promise<Course>;
     publishCheck(courseId: string): Promise<PublishCheck>;
+    /** Publishing an archived course is what restores it. */
     publish(courseId: string): Promise<Course>;
     archive(courseId: string): Promise<Course>;
+    deleteCheck(courseId: string): Promise<CourseDeleteCheck>;
+    /** Refused for a course anybody has been enrolled on; archive that instead. */
+    remove(courseId: string): Promise<void>;
   };
 
   /**

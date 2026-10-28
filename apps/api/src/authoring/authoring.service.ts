@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Injectable } from "@nestjs/common";
 import { type Prisma } from "@corelearn/database";
 import {
+  CourseDeleteCheckSchema,
   PublishCheckSchema,
   QuestionSchema,
   UNPLAYABLE_VIDEO_MESSAGE,
@@ -10,6 +11,7 @@ import {
   isPlaceholderBlock,
   leadTypeOf,
   videoSourceOf,
+  type CourseDeleteCheck,
   type CourseDetail,
   type CreateCourseRequest,
   type CreateSectionRequest,
@@ -361,6 +363,36 @@ export class AuthoringService {
        */
       await tx.course.update({ where: { id: courseId }, data: { status: "ARCHIVED" } });
       return this.load(tx, courseId);
+    });
+  }
+
+  async deleteCheck(courseId: string): Promise<CourseDeleteCheck> {
+    return this.prisma.transaction(async (tx) => {
+      await this.assertCanEdit(tx, courseId);
+      return this.whatDeletingTakes(tx, courseId);
+    });
+  }
+
+  /**
+   * Gone, with its sections, lessons, quizzes and assignments — but only while
+   * nobody has been enrolled on it. Once somebody has, the way out is
+   * archiving, for the reason `archive` gives. Its uploads are left to the
+   * daily sweep, which finds them no longer used.
+   */
+  async remove(courseId: string): Promise<void> {
+    await this.prisma.transaction(async (tx) => {
+      await this.assertCanEdit(tx, courseId);
+
+      // Checked here as well as in the question the screen asked: somebody
+      // could have been enrolled in between.
+      const check = await this.whatDeletingTakes(tx, courseId);
+      if (!check.canDelete) {
+        throw conflict(
+          "People have been enrolled on this course, so it cannot be deleted. Archive it instead.",
+        );
+      }
+
+      await tx.course.delete({ where: { id: courseId } });
     });
   }
 
@@ -728,6 +760,31 @@ export class AuthoringService {
     });
 
     if (!ability.can("edit", subject)) throw forbidden();
+  }
+
+  private async whatDeletingTakes(
+    tx: Prisma.TransactionClient,
+    courseId: string,
+  ): Promise<CourseDeleteCheck> {
+    // One after another: a transaction is one connection, which runs one
+    // query at a time whatever is asked of it.
+    const where = { courseId };
+    const enrolments = await tx.enrollment.count({ where });
+    const certificates = await tx.certificate.count({ where });
+    const paths = await tx.pathCourse.count({ where });
+    const groups = await tx.groupAutoEnrollCourse.count({ where });
+    const dependents = await tx.coursePrerequisite.count({
+      where: { prerequisiteId: courseId },
+    });
+
+    return CourseDeleteCheckSchema.parse({
+      enrolments,
+      certificates,
+      paths,
+      groups,
+      dependents,
+      canDelete: enrolments === 0 && certificates === 0,
+    });
   }
 
   private async findSection(tx: Prisma.TransactionClient, sectionId: string) {

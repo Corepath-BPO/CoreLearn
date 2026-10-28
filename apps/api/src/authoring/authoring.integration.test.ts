@@ -1,7 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import request from "supertest";
 import { type INestApplication } from "@nestjs/common";
-import { CourseDetailSchema, PublishCheckSchema } from "@corelearn/contracts";
+import {
+  CourseDeleteCheckSchema,
+  CourseDetailSchema,
+  PublishCheckSchema,
+} from "@corelearn/contracts";
 
 import {
   DEMO_PASSWORD,
@@ -735,5 +739,98 @@ describe("publishing", () => {
       where: { id: fixture.courseId },
       data: { status: "PUBLISHED" },
     });
+  });
+});
+
+describe("deleting a course", () => {
+  it("deletes one nobody has been enrolled on, with everything in it", async () => {
+    const id = await newCourse(admin, "A Spare Draft");
+    const outline = await api()
+      .post("/api/v1/sections")
+      .set("Cookie", admin)
+      .send({ courseId: id, title: "Part one" })
+      .expect(201);
+    await api()
+      .post("/api/v1/units")
+      .set("Cookie", admin)
+      .send({ sectionId: outline.body.sections[0].id, title: "A lesson", type: "TEXT" })
+      .expect(201);
+
+    // Another course that asks for this one first, so the check has
+    // something to say about what deleting undoes.
+    const other = await newCourse(admin, "Comes After");
+    await fixture.owner.coursePrerequisite.create({
+      data: { courseId: other, prerequisiteId: id, tenantId: fixture.tenantId },
+    });
+
+    const check = await api()
+      .get(`/api/v1/courses/id/${id}/delete-check`)
+      .set("Cookie", admin)
+      .expect(200);
+
+    expect(CourseDeleteCheckSchema.parse(check.body)).toEqual({
+      enrolments: 0,
+      certificates: 0,
+      paths: 0,
+      groups: 0,
+      dependents: 1,
+      canDelete: true,
+    });
+
+    await api().delete(`/api/v1/courses/id/${id}`).set("Cookie", admin).expect(204);
+
+    expect(await fixture.owner.course.count({ where: { id } })).toBe(0);
+    expect(await fixture.owner.section.count({ where: { courseId: id } })).toBe(0);
+    expect(
+      await fixture.owner.coursePrerequisite.count({ where: { prerequisiteId: id } }),
+    ).toBe(0);
+  });
+
+  it("refuses one somebody has been enrolled on, and leaves it as it was", async () => {
+    const id = await newCourse(admin, "Taken Once");
+    const learner = await fixture.owner.user.findFirstOrThrow({
+      where: { tenantId: fixture.tenantId, email: fixture.learnerEmail },
+      select: { id: true },
+    });
+    await fixture.owner.enrollment.create({
+      data: {
+        tenantId: fixture.tenantId,
+        userId: learner.id,
+        courseId: id,
+        source: "MANUAL",
+        status: "IN_PROGRESS",
+        progressPercent: 0,
+        minutesRemaining: 0,
+        unitsRemaining: 0,
+      },
+    });
+
+    const check = await api()
+      .get(`/api/v1/courses/id/${id}/delete-check`)
+      .set("Cookie", admin)
+      .expect(200);
+
+    expect(check.body.enrolments).toBe(1);
+    expect(check.body.canDelete).toBe(false);
+
+    const response = await api()
+      .delete(`/api/v1/courses/id/${id}`)
+      .set("Cookie", admin)
+      .expect(409);
+
+    expect(response.body.message).toContain("Archive it instead");
+    expect(await fixture.owner.course.count({ where: { id } })).toBe(1);
+    expect(await fixture.owner.enrollment.count({ where: { courseId: id } })).toBe(1);
+  });
+
+  it("is for administrators, not the instructor who wrote it", async () => {
+    const id = await newCourse(cleo);
+
+    await api()
+      .get(`/api/v1/courses/id/${id}/delete-check`)
+      .set("Cookie", cleo)
+      .expect(403);
+    await api().delete(`/api/v1/courses/id/${id}`).set("Cookie", cleo).expect(403);
+    expect(await fixture.owner.course.count({ where: { id } })).toBe(1);
   });
 });

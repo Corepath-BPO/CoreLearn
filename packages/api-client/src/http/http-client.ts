@@ -6,6 +6,7 @@ import {
   CertificateSchema,
   CertificateTemplateSummarySchema,
   CertificateVerificationSchema,
+  CourseDeleteCheckSchema,
   CourseDetailSchema,
   CourseOutlineSchema,
   CourseSchema,
@@ -212,6 +213,15 @@ export class HttpApiClient implements ApiClient {
       this.#http.request(CourseSchema, `/courses/id/${encode(courseId)}/archive`, {
         method: "POST",
       }),
+
+    deleteCheck: (courseId: string) =>
+      this.#http.request(
+        CourseDeleteCheckSchema,
+        `/courses/id/${encode(courseId)}/delete-check`,
+      ),
+
+    remove: (courseId: string) =>
+      this.#http.send(`/courses/id/${encode(courseId)}`, { method: "DELETE" }),
   };
 
   /* ---- sections and units ---------------------------------------------- */

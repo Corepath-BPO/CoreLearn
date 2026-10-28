@@ -294,6 +294,48 @@ describe("publish checks", () => {
   });
 });
 
+describe("deleting a course", () => {
+  it("deletes one nobody is enrolled on, and takes it out of the paths it was in", async () => {
+    const { api } = client();
+    const course = await api.courses.create({
+      title: "A Spare Draft",
+      category: "Compliance",
+      templateId: null,
+    });
+    await api.sections.create({ courseId: course.id, title: "Part one" });
+    const path = await api.paths.save({
+      pathId: null,
+      title: "With the spare draft",
+      description: "",
+      courseIds: [toId(SAFETY), course.id],
+      enforceOrder: false,
+      certificateTemplateId: null,
+    });
+
+    expect(await api.courses.deleteCheck(course.id)).toMatchObject({
+      enrolments: 0,
+      paths: 1,
+      canDelete: true,
+    });
+
+    await api.courses.remove(course.id);
+
+    await expect(api.courses.byId(course.id)).rejects.toThrow();
+    const paths = await api.paths.list();
+    expect(paths.find((item) => item.id === path.id)?.courseIds).toEqual([SAFETY]);
+  });
+
+  it("refuses one somebody is enrolled on, and leaves it as it was", async () => {
+    const { api } = client();
+    const check = await api.courses.deleteCheck(SAFETY);
+
+    expect(check.enrolments).toBeGreaterThan(0);
+    expect(check.canDelete).toBe(false);
+    await expect(api.courses.remove(SAFETY)).rejects.toThrow(/Archive it instead/);
+    expect((await api.courses.byId(SAFETY)).id).toBe(SAFETY);
+  });
+});
+
 describe("the dashboard", () => {
   it("counts active learners out of learners, not out of everybody", async () => {
     const { api } = client();

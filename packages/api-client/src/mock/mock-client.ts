@@ -6,6 +6,7 @@ import {
   CertificateSchema,
   CertificateVerificationSchema,
   CourseCompletionSchema,
+  CourseDeleteCheckSchema,
   CourseDetailSchema,
   CourseOutlineSchema,
   CourseSchema,
@@ -353,6 +354,31 @@ export class MockApiClient implements ApiClient {
    * one that actually breaks something: a completed unit that no longer exists
    * keeps counting towards a percentage whose denominator has shrunk.
    */
+  /** As the API counts it, for the delete question and the delete itself. */
+  #whatDeletingTakes(courseId: string) {
+    if (!this.#store.courses.some((course) => course.id === courseId)) {
+      throw notFound("That course");
+    }
+    const enrolments = this.#store.enrollments.filter(
+      (e) => e.courseId === courseId,
+    ).length;
+    const certificates = this.#store.certificates.filter(
+      (certificate) => certificate.courseId === courseId,
+    ).length;
+    const has = (ids: readonly string[]) => ids.includes(courseId);
+
+    return {
+      enrolments,
+      certificates,
+      paths: this.#store.paths.filter((path) => has(path.courseIds)).length,
+      groups: this.#store.groups.filter((group) => has(group.autoEnrollCourseIds)).length,
+      dependents: this.#store.courses.filter((course) =>
+        has(course.prerequisiteCourseIds),
+      ).length,
+      canDelete: enrolments === 0 && certificates === 0,
+    };
+  }
+
   #detachUnit(unit: Unit): void {
     const quizIds = this.#store.quizzes
       .filter((quiz) => quiz.unitId === unit.id)
@@ -1069,6 +1095,60 @@ export class MockApiClient implements ApiClient {
       this.#store.courses[index] = updated;
       this.#commit();
       return updated;
+    },
+
+    deleteCheck: async (courseId) => {
+      await this.#settle();
+      return this.#respond(CourseDeleteCheckSchema, this.#whatDeletingTakes(courseId));
+    },
+
+    remove: async (courseId) => {
+      await this.#settle();
+      // Refused as the API refuses it: somebody's progress refers to it.
+      if (!this.#whatDeletingTakes(courseId).canDelete) {
+        throw new ApiClientError(
+          {
+            code: "CONFLICT",
+            message:
+              "People have been enrolled on this course, so it cannot be deleted. Archive it instead.",
+          },
+          409,
+        );
+      }
+
+      for (const section of this.#sectionsFor(courseId)) {
+        for (const unit of section.units) this.#detachUnit(unit);
+      }
+      this.#store.sections = this.#store.sections.filter((s) => s.courseId !== courseId);
+
+      // What the database's cascades do: out of every path, group and
+      // prerequisite list it was in.
+      const has = (ids: readonly string[]) => ids.includes(courseId);
+      const without = (ids: readonly string[]) => ids.filter((id) => id !== courseId);
+      this.#store.courses = this.#store.courses
+        .filter((course) => course.id !== courseId)
+        .map((course) =>
+          has(course.prerequisiteCourseIds)
+            ? CourseSchema.parse({
+                ...course,
+                prerequisiteCourseIds: without(course.prerequisiteCourseIds),
+              })
+            : course,
+        );
+      this.#store.paths = this.#store.paths.map((path) =>
+        has(path.courseIds)
+          ? LearningPathSchema.parse({ ...path, courseIds: without(path.courseIds) })
+          : path,
+      );
+      this.#store.groups = this.#store.groups.map((group) =>
+        has(group.autoEnrollCourseIds)
+          ? GroupSchema.parse({
+              ...group,
+              autoEnrollCourseIds: without(group.autoEnrollCourseIds),
+            })
+          : group,
+      );
+      this.#commit();
     },
   };
 

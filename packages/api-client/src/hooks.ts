@@ -21,6 +21,7 @@ import type {
   CertificateTemplateSummary,
   CertificateVerification,
   Course,
+  CourseDeleteCheck,
   CourseDetail,
   CourseListParams,
   CourseOutline,
@@ -988,6 +989,47 @@ export function usePublishCourse(courseId: string) {
 export function useArchiveCourse(courseId: string) {
   const api = useApiClient();
   return useCourseStatusMutation(courseId, () => api.courses.archive(courseId));
+}
+
+/** Asked when the delete question opens, not before: it is only for that. */
+export function useCourseDeleteCheck(
+  courseId: string,
+  enabled: boolean,
+): UseQueryResult<CourseDeleteCheck> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.courses.deleteCheck(courseId),
+    queryFn: () => api.courses.deleteCheck(courseId),
+    enabled: enabled && courseId.length > 0,
+  });
+}
+
+/**
+ * Deletes a course, by id, so one hook serves every row of the list.
+ *
+ * The course's own queries are left alone rather than refetched: whoever
+ * deleted it is leaving it, and a refetch would only find it gone. Paths and
+ * groups are refetched, since deleting takes the course out of them.
+ */
+export function useDeleteCourse(): UseMutationResult<void, Error, string> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (courseId: string) => api.courses.remove(courseId),
+    onSuccess: async () => {
+      await Promise.all(
+        [
+          [QUERY_KEY_ROOT, "courses", "list"],
+          [QUERY_KEY_ROOT, "courses", "catalog"],
+          [QUERY_KEY_ROOT, "courses", "categories"],
+          [QUERY_KEY_ROOT, "paths"],
+          [QUERY_KEY_ROOT, "groups"],
+          queryKeys.reports.dashboard(),
+        ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      );
+    },
+  });
 }
 
 /* ---- people and delivery administration --------------------------------- */
