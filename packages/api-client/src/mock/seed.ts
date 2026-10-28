@@ -3,6 +3,8 @@ import { z } from "zod";
 import {
   ActivityEventSchema,
   AssignmentSchema,
+  SurveyAnswerSchema,
+  type SurveyAnswer,
   BadgeSchema,
   CertificateSchema,
   CertificateTemplateSchema,
@@ -104,6 +106,14 @@ export type MockStore = {
   unitProgress: UnitProgress[];
   quizAttempts: QuizAttempt[];
   submissions: Submission[];
+  /** Survey answers; `userId` is null on an anonymous survey. DECISIONS 217. */
+  surveyResponses: {
+    id: string;
+    unitId: string;
+    userId: string | null;
+    answers: SurveyAnswer[];
+    submittedAt: string;
+  }[];
   paths: LearningPath[];
   certificateTemplates: CertificateTemplate[];
   certificates: Certificate[];
@@ -159,6 +169,15 @@ export const MockStoreSchema: z.ZodType<MockStore> = z.object({
   unitProgress: z.array(UnitProgressSchema),
   quizAttempts: z.array(QuizAttemptSchema),
   submissions: z.array(SubmissionSchema),
+  surveyResponses: z.array(
+    z.object({
+      id: z.string(),
+      unitId: z.string(),
+      userId: z.string().nullable(),
+      answers: z.array(SurveyAnswerSchema),
+      submittedAt: z.string(),
+    }),
+  ),
   paths: z.array(LearningPathSchema),
   certificateTemplates: z.array(CertificateTemplateSchema),
   certificates: z.array(CertificateSchema),
@@ -1397,6 +1416,7 @@ export function buildSeed(): MockStore {
     unitProgress,
     quizAttempts,
     submissions,
+    surveyResponses: [],
     paths,
     certificateTemplates,
     certificates,

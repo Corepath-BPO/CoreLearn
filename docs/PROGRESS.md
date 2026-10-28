@@ -89,6 +89,13 @@ logo set without a full one no longer brings back CoreLearn's mark.
 
 ---
 
+### After review: quick wins from the TalentLMS comparison (DECISIONS 217)
+
+Administrators choose who teaches a course in its settings. The courses and users lists
+act on several ticked rows at once — archive or delete courses; enrol, group or deactivate
+people. Surveys are a new kind of lesson, named or anonymous, with their results in the
+builder (migrations `20261029150000_survey_unit_type`, `20261029150100_survey_responses`).
+
 ### After review: Admin, Instructor and Learner views (DECISIONS 216)
 
 A switch in the header moves between three views, by role. Instructors work in `/teach`

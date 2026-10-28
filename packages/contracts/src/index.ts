@@ -13,6 +13,7 @@ export * from "./enums";
 export * from "./org";
 export * from "./course";
 export * from "./page";
+export * from "./survey";
 export * from "./assessment";
 export * from "./enrollment";
 export * from "./engagement";

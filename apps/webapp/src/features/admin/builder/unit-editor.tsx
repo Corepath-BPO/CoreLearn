@@ -12,6 +12,7 @@ import { Separator } from "@corelearn/ui/components/separator";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 
 import { PageEditor, pageProblem } from "@/features/admin/builder/page-editor";
+import { SurveyEditor, surveyProblem } from "@/features/admin/builder/survey-editor";
 import { useUnsavedChangesWarning } from "@/lib/use-unsaved-changes";
 
 /** What the builder needs from whichever editor is open, to save before leaving it. */
@@ -69,7 +70,12 @@ export function UnitEditor({
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   const estimate = Math.max(1, Number(minutes) || 1);
-  const problem = content.type === "PAGE" ? pageProblem(content) : null;
+  const problem =
+    content.type === "PAGE"
+      ? pageProblem(content)
+      : content.type === "SURVEY"
+        ? surveyProblem(content)
+        : null;
   const dirty =
     title !== saved.title ||
     estimate !== saved.estimate ||
@@ -177,6 +183,17 @@ export function UnitEditor({
               ) {
                 setMinutes(String(Math.max(1, Math.ceil(only.durationSeconds / 60))));
               }
+              setContent(next);
+              setJustSaved(false);
+            }}
+          />
+        ) : null}
+
+        {content.type === "SURVEY" ? (
+          <SurveyEditor
+            key={revision}
+            content={content}
+            onChange={(next) => {
               setContent(next);
               setJustSaved(false);
             }}

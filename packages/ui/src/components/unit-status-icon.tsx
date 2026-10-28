@@ -8,6 +8,7 @@ import {
   Question,
   SpeakerHigh,
   UploadSimple,
+  ChatCircleText,
 } from "@phosphor-icons/react/dist/ssr";
 import type { UnitType } from "@corelearn/contracts";
 
@@ -39,6 +40,7 @@ const TYPE_ICONS: Record<UnitType, PhosphorIcon> = {
   AUDIO: SpeakerHigh,
   QUIZ: Question,
   ASSIGNMENT: UploadSimple,
+  SURVEY: ChatCircleText,
 };
 
 const TYPE_LABELS: Record<UnitType, string> = {
@@ -49,6 +51,7 @@ const TYPE_LABELS: Record<UnitType, string> = {
   AUDIO: "Audio",
   QUIZ: "Quiz",
   ASSIGNMENT: "Assignment",
+  SURVEY: "Survey",
 };
 
 const STATE_LABELS: Record<UnitState, string> = {

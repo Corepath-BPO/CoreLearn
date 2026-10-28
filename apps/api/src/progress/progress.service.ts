@@ -400,6 +400,24 @@ export class ProgressService {
       }
 
       case "SUBMITTED": {
+        /*
+         * A survey is finished by sending its answers, which completes the
+         * unit there and then — the progress, not the response, says who
+         * answered, so an anonymous one is checked the same way. This is the
+         * player's follow-up, for the celebration. DECISIONS 217.
+         */
+        if ((input.unit.content as { type?: unknown } | null)?.type === "SURVEY") {
+          const answered = await tx.unitProgress.findFirst({
+            where: {
+              unitId: input.unit.id,
+              status: "COMPLETED",
+              enrollment: { userId: input.userId },
+            },
+            select: { status: true },
+          });
+          if (!answered) throw notAllowed("Send in your answers to finish this survey.");
+          return;
+        }
         if (!input.unit.assignment) return;
 
         const submitted = await tx.submission.findFirst({

@@ -10,6 +10,8 @@ import {
   CourseDetailSchema,
   CourseOutlineSchema,
   CourseSchema,
+  UserSummarySchema,
+  SurveyResultsSchema,
   CourseSummarySchema,
   EnrolPreviewSchema,
   EnrolledCourseSchema,
@@ -50,6 +52,9 @@ import {
   isPlaceholderBlock,
   leadTypeOf,
   newPageFor,
+  newSurvey,
+  surveyAnswersProblem,
+  tallySurvey,
   FILE_RULES,
   OrganisationSettingsSchema,
   emailDomainAllowed,
@@ -299,14 +304,6 @@ export class MockApiClient implements ApiClient {
     return quiz ? this.#courseOfUnit(quiz.unitId) : null;
   }
 
-  /** The API's 403, for a course or path that is not the teacher's. */
-  #notTheirs(): ApiClientError {
-    return new ApiClientError(
-      { code: "FORBIDDEN", message: "You do not have access to that." },
-      403,
-    );
-  }
-
   /** An instructor enrols on their own courses and paths, as the API allows. */
   #assertEnrolsOnlyTheirs(input: {
     courseIds: readonly string[];
@@ -319,7 +316,7 @@ export class MockApiClient implements ApiClient {
       !input.courseIds.every((id) => this.#inView(id)) ||
       !input.pathIds.every((id) => creators[id] === teacher)
     ) {
-      throw this.#notTheirs();
+      throw forbidden();
     }
   }
 
@@ -327,8 +324,7 @@ export class MockApiClient implements ApiClient {
   #assertCanManagePath(pathId: string): void {
     const user = this.#currentUser();
     if (user.role !== "INSTRUCTOR") return;
-    if (this.#store.organisation.pathCreators[pathId] !== user.id)
-      throw this.#notTheirs();
+    if (this.#store.organisation.pathCreators[pathId] !== user.id) throw forbidden();
   }
 
   #page<T>(items: T[], limit = 20): Paginated<T> {
@@ -340,6 +336,11 @@ export class MockApiClient implements ApiClient {
     return this.#store.sections
       .filter((section) => section.courseId === courseId)
       .sort((a, b) => a.order - b.order);
+  }
+
+  /** Every lesson in every course. */
+  #allUnits(): Unit[] {
+    return this.#store.sections.flatMap((section) => section.units);
   }
 
   #unitsFor(courseId: string): Unit[] {
@@ -565,6 +566,13 @@ export class MockApiClient implements ApiClient {
           completionCriteria: { kind: "PASSED_QUIZ" as const },
         };
       }
+      case "SURVEY":
+        // Its questions are its content, as the API makes it. DECISIONS 217.
+        return {
+          estimatedMinutes: 3,
+          content: newSurvey(`${unitId}_q1`),
+          completionCriteria: { kind: "SUBMITTED" as const },
+        };
       case "ASSIGNMENT": {
         const assignmentId = `asg_${unitId}`;
         this.#store.assignments.push(
@@ -1096,9 +1104,32 @@ export class MockApiClient implements ApiClient {
       const existing = this.#store.courses[index];
       if (index === -1 || !existing) throw notFound("That course");
 
+      // Who teaches it is an administrator's decision, and only somebody who
+      // can teach may, as the API has it. DECISIONS 217.
+      if (input.instructorIds !== undefined) {
+        const role = this.#currentUser().role;
+        if (role !== "ADMIN" && role !== "SUPER_ADMIN") throw forbidden();
+        const canTeach = (id: string) =>
+          this.#store.users.some(
+            (user) =>
+              user.id === id &&
+              (user.role === "INSTRUCTOR" ||
+                user.role === "ADMIN" ||
+                user.role === "SUPER_ADMIN"),
+          );
+        if (!input.instructorIds.every(canTeach)) {
+          throw validationFailed({
+            instructorIds: ["Only instructors and administrators can teach a course."],
+          });
+        }
+      }
+
       const updated = CourseSchema.parse({
         ...existing,
         ...input,
+        ...(input.instructorIds === undefined
+          ? {}
+          : { instructorIds: [...new Set(input.instructorIds)] }),
         updatedAt: new Date().toISOString(),
       });
       this.#store.courses[index] = updated;
@@ -1146,6 +1177,14 @@ export class MockApiClient implements ApiClient {
         }
       }
       for (const unit of this.#unitsFor(courseId)) {
+        if (unit.content.type === "SURVEY" && unit.content.questions.length === 0) {
+          issues.push({
+            code: "EMPTY_UNIT",
+            message: `"${unit.title}" is a survey with no questions.`,
+            unitId: unit.id,
+            blocking: true,
+          });
+        }
         if (!isPlaceholder(unit)) continue;
         issues.push({
           code: "EMPTY_UNIT",
@@ -1650,6 +1689,18 @@ export class MockApiClient implements ApiClient {
     },
 
     completeUnit: async (input) => {
+      // A survey is finished by sending its answers, as on the API; this is
+      // the player's follow-up once they are in.
+      const unit = this.#allUnits().find((candidate) => candidate.id === input.unitId);
+      const answered = this.#store.unitProgress.some(
+        (p) =>
+          p.enrollmentId === input.enrollmentId &&
+          p.unitId === input.unitId &&
+          p.status === "COMPLETED",
+      );
+      if (unit?.content.type === "SURVEY" && !answered) {
+        throw notAllowedError("Send in your answers to finish this survey.");
+      }
       const enrollment = await this.progress.record({ ...input, completed: true });
 
       if (enrollment.status !== "COMPLETED") return { enrollment, completion: null };
@@ -1858,7 +1909,7 @@ export class MockApiClient implements ApiClient {
       const index = this.#store.quizAttempts.findIndex((a) => a.id === input.attemptId);
       const attempt = this.#store.quizAttempts[index];
       if (index === -1 || !attempt) throw notFound("That attempt");
-      if (!this.#inView(this.#courseOfAttempt(attempt))) throw this.#notTheirs();
+      if (!this.#inView(this.#courseOfAttempt(attempt))) throw forbidden();
 
       const quiz = this.#store.quizzes.find((q) => q.id === attempt.quizId);
       if (!quiz) throw notFound("That quiz");
@@ -1938,6 +1989,97 @@ export class MockApiClient implements ApiClient {
   }
 
   /* ---- assignments ----------------------------------------------------- */
+
+  readonly surveys: ApiClient["surveys"] = {
+    submit: async (input) => {
+      await this.#settle();
+      const user = this.#currentUser();
+      const unit = this.#allUnits().find((candidate) => candidate.id === input.unitId);
+      if (unit?.content.type !== "SURVEY") throw notFound("That survey");
+      const survey = unit.content;
+
+      const section = this.#store.sections.find((s) => s.id === unit.sectionId);
+      const enrollment = this.#store.enrollments.find(
+        (e) => e.userId === user.id && e.courseId === section?.courseId,
+      );
+      if (!enrollment)
+        throw notAllowedError("Only people on the course can answer its survey.");
+
+      const progress = this.#store.unitProgress.find(
+        (p) => p.enrollmentId === enrollment.id && p.unitId === unit.id,
+      );
+      if (progress?.status === "COMPLETED") {
+        throw new ApiClientError(
+          { code: "CONFLICT", message: "You have already answered this survey." },
+          409,
+        );
+      }
+
+      const problem = surveyAnswersProblem(survey, input.answers);
+      if (problem) throw notAllowedError(problem);
+
+      this.#store.surveyResponses.push({
+        id: `srv_${String(Date.now())}`,
+        unitId: unit.id,
+        userId: survey.anonymous ? null : user.id,
+        answers: input.answers,
+        submittedAt: new Date().toISOString(),
+      });
+      // A lesson added after they enrolled has no progress yet; the API
+      // makes it as it completes it, and so does this.
+      if (!progress) {
+        this.#store.unitProgress.push(
+          UnitProgressSchema.parse({
+            enrollmentId: enrollment.id,
+            unitId: unit.id,
+            status: "NOT_STARTED",
+            positionSeconds: 0,
+            blockPositions: {},
+            completedAt: null,
+          }),
+        );
+      }
+      await this.progress.record({
+        enrollmentId: enrollment.id,
+        unitId: unit.id,
+        completed: true,
+      });
+    },
+
+    results: async (unitId) => {
+      await this.#settle();
+      const unit = this.#allUnits().find((candidate) => candidate.id === unitId);
+      if (unit?.content.type !== "SURVEY") throw notFound("That survey");
+      const survey = unit.content;
+      if (!this.#inView(this.#courseOfUnit(unitId))) throw forbidden();
+
+      const responses = this.#store.surveyResponses
+        .filter((response) => response.unitId === unitId)
+        .sort((a, b) => b.submittedAt.localeCompare(a.submittedAt))
+        .map((response) => {
+          const user = this.#store.users.find((u) => u.id === response.userId);
+          return {
+            answers: response.answers,
+            who: survey.anonymous || !user ? null : UserSummarySchema.parse(user),
+            submittedAt: response.submittedAt,
+          };
+        });
+
+      return this.#respond(SurveyResultsSchema, {
+        unitId,
+        anonymous: survey.anonymous,
+        responseCount: responses.length,
+        questions: tallySurvey(survey, responses),
+        respondents: survey.anonymous
+          ? null
+          : responses.flatMap((response) =>
+              response.who
+                ? [{ user: response.who, submittedAt: response.submittedAt }]
+                : [],
+            ),
+      });
+    },
+  };
 
   readonly assignments: ApiClient["assignments"] = {
     get: async (assignmentId) => {
@@ -2030,7 +2172,7 @@ export class MockApiClient implements ApiClient {
       const index = this.#store.submissions.findIndex((s) => s.id === input.submissionId);
       const existing = this.#store.submissions[index];
       if (index === -1 || !existing) throw notFound("That submission");
-      if (!this.#inView(this.#courseOfSubmission(existing))) throw this.#notTheirs();
+      if (!this.#inView(this.#courseOfSubmission(existing))) throw forbidden();
 
       const grader = this.#currentUser();
       const now = new Date().toISOString();
@@ -2083,7 +2225,7 @@ export class MockApiClient implements ApiClient {
     save: async (input) => {
       await this.#settle();
       if (input.pathId !== null) this.#assertCanManagePath(input.pathId);
-      if (!input.courseIds.every((id) => this.#inView(id))) throw this.#notTheirs();
+      if (!input.courseIds.every((id) => this.#inView(id))) throw forbidden();
 
       if (input.pathId === null) {
         const created = LearningPathSchema.parse({

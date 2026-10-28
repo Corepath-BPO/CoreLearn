@@ -1,4 +1,5 @@
 import {
+  ChatCircleText,
   ClipboardText,
   FilePdf,
   FrameCorners,
@@ -19,6 +20,7 @@ export const UNIT_ICONS: Record<UnitType, PhosphorIcon> = {
   AUDIO: SpeakerHigh,
   QUIZ: Question,
   ASSIGNMENT: ClipboardText,
+  SURVEY: ChatCircleText,
 };
 
 export const UNIT_LABELS: Record<UnitType, string> = {
@@ -29,6 +31,7 @@ export const UNIT_LABELS: Record<UnitType, string> = {
   AUDIO: "Audio",
   QUIZ: "Quiz",
   ASSIGNMENT: "Assignment",
+  SURVEY: "Survey",
 };
 
 /** The order the "add a lesson" menu offers them in — commonest first. */
@@ -39,12 +42,13 @@ export const UNIT_TYPES: UnitType[] = [
   "PDF",
   "AUDIO",
   "ASSIGNMENT",
+  "SURVEY",
   "EMBED",
 ];
 
 /**
- * The same seven, split the way the builder's Add menu shows them: things a
- * learner reads or watches, and things they do. Seven in one list made a quiz
+ * The same eight, split the way the builder's Add menu shows them: things a
+ * learner reads or watches, and things they do. Eight in one list made a quiz
  * look like another kind of page.
  */
 export const UNIT_GROUPS: { label: string; types: UnitType[] }[] = [
@@ -52,5 +56,5 @@ export const UNIT_GROUPS: { label: string; types: UnitType[] }[] = [
     label: "Something to read or watch",
     types: ["TEXT", "VIDEO", "PDF", "AUDIO", "EMBED"],
   },
-  { label: "Something to do", types: ["QUIZ", "ASSIGNMENT"] },
+  { label: "Something to do", types: ["QUIZ", "ASSIGNMENT", "SURVEY"] },
 ];

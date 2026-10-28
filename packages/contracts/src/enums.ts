@@ -33,6 +33,7 @@ export const UnitTypeSchema = z.enum([
   "AUDIO",
   "QUIZ",
   "ASSIGNMENT",
+  "SURVEY",
 ]);
 export type UnitType = z.infer<typeof UnitTypeSchema>;
 

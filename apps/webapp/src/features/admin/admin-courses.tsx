@@ -3,12 +3,15 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import { Plus } from "@phosphor-icons/react/dist/ssr";
+import { Archive, Plus, Trash } from "@phosphor-icons/react/dist/ssr";
 import {
   useAdminCourses,
   useAllCourseCategories,
+  useArchiveCourses,
   useCreateCourse,
+  useDeleteCourses,
 } from "@corelearn/api-client";
+import type { BulkResult } from "@corelearn/api-client";
 import {
   CourseStatusSchema,
   type CourseListParams,
@@ -46,9 +49,11 @@ import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { formatDuration, formatShortDate } from "@corelearn/ui/lib/format";
 
 import { CategoryField } from "@/features/admin/builder/category-field";
+import { BulkActionDialog } from "@/features/admin/bulk-action-dialog";
 import {
   CourseActionDialog,
   CourseActionsMenu,
+  useCourseActionRights,
   type CourseAction,
 } from "@/features/admin/course-actions";
 import { useArea, useAreaHref } from "@/lib/area";
@@ -188,6 +193,15 @@ export function AdminCourses() {
     course: CourseSummary;
     action: CourseAction;
   } | null>(null);
+  // Several at once, from the rows ticked. DECISIONS 217.
+  const [bulk, setBulk] = useState<{
+    action: "archive" | "delete";
+    ids: string[];
+    clear: () => void;
+  } | null>(null);
+  const rights = useCourseActionRights();
+  const archiveCourses = useArchiveCourses();
+  const deleteCourses = useDeleteCourses();
 
   const params: CourseListParams = {
     ...(status === ALL ? {} : { status: status as CourseStatus }),
@@ -298,6 +312,40 @@ export function AdminCourses() {
         columns={columns}
         data={courses.data?.items ?? []}
         getRowId={(row) => row.id}
+        getRowLabel={(row) => row.title}
+        {...(rights.archive || rights.delete
+          ? {
+              bulkActions: (ids: string[], clear: () => void) => (
+                <>
+                  {rights.archive ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setBulk({ action: "archive", ids, clear });
+                      }}
+                    >
+                      <Archive weight={ICON_WEIGHT} aria-hidden />
+                      Archive
+                    </Button>
+                  ) : null}
+                  {rights.delete ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="text-destructive hover:text-destructive"
+                      onClick={() => {
+                        setBulk({ action: "delete", ids, clear });
+                      }}
+                    >
+                      <Trash weight={ICON_WEIGHT} aria-hidden />
+                      Delete
+                    </Button>
+                  ) : null}
+                </>
+              ),
+            }
+          : {})}
         density="compact"
         searchPlaceholder="Search courses"
         loading={courses.isPending}
@@ -397,6 +445,18 @@ export function AdminCourses() {
         categories={knownCategories}
       />
 
+      {bulk ? (
+        <CourseBulkDialog
+          bulk={bulk}
+          courses={courses.data?.items ?? []}
+          archive={(ids) => archiveCourses.mutateAsync(ids)}
+          remove={(ids) => deleteCourses.mutateAsync(ids)}
+          onClose={() => {
+            setBulk(null);
+          }}
+        />
+      ) : null}
+
       <CourseActionDialog
         course={acting?.course ?? null}
         action={acting?.action ?? null}
@@ -405,5 +465,81 @@ export function AdminCourses() {
         }}
       />
     </>
+  );
+}
+
+function plural(count: number, one: string, many: string): string {
+  return count === 1 ? `1 ${one}` : `${String(count)} ${many}`;
+}
+
+/**
+ * Archive or delete the ticked courses. Archiving takes only the published
+ * ones — a draft is already out of the catalogue — and deleting leaves any
+ * course people are on, which the summary names. DECISIONS 217.
+ */
+function CourseBulkDialog({
+  bulk,
+  courses,
+  archive,
+  remove,
+  onClose,
+}: {
+  bulk: { action: "archive" | "delete"; ids: string[]; clear: () => void };
+  courses: readonly CourseSummary[];
+  archive: (ids: string[]) => Promise<BulkResult>;
+  remove: (ids: string[]) => Promise<BulkResult>;
+  onClose: () => void;
+}) {
+  const names = new Map(courses.map((course) => [course.id as string, course.title]));
+  const chosen = courses.filter((course) => bulk.ids.includes(course.id));
+
+  if (bulk.action === "archive") {
+    const published = chosen.filter((course) => course.status === "PUBLISHED");
+    const others = chosen.length - published.length;
+    return (
+      <BulkActionDialog
+        open
+        title={`Archive ${plural(published.length, "course", "courses")}?`}
+        body={[
+          published.length === 0
+            ? "None of these is published, so there is nothing to archive."
+            : "They leave the catalogue and nobody new can be enrolled. Everyone already on them keeps their place and their record.",
+          others > 0
+            ? `${plural(others, "course that is not published is", "courses that are not published are")} left as it is.`
+            : "",
+        ]
+          .filter((sentence) => sentence.length > 0)
+          .join(" ")}
+        confirmLabel="Archive"
+        pendingLabel="Archiving…"
+        doneVerb="Archived"
+        names={names}
+        run={async () => {
+          const result = await archive(published.map((course) => course.id));
+          bulk.clear();
+          return result;
+        }}
+        onClose={onClose}
+      />
+    );
+  }
+
+  return (
+    <BulkActionDialog
+      open
+      tone="destructive"
+      title={`Delete ${plural(chosen.length, "course", "courses")}?`}
+      body="Their lessons, quizzes and assignments go with them. Any course people have been enrolled on is left as it is — archive those instead. This cannot be undone."
+      confirmLabel="Delete"
+      pendingLabel="Deleting…"
+      doneVerb="Deleted"
+      names={names}
+      run={async () => {
+        const result = await remove(chosen.map((course) => course.id));
+        bulk.clear();
+        return result;
+      }}
+      onClose={onClose}
+    />
   );
 }

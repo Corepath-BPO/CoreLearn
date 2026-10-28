@@ -34,6 +34,7 @@ import { JobsModule } from "./jobs/jobs.module.js";
 import { MailModule } from "./mail/mail.module.js";
 import { NotifyModule } from "./notify/notify.module.js";
 import { PrismaModule } from "./prisma/prisma.module.js";
+import { SurveysModule } from "./surveys/surveys.module.js";
 import { TenantMiddleware } from "./tenancy/tenant.middleware.js";
 
 @Module({
@@ -109,6 +110,7 @@ import { TenantMiddleware } from "./tenancy/tenant.middleware.js";
     GamificationModule,
     MeModule,
     AssignmentsModule,
+    SurveysModule,
     UsersModule,
     GroupsModule,
     PathsModule,

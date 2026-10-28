@@ -103,6 +103,7 @@ enum UnitType {
   AUDIO
   QUIZ
   ASSIGNMENT
+  SURVEY
 }
 
 enum QuestionType {
@@ -290,6 +291,7 @@ model Tenant {
   passwordResets       PasswordResetToken[]
   emailDeliveries      EmailDelivery[]
   storedFiles          StoredFile[]
+  surveyResponses      SurveyResponse[]
 
   @@map("tenants")
 }
@@ -344,6 +346,7 @@ model User {
   groupMemberships  GroupMember[]
   instructorOn      CourseInstructor[]
   pathsCreated      LearningPath[]       @relation("PathsCreated")
+  surveyResponses   SurveyResponse[]
   enrollments       Enrollment[]
   quizAttempts      QuizAttempt[]
   submissions       Submission[]
@@ -530,7 +533,8 @@ model Unit {
   type             UnitType
   estimatedMinutes Int      @map("estimated_minutes")
 
-  /// UnitContent — a page of blocks, a quiz or an assignment. For a page,
+  /// UnitContent — a page of blocks, a quiz, an assignment or a survey, whose
+  /// questions are kept here as a page's blocks are (DECISIONS 217). For a page,
   /// `type` above is what the page leads with (its first video, audio, PDF or
   /// embed, else TEXT), rewritten on every save; see DECISIONS 213. Blocks are
   /// an ordered list of variant objects, genuinely document-shaped, so jsonb is
@@ -545,10 +549,11 @@ model Unit {
   tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   section Section @relation(fields: [sectionId], references: [id], onDelete: Cascade)
 
-  quiz         Quiz?
-  assignment   Assignment?
-  unitProgress UnitProgress[]
-  notes        Note[]
+  quiz            Quiz?
+  assignment      Assignment?
+  unitProgress    UnitProgress[]
+  notes           Note[]
+  surveyResponses SurveyResponse[]
 
   @@unique([sectionId, order])
   @@index([sectionId])
@@ -792,6 +797,29 @@ model UnitProgress {
 // ---------------------------------------------------------------------------
 // Paths and certificates
 // ---------------------------------------------------------------------------
+
+/// One person's answers to a survey lesson. DECISIONS 217.
+model SurveyResponse {
+  id       String @id @default(uuid(7))
+  tenantId String @map("tenant_id")
+  unitId   String @map("unit_id")
+
+  /// Null on an anonymous survey: the answers are kept, who gave them is not.
+  /// That they answered is the unit's progress, which is how one person is
+  /// held to one response without the response saying who.
+  userId String? @map("user_id")
+
+  /// SurveyAnswer[], checked against the survey's questions when sent.
+  answers     Json
+  submittedAt DateTime @default(now()) @map("submitted_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  unit   Unit   @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  user   User?  @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([unitId, submittedAt])
+  @@map("survey_responses")
+}
 
 model LearningPath {
   id       String @id @default(uuid(7))

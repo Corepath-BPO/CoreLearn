@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { AssetPathSchema, IdSchema, IsoDateTimeSchema, SlugSchema } from "./primitives";
 import { PageContentSchema } from "./page";
+import { SurveyContentSchema } from "./survey";
 import {
   CompletionRuleSchema,
   CourseStatusSchema,
@@ -107,13 +108,14 @@ export type QuizContent = z.infer<typeof QuizContentSchema>;
 export type AssignmentContent = z.infer<typeof AssignmentContentSchema>;
 
 /**
- * A lesson is a page of blocks, a quiz or an assignment (decision 213). The
- * page's own union, of blocks, is in page.ts.
+ * A lesson is a page of blocks, a quiz, an assignment (decision 213) or a
+ * survey (decision 217). The page's own union, of blocks, is in page.ts.
  */
 export const UnitContentSchema = z.discriminatedUnion("type", [
   PageContentSchema,
   QuizContentSchema,
   AssignmentContentSchema,
+  SurveyContentSchema,
 ]);
 export type UnitContent = z.infer<typeof UnitContentSchema>;
 

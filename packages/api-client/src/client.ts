@@ -15,6 +15,8 @@ import type {
   CourseCompletionRow,
   CourseDeleteCheck,
   CourseDetail,
+  SubmitSurveyRequest,
+  SurveyResults,
   CourseListParams,
   CourseOutline,
   CourseSummary,
@@ -222,6 +224,13 @@ export interface ApiClient {
     markingQueue(params?: CursorParams): Promise<Paginated<PendingAnswer>>;
     /** Marks one written answer and rescores the attempt it belongs to. */
     markAnswer(input: MarkQuizAnswerRequest): Promise<QuizAttempt>;
+  };
+
+  /** A survey lesson's answers, and its results. DECISIONS 217. */
+  readonly surveys: {
+    /** Completes the lesson. Refused a second time. */
+    submit(input: SubmitSurveyRequest): Promise<void>;
+    results(unitId: string): Promise<SurveyResults>;
   };
 
   readonly assignments: {

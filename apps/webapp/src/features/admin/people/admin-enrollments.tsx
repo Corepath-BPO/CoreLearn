@@ -114,12 +114,15 @@ function PickerList({
  * skipped. The count comes from the same `preview` call the create uses, so
  * the number on the review step is the number that happens.
  */
-function EnrolDialog({
+export function EnrolDialog({
   open,
   onOpenChange,
+  initialUserIds = [],
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Ticked already — from the users list's bulk "Enrol on…". DECISIONS 217. */
+  initialUserIds?: readonly string[];
 }) {
   const users = useUsers({ limit: 100 });
   const groups = useGroups();
@@ -127,7 +130,7 @@ function EnrolDialog({
   const paths = usePaths();
   const createEnrollments = useCreateEnrollments();
 
-  const [userIds, setUserIds] = useState<string[]>([]);
+  const [userIds, setUserIds] = useState<string[]>([...initialUserIds]);
   const [groupIds, setGroupIds] = useState<string[]>([]);
   const [courseIds, setCourseIds] = useState<string[]>([]);
   const [pathIds, setPathIds] = useState<string[]>([]);

@@ -106,6 +106,11 @@ export type DataTableProps<TData extends RowData> = {
   toolbar?: ReactNode;
   /** Rendered in place of the toolbar while rows are selected. */
   bulkActions?: (selectedIds: string[], clearSelection: () => void) => ReactNode;
+  /**
+   * What a row's checkbox is called — "Select Fire Safety" — so a screen
+   * reader hears which row, not "Select row" thirty times.
+   */
+  getRowLabel?: (row: TData) => string;
 
   /** The four states, per the non-negotiables. */
   loading?: boolean;
@@ -135,6 +140,7 @@ export function DataTable<TData extends RowData>({
   searchPlaceholder,
   toolbar,
   bulkActions,
+  getRowLabel,
   loading = false,
   error,
   emptyState,
@@ -367,7 +373,11 @@ export function DataTable<TData extends RowData>({
                         onCheckedChange={(value) => {
                           row.toggleSelected(Boolean(value));
                         }}
-                        aria-label="Select row"
+                        aria-label={
+                          getRowLabel
+                            ? `Select ${getRowLabel(row.original)}`
+                            : "Select row"
+                        }
                       />
                     </TableCell>
                   ) : null}

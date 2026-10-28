@@ -4211,3 +4211,39 @@ what happened on their courses.
 **Consequence.** Who teaches a course is still whoever created it; there is no way yet for
 an administrator to add an instructor to somebody else's course. An instructor can see a
 course they do not teach by its address, as before, but not change it.
+
+---
+
+## 217 — Quick wins: assigning instructors, bulk actions, surveys
+
+**Context.** Measured against TalentLMS's feature list, three gaps were small and asked for
+first: an administrator could not say who teaches a course, lists could only act on one row
+at a time, and there was no way to ask learners what they thought.
+
+**Decision.**
+
+- **Who teaches a course is an administrator's decision.** Course settings gain "Who teaches
+  it": a list of the instructors and administrators to tick. Instructors see the names but
+  cannot change them, so nobody can take a course from a colleague or lock themselves out
+  of their own; the API refuses `instructorIds` from anybody else, and refuses anybody who
+  cannot teach. Whoever creates a course still teaches it.
+- **Lists act on several rows.** The courses list archives (the published ones) or deletes
+  (leaving any course people are on); the users list enrols the ticked people through the
+  enrolment wizard, adds them to a group without removing anybody already in it, or
+  deactivates them (never yourself, the owner, or another administrator unless you own the
+  organisation). Each runs the single-row action once per row, in turn, and says which rows
+  were left and the API's reason for each. Every row's checkbox is named after its row.
+- **Surveys are a kind of lesson.** Questions — a rating from 1 to 5, one choice, several,
+  a written answer — each optional or needed, kept in the lesson's content as a page's
+  blocks are. Sending the answers finishes the lesson; it is refused a second time. Each
+  survey is named or anonymous, the author's choice: an anonymous response is stored
+  without the person (`survey_responses.user_id` null), and one person is held to one
+  response by the lesson's progress rather than by the response. Results — totals, bars,
+  averages and the written answers — are a Results view in the builder, for administrators
+  and the course's instructors; names only when it is not anonymous, decided by the survey
+  as it is now, so switching to anonymous hides names already given.
+
+**Consequence.** A survey cannot be changed once answered by somebody without the results
+reading oddly: a question removed takes its answers out of the totals, and one added has
+none. Bulk actions are one request per row, which is fine for tens of rows and slow for
+thousands.

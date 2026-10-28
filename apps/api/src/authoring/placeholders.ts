@@ -70,6 +70,7 @@ export const NEW_ASSIGNMENT = {
 } as const;
 
 export const QUIZ_UNIT_MINUTES = 5;
+export const SURVEY_UNIT_MINUTES = 3;
 export const ASSIGNMENT_UNIT_MINUTES = 15;
 
 /**
