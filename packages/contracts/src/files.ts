@@ -22,6 +22,7 @@ export const FilePurposeSchema = z.enum([
   "LESSON_AUDIO",
   "LESSON_VIDEO",
   "LESSON_CAPTIONS",
+  "LESSON_IMAGE",
 ]);
 export type FilePurpose = z.infer<typeof FilePurposeSchema>;
 
@@ -67,6 +68,14 @@ export const FILE_RULES: Record<
     maxBytes: 1024 * 1024 * 1024,
   },
   LESSON_CAPTIONS: { extensions: [".vtt"], maxBytes: 1024 * 1024 },
+  /*
+   * A page's pictures: an image block, a practice question's picture. No
+   * SVG — it can carry script, and these are shown inline to learners.
+   */
+  LESSON_IMAGE: {
+    extensions: [".png", ".jpg", ".jpeg", ".webp", ".gif"],
+    maxBytes: 10 * 1024 * 1024,
+  },
   SUBMISSION: {
     extensions: [
       ".pdf",

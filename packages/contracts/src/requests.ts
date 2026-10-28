@@ -344,6 +344,11 @@ export const RecordProgressRequestSchema = z.object({
   enrollmentId: IdSchema,
   unitId: IdSchema,
   positionSeconds: z.number().nonnegative().optional(),
+  /**
+   * The video or audio block the position is in. A page can hold several, so
+   * each keeps its own place; without one the position is the unit's.
+   */
+  blockId: IdSchema.optional(),
   completed: z.boolean().optional(),
 });
 export type RecordProgressRequest = z.infer<typeof RecordProgressRequestSchema>;

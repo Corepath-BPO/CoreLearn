@@ -29,7 +29,7 @@ import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import type { EditorHandle } from "@/features/admin/builder/unit-editor";
 import { useUnsavedChangesWarning } from "@/lib/use-unsaved-changes";
 
-const QUESTION_LABELS: Record<QuestionType, string> = {
+export const QUESTION_LABELS: Record<QuestionType, string> = {
   SINGLE: "One right answer",
   MULTIPLE: "Several right answers",
   TRUE_FALSE: "True or false",
@@ -50,7 +50,7 @@ const QUESTION_ORDER: QuestionType[] = [
 ];
 
 /** A new question of the chosen type, valid from the moment it exists. */
-function blankQuestion(type: QuestionType, index: number): Question {
+export function blankQuestion(type: QuestionType, index: number): Question {
   const id = toId(`q_${String(Date.now())}_${String(index)}`);
   const base = { id, prompt: "New question", explanation: null, points: 10 };
 
@@ -109,7 +109,7 @@ function blankQuestion(type: QuestionType, index: number): Question {
  * separate "answers" step — an author choosing between four options they
  * cannot see is an author who picks the wrong one.
  */
-function AnswerFields({
+export function AnswerFields({
   question,
   onChange,
 }: {

@@ -89,6 +89,15 @@ logo set without a full one no longer brings back CoreLearn's mark.
 
 ---
 
+### After review: lessons are pages of blocks (DECISIONS 213)
+
+Every Reading, Video, PDF, Audio and Embed lesson is now a page of blocks: text in five
+styles, lists, images in seven layouts, video, audio, PDF, embed, dividers, Continue gates
+and practice questions, built as cards in the builder and laid out in order in the player.
+A migration converts existing lessons, moving "watch 90%" onto the video or audio block,
+and each block keeps its own resume point. Still to come: flashcards, tabs and accordions,
+process steps, a labelled graphic and charts.
+
 ### After review: a two-pane course builder (DECISIONS 211)
 
 The outline is pinned on the left and whatever is open fills the rest: the overview with

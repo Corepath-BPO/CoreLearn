@@ -9,7 +9,11 @@ import {
   newClientIp,
   sessionCookie,
 } from "../test/app-fixture.js";
-import { buildLearningFixture, type LearningFixture } from "../test/learning-fixture.js";
+import {
+  VIDEO_BLOCK_ID,
+  buildLearningFixture,
+  type LearningFixture,
+} from "../test/learning-fixture.js";
 
 /**
  * Recording progress, against a course built to exercise the rules.
@@ -122,6 +126,7 @@ describe("a unit's own completion rule", () => {
       .send({
         enrollmentId,
         unitId: fixture.videoUnitId,
+        blockId: VIDEO_BLOCK_ID,
         completed: true,
         positionSeconds: 0,
       })
@@ -138,6 +143,7 @@ describe("a unit's own completion rule", () => {
       .send({
         enrollmentId,
         unitId: fixture.videoUnitId,
+        blockId: VIDEO_BLOCK_ID,
         completed: true,
         positionSeconds: 89,
       })
@@ -151,6 +157,7 @@ describe("a unit's own completion rule", () => {
       .send({
         enrollmentId,
         unitId: fixture.videoUnitId,
+        blockId: VIDEO_BLOCK_ID,
         completed: true,
         positionSeconds: 90,
       })
@@ -163,7 +170,12 @@ describe("a unit's own completion rule", () => {
     await api()
       .post("/api/v1/progress")
       .set("Cookie", ada)
-      .send({ enrollmentId, unitId: fixture.videoUnitId, positionSeconds: 95 })
+      .send({
+        enrollmentId,
+        unitId: fixture.videoUnitId,
+        blockId: VIDEO_BLOCK_ID,
+        positionSeconds: 95,
+      })
       .expect(200);
 
     await api()
@@ -172,10 +184,31 @@ describe("a unit's own completion rule", () => {
       .send({
         enrollmentId,
         unitId: fixture.videoUnitId,
+        blockId: VIDEO_BLOCK_ID,
         completed: true,
         positionSeconds: 10,
       })
       .expect(200);
+  });
+
+  it("takes a position with no block as the page's one video's", async () => {
+    // What a player opened before lessons became pages sends.
+    await api()
+      .post("/api/v1/progress/complete")
+      .set("Cookie", ada)
+      .send({
+        enrollmentId,
+        unitId: fixture.videoUnitId,
+        completed: true,
+        positionSeconds: 90,
+      })
+      .expect(200);
+
+    const row = await fixture.owner.unitProgress.findFirstOrThrow({
+      where: { enrollmentId, unitId: fixture.videoUnitId },
+      select: { blockPositions: true },
+    });
+    expect(row.blockPositions).toEqual({ [VIDEO_BLOCK_ID]: 90 });
   });
 
   it("refuses a quiz unit with no passing attempt", async () => {
@@ -278,6 +311,7 @@ describe("the enrolment's stored totals", () => {
     await api().post("/api/v1/progress/complete").set("Cookie", ada).send({
       enrollmentId,
       unitId: fixture.videoUnitId,
+      blockId: VIDEO_BLOCK_ID,
       completed: true,
       positionSeconds: 100,
     });

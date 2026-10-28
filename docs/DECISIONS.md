@@ -4027,3 +4027,70 @@ lesson; "Discard changes" goes back to the saved copy instead. `SortableGroups` 
 for the narrow outline, since the builder is its only user. An in-app link away from a
 dirty editor is still not caught, for the reason 078 gives; the editor says "Unsaved
 changes" beside Save.
+
+---
+
+## 213 — A lesson is a page of blocks
+
+212 is taken on `apex-sign-in` (signing in on the main domain).
+
+**Context.** The owner tried TalentLMS's TalentCraft editor and wanted the same: one lesson
+that holds reading, a video, a picture and a question together, rather than one lesson per
+kind of thing. Asked, they chose to turn every existing lesson into a page (not to add a
+page type beside the others), to have every TalentCraft block in the end (but not its AI
+generation or stock pictures, which need a paid service), and to make questions on a page
+practice only.
+
+**Decision.** Reading, Video, PDF, Audio and Embed lessons are all pages:
+`{ type: "PAGE", blocks: [...] }`, a union of blocks in `packages/contracts/src/page.ts`,
+each with a stable id. Quiz and Assignment stay as they are. This first part brings the
+blocks a lesson already had, and more: text (plain, two columns, note, tip, quote), list
+(bullets, numbered, a checklist the learner ticks for themselves), image (centred, full
+width, beside text either side, text on the image, carousel, grid), video, audio, PDF,
+embed, divider (a line, or numbered), Continue, and a practice question. Flashcards, tabs
+and accordions, process steps, a labelled graphic and charts follow, each a new member of
+the same union.
+
+- **The type stays, as a label.** A page's `type` is what it leads with — its first video,
+  audio, PDF or embed, else TEXT — written on every save. So a page that is mostly a video
+  still reads "Video · 8 min" in the outline, and the enum, the outline, the icons and the
+  export did not change. A page cannot become a quiz or an assignment, which point at rows
+  of their own.
+- **"Watch 90%" moved onto the block.** `WATCH_PERCENT` was a rule of the whole unit while
+  a unit could only be one video. It is a video or audio block's `requiredPercent` now, so
+  a page with two videos can require both, and a page's rule is REACHED_END or MANUAL. The
+  player finishes a page when its end has been seen and every required block played that
+  far; the API checks the second half against `unit_progress.block_positions`, a position
+  per block, which is also where each block resumes from. A position reported with no
+  block, on a page with one video or audio block, is that block's — what a player opened
+  before this sends.
+- **Continue** ends a part; what follows stays hidden until it is pressed, and focus moves
+  into the part it opens. Which parts were open is not saved: a finished page opens with
+  everything showing, a half-read one from the top.
+- **Practice questions** are marked in the browser, by the quiz's rules, and recorded
+  nowhere. So their answers travel with the page, readable by anyone who looks; a question
+  that has to count belongs in a Quiz lesson. Written answers are left out, having nobody
+  to mark them. They reuse the quiz's answer inputs and its answer fields in the builder.
+- **The builder** edits a page as cards, one per block, each with its style, its fields,
+  and up, down, duplicate, delete and add-below; a toolbar at the end adds to the end. A
+  page keeps at least one block. Save says what is missing — an image nobody has
+  described, an empty point — before the API would refuse it.
+- **Stand-ins** for new blocks are recognisable, and the publish check flags a page still
+  holding one. The bundled samples are marked with `#placeholder`, so a lesson that really
+  uses the sample PDF is not taken for an unfinished one.
+- **Pictures** are a new upload purpose, `LESSON_IMAGE`: PNG, JPEG, WebP or GIF up to
+  10MB. No SVG, which can carry script.
+- **The file sweep** used to look for a lesson's files at the top of its content only. It
+  now reads every string in every lesson, so a file in any block, at any depth, is kept —
+  and the next kind of block cannot slip past it.
+
+**Migration.** `20261029120100_lessons_become_pages` turns each lesson into a one-block
+page, the block's id `<unit id>_b1` (the seeds use the same), moves "watch 90%" onto the
+block, and copies a video or audio lesson's resume point to its block. It skips anything
+already a page, so it is safe to run twice. Run on a copy of a development database: 64
+lessons, 48 became pages, every one parses, and every page's type is its lead block's.
+
+**Consequence.** A PDF on a page no longer finishes the lesson on its last page — the page
+finishes at its end, wherever the PDF is. A learner coming back to a half-read page presses
+its Continue buttons again. Whoever upgrades has to run the migration before the new API
+reads its lessons: until then they do not parse.

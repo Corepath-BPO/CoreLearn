@@ -7,7 +7,7 @@ import {
   UNPLAYABLE_VIDEO_MESSAGE,
   VIDEO_PLACEHOLDER_URL,
   videoSourceOf,
-  type VideoContent,
+  type VideoBlock,
   type VideoSource,
 } from "@corelearn/contracts";
 
@@ -32,17 +32,21 @@ const SOURCE_NAMES: Record<VideoSource["kind"], string> = {
 type Mode = "upload" | "link";
 
 /**
- * A video lesson's video: uploaded here, or linked from YouTube, Vimeo or
+ * A video block's video: uploaded here, or linked from YouTube, Vimeo or
  * anywhere that serves a video file or a stream — then shown in the same
  * player learners get, which also reads its length. DECISIONS 199.
+ *
+ * `idPrefix` keeps two video blocks on one page from sharing field ids.
  */
 export function VideoContentEditor({
   content,
+  idPrefix,
   onChange,
   durationField,
 }: {
-  content: VideoContent;
-  onChange: (next: VideoContent) => void;
+  content: VideoBlock;
+  idPrefix: string;
+  onChange: (next: VideoBlock) => void;
   /** The length field, which the preview fills in once it knows. */
   durationField: (refresh: number) => React.ReactNode;
 }) {
@@ -108,7 +112,7 @@ export function VideoContentEditor({
             </p>
           ) : null}
           <UploadButton
-            id="unit-video-file"
+            id={`${idPrefix}-video-file`}
             label="Upload the video"
             params={{ purpose: "LESSON_VIDEO" }}
             rules={FILE_RULES.LESSON_VIDEO}
@@ -127,7 +131,7 @@ export function VideoContentEditor({
         </div>
       ) : (
         <div>
-          <Label htmlFor="unit-video-link">Video link</Label>
+          <Label htmlFor={`${idPrefix}-video-link`}>Video link</Label>
           <div className="relative mt-2">
             <LinkSimple
               size={16}
@@ -136,12 +140,12 @@ export function VideoContentEditor({
               className="absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"
             />
             <Input
-              id="unit-video-link"
+              id={`${idPrefix}-video-link`}
               value={link}
               className="pl-9"
               placeholder="https://www.youtube.com/watch?v=…"
               aria-invalid={linkProblem !== null}
-              aria-describedby="unit-video-link-help"
+              aria-describedby={`${idPrefix}-video-link-help`}
               onChange={(event) => {
                 setLink(event.target.value);
                 // What is typed, as it is when it is no video: Save then
@@ -177,7 +181,7 @@ export function VideoContentEditor({
             </p>
           ) : null}
           <p
-            id="unit-video-link-help"
+            id={`${idPrefix}-video-link-help`}
             className="max-w-reading pt-1.5 text-sm text-pretty text-muted-foreground"
           >
             YouTube or Vimeo, including unlisted videos, or a direct link to an .mp4,
@@ -214,13 +218,13 @@ export function VideoContentEditor({
         </p>
       ) : (
         <div>
-          <Label htmlFor="unit-captions">Captions</Label>
+          <Label htmlFor={`${idPrefix}-captions`}>Captions</Label>
           <p className="max-w-reading pt-1 text-sm text-pretty text-muted-foreground">
             A WebVTT file (.vtt). A video without captions is a video some of your people
             cannot take.
           </p>
           <Input
-            id="unit-captions"
+            id={`${idPrefix}-captions`}
             value={content.captionsUrl ?? ""}
             className="mt-2"
             placeholder="Upload a file, or paste where it lives"
@@ -233,7 +237,7 @@ export function VideoContentEditor({
           />
           <div className="flex flex-wrap items-start gap-2 pt-2">
             <UploadButton
-              id="unit-captions-file"
+              id={`${idPrefix}-captions-file`}
               label="Upload the captions"
               params={{ purpose: "LESSON_CAPTIONS" }}
               rules={FILE_RULES.LESSON_CAPTIONS}

@@ -451,12 +451,22 @@ describe("video lessons", () => {
       .patch(`/api/v1/units/${unitId}`)
       .set("Cookie", admin)
       .send({
+        // A video block on a page, after some text: the sweep has to find a
+        // file wherever on the page it sits, not only at the top level.
         content: {
-          type: "VIDEO",
-          playbackUrl,
-          durationSeconds: 120,
-          captionsUrl,
-          transcript: null,
+          type: "PAGE",
+          blocks: [
+            { id: "intro", kind: "TEXT", style: "PLAIN", html: "<p>Watch this.</p>" },
+            {
+              id: "film",
+              kind: "VIDEO",
+              playbackUrl,
+              durationSeconds: 120,
+              captionsUrl,
+              transcript: null,
+              requiredPercent: 90,
+            },
+          ],
         },
       });
   }
@@ -500,7 +510,7 @@ describe("video lessons", () => {
       "https://drive.google.com/file/d/abc/view",
       null,
     ).expect(422);
-    expect(refused.body.fieldErrors["content.playbackUrl"]).toBeDefined();
+    expect(refused.body.fieldErrors["content.blocks.1.playbackUrl"]).toBeDefined();
 
     // A captions file is not a video, even though both are uploads.
     await saveVideo(unitId, captions.url, null).expect(422);

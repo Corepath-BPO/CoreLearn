@@ -26,21 +26,32 @@ export function useUnitProgressReporter({
 }) {
   const record = useRecordProgress(courseSlug);
   const lastSentAt = useRef(0);
-  const pending = useRef<number | null>(null);
+  const pending = useRef<{ seconds: number; blockId: string | null } | null>(null);
 
   const { mutate } = record;
 
   const flush = useCallback(() => {
-    const positionSeconds = pending.current;
-    if (positionSeconds === null) return;
+    const position = pending.current;
+    if (position === null) return;
     pending.current = null;
     lastSentAt.current = Date.now();
-    mutate({ enrollmentId: toId(enrollmentId), unitId: toId(unitId), positionSeconds });
+    mutate({
+      enrollmentId: toId(enrollmentId),
+      unitId: toId(unitId),
+      positionSeconds: position.seconds,
+      ...(position.blockId === null ? {} : { blockId: toId(position.blockId) }),
+    });
   }, [enrollmentId, mutate, unitId]);
 
+  /**
+   * A lesson page can hold more than one video or audio block, each keeping
+   * its own place. Moving to another block sends the last one's position
+   * first, so it is not lost to the throttle.
+   */
   const reportPosition = useCallback(
-    (positionSeconds: number) => {
-      pending.current = positionSeconds;
+    (positionSeconds: number, blockId: string | null = null) => {
+      if (pending.current !== null && pending.current.blockId !== blockId) flush();
+      pending.current = { seconds: positionSeconds, blockId };
       if (Date.now() - lastSentAt.current < REPORT_EVERY_MS) return;
       flush();
     },

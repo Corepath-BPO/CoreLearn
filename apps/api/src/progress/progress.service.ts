@@ -6,8 +6,10 @@ import {
   CourseCompletionSchema,
   PlayerUnitSchema,
   UnitContentSchema,
+  timedBlocksOf,
   type CourseCompletion,
   type Enrollment,
+  type PageContent,
   type PlayerUnit,
   type RecordProgressRequest,
 } from "@corelearn/contracts";
@@ -25,6 +27,22 @@ import { PrismaService } from "../prisma/prisma.service.js";
 import { RequestContext } from "../tenancy/request-context.js";
 import { COURSE_EDITING } from "../auth/permissions.js";
 import { EnrollmentRollup } from "./rollup.service.js";
+
+/** A unit's content if it is a page, else null. */
+function pageOf(content: unknown): PageContent | null {
+  const parsed = UnitContentSchema.safeParse(content);
+  return parsed.success && parsed.data.type === "PAGE" ? parsed.data : null;
+}
+
+/** The stored block positions, or none for a row written before there were any. */
+function positionsOf(value: unknown): Record<string, number> {
+  if (value === null || typeof value !== "object") return {};
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      (entry): entry is [string, number] => typeof entry[1] === "number",
+    ),
+  );
+}
 
 /**
  * Playing a unit, and recording that it was played.
@@ -98,6 +116,7 @@ export class ProgressService {
               unitId: true,
               status: true,
               positionSeconds: true,
+              blockPositions: true,
               completedAt: true,
             },
           })
@@ -129,6 +148,7 @@ export class ProgressService {
                 unitId,
                 status: "NOT_STARTED",
                 positionSeconds: 0,
+                blockPositions: {},
                 completedAt: null,
               },
             )
@@ -200,18 +220,41 @@ export class ProgressService {
 
       const completing = input.completed === true;
 
+      const existing = await tx.unitProgress.findUnique({
+        where: { enrollmentId_unitId: { enrollmentId: enrollment.id, unitId: unit.id } },
+        select: { status: true, completedAt: true, blockPositions: true },
+      });
+
+      /*
+       * A position reported for one of the page's video or audio blocks is
+       * that block's. One with no block, on a page with exactly one, is that
+       * one's — which is what a player opened before pages, still running in
+       * somebody's tab, sends. One for a block that is not on this page is
+       * dropped: it would only ever be checked against a duration it does not
+       * have.
+       */
+      const stored = positionsOf(existing?.blockPositions);
+      const page = pageOf(unit.content);
+      const media =
+        page?.blocks.filter(
+          (block) => block.kind === "VIDEO" || block.kind === "AUDIO",
+        ) ?? [];
+      const blockId = input.blockId ?? (media.length === 1 ? media[0]?.id : undefined);
+      const blockPositions =
+        blockId !== undefined &&
+        input.positionSeconds !== undefined &&
+        media.some((block) => block.id === blockId)
+          ? { ...stored, [blockId]: input.positionSeconds }
+          : stored;
+
       if (completing) {
         await this.assertCompletable(tx, {
           unit,
           userId: session.userId,
-          positionSeconds: input.positionSeconds,
+          blockPositions,
+          storedPositions: stored,
         });
       }
-
-      const existing = await tx.unitProgress.findUnique({
-        where: { enrollmentId_unitId: { enrollmentId: enrollment.id, unitId: unit.id } },
-        select: { status: true, completedAt: true },
-      });
 
       const alreadyDone = existing?.status === "COMPLETED";
 
@@ -223,6 +266,7 @@ export class ProgressService {
           tenantId: enrollment.tenantId,
           status: completing ? "COMPLETED" : "IN_PROGRESS",
           positionSeconds: input.positionSeconds ?? 0,
+          blockPositions,
           completedAt: completing ? now : null,
         },
         update: {
@@ -232,6 +276,7 @@ export class ProgressService {
           ...(input.positionSeconds === undefined
             ? {}
             : { positionSeconds: input.positionSeconds }),
+          blockPositions,
           completedAt: alreadyDone ? existing.completedAt : completing ? now : null,
         },
       });
@@ -288,9 +333,10 @@ export class ProgressService {
    * exists on the contract precisely to stop that, and honouring it is the
    * difference between a record of learning and a record of POST requests.
    *
-   * Two of the five rules are deliberately taken on trust. Reading a page and
-   * a manual tick have nothing the server can check, and pretending otherwise
-   * would mean inventing a signal the client would then have to fake.
+   * Reaching the end of a page and a manual tick are taken on trust: there is
+   * nothing the server can check, and pretending otherwise would mean inventing
+   * a signal the client would then have to fake. What it can check is a page's
+   * video and audio blocks that have to be played through (`requiredPercent`).
    */
   private async assertCompletable(
     tx: Prisma.TransactionClient,
@@ -304,15 +350,40 @@ export class ProgressService {
         assignment: { id: string } | null;
       };
       userId: string;
-      positionSeconds: number | undefined;
+      /** With the position being reported now, if it is a block's. */
+      blockPositions: Record<string, number>;
+      /** As saved before this report. */
+      storedPositions: Record<string, number>;
     },
   ): Promise<void> {
     const criteria = CompletionCriteriaSchema.parse(input.unit.completionCriteria);
 
     switch (criteria.kind) {
       case "REACHED_END":
-      case "MANUAL":
+      case "MANUAL": {
+        const page = pageOf(input.unit.content);
+        if (!page) return;
+
+        for (const block of timedBlocksOf(page)) {
+          // The larger of the saved and the reported, because a player that
+          // has been scrubbed backwards still reports a smaller number — and
+          // rewinding to re-watch something is not undoing having watched it.
+          const reached = Math.max(
+            input.storedPositions[block.id] ?? 0,
+            input.blockPositions[block.id] ?? 0,
+          );
+          const needed = (block.durationSeconds * (block.requiredPercent ?? 0)) / 100;
+
+          if (reached < needed) {
+            throw notAllowed(
+              `${block.kind === "VIDEO" ? "Watch" : "Listen to"} a little more to finish this lesson — ${String(
+                block.requiredPercent,
+              )}% of the ${block.kind === "VIDEO" ? "video" : "recording"} counts as done.`,
+            );
+          }
+        }
         return;
+      }
 
       case "PASSED_QUIZ": {
         if (!input.unit.quiz) return;
@@ -341,52 +412,7 @@ export class ProgressService {
         }
         return;
       }
-
-      case "WATCH_PERCENT": {
-        const content = UnitContentSchema.parse(input.unit.content);
-
-        // Only video and audio carry a duration. Anything else with this rule
-        // has nothing to measure against, so there is nothing to enforce.
-        if (content.type !== "VIDEO" && content.type !== "AUDIO") return;
-
-        const reached = await this.furthestPosition(tx, {
-          unitId: input.unit.id,
-          userId: input.userId,
-          reportedNow: input.positionSeconds,
-        });
-
-        const needed = (content.durationSeconds * criteria.percent) / 100;
-
-        if (reached < needed) {
-          throw notAllowed(
-            `Watch a little more to finish this lesson — ${String(
-              Math.ceil(criteria.percent),
-            )}% of it counts as done.`,
-          );
-        }
-        return;
-      }
     }
-  }
-
-  /**
-   * How far into a video or audio unit somebody has actually got.
-   *
-   * Takes the larger of the position already stored and the one being
-   * reported, because a player that has been scrubbed backwards still reports
-   * a smaller number — and rewinding to re-watch something is not undoing
-   * having watched it.
-   */
-  private async furthestPosition(
-    tx: Prisma.TransactionClient,
-    input: { unitId: string; userId: string; reportedNow: number | undefined },
-  ): Promise<number> {
-    const stored = await tx.unitProgress.findFirst({
-      where: { unitId: input.unitId, enrollment: { userId: input.userId } },
-      select: { positionSeconds: true },
-    });
-
-    return Math.max(stored?.positionSeconds ?? 0, input.reportedNow ?? 0);
   }
 
   /**

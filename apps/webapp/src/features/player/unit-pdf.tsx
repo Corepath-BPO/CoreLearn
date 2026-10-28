@@ -1,8 +1,8 @@
 "use client";
 
-import { Suspense, lazy, useEffect, useState } from "react";
+import { Suspense, lazy, useState } from "react";
 import { CaretLeft, CaretRight, DownloadSimple } from "@phosphor-icons/react/dist/ssr";
-import type { PdfContent } from "@corelearn/contracts";
+import type { PdfBlock } from "@corelearn/contracts";
 
 import { Button } from "@corelearn/ui/components/button";
 import { Skeleton } from "@corelearn/ui/components/skeleton";
@@ -14,21 +14,19 @@ import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
  */
 const PdfViewer = lazy(() => import("@/features/player/pdf-viewer"));
 
+/**
+ * A PDF block on a lesson page, a page at a time.
+ *
+ * Finishing the lesson is the page's business — reaching its end — so this
+ * only shows the document. It used to complete a PDF lesson on its last page;
+ * a page with a PDF in the middle cannot be finished by the PDF.
+ */
 export function UnitPdf({
   content,
-  onComplete,
-  alreadyComplete,
 }: {
-  content: PdfContent;
-  onComplete: () => void;
-  alreadyComplete: boolean;
+  content: Pick<PdfBlock, "fileUrl" | "pageCount" | "downloadable">;
 }) {
   const [page, setPage] = useState(1);
-
-  // Reaching the last page is what counts as having read it.
-  useEffect(() => {
-    if (!alreadyComplete && page >= content.pageCount) onComplete();
-  }, [alreadyComplete, content.pageCount, onComplete, page]);
 
   return (
     <div className="space-y-4">
