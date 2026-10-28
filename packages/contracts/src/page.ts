@@ -162,6 +162,96 @@ export const QuestionBlockSchema = z.object({
   image: PageImageSchema.nullable(),
 });
 
+/*
+ * The interactive blocks (decision 214): things a learner does something
+ * with on the page — turns, opens, steps through, points at — rather than
+ * reads or plays. None of them is recorded.
+ */
+
+/** One side of a flashcard: words, and a picture if it helps. */
+export const CardSideSchema = z.object({
+  text: z.string().min(1),
+  image: PageImageSchema.nullable(),
+});
+
+/** Cards turned over by the learner, laid out together or one at a time. */
+export const FlashcardsBlockSchema = z.object({
+  ...blockBase,
+  kind: z.literal("FLASHCARDS"),
+  layout: z.enum(["GRID", "STACK"]),
+  cards: z
+    .array(z.object({ id: IdSchema, front: CardSideSchema, back: CardSideSchema }))
+    .min(1),
+});
+
+/** Parts a learner opens one at a time, as tabs or as an accordion. */
+export const TabsBlockSchema = z.object({
+  ...blockBase,
+  kind: z.literal("TABS"),
+  layout: z.enum(["TABS", "ACCORDION"]),
+  items: z
+    .array(
+      z.object({
+        id: IdSchema,
+        title: z.string().min(1),
+        /** Rich text, sanitised on the server like a text block's. */
+        html: z.string().min(1),
+        image: PageImageSchema.nullable(),
+      }),
+    )
+    .min(1),
+});
+
+/** An introduction, then steps walked through in order with Next and Back. */
+export const ProcessBlockSchema = z.object({
+  ...blockBase,
+  kind: z.literal("PROCESS"),
+  intro: z.object({ title: z.string().min(1), html: z.string().min(1) }),
+  steps: z
+    .array(
+      z.object({
+        id: IdSchema,
+        title: z.string().min(1),
+        html: z.string().min(1),
+        image: PageImageSchema.nullable(),
+      }),
+    )
+    .min(1),
+});
+
+/**
+ * A picture with numbered markers on it, each opening a label. A marker's
+ * place is a percentage of the picture's width and height, so it stays put
+ * on any screen.
+ */
+export const LabelledGraphicBlockSchema = z.object({
+  ...blockBase,
+  kind: z.literal("LABELLED_GRAPHIC"),
+  image: PageImageSchema,
+  markers: z
+    .array(
+      z.object({
+        id: IdSchema,
+        x: z.number().min(0).max(100),
+        y: z.number().min(0).max(100),
+        title: z.string().min(1),
+        text: z.string(),
+      }),
+    )
+    .min(1),
+});
+
+/** A small chart from a table of labels and numbers, drawn in the theme's colours. */
+export const ChartBlockSchema = z.object({
+  ...blockBase,
+  kind: z.literal("CHART"),
+  chart: z.enum(["BAR", "LINE", "PIE", "DONUT", "HALF_DONUT"]),
+  title: z.string(),
+  rows: z
+    .array(z.object({ label: z.string().min(1), value: z.number().finite() }))
+    .min(1),
+});
+
 export const PageBlockSchema = z.discriminatedUnion("kind", [
   TextBlockSchema,
   ListBlockSchema,
@@ -173,6 +263,11 @@ export const PageBlockSchema = z.discriminatedUnion("kind", [
   DividerBlockSchema,
   ContinueBlockSchema,
   QuestionBlockSchema,
+  FlashcardsBlockSchema,
+  TabsBlockSchema,
+  ProcessBlockSchema,
+  LabelledGraphicBlockSchema,
+  ChartBlockSchema,
 ]);
 export type PageBlock = z.infer<typeof PageBlockSchema>;
 export type PageBlockKind = PageBlock["kind"];
@@ -187,6 +282,11 @@ export type EmbedBlock = z.infer<typeof EmbedBlockSchema>;
 export type DividerBlock = z.infer<typeof DividerBlockSchema>;
 export type ContinueBlock = z.infer<typeof ContinueBlockSchema>;
 export type QuestionBlock = z.infer<typeof QuestionBlockSchema>;
+export type FlashcardsBlock = z.infer<typeof FlashcardsBlockSchema>;
+export type TabsBlock = z.infer<typeof TabsBlockSchema>;
+export type ProcessBlock = z.infer<typeof ProcessBlockSchema>;
+export type LabelledGraphicBlock = z.infer<typeof LabelledGraphicBlockSchema>;
+export type ChartBlock = z.infer<typeof ChartBlockSchema>;
 export type PageImage = z.infer<typeof PageImageSchema>;
 
 export const PageContentSchema = z.object({
@@ -302,6 +402,81 @@ export function newBlock(kind: PageBlockKind, id: string): PageBlock {
       return { id: blockId, kind, style: "LINE" };
     case "CONTINUE":
       return { id: blockId, kind, label: "Continue" };
+    case "FLASHCARDS": {
+      const card = (n: number, front: string, back: string) => ({
+        id: IdSchema.parse(`${id}_c${String(n)}`),
+        front: { text: front, image: null },
+        back: { text: back, image: null },
+      });
+      return {
+        id: blockId,
+        kind,
+        layout: "GRID",
+        cards: [
+          card(0, "A word to learn", "What it means"),
+          card(1, "Another word", "What that one means"),
+        ],
+      };
+    }
+    case "TABS": {
+      const item = (n: number, title: string) => ({
+        id: IdSchema.parse(`${id}_t${String(n)}`),
+        title,
+        html: `<p>What goes under "${title}".</p>`,
+        image: null,
+      });
+      return {
+        id: blockId,
+        kind,
+        layout: "TABS",
+        items: [item(0, "First"), item(1, "Second")],
+      };
+    }
+    case "PROCESS": {
+      const step = (n: number) => ({
+        id: IdSchema.parse(`${id}_s${String(n)}`),
+        title: `Step ${String(n + 1)}`,
+        html: "<p>What happens at this step.</p>",
+        image: null,
+      });
+      return {
+        id: blockId,
+        kind,
+        intro: { title: "How it works", html: "<p>What the steps below add up to.</p>" },
+        steps: [step(0), step(1), step(2)],
+      };
+    }
+    case "LABELLED_GRAPHIC":
+      return {
+        id: blockId,
+        kind,
+        image: {
+          url: IMAGE_PLACEHOLDER_URL,
+          alt: "Describe this picture",
+          caption: null,
+        },
+        markers: [
+          {
+            id: IdSchema.parse(`${id}_m0`),
+            x: 30,
+            y: 40,
+            title: "This part",
+            text: "What it is, and why it matters.",
+          },
+        ],
+      };
+    case "CHART":
+      return {
+        id: blockId,
+        kind,
+        chart: "BAR",
+        title: "",
+        rows: [
+          { label: "First", value: 40 },
+          { label: "Second", value: 25 },
+          { label: "Third", value: 35 },
+        ],
+      };
     case "QUESTION": {
       const option = (n: number) => IdSchema.parse(`${id}_o${String(n)}`);
       return {
@@ -345,10 +520,16 @@ export function isPlaceholderBlock(block: PageBlock): boolean {
       return block.fileUrl === PDF_PLACEHOLDER_URL;
     case "EMBED":
       return block.embedUrl === EMBED_PLACEHOLDER_URL;
+    case "LABELLED_GRAPHIC":
+      return block.image.url === IMAGE_PLACEHOLDER_URL;
     case "LIST":
     case "DIVIDER":
     case "CONTINUE":
     case "QUESTION":
+    case "FLASHCARDS":
+    case "TABS":
+    case "PROCESS":
+    case "CHART":
       return false;
   }
 }

@@ -910,6 +910,48 @@ function fileReferencesOf(block: PageBlock): FileReference[] {
       return block.image === null
         ? []
         : [{ field: "image.url", url: block.image.url, purpose: "LESSON_IMAGE" }];
+    case "FLASHCARDS":
+      return block.cards.flatMap((card, index) =>
+        (["front", "back"] as const).flatMap((side) => {
+          const image = card[side].image;
+          return image === null
+            ? []
+            : [
+                {
+                  field: `cards.${String(index)}.${side}.image.url`,
+                  url: image.url,
+                  purpose: "LESSON_IMAGE" as const,
+                },
+              ];
+        }),
+      );
+    case "TABS":
+      return block.items.flatMap((item, index) =>
+        item.image === null
+          ? []
+          : [
+              {
+                field: `items.${String(index)}.image.url`,
+                url: item.image.url,
+                purpose: "LESSON_IMAGE" as const,
+              },
+            ],
+      );
+    case "PROCESS":
+      return block.steps.flatMap((step, index) =>
+        step.image === null
+          ? []
+          : [
+              {
+                field: `steps.${String(index)}.image.url`,
+                url: step.image.url,
+                purpose: "LESSON_IMAGE" as const,
+              },
+            ],
+      );
+    case "LABELLED_GRAPHIC":
+      return [{ field: "image.url", url: block.image.url, purpose: "LESSON_IMAGE" }];
+    case "CHART":
     case "TEXT":
     case "LIST":
     case "EMBED":
@@ -954,8 +996,8 @@ function cleanHtml(html: string, field: string): string {
 /**
  * A unit's content as it may be stored.
  *
- * Text blocks and an image block's text carry markup, cleaned the way a
- * Reading lesson's always was. Text that was nothing *but* markup the editor
+ * Text blocks, an image block's text, and the tabs' and a process's parts
+ * carry markup, cleaned the way a Reading lesson's always was. Text that was nothing *but* markup the editor
  * cannot write cleans down to an empty string, which the contract rejects on
  * the way back out — so it is refused here, on the field, rather than saved
  * and left to break the course outline for everybody who opens it.
@@ -972,6 +1014,28 @@ function cleanContent(content: UnitContent): UnitContent {
       }
       if (block.kind === "IMAGE" && block.html !== null) {
         return { ...block, html: cleanHtml(block.html, `${at}.html`) };
+      }
+      if (block.kind === "TABS") {
+        return {
+          ...block,
+          items: block.items.map((item, index) => ({
+            ...item,
+            html: cleanHtml(item.html, `${at}.items.${String(index)}.html`),
+          })),
+        };
+      }
+      if (block.kind === "PROCESS") {
+        return {
+          ...block,
+          intro: {
+            ...block.intro,
+            html: cleanHtml(block.intro.html, `${at}.intro.html`),
+          },
+          steps: block.steps.map((step, index) => ({
+            ...step,
+            html: cleanHtml(step.html, `${at}.steps.${String(index)}.html`),
+          })),
+        };
       }
       return block;
     }),

@@ -515,6 +515,43 @@ describe("what an author can store", () => {
     expect(row.content).toEqual(cleaned);
   });
 
+  it("cleans the text inside tabs and a process too", async () => {
+    const unitId = await newTextUnit();
+    const attack = '<p>Fine.</p><img src=x onerror="alert(1)">';
+
+    const response = await api()
+      .patch(`/api/v1/units/${unitId}`)
+      .set("Cookie", cleo)
+      .send({
+        content: {
+          type: "PAGE",
+          blocks: [
+            {
+              id: "tabs",
+              kind: "TABS",
+              layout: "TABS",
+              items: [{ id: "one", title: "One", html: attack, image: null }],
+            },
+            {
+              id: "steps",
+              kind: "PROCESS",
+              intro: { title: "How", html: attack },
+              steps: [{ id: "s1", title: "First", html: attack, image: null }],
+            },
+          ],
+        },
+      })
+      .expect(200);
+
+    const unit = CourseDetailSchema.parse(response.body).sections[0]?.units[0];
+    const blocks = unit?.content.type === "PAGE" ? unit.content.blocks : [];
+    const tabs = blocks.find((block) => block.kind === "TABS");
+    const steps = blocks.find((block) => block.kind === "PROCESS");
+    expect(tabs?.kind === "TABS" ? tabs.items[0]?.html : null).toBe("<p>Fine.</p>");
+    expect(steps?.kind === "PROCESS" ? steps.intro.html : null).toBe("<p>Fine.</p>");
+    expect(steps?.kind === "PROCESS" ? steps.steps[0]?.html : null).toBe("<p>Fine.</p>");
+  });
+
   it("cleans a course description the same way", async () => {
     const response = await api()
       .patch(`/api/v1/courses/id/${courseId}`)

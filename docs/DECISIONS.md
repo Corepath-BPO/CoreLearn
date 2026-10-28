@@ -4094,3 +4094,40 @@ lessons, 48 became pages, every one parses, and every page's type is its lead bl
 finishes at its end, wherever the PDF is. A learner coming back to a half-read page presses
 its Continue buttons again. Whoever upgrades has to run the migration before the new API
 reads its lessons: until then they do not parse.
+
+---
+
+## 214 — The interactive blocks: flashcards, tabs, a process, a labelled graphic, a chart
+
+**Context.** Decision 213 made lessons pages of blocks and named five more to follow, to
+finish matching what the owner liked in TalentCraft.
+
+**Decision.** Five more members of the block union, none of them recorded and none holding
+up finishing a page:
+
+- **Flashcards**, all at once or one at a time. Each card is a real button that says which
+  side is showing; words on both sides, a picture on either. The turn is a flip only for
+  those who have not asked for less motion.
+- **Tabs or an accordion**, from the same list of titled parts, each rich text with an
+  optional picture — the shared tabs and accordion components, so the keyboard works as it
+  does everywhere else.
+- **A process**: an introduction, then one step at a time with Back and Next, a bar showing
+  how far along, and Start again at the end. One at a time because the order is the point.
+- **A labelled graphic**: a picture with numbered markers placed by percentage, so they
+  stay on their spot at any width. The chosen marker's label opens under the picture rather
+  than in a bubble over it, where it would hide the part it is about and be read out of
+  order. In the builder, clicking the picture places a marker; number fields move it, so
+  nobody needs a pointer.
+- **A chart** — bars, a line, a pie, a ring or half a ring — from a short table of labels
+  and numbers, drawn as SVG in the theme's `--chart-*` colours. No charting library: five
+  small shapes from one table did not justify one. The numbers are always there as a table
+  under "Show the numbers", and the drawing has a text description.
+
+Their rich text is cleaned on the server like a text block's, their pictures are
+`LESSON_IMAGE` uploads checked against the organisation, and Save says what is missing — a
+card with a blank side, a tab without a title, a picture nobody has described. A labelled
+graphic still on the stand-in picture is flagged by the publish check, like an image block.
+
+**Consequence.** Nothing a learner does with these is kept: a card turned over, a tab
+opened or a step reached is forgotten when the page is left. The chart's pie and ring leave
+out negative numbers, which have no slice; bars and the line show them below the zero line.

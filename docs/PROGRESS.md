@@ -89,14 +89,20 @@ logo set without a full one no longer brings back CoreLearn's mark.
 
 ---
 
+### After review: the interactive blocks (DECISIONS 214)
+
+Pages gain flashcards (all at once or one at a time), tabs or an accordion, a process
+walked through step by step, a labelled graphic with numbered markers, and charts — bars, a
+line, a pie, a ring or half a ring — drawn in the theme's colours with the numbers always
+available as a table. None of it is recorded.
+
 ### After review: lessons are pages of blocks (DECISIONS 213)
 
 Every Reading, Video, PDF, Audio and Embed lesson is now a page of blocks: text in five
 styles, lists, images in seven layouts, video, audio, PDF, embed, dividers, Continue gates
 and practice questions, built as cards in the builder and laid out in order in the player.
 A migration converts existing lessons, moving "watch 90%" onto the video or audio block,
-and each block keeps its own resume point. Still to come: flashcards, tabs and accordions,
-process steps, a labelled graphic and charts.
+and each block keeps its own resume point.
 
 ### After review: a two-pane course builder (DECISIONS 211)
 

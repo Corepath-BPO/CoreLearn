@@ -24,22 +24,19 @@ import { Button } from "@corelearn/ui/components/button";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { cn } from "@corelearn/ui/lib/utils";
 
+import {
+  ChartView,
+  FlashcardsView,
+  LabelledGraphicView,
+  ProcessView,
+  TabsView,
+} from "@/features/player/interactive-blocks";
+import { Html } from "@/features/player/page-html";
 import { PracticeQuestion } from "@/features/player/practice-question";
 import { UnitAudio } from "@/features/player/unit-audio";
 import { UnitEmbed } from "@/features/player/unit-embed";
 import { UnitPdf } from "@/features/player/unit-pdf";
 import { UnitVideo } from "@/features/player/unit-video";
-
-/** The reading styles a lesson's text has always had, for authored HTML. */
-const PROSE =
-  "max-w-reading text-reading [&_blockquote]:border-l-2 [&_blockquote]:border-primary [&_blockquote]:pl-4 [&_h2]:mt-8 [&_h2]:mb-3 [&_h2]:font-display [&_h2]:text-2xl [&_h3]:mt-6 [&_h3]:mb-2 [&_h3]:font-medium [&_h3]:text-lg [&_li]:my-1 [&_ol]:my-4 [&_ol]:list-decimal [&_ol]:pl-6 [&_p]:my-4 [&_ul]:my-4 [&_ul]:list-disc [&_ul]:pl-6 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0";
-
-/** Authored in the course builder and cleaned by the API, not user-submitted. */
-function Html({ html, className }: { html: string; className?: string }) {
-  return (
-    <div className={cn(PROSE, className)} dangerouslySetInnerHTML={{ __html: html }} />
-  );
-}
 
 function TextView({ block }: { block: TextBlock }) {
   switch (block.style) {
@@ -459,6 +456,16 @@ export function UnitPage({
         return null;
       case "QUESTION":
         return <PracticeQuestion block={block} />;
+      case "FLASHCARDS":
+        return <FlashcardsView block={block} />;
+      case "TABS":
+        return <TabsView block={block} />;
+      case "PROCESS":
+        return <ProcessView block={block} />;
+      case "LABELLED_GRAPHIC":
+        return <LabelledGraphicView block={block} />;
+      case "CHART":
+        return <ChartView block={block} />;
     }
   }
 

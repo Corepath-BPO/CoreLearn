@@ -5,15 +5,20 @@ import {
   ArrowDown,
   ArrowUp,
   CaretCircleDown,
+  Cards,
+  ChartBar,
   Copy,
   FilePdf,
   FrameCorners,
   ImageSquare,
   ListBullets,
+  MapPin,
   Minus,
+  Path,
   Plus,
   Question,
   SpeakerHigh,
+  Tabs,
   TextAlignLeft,
   Trash,
   VideoCamera,
@@ -23,7 +28,9 @@ import {
   PageBlockSchema,
   newBlock,
   type AudioBlock,
+  type ChartBlock,
   type EmbedBlock,
+  type FlashcardsBlock,
   type ImageBlock,
   type ListBlock,
   type PageBlock,
@@ -33,6 +40,7 @@ import {
   type PracticeQuestion,
   type QuestionBlock,
   type QuestionType,
+  type TabsBlock,
   type TextBlock,
   type VideoBlock,
 } from "@corelearn/contracts";
@@ -58,6 +66,14 @@ import { Textarea } from "@corelearn/ui/components/textarea";
 import { ICON_WEIGHT, type PhosphorIcon } from "@corelearn/ui/lib/icon";
 import { cn } from "@corelearn/ui/lib/utils";
 
+import { newId } from "@/features/admin/builder/block-id";
+import {
+  ChartFields,
+  FlashcardsFields,
+  LabelledGraphicFields,
+  ProcessFields,
+  TabsFields,
+} from "@/features/admin/builder/interactive-block-fields";
 import {
   AnswerFields,
   QUESTION_LABELS,
@@ -77,6 +93,11 @@ export const BLOCK_KINDS: { kind: PageBlockKind; label: string; icon: PhosphorIc
   { kind: "PDF", label: "PDF", icon: FilePdf },
   { kind: "EMBED", label: "Embed", icon: FrameCorners },
   { kind: "QUESTION", label: "Question", icon: Question },
+  { kind: "FLASHCARDS", label: "Flashcards", icon: Cards },
+  { kind: "TABS", label: "Tabs", icon: Tabs },
+  { kind: "PROCESS", label: "Process", icon: Path },
+  { kind: "LABELLED_GRAPHIC", label: "Labelled graphic", icon: MapPin },
+  { kind: "CHART", label: "Chart", icon: ChartBar },
   { kind: "DIVIDER", label: "Divider", icon: Minus },
   { kind: "CONTINUE", label: "Continue", icon: CaretCircleDown },
 ];
@@ -118,6 +139,50 @@ export function pageProblem(content: PageContent): string | null {
       case "QUESTION":
         if (block.question.prompt.trim() === "")
           return `${where}: the question is empty.`;
+        if (block.image?.alt.trim() === "") {
+          return `${where}: say what the picture shows.`;
+        }
+        break;
+      case "FLASHCARDS":
+        for (const card of block.cards) {
+          if (card.front.text.trim() === "" || card.back.text.trim() === "") {
+            return `${where}: every card needs words on both sides.`;
+          }
+          if (
+            [card.front.image, card.back.image].some((image) => image?.alt.trim() === "")
+          ) {
+            return `${where}: say what each picture shows.`;
+          }
+        }
+        break;
+      case "TABS":
+        if (block.items.some((item) => item.title.trim() === "")) {
+          return `${where}: every ${block.layout === "TABS" ? "tab" : "section"} needs a title.`;
+        }
+        if (block.items.some((item) => item.image?.alt.trim() === "")) {
+          return `${where}: say what each picture shows.`;
+        }
+        break;
+      case "PROCESS":
+        if (block.intro.title.trim() === "")
+          return `${where}: the introduction needs a heading.`;
+        if (block.steps.some((step) => step.title.trim() === "")) {
+          return `${where}: every step needs a title.`;
+        }
+        if (block.steps.some((step) => step.image?.alt.trim() === "")) {
+          return `${where}: say what each picture shows.`;
+        }
+        break;
+      case "LABELLED_GRAPHIC":
+        if (block.image.alt.trim() === "") return `${where}: say what the picture shows.`;
+        if (block.markers.some((marker) => marker.title.trim() === "")) {
+          return `${where}: every marker needs a label.`;
+        }
+        break;
+      case "CHART":
+        if (block.rows.some((row) => row.label.trim() === "")) {
+          return `${where}: every row of the chart needs a label.`;
+        }
         break;
       case "TEXT":
       case "VIDEO":
@@ -132,17 +197,8 @@ export function pageProblem(content: PageContent): string | null {
   return null;
 }
 
-/** A block id nobody else on the page has. */
-function newId(): string {
-  return typeof crypto !== "undefined" && "randomUUID" in crypto
-    ? crypto.randomUUID()
-    : `${String(Date.now())}-${Math.random().toString(36).slice(2)}`;
-}
-
 /** The style choices a block offers in its header, or null for those it has none. */
-function styleChoice(
-  block: PageBlock,
-): {
+function styleChoice(block: PageBlock): {
   label: string;
   value: string;
   options: [string, string][];
@@ -230,11 +286,46 @@ function styleChoice(
           };
         },
       };
+    case "FLASHCARDS":
+      return {
+        label: "Card layout",
+        value: block.layout,
+        options: [
+          ["GRID", "All at once"],
+          ["STACK", "One at a time"],
+        ],
+        apply: (value) => ({ ...block, layout: value as FlashcardsBlock["layout"] }),
+      };
+    case "TABS":
+      return {
+        label: "Shown as",
+        value: block.layout,
+        options: [
+          ["TABS", "Tabs"],
+          ["ACCORDION", "Accordion"],
+        ],
+        apply: (value) => ({ ...block, layout: value as TabsBlock["layout"] }),
+      };
+    case "CHART":
+      return {
+        label: "Chart type",
+        value: block.chart,
+        options: [
+          ["BAR", "Bars"],
+          ["LINE", "Line"],
+          ["PIE", "Pie"],
+          ["DONUT", "Ring"],
+          ["HALF_DONUT", "Half ring"],
+        ],
+        apply: (value) => ({ ...block, chart: value as ChartBlock["chart"] }),
+      };
     case "VIDEO":
     case "AUDIO":
     case "PDF":
     case "EMBED":
     case "CONTINUE":
+    case "PROCESS":
+    case "LABELLED_GRAPHIC":
       return null;
   }
 }
@@ -554,6 +645,18 @@ function BlockFields({
       );
     case "QUESTION":
       return <QuestionFields block={block} idPrefix={idPrefix} onChange={onChange} />;
+    case "FLASHCARDS":
+      return <FlashcardsFields block={block} idPrefix={idPrefix} onChange={onChange} />;
+    case "TABS":
+      return <TabsFields block={block} idPrefix={idPrefix} onChange={onChange} />;
+    case "PROCESS":
+      return <ProcessFields block={block} idPrefix={idPrefix} onChange={onChange} />;
+    case "LABELLED_GRAPHIC":
+      return (
+        <LabelledGraphicFields block={block} idPrefix={idPrefix} onChange={onChange} />
+      );
+    case "CHART":
+      return <ChartFields block={block} idPrefix={idPrefix} onChange={onChange} />;
   }
 }
 
