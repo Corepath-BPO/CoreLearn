@@ -47,7 +47,7 @@ test("a course can be created in a category nobody has used yet", async ({ page 
   await dialog.getByRole("button", { name: "Create and open" }).click();
 
   await expect(page.getByRole("heading", { name: "Loading bay basics" })).toBeVisible();
-  await page.getByRole("radio", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page.getByLabel("Category")).toHaveValue("Warehouse");
 });
 
@@ -77,14 +77,14 @@ test("a certificate template is made, and a course awards it", async ({ page }) 
   await expect(templates.getByText("Lasts a year").first()).toBeVisible();
 
   await page.goto("/admin/courses/crs_workplace-safety-essentials");
-  await page.getByRole("radio", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByLabel("Certificate").click();
   await page.getByRole("option", { name: /^Forklift licence/ }).click();
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText(/^Saved$/)).toBeVisible();
 
   await page.reload();
-  await page.getByRole("radio", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page.getByLabel("Certificate")).toContainText("Forklift licence");
 });
 

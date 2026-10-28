@@ -67,11 +67,14 @@ function Handle({
     <button
       type="button"
       aria-label={label}
-      className="cursor-grab rounded-control p-1.5 text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground active:cursor-grabbing"
+      // Faint until the row is pointed at or the handle has focus: a list this
+      // dense with a solid handle on every row reads as handles, not lessons.
+      // Never fully hidden, because a touch screen has no hover to reveal it.
+      className="cursor-grab rounded-control p-1 text-muted-foreground opacity-50 transition-[color,background-color,opacity] duration-150 group-hover/sortable:opacity-100 hover:bg-muted hover:text-foreground focus-visible:opacity-100 active:cursor-grabbing"
       {...attributes}
       {...listeners}
     >
-      <DotsSixVertical size={18} weight={ICON_WEIGHT} aria-hidden />
+      <DotsSixVertical size={16} weight={ICON_WEIGHT} aria-hidden />
     </button>
   );
 }
@@ -96,7 +99,7 @@ function SortableItemRow<TItem extends { readonly id: string }>({
     <li
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
-      className={cn(isDragging && "opacity-40")}
+      className={cn("group/sortable", isDragging && "opacity-40")}
     >
       {render(
         item,
@@ -142,21 +145,25 @@ function SortableGroupCard<TItem extends { readonly id: string }>({
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={cn(
-        "rounded-card border bg-card",
-        isDragging ? "z-10 border-primary opacity-60 shadow-overlay" : "border-border",
+        "rounded-control border",
+        isDragging
+          ? "z-10 border-primary bg-card opacity-60 shadow-overlay"
+          : "border-transparent",
         isOver && "border-primary",
       )}
     >
-      {renderGroupHeader(
-        group.id,
-        <Handle
-          attributes={attributes}
-          listeners={listeners}
-          label={`Reorder section ${String(position)} of ${String(total)}`}
-        />,
-      )}
+      <div className="group/sortable">
+        {renderGroupHeader(
+          group.id,
+          <Handle
+            attributes={attributes}
+            listeners={listeners}
+            label={`Reorder section ${String(position)} of ${String(total)}`}
+          />,
+        )}
+      </div>
 
-      <div ref={setDropRef} className="px-3 pb-3">
+      <div ref={setDropRef} className="pb-1">
         <SortableContext
           items={group.items.map((item) => item.id)}
           strategy={verticalListSortingStrategy}
@@ -164,7 +171,7 @@ function SortableGroupCard<TItem extends { readonly id: string }>({
           {group.items.length === 0 ? (
             (renderEmptyGroup?.(group.id) ?? null)
           ) : (
-            <ul className="space-y-2">
+            <ul className="space-y-0.5">
               {group.items.map((item, index) => (
                 <SortableItemRow
                   key={item.id}
@@ -347,7 +354,7 @@ export function SortableGroups<TItem extends { readonly id: string }>({
         items={shown.map((group) => group.id)}
         strategy={verticalListSortingStrategy}
       >
-        <ul className={cn("space-y-4", className)} aria-label={label}>
+        <ul className={cn("space-y-3", className)} aria-label={label}>
           {shown.map((group, index) => (
             <SortableGroupCard
               key={group.id}
@@ -366,7 +373,7 @@ export function SortableGroups<TItem extends { readonly id: string }>({
       {/* The overlay is what follows the cursor; the row underneath fades. */}
       <DragOverlay>
         {activeId === null ? null : (
-          <div className="rounded-card border border-primary bg-card px-4 py-3 shadow-overlay">
+          <div className="rounded-control border border-primary bg-card px-3 py-2 text-sm shadow-overlay">
             {describe(shown, activeId)}
           </div>
         )}

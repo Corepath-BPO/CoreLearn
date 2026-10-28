@@ -21,6 +21,12 @@ export type ConfirmDialogProps = {
   /** What went wrong, shown in the dialog so it stays with the question. */
   error?: string | null;
   tone?: "destructive" | "default";
+  /**
+   * A third answer, between keeping things and confirming: "Throw them away"
+   * beside "Save them" and "Keep editing". Shown in the destructive colour,
+   * since it is only ever the answer that loses something.
+   */
+  alternative?: { label: string; onSelect: () => void };
   onConfirm: () => void;
   onCancel: () => void;
 };
@@ -45,6 +51,7 @@ export function ConfirmDialog({
   pending = false,
   error = null,
   tone = "destructive",
+  alternative,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -84,6 +91,16 @@ export function ConfirmDialog({
                 {cancelLabel}
               </Button>
             </AlertDialogPrimitive.Cancel>
+            {alternative ? (
+              <Button
+                variant="ghost"
+                className="text-destructive hover:text-destructive"
+                disabled={pending}
+                onClick={alternative.onSelect}
+              >
+                {alternative.label}
+              </Button>
+            ) : null}
             {/* Not AlertDialog.Action, which closes as it is pressed: this
                 stays open until the work is done or has failed. */}
             <Button variant={tone} disabled={pending} onClick={onConfirm}>

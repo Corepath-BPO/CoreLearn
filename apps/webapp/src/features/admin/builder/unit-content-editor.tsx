@@ -29,7 +29,7 @@ import { describeRules } from "@/lib/check-upload";
  * editor — impossible to see.
  *
  * Content is edited as a whole object and handed back on every keystroke. The
- * drawer above holds it until Save, so nothing is written per character.
+ * lesson editor above holds it until Save, so nothing is written per character.
  */
 export function UnitContentEditor({
   content,

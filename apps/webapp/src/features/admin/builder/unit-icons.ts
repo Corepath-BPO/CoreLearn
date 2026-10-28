@@ -41,3 +41,16 @@ export const UNIT_TYPES: UnitType[] = [
   "ASSIGNMENT",
   "EMBED",
 ];
+
+/**
+ * The same seven, split the way the builder's Add menu shows them: things a
+ * learner reads or watches, and things they do. Seven in one list made a quiz
+ * look like another kind of page.
+ */
+export const UNIT_GROUPS: { label: string; types: UnitType[] }[] = [
+  {
+    label: "Something to read or watch",
+    types: ["TEXT", "VIDEO", "PDF", "AUDIO", "EMBED"],
+  },
+  { label: "Something to do", types: ["QUIZ", "ASSIGNMENT"] },
+];

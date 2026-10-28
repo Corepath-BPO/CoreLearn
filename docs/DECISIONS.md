@@ -3971,3 +3971,59 @@ exactly as it did and no migration is needed:
 
 **Consequence.** A logo watermark is the logo file as uploaded, so a logo with its own
 background shows that background, faintly; a transparent PNG or SVG shows the mark alone.
+
+---
+
+## 211 — The course builder is two panes: the outline pinned, the lesson beside it
+
+Numbers 206–210 are taken on other branches (Node security and the marketing site), so
+this one starts at 211.
+
+**Context.** The owner compared our builder with TalentLMS's and preferred how theirs
+keeps a course's sections in view. In ours, a lesson opened in a drawer over the outline
+— so the outline went out of reach, moving to the next lesson meant closing one drawer
+and opening another, and the lesson had 36rem to be written in. Each lesson was a card
+of two lines, so a course of any length did not fit on a screen. Outline and Settings
+were tabs, and switching to the outline dropped unsaved settings without a word. And the
+"Add a lesson" menu listed seven kinds in a row and then left the new lesson somewhere in
+the outline to be found.
+
+**Decision.** The builder has two panes on wide screens:
+
+- **On the left, pinned**: back to the courses, the title, its status, Add and Publish (or
+  Archive); then Overview (with how many things block publishing) and Settings; then the
+  outline, one line per lesson, with the open one lit. Drag and every menu stay as they
+  were (decisions 060 and 063). The drag handles are faint until a row is pointed at.
+- **On the right, whatever is open.** The overview is the course's page header, the
+  publish checklist and the course at a glance. Settings is the settings form. A lesson
+  is its editor, inline, with where it sits ("Section 2 · lesson 1 of 3"), previous and
+  next, and Preview. A quiz has two views — Questions, which opens first, and Details.
+  Save bars are pinned to the bottom of the window.
+- **One Add button**, grouped into "something to read or watch" and "something to do",
+  plus Section. A lesson goes into the open lesson's section, or the last one, and the
+  menu says which before you pick; a course with no sections gets "Section 1" first. The
+  new lesson opens. Under the section being worked in, and in an empty one, there is
+  "Add to this section".
+- **The address says what is open**: `?lesson=<id>`, `?view=settings`, and
+  `?lesson=<id>&view=details` for a quiz's details. It is written with `replaceState`,
+  so a refresh or a shared link opens the same lesson, and Back still leaves the builder
+  rather than stepping through every lesson visited. The page reads the query on the
+  server and passes it down, so nothing needs a Suspense boundary for `useSearchParams`.
+- **Leaving unsaved changes asks**, in a `ConfirmDialog` — the click that asked was in
+  the outline, away from the editor (decision 202). It has a third answer now: Save them,
+  Keep editing, Throw them away. Each editor reports when it has something to lose and
+  exposes its save through `useImperativeHandle`, so "Save them" saves and then carries on
+  to where you were going. Settings is covered too.
+- Below `lg` it is one column: the outline, and whatever is opened from it in its place
+  with a way back. The overview keeps its checklist above the outline, as 202 had it.
+
+The lesson editor compares against what it last saved, not the unit the server sends
+back, because the server may tidy the HTML and a lesson that still looked changed after
+saving would ask about it forever.
+
+**Consequence.** This replaces the lesson and quiz sheets (078's bar inside the sheet is
+now the dialog) and the layout in 202. Without the sheet there is no Escape to close a
+lesson; "Discard changes" goes back to the saved copy instead. `SortableGroups` is styled
+for the narrow outline, since the builder is its only user. An in-app link away from a
+dirty editor is still not caught, for the reason 078 gives; the editor says "Unsaved
+changes" beside Save.

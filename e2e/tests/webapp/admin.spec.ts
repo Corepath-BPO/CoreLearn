@@ -1,3 +1,5 @@
+import type { Page } from "@playwright/test";
+
 import { expect, freshData, signInAs, test } from "../fixtures";
 
 /** The name off a picker row, without depending on which element holds it. */
@@ -17,53 +19,99 @@ test.beforeEach(async ({ page }) => {
   await signInAs(page, "ADMIN");
 });
 
+/**
+ * A lesson's row in the outline. The row and its actions menu both carry the
+ * lesson title, so the row is picked by the type that follows the title in its
+ * name rather than by position.
+ */
+function lessonRow(page: Page, title: string) {
+  return page.getByRole("button", { name: new RegExp(`^${title} \\(reading\\)`, "i") });
+}
+
 test("a lesson can be renamed from the builder", async ({ page }) => {
   await page.goto("/admin/courses/crs_workplace-safety-essentials");
 
-  // The row and its actions menu both carry the lesson title, so the row is
-  // picked by the rest of its name rather than by position.
-  const lesson = page.getByRole("button", {
-    name: /what a good briefing looks like reading/i,
-  });
+  const lesson = lessonRow(page, "what a good briefing looks like");
   await expect(lesson).toBeVisible();
   await lesson.click();
 
-  const sheet = page.getByRole("dialog");
-  const title = sheet.getByLabel("Title");
-  await title.fill("What a good briefing sounds like");
-
-  await sheet.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(sheet).toBeHidden();
-
+  // It opens beside the outline, and the address says which lesson it is.
   await expect(
-    page.getByRole("button", { name: /what a good briefing sounds like reading/i }),
+    page.getByRole("heading", { level: 1, name: "What a good briefing looks like" }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/\?lesson=/);
+  await expect(lesson).toHaveAttribute("aria-current", "true");
+
+  await page
+    .getByRole("textbox", { name: "Title", exact: true })
+    .fill("What a good briefing sounds like");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText(/^Saved$/)).toBeVisible();
+
+  await expect(lessonRow(page, "what a good briefing sounds like")).toBeVisible();
+
+  // A refresh opens the same lesson again.
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "What a good briefing sounds like" }),
   ).toBeVisible();
 });
 
-/** M10: closing a sheet on unsaved edits asks rather than throwing them away. */
-test("closing a half-edited lesson asks first", async ({ page }) => {
+/** M10, then decision 211: leaving a half-edited lesson asks rather than throwing it away. */
+test("leaving a half-edited lesson asks first", async ({ page }) => {
   await page.goto("/admin/courses/crs_workplace-safety-essentials");
+  await lessonRow(page, "what a good briefing looks like").click();
   await page
-    .getByRole("button", { name: /what a good briefing looks like reading/i })
-    .click();
+    .getByRole("textbox", { name: "Title", exact: true })
+    .fill("Something else entirely");
 
-  const sheet = page.getByRole("dialog");
-  await sheet.getByLabel("Title").fill("Something else entirely");
+  await page.getByRole("button", { name: /^Overview/ }).click();
+  const question = page.getByRole("alertdialog", { name: "Save your changes first?" });
+  await expect(question).toBeVisible();
 
-  await page.keyboard.press("Escape");
-  await expect(sheet, "escape does not discard the edit").toBeVisible();
-  await expect(sheet.getByText(/changes you have not saved/i)).toBeVisible();
+  // Keeping on leaves the lesson open with the edit in it.
+  await question.getByRole("button", { name: "Keep editing" }).click();
+  await expect(question).toBeHidden();
+  await expect(page.getByRole("textbox", { name: "Title", exact: true })).toHaveValue(
+    "Something else entirely",
+  );
 
-  await sheet.getByRole("button", { name: /keep editing/i }).click();
-  await expect(sheet.getByLabel("Title")).toHaveValue("Something else entirely");
-
-  await sheet.getByRole("button", { name: /cancel/i }).click();
-  await sheet.getByRole("button", { name: /throw them away/i }).click();
-  await expect(sheet).toBeHidden();
-
+  await page.getByRole("button", { name: /^Overview/ }).click();
+  await question.getByRole("button", { name: "Throw them away" }).click();
+  await expect(question).toBeHidden();
   await expect(
-    page.getByRole("button", { name: /what a good briefing looks like reading/i }),
+    page.getByText(/to fix before publishing|worth fixing|ready to publish/i),
   ).toBeVisible();
+
+  await expect(lessonRow(page, "what a good briefing looks like")).toBeVisible();
+});
+
+test("saving from the question carries on to where you were going", async ({ page }) => {
+  await page.goto("/admin/courses/crs_workplace-safety-essentials");
+  await lessonRow(page, "what a good briefing looks like").click();
+  await page
+    .getByRole("textbox", { name: "Title", exact: true })
+    .fill("Briefings, done well");
+
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const question = page.getByRole("alertdialog", { name: "Save your changes first?" });
+  await question.getByRole("button", { name: "Save them" }).click();
+
+  await expect(question).toBeHidden();
+  await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+  await expect(lessonRow(page, "briefings, done well")).toBeVisible();
+});
+
+test("a lesson opens as soon as it is added", async ({ page }) => {
+  await page.goto("/admin/courses/crs_workplace-safety-essentials");
+
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Video" }).click();
+
+  await expect(page.getByRole("heading", { level: 1, name: "New video" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /^New video \(video\)/i }),
+  ).toHaveAttribute("aria-current", "true");
 });
 
 /**

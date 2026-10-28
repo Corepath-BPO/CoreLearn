@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useImperativeHandle, useState, type Ref } from "react";
 import { Plus, Trash, Warning } from "@phosphor-icons/react/dist/ssr";
 import { useAuthoredQuiz, useSaveQuiz } from "@corelearn/api-client";
 import {
@@ -24,15 +24,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@corelearn/ui/components/select";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@corelearn/ui/components/sheet";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 
+import type { EditorHandle } from "@/features/admin/builder/unit-editor";
 import { useUnsavedChangesWarning } from "@/lib/use-unsaved-changes";
 
 const QUESTION_LABELS: Record<QuestionType, string> = {
@@ -515,7 +509,7 @@ function QuestionCard({
 
 function EditorSkeleton() {
   return (
-    <div className="space-y-4 px-4" aria-busy>
+    <div className="space-y-4" aria-busy>
       <Skeleton className="h-24 w-full rounded-card" />
       <Skeleton className="h-48 w-full rounded-card" />
     </div>
@@ -523,7 +517,7 @@ function EditorSkeleton() {
 }
 
 /**
- * Authoring a quiz.
+ * Authoring a quiz, in the builder's main pane.
  *
  * The whole quiz is held as a draft and saved in one go, which matches the
  * `save` endpoint and means a half-written question never reaches a learner.
@@ -533,28 +527,35 @@ function EditorSkeleton() {
 export function QuizEditor({
   quizId,
   courseId,
-  unitTitle,
-  onClose,
+  handle,
+  onDirtyChange,
 }: {
   quizId: string;
   courseId: string;
-  unitTitle: string;
-  onClose: () => void;
+  handle?: Ref<EditorHandle>;
+  /** Told whenever there starts or stops being something to lose. */
+  onDirtyChange: (dirty: boolean) => void;
 }) {
   const quiz = useAuthoredQuiz(quizId);
   const saveQuiz = useSaveQuiz(courseId);
   const [draft, setDraft] = useState<Quiz | null>(null);
-  const [confirmingDiscard, setConfirmingDiscard] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
 
   // A draft exists from the first keystroke, so it is the honest answer to
   // "is there anything to lose" without diffing a whole list of questions.
-  useUnsavedChangesWarning(draft !== null);
+  const dirty = draft !== null;
+  useUnsavedChangesWarning(dirty);
 
-  /** Closing on an unsaved draft asks first; see the unit editor. */
-  function requestClose() {
-    if (draft) setConfirmingDiscard(true);
-    else onClose();
-  }
+  useEffect(() => {
+    onDirtyChange(dirty);
+  }, [dirty, onDirtyChange]);
+
+  useEffect(
+    () => () => {
+      onDirtyChange(false);
+    },
+    [onDirtyChange],
+  );
 
   // The server's copy until the first edit; the draft from then on. No effect
   // syncing the two, so a save landing cannot clobber what is being typed.
@@ -562,236 +563,212 @@ export function QuizEditor({
 
   function edit(next: Quiz) {
     setDraft(next);
+    setJustSaved(false);
   }
 
+  async function save() {
+    if (!draft) return;
+    await saveQuiz.mutateAsync({
+      quizId: draft.id,
+      title: draft.title,
+      passMark: draft.passMark,
+      timeLimitSeconds: draft.timeLimitSeconds,
+      attemptsAllowed: draft.attemptsAllowed,
+      shuffleQuestions: draft.shuffleQuestions,
+      feedbackMode: draft.feedbackMode,
+      questions: draft.questions,
+    });
+    // The saved quiz is in the cache now (useSaveQuiz puts it there), so
+    // dropping the draft shows exactly what was saved.
+    setDraft(null);
+    setJustSaved(true);
+  }
+
+  useImperativeHandle(handle, () => ({ save }));
+
+  if (quiz.isPending || !current) return <EditorSkeleton />;
+
   return (
-    <Sheet
-      open
-      onOpenChange={(next) => {
-        if (!next) requestClose();
-      }}
-    >
-      <SheetContent className="flex w-full flex-col gap-0 overflow-y-auto sm:max-w-2xl">
-        <SheetHeader>
-          <SheetTitle>Questions</SheetTitle>
-          <SheetDescription>{unitTitle}</SheetDescription>
-        </SheetHeader>
-
-        {quiz.isPending || !current ? (
-          <EditorSkeleton />
-        ) : (
-          <div className="space-y-5 px-4 pb-4">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <Label htmlFor="quiz-title">Title</Label>
-                <Input
-                  id="quiz-title"
-                  value={current.title}
-                  className="mt-2"
-                  onChange={(event) => {
-                    edit({ ...current, title: event.target.value });
-                  }}
-                />
-              </div>
-              <div>
-                <Label htmlFor="quiz-pass">Pass mark</Label>
-                <div className="mt-2 flex items-center gap-2">
-                  <Input
-                    id="quiz-pass"
-                    type="number"
-                    min={1}
-                    max={100}
-                    value={current.passMark}
-                    onChange={(event) => {
-                      edit({
-                        ...current,
-                        passMark: Math.min(
-                          100,
-                          Math.max(1, Number(event.target.value) || 1),
-                        ),
-                      });
-                    }}
-                  />
-                  <span className="text-sm text-muted-foreground">%</span>
-                </div>
-              </div>
-              <div>
-                <Label htmlFor="quiz-attempts">Attempts allowed</Label>
-                <Input
-                  id="quiz-attempts"
-                  type="number"
-                  min={1}
-                  value={current.attemptsAllowed ?? ""}
-                  className="mt-2"
-                  placeholder="Unlimited"
-                  onChange={(event) => {
-                    const value = Number(event.target.value);
-                    edit({
-                      ...current,
-                      attemptsAllowed:
-                        event.target.value === "" || value < 1 ? null : Math.floor(value),
-                    });
-                  }}
-                />
-              </div>
-              <div>
-                <Label htmlFor="quiz-feedback">Feedback</Label>
-                <Select
-                  value={current.feedbackMode}
-                  onValueChange={(value) => {
-                    edit({ ...current, feedbackMode: value as FeedbackMode });
-                  }}
-                >
-                  <SelectTrigger id="quiz-feedback" className="mt-2 w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="INSTANT">As they go</SelectItem>
-                    <SelectItem value="AFTER_SUBMIT">After they submit</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            <Separator />
-
-            {current.questions.length === 0 ? (
-              <p className="rounded-card border border-warning-foreground/30 bg-warning-soft px-4 py-3 text-sm text-warning-foreground">
-                <Warning
-                  size={14}
-                  weight={ICON_WEIGHT}
-                  aria-hidden
-                  className="mr-1.5 inline align-[-2px]"
-                />
-                A quiz with no questions blocks the course from publishing.
-              </p>
-            ) : (
-              <ul className="space-y-4">
-                {current.questions.map((question, index) => (
-                  <QuestionCard
-                    key={question.id}
-                    question={question}
-                    index={index}
-                    onChange={(next) => {
-                      edit({
-                        ...current,
-                        questions: current.questions.map((item) =>
-                          item.id === question.id ? next : item,
-                        ),
-                      });
-                    }}
-                    onRemove={() => {
-                      edit({
-                        ...current,
-                        questions: current.questions.filter(
-                          (item) => item.id !== question.id,
-                        ),
-                      });
-                    }}
-                  />
-                ))}
-              </ul>
-            )}
-
-            <div className="flex flex-wrap items-center gap-2">
-              <Label htmlFor="add-question" className="sr-only">
-                Add a question
-              </Label>
-              <Select
-                value=""
-                onValueChange={(value) => {
+    <div className="flex flex-col">
+      <div className="space-y-5 pb-6">
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div>
+            <Label htmlFor="quiz-title">Title</Label>
+            <Input
+              id="quiz-title"
+              value={current.title}
+              className="mt-2"
+              onChange={(event) => {
+                edit({ ...current, title: event.target.value });
+              }}
+            />
+          </div>
+          <div>
+            <Label htmlFor="quiz-pass">Pass mark</Label>
+            <div className="mt-2 flex items-center gap-2">
+              <Input
+                id="quiz-pass"
+                type="number"
+                min={1}
+                max={100}
+                value={current.passMark}
+                onChange={(event) => {
                   edit({
                     ...current,
-                    questions: [
-                      ...current.questions,
-                      blankQuestion(value as QuestionType, current.questions.length),
-                    ],
+                    passMark: Math.min(100, Math.max(1, Number(event.target.value) || 1)),
                   });
                 }}
-              >
-                <SelectTrigger id="add-question" className="w-56">
-                  <SelectValue placeholder="Add a question…" />
-                </SelectTrigger>
-                <SelectContent>
-                  {QUESTION_ORDER.map((type) => (
-                    <SelectItem key={type} value={type}>
-                      {QUESTION_LABELS[type]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              />
+              <span className="text-sm text-muted-foreground">%</span>
             </div>
-
-            {saveQuiz.error ? (
-              <p role="alert" className="text-sm text-destructive">
-                {saveQuiz.error.message}
-              </p>
-            ) : null}
           </div>
-        )}
-
-        <div className="mt-auto space-y-3 border-t border-border p-4">
-          {draft ? (
-            <p className="text-sm text-muted-foreground">
-              Saving clears every attempt anyone has made at this quiz — a mark against
-              questions that have changed does not mean anything.
-            </p>
-          ) : null}
-          {confirmingDiscard ? (
-            <div className="space-y-3 rounded-card border border-border bg-muted p-3">
-              <p role="alert" className="text-sm text-pretty">
-                These questions have not been saved.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                    setConfirmingDiscard(false);
-                  }}
-                >
-                  Keep editing
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="text-destructive hover:text-destructive"
-                  onClick={onClose}
-                >
-                  Throw them away
-                </Button>
-              </div>
-            </div>
-          ) : null}
-
-          <div className="flex flex-wrap gap-2">
-            <Button
-              disabled={draft === null || saveQuiz.isPending}
-              onClick={() => {
-                if (!current) return;
-                saveQuiz.mutate(
-                  {
-                    quizId: current.id,
-                    title: current.title,
-                    passMark: current.passMark,
-                    timeLimitSeconds: current.timeLimitSeconds,
-                    attemptsAllowed: current.attemptsAllowed,
-                    shuffleQuestions: current.shuffleQuestions,
-                    feedbackMode: current.feedbackMode,
-                    questions: current.questions,
-                  },
-                  { onSuccess: onClose },
-                );
+          <div>
+            <Label htmlFor="quiz-attempts">Attempts allowed</Label>
+            <Input
+              id="quiz-attempts"
+              type="number"
+              min={1}
+              value={current.attemptsAllowed ?? ""}
+              className="mt-2"
+              placeholder="Unlimited"
+              onChange={(event) => {
+                const value = Number(event.target.value);
+                edit({
+                  ...current,
+                  attemptsAllowed:
+                    event.target.value === "" || value < 1 ? null : Math.floor(value),
+                });
+              }}
+            />
+          </div>
+          <div>
+            <Label htmlFor="quiz-feedback">Feedback</Label>
+            <Select
+              value={current.feedbackMode}
+              onValueChange={(value) => {
+                edit({ ...current, feedbackMode: value as FeedbackMode });
               }}
             >
-              {saveQuiz.isPending ? "Saving…" : "Save the quiz"}
-            </Button>
-            <Button variant="ghost" onClick={requestClose}>
-              Cancel
-            </Button>
+              <SelectTrigger id="quiz-feedback" className="mt-2 w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="INSTANT">As they go</SelectItem>
+                <SelectItem value="AFTER_SUBMIT">After they submit</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
         </div>
-      </SheetContent>
-    </Sheet>
+
+        <Separator />
+
+        {current.questions.length === 0 ? (
+          <p className="rounded-card border border-warning-foreground/30 bg-warning-soft px-4 py-3 text-sm text-warning-foreground">
+            <Warning
+              size={14}
+              weight={ICON_WEIGHT}
+              aria-hidden
+              className="mr-1.5 inline align-[-2px]"
+            />
+            A quiz with no questions blocks the course from publishing.
+          </p>
+        ) : (
+          <ul className="space-y-4">
+            {current.questions.map((question, index) => (
+              <QuestionCard
+                key={question.id}
+                question={question}
+                index={index}
+                onChange={(next) => {
+                  edit({
+                    ...current,
+                    questions: current.questions.map((item) =>
+                      item.id === question.id ? next : item,
+                    ),
+                  });
+                }}
+                onRemove={() => {
+                  edit({
+                    ...current,
+                    questions: current.questions.filter(
+                      (item) => item.id !== question.id,
+                    ),
+                  });
+                }}
+              />
+            ))}
+          </ul>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Label htmlFor="add-question" className="sr-only">
+            Add a question
+          </Label>
+          <Select
+            value=""
+            onValueChange={(value) => {
+              edit({
+                ...current,
+                questions: [
+                  ...current.questions,
+                  blankQuestion(value as QuestionType, current.questions.length),
+                ],
+              });
+            }}
+          >
+            <SelectTrigger id="add-question" className="w-56">
+              <SelectValue placeholder="Add a question…" />
+            </SelectTrigger>
+            <SelectContent>
+              {QUESTION_ORDER.map((type) => (
+                <SelectItem key={type} value={type}>
+                  {QUESTION_LABELS[type]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+
+      {/* Pinned, like the lesson editor's, so Save is in reach of question ten. */}
+      <div className="sticky bottom-0 space-y-2 border-t border-border bg-background/95 py-3 backdrop-blur">
+        {saveQuiz.error ? (
+          <p role="alert" className="text-sm text-destructive">
+            {saveQuiz.error.message}
+          </p>
+        ) : null}
+        {draft ? (
+          <p className="text-sm text-muted-foreground">
+            Saving clears every attempt anyone has made at this quiz — a mark against
+            questions that have changed does not mean anything.
+          </p>
+        ) : null}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            disabled={draft === null || saveQuiz.isPending}
+            onClick={() => {
+              // The error is on the mutation and shown above; nothing to add.
+              save().catch(() => undefined);
+            }}
+          >
+            {saveQuiz.isPending ? "Saving…" : "Save the quiz"}
+          </Button>
+          {draft ? (
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setDraft(null);
+              }}
+            >
+              Discard changes
+            </Button>
+          ) : null}
+          <p aria-live="polite" className="text-sm text-muted-foreground">
+            {draft ? "Unsaved changes" : justSaved ? "Saved" : ""}
+          </p>
+        </div>
+      </div>
+    </div>
   );
 }

@@ -89,6 +89,15 @@ logo set without a full one no longer brings back CoreLearn's mark.
 
 ---
 
+### After review: a two-pane course builder (DECISIONS 211)
+
+The outline is pinned on the left and whatever is open fills the rest: the overview with
+the publish checklist, the settings, or a lesson or quiz, edited in the page rather than
+in a drawer. One Add button, grouped into reading and doing, puts a new lesson in the
+section you are working in and opens it. The open lesson is in the address, and leaving
+unsaved changes — settings included — asks in a dialog: save them, keep editing, or throw
+them away.
+
 ### After review: richer certificate templates (DECISIONS 205)
 
 Templates can now choose a heading and a name typeface (eight faces, including script and
