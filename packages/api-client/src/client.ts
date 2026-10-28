@@ -29,6 +29,8 @@ import type {
   Enrollment,
   EnrollmentListParams,
   ForgotPasswordRequest,
+  FrontDoorSignIn,
+  FrontDoorSignInRequest,
   GamificationSummary,
   GradeSubmissionRequest,
   GradingQueueParams,
@@ -63,6 +65,7 @@ import type {
   ReorderUnitsRequest,
   SaveQuizRequest,
   RecordProgressRequest,
+  RedeemHandoffRequest,
   ReportRange,
   SaveBadgeRequest,
   SaveCertificateTemplateRequest,
@@ -117,6 +120,18 @@ export interface ApiClient {
     resetPassword(input: ResetPasswordRequest): Promise<void>;
     invitePreview(token: string): Promise<InvitePreview>;
     acceptInvite(input: AcceptInviteRequest): Promise<Session>;
+    /** At an organisation's address: trades a handoff from the bare domain for a session. */
+    redeemHandoff(input: RedeemHandoffRequest): Promise<Session>;
+  };
+
+  /**
+   * The bare domain, which belongs to no organisation: signing in there names
+   * the organisations the password opens and hands off to one of them, and a
+   * forgotten password is reset at each. See docs/DECISIONS.md 212.
+   */
+  readonly frontDoor: {
+    signIn(input: FrontDoorSignInRequest): Promise<FrontDoorSignIn>;
+    forgotPassword(input: ForgotPasswordRequest): Promise<void>;
   };
 
   readonly me: {

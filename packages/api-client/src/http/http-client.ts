@@ -16,6 +16,7 @@ import {
   EnrolPreviewSchema,
   EnrolledCourseSchema,
   EnrollmentSchema,
+  FrontDoorSignInSchema,
   GamificationSummarySchema,
   GroupSchema,
   InvitePreviewSchema,
@@ -58,6 +59,7 @@ import {
   type EnrolRequest,
   type EnrollmentListParams,
   type ForgotPasswordRequest,
+  type FrontDoorSignInRequest,
   type GradeSubmissionRequest,
   type GradingQueueParams,
   type InviteUsersRequest,
@@ -68,6 +70,7 @@ import {
   type MyLearningParams,
   type QuizAnswer,
   type RecordProgressRequest,
+  type RedeemHandoffRequest,
   type ReorderSectionsRequest,
   type ReorderUnitsRequest,
   type ReportRange,
@@ -137,6 +140,20 @@ export class HttpApiClient implements ApiClient {
         method: "POST",
         body: input,
       }),
+
+    redeemHandoff: (input: RedeemHandoffRequest) =>
+      this.#http.request(SessionSchema, "/auth/handoff", { method: "POST", body: input }),
+  };
+
+  readonly frontDoor: ApiClient["frontDoor"] = {
+    signIn: (input: FrontDoorSignInRequest) =>
+      this.#http.request(FrontDoorSignInSchema, "/front-door/sign-in", {
+        method: "POST",
+        body: input,
+      }),
+
+    forgotPassword: (input: ForgotPasswordRequest) =>
+      this.#http.send("/front-door/forgot-password", { method: "POST", body: input }),
   };
 
   /* ---- me -------------------------------------------------------------- */

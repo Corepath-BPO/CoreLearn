@@ -64,14 +64,19 @@ export const EnvSchema = z.object({
   APP_BASE_DOMAIN: z.string().min(1).default("corelearn.app"),
 
   /**
-   * Which tenant a request with no usable subdomain belongs to.
+   * Which tenant a request with no usable subdomain belongs to — for a
+   * single-tenant installation, and nothing else.
    *
-   * `localhost:3001` has no subdomain to read, so development would otherwise
-   * have no tenant at all and every screen would be empty. Allowed in
-   * production too, deliberately — a single-tenant installation is a real
-   * deployment shape, and forcing one customer to invent a subdomain to use
-   * their own LMS would be silly. It is refused only when it would be
-   * ambiguous, which is checked below.
+   * Empty, the bare domain (and `localhost:3001`) belongs to no organisation:
+   * it is the front door, where somebody signs in and is handed on to their
+   * own organisation's address (DECISIONS 212). That is every installation
+   * with more than one organisation, development included.
+   *
+   * Set, the bare domain *is* that organisation, with no front door — a
+   * single-tenant installation is a real deployment shape, and forcing one
+   * customer to invent a subdomain to use their own LMS would be silly. Set it
+   * on a multi-tenant installation and everybody signing in on the bare domain
+   * is signing in to that one organisation, whoever they are.
    */
   DEFAULT_TENANT_SLUG: z.string().default(""),
 

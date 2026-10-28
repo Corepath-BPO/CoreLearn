@@ -23,8 +23,6 @@ const run = promisify(exec);
  */
 export const target: "mock" | "api" = process.env.E2E_TARGET === "api" ? "api" : "mock";
 
-export const apiUrl = process.env.E2E_API_URL ?? "http://localhost:4000/api/v1";
-
 /** Set by the seeder, and the same for every seeded account. */
 export const DEMO_PASSWORD = process.env.SEED_PASSWORD ?? "CoreLearn!Demo2026";
 
@@ -78,6 +76,12 @@ export function personaEmail(persona: Persona): string {
  * which is the whole reason to log in this way rather than by driving the
  * form. Driving the form would be testing the form, and every spec would pay
  * for it.
+ *
+ * Through the webapp's `/api/v1`, at the address the specs run on — the
+ * seed's organisation's own — exactly as the browser signs in: that is where
+ * the cookie has to land, and the address is how the API knows which
+ * organisation is meant. Straight to the API there would be no organisation,
+ * since the bare localhost is the front door (DECISIONS 212).
  */
 let clientCounter = 0;
 
@@ -92,14 +96,16 @@ export async function signInThroughApi(page: Page, persona: Persona): Promise<vo
    * Turning the limit off for tests would hide the thing worth keeping. This
    * works because the API trusts one proxy hop, so it reads X-Forwarded-For —
    * which makes this a test of that setting too, and a misconfigured
-   * `trust proxy` is how rate limiting dies quietly in production.
+   * `trust proxy` is how rate limiting dies quietly in production. Next's
+   * rewrite passes the header on as it arrived.
    *
    * 203.0.113.0/24 is TEST-NET-3, reserved for documentation.
    */
   clientCounter += 1;
   const forwardedFor = `203.0.113.${String(clientCounter % 254)}`;
 
-  const response = await page.request.post(`${apiUrl}/auth/login`, {
+  // Relative, so against the project's baseURL.
+  const response = await page.request.post("/api/v1/auth/login", {
     headers: { "X-Forwarded-For": forwardedFor },
     data: { email: emails[persona], password: DEMO_PASSWORD },
   });

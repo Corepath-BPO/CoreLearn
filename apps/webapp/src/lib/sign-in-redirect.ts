@@ -73,3 +73,35 @@ export function safeReturnPath(next: string | null | undefined): string {
 
   return path;
 }
+
+/**
+ * Where the bare domain sends somebody it has signed in: their organisation's
+ * own address, which trades the handoff for a session (DECISIONS 212).
+ *
+ * The handoff and the destination ride in the fragment, which a browser keeps
+ * to itself — neither reaches a server's log or the next site's Referer. The
+ * destination goes as it came; the far end puts it through safeReturnPath, as
+ * the sign-in form does.
+ */
+export function handoffUrl(
+  organisationUrl: string,
+  token: string,
+  next: string | null,
+): string {
+  const url = new URL("/login/continue", organisationUrl);
+  const fragment = new URLSearchParams({ token });
+  if (next) fragment.set("next", next);
+  url.hash = fragment.toString();
+  return url.toString();
+}
+
+/** The far end of handoffUrl: the token and the destination, out of the fragment. */
+export function readHandoff(hash: string): { token: string | null; next: string | null } {
+  const fragment = new URLSearchParams(hash.replace(/^#/, ""));
+  // Empty is the same as absent: `#token=` hands nothing off.
+  const read = (name: string) => {
+    const value = fragment.get(name);
+    return value === null || value.length === 0 ? null : value;
+  };
+  return { token: read("token"), next: read("next") };
+}

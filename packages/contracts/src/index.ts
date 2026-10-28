@@ -19,6 +19,7 @@ export * from "./files";
 export * from "./signup";
 export * from "./organisation";
 export * from "./auth";
+export * from "./front-door";
 export * from "./reports";
 export * from "./requests";
 export * from "./views";

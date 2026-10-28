@@ -9,6 +9,7 @@ import {
   assertNotPrivileged,
   createAppClient,
   createSignupRequest,
+  findMemberships,
   forTenant,
   listTenants,
   resolveTenantBySlug,
@@ -33,9 +34,9 @@ import { RequestContext } from "../tenancy/request-context.js";
  * else's rows — the policy is in PostgreSQL, so this is a convenience over a
  * guarantee rather than the guarantee itself.
  *
- * The two genuinely tenant-less operations are named methods with their own
+ * The genuinely tenant-less operations are named methods with their own
  * justification, and they go through SECURITY DEFINER functions that return
- * fixed columns. Adding a third should feel like a decision.
+ * fixed columns. Adding another should feel like a decision.
  */
 @Injectable()
 export class PrismaService implements OnModuleInit, OnApplicationShutdown {
@@ -132,5 +133,14 @@ export class PrismaService implements OnModuleInit, OnApplicationShutdown {
   /** Every organisation, for the scheduled jobs. See `listTenants`. */
   listTenants(): Promise<{ id: string; slug: string; name: string }[]> {
     return listTenants(this.client);
+  }
+
+  /**
+   * The organisations an address has an active account at, for signing in on
+   * the bare domain, which belongs to none of them. Names only: the password
+   * is checked inside each one, scoped as usual. See docs/DECISIONS.md 212.
+   */
+  findMemberships(email: string): Promise<{ id: string; slug: string; name: string }[]> {
+    return findMemberships(this.client, email);
   }
 }

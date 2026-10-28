@@ -31,15 +31,33 @@ export function ShellError({ error, onRetry }: { error: Error; onRetry: () => vo
   const isAuth =
     error instanceof ApiClientError &&
     (error.code === "UNAUTHENTICATED" || error.status === 401);
+  /*
+   * No organisation at this address: the bare domain, reached with a cookie
+   * the proxy let through — one left over from before, or another address's.
+   * Nobody is signed in here, and signing in is how to get to theirs.
+   */
+  const isFrontDoor = error instanceof ApiClientError && error.status === 404;
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-lg items-center px-4">
       <EmptyState
         illustration={<ErrorIllustration />}
-        title={isAuth ? "Your session has ended" : `${productName} could not load`}
-        body={isAuth ? "Sign in again to pick up where you left off." : error.message}
+        title={
+          isFrontDoor
+            ? "Sign in to reach your organisation"
+            : isAuth
+              ? "Your session has ended"
+              : `${productName} could not load`
+        }
+        body={
+          isFrontDoor
+            ? "This address is not an organisation's own. Sign in and you will be taken to yours."
+            : isAuth
+              ? "Sign in again to pick up where you left off."
+              : error.message
+        }
         action={
-          isAuth ? (
+          isAuth || isFrontDoor ? (
             <Button asChild>
               <a href={signInPathFor(pathname, "")}>Sign in</a>
             </Button>
