@@ -8,8 +8,10 @@ import {
   type SavePathRequest,
 } from "@corelearn/contracts";
 
+import { abilityFor, asPath } from "../auth/permissions.js";
+import { taughtBy } from "../auth/teaching.js";
 import { assertOwnTemplate } from "../certificates/certificates.service.js";
-import { conflict, notFound } from "../common/api-error.js";
+import { conflict, forbidden, notFound } from "../common/api-error.js";
 import { iso } from "../common/mappers.js";
 import { COURSE_SUMMARY_SELECT, toCourseSummary } from "../courses/course.mappers.js";
 import { PrismaService } from "../prisma/prisma.service.js";
@@ -66,7 +68,17 @@ export class PathsService {
   ) {}
 
   async list(): Promise<LearningPath[]> {
+    /*
+     * Learners browse this list too, so it is narrowed only when asked from
+     * the instructor area, to the paths the person made — not by role, which
+     * would leave an instructor browsing as a learner seeing only their own.
+     * DECISIONS 216.
+     */
+    const session = this.context.session();
+    const mine = session && this.context.teachingView() ? session.userId : null;
+
     const rows = await this.prisma.scoped.learningPath.findMany({
+      ...(mine === null ? {} : { where: { createdById: mine } }),
       select: PATH_SELECT,
       orderBy: { title: "asc" },
     });
@@ -181,16 +193,28 @@ export class PathsService {
   /** Null `pathId` creates; an id edits the path it names. */
   async save(input: SavePathRequest): Promise<LearningPath> {
     const tenantId = this.context.tenantId();
+    const session = this.context.requireSession();
+    const teacher = this.context.teacherId();
 
     return this.prisma.transaction(async (tx) => {
-      const slug = input.pathId
-        ? (
-            await tx.learningPath.findUniqueOrThrow({
-              where: { id: input.pathId },
-              select: { slug: true },
-            })
-          ).slug
-        : await this.uniqueSlug(tx, input.title);
+      const existing = input.pathId
+        ? await tx.learningPath.findUnique({
+            where: { id: input.pathId },
+            select: { slug: true, createdById: true },
+          })
+        : null;
+      if (input.pathId && !existing) throw notFound("That path");
+      if (existing) this.assertCanManage(existing);
+
+      // An instructor's path is made of the courses they teach. DECISIONS 216.
+      if (teacher !== null && input.courseIds.length > 0) {
+        const taught = await tx.course.count({
+          where: { id: { in: input.courseIds }, ...taughtBy(teacher) },
+        });
+        if (taught !== new Set(input.courseIds).size) throw forbidden();
+      }
+
+      const slug = existing ? existing.slug : await this.uniqueSlug(tx, input.title);
 
       if (input.courseIds.length !== new Set(input.courseIds).size) {
         throw conflict("A path cannot contain the same course twice.");
@@ -221,6 +245,7 @@ export class PathsService {
                 coverImageUrl: null,
                 enforceOrder: input.enforceOrder,
                 certificateTemplateId: input.certificateTemplateId,
+                createdById: session.userId,
               },
               select: { id: true },
             })
@@ -262,11 +287,27 @@ export class PathsService {
   }
 
   async remove(pathId: string): Promise<void> {
+    const path = await this.prisma.scoped.learningPath.findUnique({
+      where: { id: pathId },
+      select: { createdById: true },
+    });
+    if (!path) throw notFound("That path");
+    this.assertCanManage(path);
+
     const deleted = await this.prisma.scoped.learningPath.deleteMany({
       where: { id: pathId },
     });
 
     if (deleted.count === 0) throw notFound("That path");
+  }
+
+  /** An instructor manages the paths they made; an administrator, any. */
+  private assertCanManage(path: { createdById: string | null }): void {
+    const session = this.context.requireSession();
+    const ability = abilityFor({ id: session.userId, role: session.role });
+    if (!ability.can("manage", asPath({ createdById: path.createdById }))) {
+      throw forbidden();
+    }
   }
 
   private async uniqueSlug(tx: Prisma.TransactionClient, title: string): Promise<string> {

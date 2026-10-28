@@ -16,7 +16,7 @@ import {
   UsersThree,
 } from "@phosphor-icons/react/dist/ssr";
 import type { Route } from "next";
-import type { Permission } from "@corelearn/contracts";
+import type { Permission, Role } from "@corelearn/contracts";
 import type { PhosphorIcon } from "@corelearn/ui/lib/icon";
 
 /**
@@ -152,9 +152,59 @@ export const ADMIN_NAV: readonly NavGroup[] = [
   },
 ];
 
+/**
+ * The instructor area: the same screens as administration's, on the courses
+ * the instructor teaches — the API narrows them, this only names them.
+ * People, certificates and settings are the organisation's, so not here.
+ * DECISIONS 216.
+ */
+export const TEACH_NAV: readonly NavGroup[] = [
+  {
+    label: "Overview",
+    items: [{ href: "/teach", label: "Dashboard", icon: ChartBar }],
+  },
+  {
+    label: "Teaching",
+    items: [
+      { href: "/teach/courses", label: "My courses", icon: Books, matchPrefix: true },
+      {
+        href: "/teach/paths",
+        label: "Learning paths",
+        icon: Path,
+        matchPrefix: true,
+        requires: "path:manage",
+      },
+    ],
+  },
+  {
+    label: "Learners",
+    items: [
+      {
+        href: "/teach/enrollments",
+        label: "Enrollments",
+        icon: UserPlus,
+        requires: "enrollment:manage",
+      },
+      {
+        href: "/teach/grading",
+        label: "Grading",
+        icon: ClipboardText,
+        requires: "submission:grade",
+      },
+      {
+        href: "/teach/reports",
+        label: "Progress",
+        icon: ChartBar,
+        requires: "report:view",
+      },
+    ],
+  },
+];
+
 /** True when this nav item should read as the current page. */
 export function isActive(item: NavItem, pathname: string): boolean {
-  if (item.href === "/" || item.href === "/admin") return pathname === item.href;
+  if (item.href === "/" || item.href === "/admin" || item.href === "/teach")
+    return pathname === item.href;
   if (item.matchPrefix)
     return pathname === item.href || pathname.startsWith(`${item.href}/`);
   return pathname === item.href;
@@ -164,11 +214,56 @@ export function canSee(item: NavItem, permissions: readonly Permission[]): boole
   return item.requires === undefined || permissions.includes(item.requires);
 }
 
-export function visibleAdminNav(permissions: readonly Permission[]): NavGroup[] {
-  return ADMIN_NAV.map((group) => ({
-    ...group,
-    items: group.items.filter((item) => canSee(item, permissions)),
-  })).filter((group) => group.items.length > 0);
+export function visibleAdminNav(
+  permissions: readonly Permission[],
+  nav: readonly NavGroup[] = ADMIN_NAV,
+): NavGroup[] {
+  return nav
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => canSee(item, permissions)),
+    }))
+    .filter((group) => group.items.length > 0);
+}
+
+/**
+ * The three views — administration, teaching, learning — and which of them
+ * somebody may switch between. By role rather than permission, because the
+ * view is a role: an administrator has all three, an instructor teaching and
+ * learning, a learner only learning. DECISIONS 216.
+ */
+export type View = "admin" | "teach" | "learner";
+
+export const VIEW_HOME: Record<View, Route> = {
+  admin: "/admin",
+  teach: "/teach",
+  learner: "/",
+};
+
+export const VIEW_LABEL: Record<View, string> = {
+  admin: "Admin",
+  teach: "Instructor",
+  learner: "Learner",
+};
+
+export function viewsFor(role: Role): View[] {
+  switch (role) {
+    case "SUPER_ADMIN":
+    case "ADMIN":
+      return ["admin", "teach", "learner"];
+    case "INSTRUCTOR":
+      return ["teach", "learner"];
+    case "LEARNER":
+      return ["learner"];
+  }
+}
+
+/**
+ * Where somebody's building and marking happens: the instructor area for an
+ * instructor, administration for everybody else who has one.
+ */
+export function workAreaFor(role: Role): "admin" | "teach" {
+  return role === "INSTRUCTOR" ? "teach" : "admin";
 }
 
 /** Anyone who can reach the admin area at all has at least one of these. */

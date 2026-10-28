@@ -10,7 +10,8 @@ import {
   type Paginated,
 } from "@corelearn/contracts";
 
-import { notAllowed, notFound } from "../common/api-error.js";
+import { assertTeaches, coursesFor, taughtBy } from "../auth/teaching.js";
+import { forbidden, notAllowed, notFound } from "../common/api-error.js";
 import { decodeCursor, paginate } from "../common/pagination.js";
 import { COURSE_SUMMARY_SELECT } from "../courses/course.mappers.js";
 import { NotifyService } from "../notify/notify.service.js";
@@ -44,6 +45,8 @@ export class EnrollmentsService {
       ...(params.groupId
         ? { user: { groupMemberships: { some: { groupId: params.groupId } } } }
         : {}),
+      // An instructor's enrolments are the ones on their courses. DECISIONS 216.
+      course: coursesFor(this.context.teacherId()),
     };
 
     const [rows, total] = await Promise.all([
@@ -274,10 +277,11 @@ export class EnrollmentsService {
     return this.prisma.transaction(async (tx) => {
       const enrollment = await tx.enrollment.findUnique({
         where: { id: enrollmentId },
-        select: { id: true },
+        select: { id: true, courseId: true },
       });
 
       if (!enrollment) throw notFound("That enrolment");
+      await assertTeaches(tx, this.context.teacherId(), enrollment.courseId);
 
       await tx.unitProgress.deleteMany({ where: { enrollmentId } });
 
@@ -388,6 +392,30 @@ export class EnrollmentsService {
   private async expand(
     input: EnrolRequest,
   ): Promise<{ courseIds: string[]; learnerIds: string[] }> {
+    /*
+     * An instructor enrols people on the courses they teach and the paths
+     * they made — and is told so, rather than having the rest quietly
+     * dropped, which would enrol fewer people than the screen said.
+     * DECISIONS 216.
+     */
+    const teacher = this.context.teacherId();
+    if (teacher !== null) {
+      const [taught, owned] = await Promise.all([
+        this.prisma.scoped.course.count({
+          where: { id: { in: input.courseIds }, ...taughtBy(teacher) },
+        }),
+        this.prisma.scoped.learningPath.count({
+          where: { id: { in: input.pathIds }, createdById: teacher },
+        }),
+      ]);
+      if (
+        taught !== new Set(input.courseIds).size ||
+        owned !== new Set(input.pathIds).size
+      ) {
+        throw forbidden();
+      }
+    }
+
     const [pathCourses, groupMembers] = await Promise.all([
       input.pathIds.length > 0
         ? this.prisma.scoped.pathCourse.findMany({

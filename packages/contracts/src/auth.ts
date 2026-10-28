@@ -43,6 +43,18 @@ export type Permission = z.infer<typeof PermissionSchema>;
  */
 export const SESSION_COOKIE = "corelearn.sid";
 
+/**
+ * Sent by the instructor area with every request, as `TEACHING_VIEW`.
+ *
+ * It only ever narrows: an administrator who has switched to the instructor
+ * view sees the courses they teach rather than everybody's. An instructor's
+ * requests are limited to their own courses whether it is sent or not —
+ * except on what learners browse too, the paths list, which it narrows to
+ * the paths they made. See docs/DECISIONS.md 216.
+ */
+export const VIEW_HEADER = "X-CoreLearn-View";
+export const TEACHING_VIEW = "teaching";
+
 /** What every authenticated screen is built from. */
 export const SessionSchema = z.object({
   user: UserSchema,

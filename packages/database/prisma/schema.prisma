@@ -343,6 +343,7 @@ model User {
 
   groupMemberships  GroupMember[]
   instructorOn      CourseInstructor[]
+  pathsCreated      LearningPath[]       @relation("PathsCreated")
   enrollments       Enrollment[]
   quizAttempts      QuizAttempt[]
   submissions       Submission[]
@@ -805,17 +806,24 @@ model LearningPath {
   enforceOrder          Boolean @map("enforce_order")
   certificateTemplateId String? @map("certificate_template_id")
 
+  /// Who made it, which is whose it is to an instructor. Null for paths made
+  /// before anybody kept track, and for one whose maker has left.
+  /// DECISIONS 216.
+  createdById String? @map("created_by_id")
+
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
   tenant              Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   certificateTemplate CertificateTemplate? @relation(fields: [certificateTemplateId], references: [id], onDelete: SetNull)
+  createdBy           User?                @relation("PathsCreated", fields: [createdById], references: [id], onDelete: SetNull)
 
   courses         PathCourse[]
   certificates    Certificate[]
   groupAutoEnroll GroupAutoEnrollPath[]
 
   @@unique([tenantId, slug])
+  @@index([createdById])
   @@map("learning_paths")
 }
 

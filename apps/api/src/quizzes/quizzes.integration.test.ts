@@ -460,6 +460,50 @@ describe("marking written answers", () => {
     await api().get("/api/v1/quizzes/marking-queue").set("Cookie", ada).expect(403);
   });
 
+  it("gives an instructor only the answers on courses they teach", async () => {
+    const attemptId = await startAttempt(ada);
+    await api()
+      .post(`/api/v1/quizzes/attempts/${attemptId}/submit`)
+      .set("Cookie", ada)
+      .send({
+        answers: [{ type: "FREE_TEXT", questionId: writtenQuestionId, text: "Mine." }],
+      })
+      .expect(200);
+
+    const cleo = await signIn(fixture.instructorEmail);
+    const queue = () =>
+      api().get("/api/v1/quizzes/marking-queue").set("Cookie", cleo).expect(200);
+
+    // Cleo teaches nothing yet, so the fixture course's answer is not hers.
+    expect((await queue()).body.total).toBe(0);
+    await api()
+      .post("/api/v1/quizzes/mark")
+      .set("Cookie", cleo)
+      .send({
+        attemptId,
+        questionId: writtenQuestionId,
+        pointsAwarded: 10,
+        comment: "Yes.",
+      })
+      .expect(403);
+
+    const cleoRow = await fixture.owner.user.findFirstOrThrow({
+      where: { tenantId: fixture.tenantId, email: fixture.instructorEmail },
+      select: { id: true },
+    });
+    const link = {
+      courseId: fixture.courseId,
+      userId: cleoRow.id,
+      tenantId: fixture.tenantId,
+    };
+    await fixture.owner.courseInstructor.create({ data: link });
+    try {
+      expect((await queue()).body.total).toBe(1);
+    } finally {
+      await fixture.owner.courseInstructor.deleteMany({ where: link });
+    }
+  });
+
   it("counts on the dashboard what the queue lists, two answers being two", async () => {
     // A second written question, so one attempt carries two answers to read.
     // The dashboard used to count attempts and the queue lists answers, which

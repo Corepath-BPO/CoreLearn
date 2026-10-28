@@ -19,8 +19,11 @@ import {
   ADMIN_NAV,
   LEARNER_NAV,
   LEARNER_SECONDARY_NAV,
+  TEACH_NAV,
+  VIEW_LABEL,
   canAccessAdmin,
   canSee,
+  workAreaFor,
 } from "@/lib/navigation";
 
 /**
@@ -42,6 +45,11 @@ export function AppCommandMenu({
 }) {
   const router = useRouter();
   const { permissions } = session;
+  // An instructor's work is in the instructor area, so their shortcuts go
+  // there. DECISIONS 216.
+  const work = workAreaFor(session.user.role);
+  const workLabel = VIEW_LABEL[work];
+  const at = (path: string) => `/${work}${path}` as Route;
 
   const go = (href: Route) => () => {
     router.push(href);
@@ -60,17 +68,18 @@ export function AppCommandMenu({
   ];
 
   if (canAccessAdmin(permissions)) {
-    const adminItems = ADMIN_NAV.flatMap((group) => group.items)
+    const adminItems = (work === "teach" ? TEACH_NAV : ADMIN_NAV)
+      .flatMap((group) => group.items)
       .filter((item) => canSee(item, permissions))
       .map((item) => ({
-        id: `admin-${item.href}`,
-        label: `Admin: ${item.label}`,
-        keywords: ["admin", item.label.toLowerCase()],
+        id: `${work}-${item.href}`,
+        label: `${workLabel}: ${item.label}`,
+        keywords: [workLabel.toLowerCase(), item.label.toLowerCase()],
         icon: item.icon,
         onSelect: go(item.href),
       }));
 
-    groups.push({ heading: "Admin", items: adminItems });
+    groups.push({ heading: workLabel, items: adminItems });
 
     const actions = [
       permissions.includes("course:create")
@@ -79,7 +88,7 @@ export function AppCommandMenu({
             label: "Create course",
             keywords: ["new", "add"],
             icon: Plus,
-            onSelect: go("/admin/courses?new=1"),
+            onSelect: go(at("/courses?new=1")),
           }
         : null,
       permissions.includes("enrollment:manage")
@@ -88,7 +97,7 @@ export function AppCommandMenu({
             label: "Enrol a group",
             keywords: ["assign", "add people", "enrollment"],
             icon: UsersThree,
-            onSelect: go("/admin/enrollments?new=1"),
+            onSelect: go(at("/enrollments?new=1")),
           }
         : null,
       permissions.includes("user:invite")
@@ -106,7 +115,7 @@ export function AppCommandMenu({
             label: "Grade submissions",
             keywords: ["marking", "queue"],
             icon: Books,
-            onSelect: go("/admin/grading"),
+            onSelect: go(at("/grading")),
           }
         : null,
     ].filter((item) => item !== null);

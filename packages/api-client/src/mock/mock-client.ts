@@ -81,7 +81,7 @@ import {
 } from "@corelearn/contracts";
 import type { z } from "zod";
 
-import type { ApiClient } from "../client";
+import type { ApiClient, ClientView } from "../client";
 import {
   ApiClientError,
   forbidden,
@@ -142,16 +142,21 @@ const PERMISSIONS_BY_ROLE: Record<User["role"], Permission[]> = {
     "course:create",
     "course:edit",
     "course:publish",
+    "path:manage",
+    "enrollment:manage",
     "submission:grade",
     "report:view",
   ],
   LEARNER: [],
 };
 
-export class MockApiClient implements ApiClient {
-  #store: MockStore;
-  readonly #config: MockConfigStore;
-
+/**
+ * The data a client works on, in a box so that `forView` can hand the same
+ * box to a second client. Two clients each loading their own copy would each
+ * save over the other's changes.
+ */
+type MockData = {
+  store: MockStore;
   /**
    * What has been uploaded in this tab, by id.
    *
@@ -160,11 +165,46 @@ export class MockApiClient implements ApiClient {
    * only what was uploaded since the page loaded, much as the API forgets an
    * upload nothing used by the next day.
    */
-  readonly #uploads = new Map<string, StoredFile>();
+  uploads: Map<string, StoredFile>;
+};
 
-  constructor(config: MockConfigStore) {
+export class MockApiClient implements ApiClient {
+  #data: MockData;
+  readonly #config: MockConfigStore;
+
+  /** The instructor area's client says "teaching", as the API's does. */
+  readonly #view: ClientView | null;
+
+  constructor(config: MockConfigStore, options: { view?: ClientView } = {}) {
     this.#config = config;
-    this.#store = loadStore();
+    this.#view = options.view ?? null;
+    this.#data = { store: loadStore(), uploads: new Map() };
+  }
+
+  /**
+   * This client as another area sees it — the instructor area's, say — on
+   * the same data and settings, so a change made in one is there in the other.
+   */
+  forView(view: ClientView): MockApiClient {
+    const sibling = new MockApiClient(this.#config, { view });
+    sibling.#adopt(this.#data);
+    return sibling;
+  }
+
+  #adopt(data: MockData): void {
+    this.#data = data;
+  }
+
+  get #store(): MockStore {
+    return this.#data.store;
+  }
+
+  set #store(store: MockStore) {
+    this.#data.store = store;
+  }
+
+  get #uploads(): Map<string, StoredFile> {
+    return this.#data.uploads;
   }
 
   /* ---- plumbing -------------------------------------------------------- */
@@ -219,6 +259,78 @@ export class MockApiClient implements ApiClient {
     return user;
   }
 
+  /**
+   * As the API's `RequestContext.teacherId()`: an instructor's administrative
+   * requests see the courses they teach, and so do an administrator's from
+   * the instructor area. Null sees everything. DECISIONS 216.
+   */
+  #teacherId(): string | null {
+    const user = this.#currentUser();
+    if (user.role === "INSTRUCTOR") return user.id;
+    return this.#view === "teaching" ? user.id : null;
+  }
+
+  /** Every course, or — limited to a teacher — the ones they teach. */
+  #inView(courseId: string | null): boolean {
+    const teacher = this.#teacherId();
+    if (teacher === null) return true;
+    return this.#store.courses.some(
+      (course) =>
+        course.id === courseId && course.instructorIds.some((id) => id === teacher),
+    );
+  }
+
+  #courseOfUnit(unitId: string): string | null {
+    const section = this.#store.sections.find((candidate) =>
+      candidate.units.some((unit) => unit.id === unitId),
+    );
+    return section?.courseId ?? null;
+  }
+
+  #courseOfSubmission(submission: { assignmentId: string }): string | null {
+    const assignment = this.#store.assignments.find(
+      (candidate) => candidate.id === submission.assignmentId,
+    );
+    return assignment ? this.#courseOfUnit(assignment.unitId) : null;
+  }
+
+  #courseOfAttempt(attempt: { quizId: string }): string | null {
+    const quiz = this.#store.quizzes.find((candidate) => candidate.id === attempt.quizId);
+    return quiz ? this.#courseOfUnit(quiz.unitId) : null;
+  }
+
+  /** The API's 403, for a course or path that is not the teacher's. */
+  #notTheirs(): ApiClientError {
+    return new ApiClientError(
+      { code: "FORBIDDEN", message: "You do not have access to that." },
+      403,
+    );
+  }
+
+  /** An instructor enrols on their own courses and paths, as the API allows. */
+  #assertEnrolsOnlyTheirs(input: {
+    courseIds: readonly string[];
+    pathIds: readonly string[];
+  }): void {
+    const teacher = this.#teacherId();
+    if (teacher === null) return;
+    const creators = this.#store.organisation.pathCreators;
+    if (
+      !input.courseIds.every((id) => this.#inView(id)) ||
+      !input.pathIds.every((id) => creators[id] === teacher)
+    ) {
+      throw this.#notTheirs();
+    }
+  }
+
+  /** An instructor manages the paths they made; an administrator, any. */
+  #assertCanManagePath(pathId: string): void {
+    const user = this.#currentUser();
+    if (user.role !== "INSTRUCTOR") return;
+    if (this.#store.organisation.pathCreators[pathId] !== user.id)
+      throw this.#notTheirs();
+  }
+
   #page<T>(items: T[], limit = 20): Paginated<T> {
     if (this.#emptyMode) return { items: [], nextCursor: null, total: 0 };
     return { items: items.slice(0, limit), nextCursor: null, total: items.length };
@@ -244,7 +356,10 @@ export class MockApiClient implements ApiClient {
   #pendingAnswers(): PendingAnswer[] {
     return (
       this.#store.quizAttempts
-        .filter((attempt) => attempt.awaitingMarking)
+        .filter(
+          (attempt) =>
+            attempt.awaitingMarking && this.#inView(this.#courseOfAttempt(attempt)),
+        )
         .flatMap((attempt) => {
           const quiz = this.#store.quizzes.find((q) => q.id === attempt.quizId);
           if (!quiz) return [];
@@ -833,6 +948,7 @@ export class MockApiClient implements ApiClient {
       if (params?.instructorId) {
         list = list.filter((c) => c.instructorIds.includes(params.instructorId!));
       }
+      list = list.filter((c) => this.#inView(c.id));
 
       const page = this.#page(list, params?.limit ?? 20);
       return { ...page, items: page.items.map((c) => CourseSummarySchema.parse(c)) };
@@ -1314,7 +1430,7 @@ export class MockApiClient implements ApiClient {
   readonly enrollments: ApiClient["enrollments"] = {
     list: async (params) => {
       await this.#settle();
-      let list = [...this.#store.enrollments];
+      let list = this.#store.enrollments.filter((e) => this.#inView(e.courseId));
       if (params?.courseId) list = list.filter((e) => e.courseId === params.courseId);
       if (params?.userId) list = list.filter((e) => e.userId === params.userId);
       if (params?.status) list = list.filter((e) => e.status === params.status);
@@ -1355,6 +1471,7 @@ export class MockApiClient implements ApiClient {
 
     preview: async (input) => {
       await this.#settle();
+      this.#assertEnrolsOnlyTheirs(input);
       const userIds = new Set(input.userIds);
       for (const groupId of input.groupIds) {
         const group = this.#store.groups.find((g) => g.id === groupId);
@@ -1392,6 +1509,7 @@ export class MockApiClient implements ApiClient {
 
     create: async (input) => {
       await this.#settle();
+      this.#assertEnrolsOnlyTheirs(input);
 
       // This used to return the preview's count without creating anything, so
       // the wizard reported "42 enrolled" and nobody was.
@@ -1740,6 +1858,7 @@ export class MockApiClient implements ApiClient {
       const index = this.#store.quizAttempts.findIndex((a) => a.id === input.attemptId);
       const attempt = this.#store.quizAttempts[index];
       if (index === -1 || !attempt) throw notFound("That attempt");
+      if (!this.#inView(this.#courseOfAttempt(attempt))) throw this.#notTheirs();
 
       const quiz = this.#store.quizzes.find((q) => q.id === attempt.quizId);
       if (!quiz) throw notFound("That quiz");
@@ -1901,6 +2020,7 @@ export class MockApiClient implements ApiClient {
       let list = this.#store.submissions.filter((s) => s.status === "SUBMITTED");
       if (params?.status)
         list = this.#store.submissions.filter((s) => s.status === params.status);
+      list = list.filter((s) => this.#inView(this.#courseOfSubmission(s)));
       const page = this.#page(list, params?.limit ?? 20);
       return { ...page, items: page.items.map((s) => SubmissionSchema.parse(s)) };
     },
@@ -1910,6 +2030,7 @@ export class MockApiClient implements ApiClient {
       const index = this.#store.submissions.findIndex((s) => s.id === input.submissionId);
       const existing = this.#store.submissions[index];
       if (index === -1 || !existing) throw notFound("That submission");
+      if (!this.#inView(this.#courseOfSubmission(existing))) throw this.#notTheirs();
 
       const grader = this.#currentUser();
       const now = new Date().toISOString();
@@ -1944,7 +2065,12 @@ export class MockApiClient implements ApiClient {
     list: async () => {
       await this.#settle();
       if (this.#emptyMode) return [];
-      return this.#store.paths.map((p) => LearningPathSchema.parse(p));
+      // Narrowed only from the instructor area: learners browse this too.
+      const mine = this.#view === "teaching" ? this.#currentUser().id : null;
+      const creators = this.#store.organisation.pathCreators;
+      return this.#store.paths
+        .filter((p) => mine === null || creators[p.id] === mine)
+        .map((p) => LearningPathSchema.parse(p));
     },
 
     byId: async (pathId) => {
@@ -1956,6 +2082,8 @@ export class MockApiClient implements ApiClient {
 
     save: async (input) => {
       await this.#settle();
+      if (input.pathId !== null) this.#assertCanManagePath(input.pathId);
+      if (!input.courseIds.every((id) => this.#inView(id))) throw this.#notTheirs();
 
       if (input.pathId === null) {
         const created = LearningPathSchema.parse({
@@ -1971,6 +2099,7 @@ export class MockApiClient implements ApiClient {
           createdAt: new Date().toISOString(),
         });
         this.#store.paths.push(created);
+        this.#store.organisation.pathCreators[created.id] = this.#currentUser().id;
         this.#commit();
         return created;
       }
@@ -1996,7 +2125,9 @@ export class MockApiClient implements ApiClient {
 
     remove: async (pathId) => {
       await this.#settle();
+      this.#assertCanManagePath(pathId);
       this.#store.paths = this.#store.paths.filter((p) => p.id !== pathId);
+      delete this.#store.organisation.pathCreators[pathId];
       // Enrolments made through the path are on courses, and stay: somebody
       // part-way through a course does not lose it because the route to it
       // was retired.
@@ -2653,13 +2784,18 @@ export class MockApiClient implements ApiClient {
        * queue of 5, and "Send reminders" opened the reports page and sent
        * nothing.
        */
-      const overdue = this.#store.enrollments.filter(
-        (e) => e.status === "OVERDUE",
-      ).length;
+      // An instructor's dashboard is their courses, as the API's is.
+      const teacher = this.#teacherId();
+      const area = teacher === null ? "/admin" : "/teach";
+      const courses = this.#store.courses.filter((c) => this.#inView(c.id));
+      const enrollments = this.#store.enrollments.filter((e) => this.#inView(e.courseId));
+
+      const overdue = enrollments.filter((e) => e.status === "OVERDUE").length;
       const toGrade =
-        this.#store.submissions.filter((s) => s.status === "SUBMITTED").length +
-        this.#pendingAnswers().length;
-      const drafts = this.#store.courses.filter((c) => c.status === "DRAFT").length;
+        this.#store.submissions.filter(
+          (s) => s.status === "SUBMITTED" && this.#inView(this.#courseOfSubmission(s)),
+        ).length + this.#pendingAnswers().length;
+      const drafts = courses.filter((c) => c.status === "DRAFT").length;
       const invited = this.#store.users.filter((u) => u.status === "INVITED").length;
       // The certificate list's own "expiring" filter, which the card links to.
       const reminderDays = this.#store.tenant.settings.certificateExpiryRemindersDays;
@@ -2675,7 +2811,7 @@ export class MockApiClient implements ApiClient {
           count: overdue,
           label: overdue === 1 ? "enrolment overdue" : "enrolments overdue",
           actionLabel: "See who",
-          href: "/admin/enrollments?status=OVERDUE",
+          href: `${area}/enrollments?status=OVERDUE`,
           tone: overdue > 0 ? "urgent" : "neutral",
         },
         {
@@ -2683,7 +2819,7 @@ export class MockApiClient implements ApiClient {
           count: toGrade,
           label: toGrade === 1 ? "piece of work to mark" : "pieces of work to mark",
           actionLabel: "Start marking",
-          href: "/admin/grading",
+          href: `${area}/grading`,
           tone: toGrade > 0 ? "attention" : "neutral",
         },
         {
@@ -2691,7 +2827,7 @@ export class MockApiClient implements ApiClient {
           count: drafts,
           label: drafts === 1 ? "course still a draft" : "courses still drafts",
           actionLabel: "Open the builder",
-          href: "/admin/courses?status=DRAFT",
+          href: `${area}/courses?status=DRAFT`,
           tone: "neutral",
         },
         {
@@ -2725,10 +2861,10 @@ export class MockApiClient implements ApiClient {
         };
       });
 
-      const topCourses = this.#store.courses
+      const topCourses = courses
         .filter((c) => c.status === "PUBLISHED")
         .map((course) => {
-          const rows = this.#store.enrollments.filter((e) => e.courseId === course.id);
+          const rows = enrollments.filter((e) => e.courseId === course.id);
           const completed = rows.filter((e) => e.status === "COMPLETED").length;
           return {
             courseId: course.id,
@@ -2742,10 +2878,22 @@ export class MockApiClient implements ApiClient {
         .sort((a, b) => b.enrolled - a.enrolled)
         .slice(0, 5);
 
-      const learners = this.#store.users.filter((u) => u.role === "LEARNER");
+      const learners = this.#store.users.filter(
+        (u) =>
+          u.role === "LEARNER" &&
+          (teacher === null || enrollments.some((e) => e.userId === u.id)),
+      );
+      // The organisation's cards are not an instructor's to act on.
+      const shown = teacher === null ? actions : actions.slice(0, 3);
+      const activity =
+        teacher === null
+          ? this.#store.activity
+          : this.#store.activity.filter(
+              (event) => event.targetType === "COURSE" && this.#inView(event.targetId),
+            );
 
       return this.#respond(AdminDashboardSchema, {
-        actions: this.#emptyMode ? [] : actions,
+        actions: this.#emptyMode ? [] : shown,
         // Both counts are over the same population. Counting activity across
         // every user while dividing by the learners produced "38 of 35
         // learned something this month", which is a number the screen cannot
@@ -2758,7 +2906,7 @@ export class MockApiClient implements ApiClient {
         totalLearners: learners.length,
         completions30Days,
         topCourses: this.#emptyMode ? [] : topCourses,
-        recentActivity: this.#emptyMode ? [] : this.#store.activity,
+        recentActivity: this.#emptyMode ? [] : activity,
         setupChecklist: null,
       });
     },
@@ -2768,7 +2916,7 @@ export class MockApiClient implements ApiClient {
       if (this.#emptyMode) return [];
 
       return this.#store.courses
-        .filter((c) => c.status === "PUBLISHED")
+        .filter((c) => c.status === "PUBLISHED" && this.#inView(c.id))
         .map((course) => {
           const rows = this.#store.enrollments.filter((e) => e.courseId === course.id);
           const completed = rows.filter((e) => e.status === "COMPLETED").length;
@@ -2791,10 +2939,18 @@ export class MockApiClient implements ApiClient {
       await this.#settle();
       if (this.#emptyMode) return [];
 
+      // An instructor's learners are the people on their courses.
+      const teacher = this.#teacherId();
+      const onTheirs = this.#store.enrollments.filter((e) => this.#inView(e.courseId));
       return this.#store.users
-        .filter((u) => u.role === "LEARNER" && u.status === "ACTIVE")
+        .filter(
+          (u) =>
+            u.role === "LEARNER" &&
+            u.status === "ACTIVE" &&
+            (teacher === null || onTheirs.some((e) => e.userId === u.id)),
+        )
         .map((user) => {
-          const rows = this.#store.enrollments.filter((e) => e.userId === user.id);
+          const rows = onTheirs.filter((e) => e.userId === user.id);
           return {
             user: {
               id: user.id,

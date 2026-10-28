@@ -33,6 +33,8 @@ import {
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { formatUnitCount } from "@corelearn/ui/lib/format";
 
+import { useAreaHref } from "@/lib/area";
+
 /** What a course action needs to know about the course it is for. */
 export type ActionCourse = {
   id: string;
@@ -65,6 +67,7 @@ export function CourseActionsMenu({
   onChoose: (action: CourseAction) => void;
 }) {
   const rights = useCourseActionRights();
+  const href = useAreaHref();
 
   return (
     <DropdownMenu>
@@ -75,7 +78,7 @@ export function CourseActionsMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem asChild>
-          <Link href={`/admin/courses/${course.id}` as never}>
+          <Link href={href(`/courses/${course.id}`)}>
             <PencilSimple weight={ICON_WEIGHT} aria-hidden />
             Open in the builder
           </Link>

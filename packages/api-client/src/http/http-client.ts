@@ -90,9 +90,11 @@ import {
   type SignupRequest,
   type UserListParams,
   type UserPreferences,
+  TEACHING_VIEW,
+  VIEW_HEADER,
 } from "@corelearn/contracts";
 
-import type { ApiClient, UploadOptions } from "../client";
+import type { ApiClient, ClientView, UploadOptions } from "../client";
 import { HttpTransport, type RequestOptions } from "./transport";
 
 /**
@@ -110,8 +112,16 @@ import { HttpTransport, type RequestOptions } from "./transport";
 export class HttpApiClient implements ApiClient {
   readonly #http: HttpTransport;
 
-  constructor(baseUrl: string) {
-    this.#http = new HttpTransport(baseUrl);
+  /**
+   * `view: "teaching"` is the instructor area's client: every request says
+   * so, and the API answers with the courses the viewer teaches rather than
+   * everybody's. See docs/DECISIONS.md 216.
+   */
+  constructor(baseUrl: string, options: { view?: ClientView } = {}) {
+    this.#http = new HttpTransport(
+      baseUrl,
+      options.view === "teaching" ? { [VIEW_HEADER]: TEACHING_VIEW } : {},
+    );
   }
 
   /* ---- auth ------------------------------------------------------------ */

@@ -51,6 +51,7 @@ import {
   CourseActionsMenu,
   type CourseAction,
 } from "@/features/admin/course-actions";
+import { useArea, useAreaHref } from "@/lib/area";
 import { useFilterParam } from "@/lib/use-filter-param";
 
 const ALL = "__all__";
@@ -85,6 +86,7 @@ function NewCourseDialog({
   categories: readonly string[];
 }) {
   const router = useRouter();
+  const href = useAreaHref();
   const createCourse = useCreateCourse();
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("");
@@ -112,7 +114,7 @@ function NewCourseDialog({
                 onSuccess: (course) => {
                   onOpenChange(false);
                   setTitle("");
-                  router.push(`/admin/courses/${course.id}` as never);
+                  router.push(href(`/courses/${course.id}`));
                 },
               },
             );
@@ -175,6 +177,8 @@ function NewCourseDialog({
  * the opposite of the learner side where the tab you are on is the question.
  */
 export function AdminCourses() {
+  const area = useArea();
+  const href = useAreaHref();
   // In the address, so the dashboard's "courses still drafts" card can link
   // straight to them.
   const [status, setStatus] = useFilterParam("status", CourseStatusSchema.options, ALL);
@@ -205,7 +209,7 @@ export function AdminCourses() {
         header: "Course",
         cell: ({ row }) => (
           <Link
-            href={`/admin/courses/${row.original.id}` as never}
+            href={href(`/courses/${row.original.id}`)}
             className="font-medium underline-offset-4 hover:underline"
           >
             {row.original.title}
@@ -264,7 +268,7 @@ export function AdminCourses() {
         ),
       },
     ],
-    [],
+    [href],
   );
 
   const filtered = status !== ALL || category !== ALL;
@@ -272,8 +276,12 @@ export function AdminCourses() {
   return (
     <>
       <PageHeader
-        title="Courses"
-        description="Everything your organisation has built, published or not."
+        title={area === "teach" ? "My courses" : "Courses"}
+        description={
+          area === "teach"
+            ? "The courses you teach, published or not."
+            : "Everything your organisation has built, published or not."
+        }
         actions={
           <Button
             onClick={() => {

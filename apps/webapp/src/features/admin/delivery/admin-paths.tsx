@@ -25,10 +25,12 @@ import { NoCoursesIllustration } from "@corelearn/ui/components/illustrations";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 
 import { HomeError } from "@/features/home/home-error";
+import { useAreaHref } from "@/lib/area";
 
 /** Learning paths, from the authoring side. */
 export function AdminPaths() {
   const router = useRouter();
+  const href = useAreaHref();
   const paths = usePaths();
   const savePath = useSavePath();
   const [creating, setCreating] = useState(false);
@@ -100,7 +102,7 @@ export function AdminPaths() {
           {items.map((path) => (
             <li key={path.id}>
               <Link
-                href={`/admin/paths/${path.id}` as never}
+                href={href(`/paths/${path.id}`)}
                 className="group flex h-full flex-col gap-3 rounded-card border border-border bg-card p-5 transition-colors duration-150 hover:border-input"
               >
                 <span className="flex size-10 items-center justify-center rounded-full bg-primary-soft text-primary-soft-foreground">
@@ -158,7 +160,7 @@ export function AdminPaths() {
                   onSuccess: (path) => {
                     setCreating(false);
                     setTitle("");
-                    router.push(`/admin/paths/${path.id}` as never);
+                    router.push(href(`/paths/${path.id}`));
                   },
                 },
               );

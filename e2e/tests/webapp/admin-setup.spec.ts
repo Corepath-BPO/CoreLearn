@@ -34,7 +34,9 @@ test("the account menu in administration is the administrator's own", async ({
   await menu.getByRole("menuitem", { name: "Your preferences" }).click();
   await expect(page).toHaveURL(/\/admin\/preferences$/);
   await expect(page.getByRole("heading", { name: "Your preferences" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "View as learner" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Switch view, now Admin" }),
+  ).toBeVisible();
 });
 
 test("a course can be created in a category nobody has used yet", async ({ page }) => {

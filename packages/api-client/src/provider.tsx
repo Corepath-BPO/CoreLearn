@@ -3,13 +3,14 @@
 import {
   createContext,
   useContext,
+  useEffect,
   useMemo,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import type { ApiClient } from "./client";
+import type { ApiClient, ClientView } from "./client";
 import { ApiClientError } from "./errors";
 import { MockApiClient } from "./mock/mock-client";
 import {
@@ -59,6 +60,11 @@ export type ApiClientProviderProps = {
   client?: ApiClient;
   queryClient?: QueryClient;
   initialMockConfig?: MockConfig;
+  /**
+   * "teaching" for the instructor area. Against the real API the caller
+   * passes a client made with the same view; on the mock this makes one.
+   */
+  view?: ClientView;
 };
 
 export function ApiClientProvider({
@@ -66,7 +72,17 @@ export function ApiClientProvider({
   client,
   queryClient,
   initialMockConfig,
+  view,
 }: ApiClientProviderProps) {
+  /*
+   * Nested inside another provider — the instructor area inside the app's —
+   * it keeps the outer one's mock settings, so the dev toolbar outside it
+   * still switches persona here, and in mock mode it reads and writes the
+   * outer client's data rather than a copy of its own.
+   */
+  const parentConfig = useContext(MockConfigContext);
+  const parentClient = useContext(ApiClientContext);
+
   /*
    * The client and the mock's configuration are one decision, so they are
    * made together.
@@ -80,14 +96,31 @@ export function ApiClientProvider({
   const { resolvedClient, configStore } = useMemo(() => {
     if (client) return { resolvedClient: client, configStore: null };
 
+    if (parentConfig && parentClient instanceof MockApiClient) {
+      return {
+        resolvedClient: view ? parentClient.forView(view) : parentClient,
+        configStore: parentConfig,
+      };
+    }
+
     const store = new MockConfigStore(initialMockConfig ?? DEFAULT_MOCK_CONFIG);
-    return { resolvedClient: new MockApiClient(store), configStore: store };
-  }, [client, initialMockConfig]);
+    const mock = new MockApiClient(store);
+    return { resolvedClient: view ? mock.forView(view) : mock, configStore: store };
+  }, [client, initialMockConfig, parentConfig, parentClient, view]);
 
   const resolvedQueryClient = useMemo(
     () => queryClient ?? createQueryClient(),
     [queryClient],
   );
+
+  // The dev toolbar refreshes the outer cache when it changes the persona;
+  // a nested cache has to be told as well.
+  useEffect(() => {
+    if (!parentConfig) return;
+    return parentConfig.subscribe(() => {
+      void resolvedQueryClient.invalidateQueries();
+    });
+  }, [parentConfig, resolvedQueryClient]);
 
   return (
     <QueryClientProvider client={resolvedQueryClient}>

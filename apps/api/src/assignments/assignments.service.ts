@@ -9,6 +9,7 @@ import {
   type SubmitAssignmentRequest,
 } from "@corelearn/contracts";
 
+import { assertTeaches, coursesFor } from "../auth/teaching.js";
 import { notAllowed, notFound } from "../common/api-error.js";
 import { decodeCursor, paginate } from "../common/pagination.js";
 import { FilesService } from "../files/files.service.js";
@@ -238,6 +239,14 @@ export class AssignmentsService {
       ...(params.courseId
         ? { assignment: { unit: { section: { courseId: params.courseId } } } }
         : {}),
+      // An instructor marks their own courses' work. DECISIONS 216.
+      AND: [
+        {
+          assignment: {
+            unit: { section: { course: coursesFor(this.context.teacherId()) } },
+          },
+        },
+      ],
     };
 
     const [rows, total] = await Promise.all([
@@ -281,6 +290,11 @@ export class AssignmentsService {
       });
 
       if (!submission) throw notFound("That submission");
+      await assertTeaches(
+        tx,
+        this.context.teacherId(),
+        submission.assignment.unit.section.courseId,
+      );
 
       const marker = await tx.user.findUniqueOrThrow({
         where: { id: session.userId },
