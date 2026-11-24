@@ -4650,7 +4650,8 @@ closed before production). The owner chose the corelearn.academy address, the na
 - **The address.** corelearn.academy is added to the existing Microsoft 365 tenant, with a
   shared mailbox (no licence) at no-reply@corelearn.academy whose display name is
   **CoreLearn**. SPF, DKIM (Microsoft's two selectors) and DMARC (`p=quarantine`, strict
-  alignment) records are published at Cloudflare. `MICROSOFT_MAILBOX` names the mailbox;
+  alignment) records are published in the domain's DNS at Hostinger (223).
+  `MICROSOFT_MAILBOX` names the mailbox;
   the code does not change, because the transport has always sent as whatever mailbox it
   is given.
 - **No sender-name setting.** Removed from the contracts, the API, the mock and the
@@ -4700,7 +4701,10 @@ second.
   organisation that exists, and no to anything else, so nobody can spend the domain's
   Let's Encrypt limits on names of their own. The route is outside `/api`, so only the
   server's Caddy can reach it. Cloudflare's API token, and the custom Caddy build with it,
-  are gone. DNS stays on Cloudflare, DNS-only, as 219 decided.
+  are gone. And with them the reason for moving the DNS: asked again, the owner kept it at
+  Hostinger, where the domain is registered and its Microsoft 365 records already were.
+  Nothing proxies the site's names, so certificate checks reach the server and 1GB
+  uploads arrive whole, as 219 required.
 - **Names unique on a shared network.** The three services the proxy routes to are
   `corelearn-api`, `corelearn-webapp` and `corelearn-web`. They join the proxy's network
   as well as CoreLearn's own. Compose gives every service its name as an alias on each

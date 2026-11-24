@@ -20,8 +20,8 @@ a running installation, then covers updates, backups and restores.
   and 443 for every site on it. CoreLearn adds containers and three lines to that
   Caddy's configuration, and changes nothing else there. Its images are built on GitHub,
   so nothing is ever built on the server.
-- **Cloudflare**, on the free plan, for the domain's DNS. The domain stays registered at
-  Hostinger.
+- **The domain's DNS at Hostinger**, where corelearn.academy is registered, in hPanel
+  under **Domains → corelearn.academy → DNS / Nameservers**.
 - **Two R2 buckets**: the uploads bucket the development `.env` already uses (or a new
   one for production), and a new one for database backups.
 - **Microsoft 365 administrator access**, to add corelearn.academy to the tenant and
@@ -30,18 +30,15 @@ a running installation, then covers updates, backups and restores.
 
 Steps 1 to 3 need nothing on the server, so email can be ready before CoreLearn is.
 
-## 1. Move the domain's DNS to Cloudflare
+## 1. The domain's DNS
 
-1. In Cloudflare, **Add a domain**: `corelearn.academy`, the Free plan. Let it import the
-   existing records, then **delete every one of them**. They point at Hostinger's parking
-   page.
-2. Cloudflare shows two nameservers. In Hostinger's hPanel, under **Domains →
-   corelearn.academy → DNS / Nameservers → Change nameservers**, replace Hostinger's two
-   with Cloudflare's. Turn DNSSEC off at Hostinger first if it is on.
-3. Wait for Cloudflare to say the domain is **Active**. That usually takes minutes, and at
-   most a day.
+The DNS stays at Hostinger, where the domain is registered (DECISIONS 223). Every record
+below is added in hPanel under **Domains → corelearn.academy → DNS / Nameservers → DNS
+records**. Hostinger's records have a 50-second TTL, so a change is visible within a
+minute or so.
 
-The records that point the site at the server come in step 4.
+Hostinger starts the domain on a parking page: an `A` record for `@` to `2.57.91.91`, and
+`www` pointing at `@`. Leave both until step 4, which points them at the server.
 
 While you are in hPanel, consider turning on **auto-renewal** for the domain. It is off,
 and the registration ends on 12 November 2027.
@@ -53,9 +50,9 @@ and shows that mailbox's display name: **CoreLearn** (DECISIONS 222). Replies go
 organisation's own reply-to address or help contact.
 
 **Add the domain to Microsoft 365.** Microsoft 365 admin center → **Settings → Domains →
-Add domain** → `corelearn.academy`. Verify it with the **TXT record** it offers, added at
-Cloudflare. When it asks how to connect the domain, choose to **add the DNS records
-yourself**, and add every record it lists at Cloudflare exactly as shown. That is the MX
+Add domain** → `corelearn.academy`. Verify it with the **TXT record** it offers, added in
+hPanel. When it asks how to connect the domain, choose to **add the DNS records
+yourself**, and add every record it lists in hPanel exactly as shown. That is the MX
 record, the SPF TXT record (`v=spf1 include:spf.protection.outlook.com -all`) and the
 `autodiscover` CNAME. Microsoft generates the MX value for each domain, so copy it rather
 than guessing it. A domain may have only one SPF record.
@@ -68,9 +65,9 @@ here.
 **Sign mail with DKIM.** Microsoft Defender portal → **Email & collaboration → Policies &
 rules → Threat policies → Email authentication settings → DKIM** → `corelearn.academy`.
 It shows two CNAME records (`selector1._domainkey` and `selector2._domainkey`). Add both
-at Cloudflare, wait until they resolve, then turn signing on.
+in hPanel, wait until they resolve, then turn signing on.
 
-**Publish DMARC.** A TXT record at Cloudflare named `_dmarc`:
+**Publish DMARC.** A TXT record in hPanel named `_dmarc`:
 
 ```text
 v=DMARC1; p=quarantine; adkim=s; aspf=s
@@ -133,20 +130,20 @@ Copy the access key ID and secret: these are `BACKUP_ACCESS_KEY_ID` and
 `BACKUP_SECRET_ACCESS_KEY`. The endpoint, `BACKUP_ENDPOINT`, is
 `https://<account id>.r2.cloudflarestorage.com`. The account ID is on the R2 overview page.
 
-No Cloudflare API token is needed: certificates come through the server's Caddy, over
-HTTP, not through DNS (DECISIONS 223).
-
 ## 4. Prepare the server
 
-**Point the domain at it.** At Cloudflare, add three records with **Proxy status: DNS
-only** (the grey cloud). The proxy caps uploads at 100MB, lesson videos are up to 1GB, and
-the certificate checks have to reach the server itself (DECISIONS 219):
+**Point the domain at it**, in hPanel. Change the parking page's `A` record for `@` from
+`2.57.91.91` to the server, add one for `*`, and leave `www` pointing at `@`:
 
-| Type | Name  | Content       |
-| ---- | ----- | ------------- |
-| A    | `@`   | `2.25.108.43` |
-| A    | `*`   | `2.25.108.43` |
-| A    | `www` | `2.25.108.43` |
+| Type  | Name  | Content             |
+| ----- | ----- | ------------------- |
+| A     | `@`   | `2.25.108.43`       |
+| A     | `*`   | `2.25.108.43`       |
+| CNAME | `www` | `corelearn.academy` |
+
+IPv4 only, like the other sites on this server. Nothing proxies these names: the
+certificate checks have to reach the server's Caddy itself, and lesson videos are up to
+1GB (DECISIONS 219, 223).
 
 The mail records from step 2 stay as they are: `*` never answers for a name that has
 records of its own.
