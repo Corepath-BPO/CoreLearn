@@ -3644,3 +3644,121 @@ so it overrides nothing it did not override before.
 **Consequence.** "System" behaves as before, because it resolves to `data-theme` from the
 same media query. Light and Dark now style every component to match the page, whatever
 the OS says. A third app built on `@corelearn/ui` would need the same line.
+
+---
+
+## 188 — Files go to an S3-compatible bucket: Cloudflare R2 in production, S3Mock locally
+
+**Context.** M19 adds uploads for four things that had none: assignment files (the API
+recorded names and pointed every download at a bundled PDF), the organisation's logo and
+mark (data URLs carried in the tenant row, capped at 256KB), course covers (no way to set
+one at all), and lessons' PDFs and audio (an address typed by hand). The owner chose an
+S3-compatible provider, and has an R2 bucket.
+
+**Decision.** One `ObjectStore` interface — put a stream, get a stream or a byte range,
+delete — with an S3 implementation on `@aws-sdk/client-s3` 3.1153 and `lib-storage`'s
+`Upload`, and an in-memory one for tests. `STORAGE_DRIVER` chooses: `s3` (the `STORAGE_*`
+bucket), `local` (Adobe's S3Mock 5.2.3 from `docker-compose.yml`, path-style, any
+credentials) or `memory`. Development defaults to `local` and tests to `memory`; production
+has no default and refuses to start without `s3`. The Vitest config and the e2e API server
+pin theirs, because `.env` holds the real keys.
+
+S3Mock rather than MinIO: MinIO stopped publishing community images in October 2025 and
+archived the repository in April 2026. Checksums are sent only when S3 requires them
+(`WHEN_REQUIRED`), because the SDK's default since 2025 adds CRC32 headers that not every
+S3-compatible store accepts.
+
+**Consequence.** The same code talks to R2, S3 and S3Mock. Verified against the R2 bucket
+on 2026-10-22, with the owner's go-ahead, through the API's own `S3ObjectStore`: one object
+written, read back identical, read again as a byte range, deleted, and then a 404.
+
+---
+
+## 189 — Upload first, refer later; a daily sweep deletes what nothing refers to
+
+**Context.** An upload has to happen when somebody chooses a file, before they press Save,
+so there is always a window where a file exists that nothing uses yet — and a form can be
+abandoned in it. Replacing a logo, deleting a lesson or re-sending a hand-in leaves files
+behind too. Tidying each of those at the place it happens would be five places to remember.
+
+**Decision.** `POST /files?purpose=…` stores the bytes and a `stored_files` row (under row
+level security, like every tenant table) and returns `{ id, url }`. The form saves the url
+as it saves any other address; the API checks, on save, that an uploaded address is in this
+organisation and of the right purpose. Nothing records which record took which file.
+Instead a daily job (`files-sweep`, on the reminders' schedule) collects every uploaded
+address the organisation's records hold — logo, mark, course covers, lessons' `fileUrl`,
+submission files — and deletes uploads over a day old that are not among them: bytes first,
+then the row. The row is written before the bytes, so a crash between leaves a row the sweep
+removes rather than bytes nothing knows about.
+
+The logo, cover and lesson fields did not change shape: they already took a path or a URL,
+and an uploaded file is a path. A hand-in now sends `fileIds`, which must be the learner's
+own `SUBMISSION` uploads and must meet the assignment's types and size limit.
+
+**Consequence.** A file can be referred to from two places and survives until both let go.
+Deleting a user or an organisation still deletes the rows by cascade and leaves the bytes in
+the bucket; neither happens in the product today, and it is listed as a known gap.
+
+---
+
+## 190 — A file's type is what its first bytes say, and it must agree with its name
+
+**Context.** The browser's idea of a file's type is its extension, looked up. A renamed
+executable arrives as `application/pdf`, and an HTML file named `.png` would be served back
+as an image the browser might decide to sniff.
+
+**Decision.** The API reads the first 4KB before writing anything and recognises the formats
+it accepts by signature (PDF, PNG, JPEG, GIF, WebP, SVG, MP3, M4A, Ogg, WAV, ZIP-based and
+legacy Office, UTF-8 text). The extension must be one the purpose allows and the bytes must
+agree with it; the stored Content-Type comes from that agreement, never from the browser.
+Hand-written rather than a library, because the list is short and fixed. Limits are
+enforced while streaming, so an oversize file is refused without being held in memory.
+
+Downloads are `nosniff`; everything but a PDF carries `Content-Security-Policy: sandbox`, so
+a file opened on its own cannot run script in the app's origin (a sandboxed PDF will not open
+in Chrome's viewer at all, and a PDF is only stored once its bytes said it was one). SVG is
+always an attachment: it is drawn through `<img>`, where it cannot script, and downloaded if
+opened. Range requests are answered with 206, which is how an audio player seeks.
+
+**Consequence.** The same rules and wording live in `@corelearn/contracts` (`FILE_RULES`,
+`submissionRules`), so the webapp refuses the wrong type or size before uploading, the mock
+refuses the same files, and the API makes the final call.
+
+---
+
+## 191 — Uploaded files are read from the app's own origin
+
+**Context.** A file's url ends up in an `<img>`, an `<audio>` and pdf.js. The API's helmet
+defaults send `Cross-Origin-Resource-Policy: same-origin`, and the session cookie that
+decides who may read a lesson file belongs to the API.
+
+**Decision.** Every uploaded file's url is `/api/v1/files/<id>`, a path with no origin. The
+webapp's `next.config.ts` rewrites that path to the API, and the proxy matcher leaves
+`/api/` alone so a logo loads on the sign-in page. In production the same path can be
+routed to the API by whatever sits in front of both.
+
+**Consequence.** Files load under the page's existing `'self'` policy; nothing in the CSP
+changed. Behind the rewrite the API sees its own host, so it resolves the default
+organisation: right for development and a single-tenant installation, and the reason a
+multi-tenant deployment should route `/api/` on each organisation's own host.
+
+---
+
+## 192 — The seed resets Northwind and leaves every other organisation alone
+
+**Context.** The seeder truncated every table in `public`, which was harmless while the
+seed's organisation was the only one a development database held. Since `org:create`, a
+real organisation can live beside it — Corepath BPO, locally — and `pnpm db:setup` or a
+single API end-to-end test (each one re-seeds) would delete it without a word.
+
+**Decision.** The seeder deletes the Northwind tenant, by id and by slug, and relies on the
+foreign keys to take everything of Northwind's with it. Checked against the catalog rather
+than assumed: every table with a `tenant_id` reaches `tenants` through cascading keys, and
+a rolled-back delete left no Northwind rows anywhere. The one RESTRICT on the way,
+certificates to certificate templates, is handled by deleting certificates first. The level
+ladder, the one table every organisation shares, is upserted instead of truncated, so it is
+never missing for anyone else. The seeder names the organisations it leaves alone.
+
+**Consequence.** Re-seeding takes about two seconds, as before, and an organisation made
+with `org:create` survives it. A database seeded by the old truncating version needs nothing
+special. Uploaded bytes for Northwind stay in the local bucket, as they did before.

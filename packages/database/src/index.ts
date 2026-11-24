@@ -41,6 +41,7 @@ export type {
   EnrollmentSource,
   EnrollmentStatus,
   FeedbackMode,
+  FilePurpose,
   NotificationType,
   PointsReason,
   QuestionType,

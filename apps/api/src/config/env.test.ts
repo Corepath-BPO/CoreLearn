@@ -16,6 +16,15 @@ const BASE = {
   SESSION_SECRET: "a-session-secret-that-is-at-least-thirty-two-characters",
 };
 
+/** A bucket, which production also has to name; see the storage tests below. */
+const BUCKET = {
+  STORAGE_DRIVER: "s3",
+  STORAGE_ENDPOINT: "https://account.r2.cloudflarestorage.com",
+  STORAGE_BUCKET: "corelearn",
+  STORAGE_ACCESS_KEY_ID: "key",
+  STORAGE_SECRET_ACCESS_KEY: "secret",
+};
+
 const GRAPH = {
   MICROSOFT_TENANT_ID: "tenant",
   MICROSOFT_CLIENT_ID: "client",
@@ -44,14 +53,14 @@ describe("choosing how mail is sent", () => {
   });
 
   it("refuses to guess in production", () => {
-    expect(() => loadEnv({ ...BASE, NODE_ENV: "production" })).toThrow(
+    expect(() => loadEnv({ ...BASE, ...BUCKET, NODE_ENV: "production" })).toThrow(
       /MAIL_TRANSPORT is not set/,
     );
   });
 
   it("refuses an in-memory transport in production", () => {
     expect(() =>
-      loadEnv({ ...BASE, NODE_ENV: "production", MAIL_TRANSPORT: "memory" }),
+      loadEnv({ ...BASE, ...BUCKET, NODE_ENV: "production", MAIL_TRANSPORT: "memory" }),
     ).toThrow(/deliver none of them/);
   });
 
@@ -59,6 +68,7 @@ describe("choosing how mail is sent", () => {
     expect(() =>
       loadEnv({
         ...BASE,
+        ...BUCKET,
         ...GRAPH,
         MICROSOFT_CLIENT_SECRET: "",
         NODE_ENV: "production",
@@ -70,6 +80,7 @@ describe("choosing how mail is sent", () => {
   it("accepts Graph with it", () => {
     const env = loadEnv({
       ...BASE,
+      ...BUCKET,
       ...GRAPH,
       NODE_ENV: "production",
       MAIL_TRANSPORT: "graph",
@@ -92,5 +103,40 @@ describe("the app's address", () => {
     expect(() => loadEnv({ ...BASE, NODE_ENV: "test", WEBAPP_URL: "corelearn" })).toThrow(
       /WEBAPP_URL/,
     );
+  });
+});
+
+describe("choosing where uploads are kept", () => {
+  it("keeps them in memory under test, and in the local S3Mock in development", () => {
+    expect(loadEnv({ ...BASE, NODE_ENV: "test" }).STORAGE_DRIVER).toBe("memory");
+    expect(loadEnv({ ...BASE, NODE_ENV: "development" }).STORAGE_DRIVER).toBe("local");
+  });
+
+  it("does not write to the real bucket just because its keys are in .env", () => {
+    const { STORAGE_DRIVER: _driver, ...keys } = BUCKET;
+    expect(loadEnv({ ...BASE, ...keys, NODE_ENV: "development" }).STORAGE_DRIVER).toBe(
+      "local",
+    );
+  });
+
+  it("refuses to guess in production, or to keep files anywhere but a bucket", () => {
+    expect(() =>
+      loadEnv({ ...BASE, NODE_ENV: "production", MAIL_TRANSPORT: "mailpit" }),
+    ).toThrow(/STORAGE_DRIVER is not set/);
+    expect(() =>
+      loadEnv({
+        ...BASE,
+        ...BUCKET,
+        STORAGE_DRIVER: "memory",
+        MAIL_TRANSPORT: "mailpit",
+        NODE_ENV: "production",
+      }),
+    ).toThrow(/STORAGE_DRIVER/);
+  });
+
+  it("names what a bucket is missing", () => {
+    expect(() =>
+      loadEnv({ ...BASE, ...BUCKET, STORAGE_BUCKET: "", NODE_ENV: "development" }),
+    ).toThrow(/STORAGE_BUCKET/);
   });
 });

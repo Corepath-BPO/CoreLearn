@@ -11,6 +11,7 @@ import {
 
 import { notAllowed, notFound } from "../common/api-error.js";
 import { decodeCursor, paginate } from "../common/pagination.js";
+import { FilesService } from "../files/files.service.js";
 import { PointsService } from "../gamification/points.service.js";
 import { NotifyService } from "../notify/notify.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
@@ -39,6 +40,7 @@ export class AssignmentsService {
     private readonly rollup: EnrollmentRollup,
     private readonly points: PointsService,
     private readonly notify: NotifyService,
+    private readonly files: FilesService,
   ) {}
 
   async get(assignmentId: string): Promise<Assignment> {
@@ -88,6 +90,8 @@ export class AssignmentsService {
           id: true,
           allowFiles: true,
           allowText: true,
+          acceptedFileTypes: true,
+          maxFileSizeBytes: true,
           unit: {
             select: {
               id: true,
@@ -102,7 +106,7 @@ export class AssignmentsService {
 
       const text = input.text?.trim() ?? "";
       const hasText = text.length > 0;
-      const hasFiles = input.fileNames.length > 0;
+      const hasFiles = input.fileIds.length > 0;
 
       if (!hasText && !hasFiles) {
         throw notAllowed("Write something or attach a file before sending this in.");
@@ -118,6 +122,15 @@ export class AssignmentsService {
       if (hasText && !assignment.allowText) {
         throw notAllowed("This assignment takes a file rather than typed work.");
       }
+
+      // Before anything is written: a file that is the wrong kind, too big or
+      // somebody else's stops the hand-in rather than half of it.
+      const files = await this.files.submissionFiles(
+        tx,
+        input.fileIds,
+        session.userId,
+        assignment,
+      );
 
       const me = await tx.user.findUniqueOrThrow({
         where: { id: session.userId },
@@ -184,18 +197,10 @@ export class AssignmentsService {
 
       if (hasFiles) {
         await tx.submissionFile.createMany({
-          data: input.fileNames.map((fileName) => ({
+          data: files.map((file) => ({
             submissionId: submission.id,
             tenantId: session.tenantId,
-            fileName,
-            /*
-             * Zero bytes and a bundled path, because there is no file storage
-             * yet — the request carries names, not contents. When object
-             * storage lands this is where the upload lands with it, and
-             * nothing above here changes.
-             */
-            sizeBytes: 0,
-            url: "/media/sample-guide.pdf",
+            ...file,
           })),
         });
       }

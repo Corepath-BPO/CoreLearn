@@ -35,6 +35,7 @@ import {
   QuizForLearnerSchema,
   QuizSchema,
   SessionSchema,
+  StoredFileSchema,
   SubmissionSchema,
   TenantSchema,
   UserDetailSchema,
@@ -75,6 +76,7 @@ import {
   type UpdateCourseRequest,
   type UpdateTenantRequest,
   type UpdateUnitRequest,
+  type UploadFileParams,
   type UserListParams,
   type UserPreferences,
 } from "@corelearn/contracts";
@@ -544,6 +546,18 @@ export class HttpApiClient implements ApiClient {
 
     updateTenant: (input: UpdateTenantRequest) =>
       this.#http.request(TenantSchema, "/settings", { method: "PATCH", body: input }),
+  };
+
+  readonly files: ApiClient["files"] = {
+    upload: (params: UploadFileParams, file: File) => {
+      const form = new FormData();
+      form.append("file", file, file.name);
+      return this.#http.request(StoredFileSchema, "/files", {
+        method: "POST",
+        query: { purpose: params.purpose, assignmentId: params.assignmentId },
+        form,
+      });
+    },
   };
 }
 

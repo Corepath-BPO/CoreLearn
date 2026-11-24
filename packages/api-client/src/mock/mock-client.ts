@@ -34,13 +34,21 @@ import {
   QuizSchema,
   SectionSchema,
   SessionSchema,
+  StoredFileSchema,
   SubmissionSchema,
   TenantSchema,
   UnitProgressSchema,
   UnitSchema,
   UserDetailSchema,
   UserSchema,
+  FILE_RULES,
+  describeExtensions,
+  extensionOf,
+  formatFileLimit,
+  submissionRules,
   type ApiError,
+  type FilePurpose,
+  type StoredFile,
   type Course,
   type CourseDetail,
   type Enrollment,
@@ -127,6 +135,16 @@ const PERMISSIONS_BY_ROLE: Record<User["role"], Permission[]> = {
 export class MockApiClient implements ApiClient {
   #store: MockStore;
   readonly #config: MockConfigStore;
+
+  /**
+   * What has been uploaded in this tab, by id.
+   *
+   * Kept out of the store, which lives in sessionStorage and would be filled
+   * by one lesson PDF. A hand-in looks its files up here — so it can attach
+   * only what was uploaded since the page loaded, much as the API forgets an
+   * upload nothing used by the next day.
+   */
+  readonly #uploads = new Map<string, StoredFile>();
 
   constructor(config: MockConfigStore) {
     this.#config = config;
@@ -1732,12 +1750,21 @@ export class MockApiClient implements ApiClient {
         id: existing?.id ?? `sub_${String(Date.now())}`,
         assignmentId: input.assignmentId,
         userId: user.id,
-        files: input.fileNames.map((fileName, fileIndex) => ({
-          id: `file_${String(Date.now())}_${String(fileIndex)}`,
-          fileName,
-          sizeBytes: 240_000,
-          url: "/media/sample-guide.pdf",
-        })),
+        files: input.fileIds.map((fileId, fileIndex) => {
+          const upload = this.#uploads.get(fileId);
+          if (!upload) {
+            throw fileRejected(
+              "One of those files is no longer available. Attach it again.",
+              "fileIds",
+            );
+          }
+          return {
+            id: `file_${String(Date.now())}_${String(fileIndex)}`,
+            fileName: upload.fileName,
+            sizeBytes: upload.sizeBytes,
+            url: upload.url,
+          };
+        }),
         text: input.text,
         status: "SUBMITTED",
         grade: null,
@@ -2635,6 +2662,61 @@ export class MockApiClient implements ApiClient {
     },
   };
 
+  /* ---- files ---------------------------------------------------------- */
+
+  readonly files: ApiClient["files"] = {
+    upload: async (params, file) => {
+      await this.#settle();
+      this.#currentUser();
+
+      const rules =
+        params.purpose === "SUBMISSION"
+          ? this.#submissionRules(params.assignmentId)
+          : FILE_RULES[params.purpose];
+
+      // The same refusals, in the same words, as the API — which also reads
+      // the file's first bytes, which the mock does not.
+      if (!rules.extensions.includes(extensionOf(file.name))) {
+        throw fileRejected(`This takes ${describeExtensions(rules.extensions)} files.`);
+      }
+      if (file.size === 0) throw fileRejected("That file is empty.");
+      if (file.size > rules.maxBytes) {
+        throw fileRejected(
+          `That file is over ${formatFileLimit(rules.maxBytes)}, which is the limit here.`,
+        );
+      }
+
+      const id = `upl_${String(Date.now())}_${String(this.#uploads.size)}`;
+      const stored = StoredFileSchema.parse({
+        id,
+        url: await standIn(params.purpose, file),
+        fileName: file.name,
+        contentType: file.type || "application/octet-stream",
+        sizeBytes: file.size,
+      });
+      this.#uploads.set(id, stored);
+      return stored;
+    },
+  };
+
+  #submissionRules(assignmentId: string | undefined) {
+    if (!assignmentId) {
+      throw fileRejected("Say which assignment this file is for.", "assignmentId");
+    }
+    const assignment = this.#store.assignments.find((a) => a.id === assignmentId);
+    if (!assignment) throw notFound("That assignment");
+    if (!assignment.allowFiles) {
+      throw new ApiClientError(
+        {
+          code: "NOT_ALLOWED",
+          message: "This assignment is written work — it does not take files.",
+        },
+        422,
+      );
+    }
+    return submissionRules(assignment);
+  }
+
   /** Dev toolbar: throw away session mutations and start from the seed again. */
   reset(): void {
     this.#store = loadStore();
@@ -2644,6 +2726,43 @@ export class MockApiClient implements ApiClient {
     this.#store = store;
     this.#commit();
   }
+}
+
+/**
+ * Where the mock says an uploaded file is.
+ *
+ * It has nowhere to keep one. A logo or mark is small, and is the picture an
+ * administrator wants to see in the header, so it travels as itself — a data
+ * URL, which the logo fields accept. Anything else is too big for the
+ * sessionStorage the mock lives in, and stands in as a bundled sample of the
+ * same kind: the screens behave the same, with somebody else's file.
+ */
+async function standIn(purpose: FilePurpose, file: File): Promise<string> {
+  switch (purpose) {
+    case "LOGO":
+    case "MARK": {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let binary = "";
+      for (const byte of bytes) binary += String.fromCharCode(byte);
+      const type = file.type.startsWith("image/") ? file.type : "image/png";
+      return `data:${type};base64,${btoa(binary)}`;
+    }
+    case "COURSE_COVER":
+      return "/media/sample-cover.svg";
+    case "LESSON_AUDIO":
+      return "/media/sample-lesson.mp3";
+    case "LESSON_PDF":
+    case "SUBMISSION":
+      return "/media/sample-guide.pdf";
+  }
+}
+
+/** A refusal about a file, worded for a toast and placed for a form. */
+function fileRejected(message: string, field = "file"): ApiClientError {
+  return new ApiClientError(
+    { code: "VALIDATION_FAILED", message, fieldErrors: { [field]: [message] } },
+    422,
+  );
 }
 
 /**

@@ -15,6 +15,7 @@ export * from "./course";
 export * from "./assessment";
 export * from "./enrollment";
 export * from "./engagement";
+export * from "./files";
 export * from "./auth";
 export * from "./reports";
 export * from "./requests";

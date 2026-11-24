@@ -64,6 +64,7 @@ import type {
   SaveGroupRequest,
   SavePathRequest,
   SetGroupMembersRequest,
+  StoredFile,
   ResetPasswordRequest,
   Session,
   Submission,
@@ -72,6 +73,7 @@ import type {
   UpdateCourseRequest,
   UpdateTenantRequest,
   UpdateUnitRequest,
+  UploadFileParams,
   User,
   UserDetail,
   UserListParams,
@@ -271,5 +273,14 @@ export interface ApiClient {
   readonly settings: {
     tenant(): Promise<Tenant>;
     updateTenant(input: UpdateTenantRequest): Promise<Tenant>;
+  };
+
+  /**
+   * Uploads. A file goes up on its own, the moment it is chosen, and comes
+   * back as an address; the form it was for then saves that address like any
+   * other — a logo field, a cover, a lesson, the files of a hand-in.
+   */
+  readonly files: {
+    upload(params: UploadFileParams, file: File): Promise<StoredFile>;
   };
 }

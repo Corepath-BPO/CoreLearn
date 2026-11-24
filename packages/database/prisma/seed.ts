@@ -42,8 +42,8 @@ function assertSafeToSeed(): void {
 
   if (environment !== "development" && environment !== "test" && !forced) {
     throw new Error(
-      `Refusing to seed with NODE_ENV="${environment}". This seeder truncates ` +
-        "every table and then creates forty accounts that share one published " +
+      `Refusing to seed with NODE_ENV="${environment}". This seeder deletes ` +
+        "the Northwind organisation and then creates forty accounts that share one published " +
         "password. If that is genuinely what you want somewhere other than a " +
         "development or test database, set SEED_ALLOW_NON_DEV=true.",
     );
@@ -101,22 +101,35 @@ async function main(): Promise<void> {
   console.log(`Seeding tenant "${store.tenant.name}" (${tenantId})`);
 
   /*
-   * Truncate rather than delete row by row in reverse dependency order. The
-   * seeder is run repeatedly during development and CASCADE means the list of
-   * tables does not have to be kept in dependency order by hand — which is a
-   * list that goes stale the first time somebody adds a relation.
+   * Only the seed's own organisation is put back; any other is left alone.
    *
-   * `_prisma_migrations` is excluded: truncating it would make the database
-   * look unmigrated to the next command that checked.
+   * This used to truncate every table, which was fine while Northwind was the
+   * only organisation a development database ever held. It is not any more:
+   * an organisation made with `org:create` lives beside it, and every API
+   * end-to-end test re-seeds. So the seed now deletes Northwind and lets the
+   * foreign keys take everything of its with it — every tenant table reaches
+   * `tenants` through a cascading chain, which is what the delete relies on
+   * instead of a hand-kept list. Certificates go first because their link to
+   * a certificate template is RESTRICT, and a cascade that reached a template
+   * before its certificates would stop there. See docs/DECISIONS.md 192.
+   *
+   * By id and by slug: a database seeded by an older version has Northwind
+   * under the same slug, and the slug is what has to be free.
    */
-  const tables = await prisma.$queryRaw<{ tablename: string }[]>`
-    SELECT tablename FROM pg_tables
-    WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'
-  `;
+  const previous = await prisma.tenant.findMany({
+    where: { OR: [{ id: tenantId }, { slug: store.tenant.slug }] },
+    select: { id: true },
+  });
+  const previousIds = previous.map((tenant) => tenant.id);
 
-  const names = tables.map((t) => `"public"."${t.tablename}"`).join(", ");
-  if (names.length > 0) {
-    await prisma.$executeRawUnsafe(`TRUNCATE TABLE ${names} RESTART IDENTITY CASCADE`);
+  await prisma.$transaction([
+    prisma.certificate.deleteMany({ where: { tenantId: { in: previousIds } } }),
+    prisma.tenant.deleteMany({ where: { id: { in: previousIds } } }),
+  ]);
+
+  const others = await prisma.tenant.findMany({ select: { slug: true } });
+  if (others.length > 0) {
+    console.log(`Leaving ${others.map((tenant) => tenant.slug).join(", ")} alone`);
   }
 
   // One hash, computed once and shared. argon2id is deliberately slow — that
@@ -152,13 +165,16 @@ async function main(): Promise<void> {
   // The level ladder — global, not tenant-scoped
   // -------------------------------------------------------------------------
 
-  await prisma.level.createMany({
-    data: SEED_LEVELS.map((level) => ({
-      number: level.number,
-      name: level.name,
-      pointsRequired: level.pointsRequired,
-    })),
-  });
+  // Upserted, not deleted and recreated: every organisation shares them, and
+  // another one should never see the ladder missing while this runs.
+  for (const level of SEED_LEVELS) {
+    const values = { name: level.name, pointsRequired: level.pointsRequired };
+    await prisma.level.upsert({
+      where: { number: level.number },
+      create: { number: level.number, ...values },
+      update: values,
+    });
+  }
 
   // -------------------------------------------------------------------------
   // People

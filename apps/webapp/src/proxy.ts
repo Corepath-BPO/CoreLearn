@@ -55,8 +55,12 @@ export const config = {
        * extension — the public folder's media and icons, and the manifest,
        * which a browser fetches before anybody has signed in and which is a
        * JSON document a policy would mean nothing to.
+       *
+       * Not /api/ either: uploaded files are handed on to the API, which
+       * decides itself who may read them — a logo has to load on the sign-in
+       * page, before there is a cookie to look for.
        */
-      source: "/((?!_next/static|_next/image|favicon.ico|.*\\.[A-Za-z0-9]+$).*)",
+      source: "/((?!_next/static|_next/image|favicon.ico|api/|.*\\.[A-Za-z0-9]+$).*)",
       // Prefetches render nothing a browser executes, and redirecting one
       // would only prefetch the sign-in page.
       missing: [

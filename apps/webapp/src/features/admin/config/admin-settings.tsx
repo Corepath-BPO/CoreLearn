@@ -198,6 +198,7 @@ export function AdminSettings() {
           <LogoField
             id="tenant-logo"
             label="Logo"
+            purpose="LOGO"
             description="Shown in the header, on certificates and on the sign-in screen, in place of the CoreLearn mark. Leave it blank to use ours."
             value={current.logoUrl}
             valid={logoValid}
@@ -210,6 +211,7 @@ export function AdminSettings() {
           <LogoField
             id="tenant-mark"
             label="Square mark"
+            purpose="MARK"
             description="For places too narrow for a wordmark — the collapsed sidebar. Leave it blank and the logo above is shrunk to fit, which works better for some logos than others."
             value={current.markUrl}
             valid={markValid}

@@ -84,6 +84,14 @@ const apiServers = againstApi
           MAIL_TRANSPORT: "mailpit",
           MAILPIT_URL: MAILPIT_URL,
           WEBAPP_URL: WEBAPP,
+          /*
+           * Uploads go to docker-compose's S3Mock whatever .env says, so a
+           * developer trying their real bucket out does not have the suite
+           * writing fixtures into it. And the organisation is the seed's,
+           * which is the one every spec is written against.
+           */
+          STORAGE_DRIVER: "local",
+          DEFAULT_TENANT_SLUG: "northwind",
         },
         /*
          * Ignored, which is the default, and spelled out because the obvious

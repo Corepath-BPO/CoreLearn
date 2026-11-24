@@ -27,11 +27,28 @@ export function invitation(input: {
   date: DateFormat;
 }): Message {
   const who = input.inviterName ?? input.organisationName;
+  const org = input.organisationName;
+  /*
+   * An organisation that has not named its platform shows its own name as the
+   * product, and an invitation from nobody in particular — the first admin's
+   * — is from the organisation. Said plainly, those would be one name three
+   * times in a sentence.
+   */
+  const sameName = input.productName === org;
+  const opening =
+    input.inviterName === null
+      ? sameName
+        ? `${org} has set you up with an account for its training.`
+        : `${org} has set you up with an account on ${input.productName}, where it runs its training.`
+      : sameName
+        ? `${who} has set you up with an account for ${org}'s training.`
+        : `${who} has set you up with an account on ${input.productName}, where ${org} runs its training.`;
+
   return {
     subject: `You're invited to ${input.productName}`,
     title: `Join ${input.productName}`,
     lines: [
-      `${who} has set you up with an account on ${input.productName}, where ${input.organisationName} runs its training.`,
+      opening,
       `Choose a password to get started. The link works until ${input.date(input.expiresAt)}.`,
     ],
     action: { label: "Accept the invitation", href: input.link },

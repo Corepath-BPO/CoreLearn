@@ -35,6 +35,8 @@ export const QUEUES = {
   daily: "reminders-daily",
   /** The weekly summary. */
   weekly: "summary-weekly",
+  /** Deleting uploads nothing refers to. On the daily schedule. */
+  filesSweep: "files-sweep",
 } as const;
 
 export type DeliverJob = { tenantId: string; deliveryId: string };
@@ -85,6 +87,11 @@ export class JobQueue implements OnModuleInit, OnApplicationShutdown {
       expireInSeconds: 1800,
     });
     await boss.createQueue(QUEUES.weekly, {
+      retryLimit: 2,
+      retryDelay: 300,
+      expireInSeconds: 1800,
+    });
+    await boss.createQueue(QUEUES.filesSweep, {
       retryLimit: 2,
       retryDelay: 300,
       expireInSeconds: 1800,

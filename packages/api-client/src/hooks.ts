@@ -66,12 +66,14 @@ import type {
   SaveQuizRequest,
   Session,
   SetGroupMembersRequest,
+  StoredFile,
   Submission,
   SubmitAssignmentRequest,
   Tenant,
   UpdateCourseRequest,
   UpdateTenantRequest,
   UpdateUnitRequest,
+  UploadFileParams,
   User,
   UserDetail,
   UserListParams,
@@ -1228,6 +1230,24 @@ export function useUpdateTenant(): UseMutationResult<Tenant, Error, UpdateTenant
     onSuccess: (tenant) => {
       queryClient.setQueryData(queryKeys.settings.tenant(), tenant);
     },
+  });
+}
+
+/**
+ * One file up, its address back.
+ *
+ * Nothing to invalidate: an upload changes nothing anybody is looking at
+ * until its address is saved, and the save is its own mutation.
+ */
+export function useUploadFile(): UseMutationResult<
+  StoredFile,
+  Error,
+  { params: UploadFileParams; file: File }
+> {
+  const api = useApiClient();
+  return useMutation({
+    mutationFn: ({ params, file }: { params: UploadFileParams; file: File }) =>
+      api.files.upload(params, file),
   });
 }
 

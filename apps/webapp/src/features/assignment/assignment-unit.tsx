@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ArrowUUpLeft,
   CheckCircle,
@@ -12,8 +12,16 @@ import {
   useAssignment,
   useMySubmission,
   useSubmitAssignment,
+  useUploadFile,
 } from "@corelearn/api-client";
-import { toId, type Assignment, type Submission } from "@corelearn/contracts";
+import {
+  submissionRules,
+  toId,
+  type Assignment,
+  type Id,
+  type StoredFile,
+  type Submission,
+} from "@corelearn/contracts";
 
 import { Button } from "@corelearn/ui/components/button";
 import { DueBadge } from "@corelearn/ui/components/due-badge";
@@ -27,6 +35,7 @@ import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { cn } from "@corelearn/ui/lib/utils";
 
 import { SubmissionTimeline } from "@/features/assignment/submission-timeline";
+import { acceptFor, checkUpload, describeRules } from "@/lib/check-upload";
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${String(bytes)} B`;
@@ -149,28 +158,61 @@ function SubmissionForm({
   assignment: Assignment;
   resubmitting: boolean;
   onCancel: (() => void) | null;
-  onSubmit: (input: { text: string | null; fileNames: string[] }) => void;
+  onSubmit: (input: { text: string | null; fileIds: Id[] }) => void;
   submitting: boolean;
   error: Error | null;
 }) {
+  const upload = useUploadFile();
+  const nextKey = useRef(0);
   const [text, setText] = useState("");
-  const [files, setFiles] = useState<File[]>([]);
+  /*
+   * Each file goes up the moment it is chosen, so by the time somebody has
+   * finished writing, the hand-in is one small request. `stored` is null while
+   * it is still on its way.
+   */
+  const [attached, setAttached] = useState<
+    { key: number; file: File; stored: StoredFile | null }[]
+  >([]);
   const [fileError, setFileError] = useState<string | null>(null);
 
+  const rules = submissionRules(assignment);
+  const uploading = attached.some((item) => item.stored === null);
   const hasText = assignment.allowText && text.trim().length > 0;
-  const hasFiles = assignment.allowFiles && files.length > 0;
-  const canSubmit = hasText || hasFiles;
+  const hasFiles = assignment.allowFiles && attached.length > 0;
+  const canSubmit = (hasText || hasFiles) && !uploading;
 
   function acceptFiles(incoming: File[]) {
-    const tooBig = incoming.find((file) => file.size > assignment.maxFileSizeBytes);
-    if (tooBig) {
-      setFileError(
-        `${tooBig.name} is ${formatBytes(tooBig.size)}. The limit is ${formatBytes(assignment.maxFileSizeBytes)}.`,
-      );
-      return;
-    }
     setFileError(null);
-    setFiles((current) => [...current, ...incoming]);
+
+    for (const file of incoming) {
+      const refusal = checkUpload(file, rules);
+      if (refusal !== null) {
+        setFileError(`${file.name}: ${refusal}`);
+        continue;
+      }
+
+      const key = nextKey.current++;
+      setAttached((current) => [...current, { key, file, stored: null }]);
+
+      // mutateAsync rather than mutate: with several files in flight, mutate's
+      // own callbacks only fire for the last one.
+      upload
+        .mutateAsync({
+          params: { purpose: "SUBMISSION", assignmentId: assignment.id },
+          file,
+        })
+        .then((stored) => {
+          setAttached((current) =>
+            current.map((item) => (item.key === key ? { ...item, stored } : item)),
+          );
+        })
+        .catch((error: unknown) => {
+          setAttached((current) => current.filter((item) => item.key !== key));
+          setFileError(
+            `${file.name}: ${error instanceof Error ? error.message : "It could not be uploaded."}`,
+          );
+        });
+    }
   }
 
   return (
@@ -181,7 +223,7 @@ function SubmissionForm({
         if (!canSubmit) return;
         onSubmit({
           text: hasText ? text.trim() : null,
-          fileNames: files.map((file) => file.name),
+          fileIds: attached.flatMap((item) => (item.stored ? [item.stored.id] : [])),
         });
       }}
     >
@@ -208,15 +250,18 @@ function SubmissionForm({
           </Label>
           <FileDropzone
             multiple
-            accept={assignment.acceptedFileTypes.join(",")}
-            hint={`${assignment.acceptedFileTypes.join(", ")} · up to ${formatBytes(assignment.maxFileSizeBytes)}`}
-            files={files}
+            accept={acceptFor(rules)}
+            hint={describeRules(rules)}
+            files={attached.map((item) => item.file)}
             error={fileError ?? undefined}
             onFilesSelected={acceptFiles}
             onRemoveFile={(index) => {
-              setFiles((current) => current.filter((_, at) => at !== index));
+              setAttached((current) => current.filter((_, at) => at !== index));
             }}
           />
+          <p aria-live="polite" className="pt-2 text-sm text-muted-foreground">
+            {uploading ? "Uploading…" : ""}
+          </p>
         </div>
       ) : null}
 
@@ -237,11 +282,13 @@ function SubmissionForm({
         ) : null}
         {!canSubmit ? (
           <p className="text-sm text-muted-foreground">
-            {assignment.allowText && assignment.allowFiles
-              ? "Write something or attach a file first."
-              : assignment.allowText
-                ? "Write something first."
-                : "Attach a file first."}
+            {uploading
+              ? "Wait for the upload to finish."
+              : assignment.allowText && assignment.allowFiles
+                ? "Write something or attach a file first."
+                : assignment.allowText
+                  ? "Write something first."
+                  : "Attach a file first."}
           </p>
         ) : null}
       </div>
@@ -252,10 +299,9 @@ function SubmissionForm({
 /**
  * An assignment unit: the brief, what you sent, and what came back.
  *
- * Files are named but never uploaded in phase 1 — the mock records the file
- * names and hands back a stand-in URL, because a real upload needs storage
- * that does not exist until phase 2. The dropzone is the real control, so the
- * screen it produces is the one the API will fill in.
+ * Against the API, attached files are uploaded to storage and come back from
+ * it. The mock has no storage, so it keeps the name and size and stands in a
+ * bundled PDF for the download.
  */
 export function AssignmentUnit({
   assignmentId,
@@ -288,12 +334,12 @@ export function AssignmentUnit({
   const mine = submission.data ?? null;
   const showForm = mine === null || redoing;
 
-  function send(input: { text: string | null; fileNames: string[] }) {
+  function send(input: { text: string | null; fileIds: Id[] }) {
     submit.mutate(
       {
         assignmentId: toId(assignmentId),
         text: input.text,
-        fileNames: input.fileNames,
+        fileIds: input.fileIds,
       },
       {
         onSuccess: () => {

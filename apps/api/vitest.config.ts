@@ -28,7 +28,25 @@ export default defineConfig({
     // Silences the pino request logger and tells the seeder guard this is a
     // test database. Set here rather than in .env so a developer running the
     // API by hand still gets readable logs.
-    env: { NODE_ENV: "test" },
+    //
+    // Mail, storage and jobs are pinned too, and that is not optional. The
+    // tests load the repo's .env, which carries real Microsoft and R2
+    // credentials; a developer who sets MAIL_TRANSPORT=graph or
+    // STORAGE_DRIVER=s3 there to try them would otherwise have the suite
+    // emailing fixture addresses and writing fixtures into the real bucket.
+    // Values set here win over .env, which never overrides what is set.
+    //
+    // So is the default organisation. Tests that send no Host header land on
+    // it, and they are written against the seed's — a developer pointing
+    // their own .env at another organisation should not turn every one of
+    // them into a 404.
+    env: {
+      NODE_ENV: "test",
+      MAIL_TRANSPORT: "memory",
+      STORAGE_DRIVER: "memory",
+      JOBS_ENABLED: "false",
+      DEFAULT_TENANT_SLUG: "northwind",
+    },
     include: ["src/**/*.test.ts"],
     // The integration tests talk to a real Postgres and share one seeded
     // dataset, so they cannot run against each other in parallel.

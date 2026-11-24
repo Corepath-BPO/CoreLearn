@@ -64,6 +64,22 @@ API's integration tests, not by the seed.)
 The variable is the whole switch: set, the app builds an `HttpApiClient`; unset, it falls
 back to the mock. Nothing else in the app knows which it got.
 
+### A new organisation
+
+There is no sign-up: people are invited by an administrator. The first administrator of
+a new organisation is invited by a command, which creates the organisation and emails the
+invitation through `MAIL_TRANSPORT` (Mailpit unless you say `graph`):
+
+```bash
+pnpm --filter @corelearn/api build
+pnpm --filter @corelearn/api org:create -- --slug corepath --name "Corepath BPO" --admin you@example.com
+```
+
+The link in the email lets them choose their own name and password. Locally, set
+`DEFAULT_TENANT_SLUG` to the new slug to make it the organisation `localhost` opens.
+Re-seeding (`pnpm db:setup`, and every API end-to-end test) resets only the seed's Northwind
+organisation and leaves any other alone.
+
 ### Email
 
 Against the real API, everything that sends email — invitations, password resets, "you've
@@ -80,6 +96,23 @@ Sending happens in a job queue (pg-boss, in the same Postgres), so a request nev
 on Microsoft. The reminders run on a schedule — 08:00 daily and Mondays by default, set
 by `REMINDERS_CRON`, `WEEKLY_SUMMARY_CRON` and `JOBS_TIMEZONE`. Every email the API sends
 is a row in `email_deliveries`, with its status and, if it failed, why.
+
+### Files
+
+Uploads — assignment files, the organisation's logo and mark, course covers, and lessons'
+PDFs and audio — go to an S3-compatible bucket. Locally that is **S3Mock**, which
+`pnpm db:up` starts on port 9090; nothing leaves the machine. Production uses Cloudflare R2
+(or S3): fill in the `STORAGE_*` variables in `.env` (see `.env.example`) and set
+`STORAGE_DRIVER=s3`.
+
+The browser reads every uploaded file from `/api/v1/files/<id>` on the app's own origin.
+The webapp forwards that path to the API; in production, route it to the API in front of
+both. The API decides who may read each file — a logo is public, a lesson needs a session,
+a submission is for its author and the people who mark — and a daily job deletes uploads
+nothing refers to.
+
+On the mock there is no bucket: a logo is kept as the picture itself, and anything else
+stands in as a bundled sample of the same kind.
 
 ## Commands
 

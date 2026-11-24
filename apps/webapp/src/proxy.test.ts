@@ -45,6 +45,8 @@ describe("what it runs on", () => {
     "/media/sample-guide.pdf",
     "/icon-192.png",
     "/manifest.webmanifest",
+    // An uploaded file, passed through to the API — a logo before sign-in.
+    "/api/v1/files/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
   ])("not %s", (url) => {
     expect(unstable_doesMiddlewareMatch({ config, url })).toBe(false);
   });

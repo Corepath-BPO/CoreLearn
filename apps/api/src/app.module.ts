@@ -29,6 +29,7 @@ import { MeModule } from "./me/me.module.js";
 import { ProgressModule } from "./progress/progress.module.js";
 import { QuizzesModule } from "./quizzes/quizzes.module.js";
 import { HealthController } from "./health/health.controller.js";
+import { FilesModule } from "./files/files.module.js";
 import { JobsModule } from "./jobs/jobs.module.js";
 import { MailModule } from "./mail/mail.module.js";
 import { NotifyModule } from "./notify/notify.module.js";
@@ -42,6 +43,7 @@ import { TenantMiddleware } from "./tenancy/tenant.middleware.js";
     MailModule,
     JobsModule,
     NotifyModule,
+    FilesModule,
 
     LoggerModule.forRoot({
       pinoHttp: {

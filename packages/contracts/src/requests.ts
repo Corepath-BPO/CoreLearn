@@ -1,6 +1,11 @@
 import { z } from "zod";
 
-import { IdSchema, IsoDateTimeSchema, LogoSourceSchema } from "./primitives";
+import {
+  AssetPathSchema,
+  IdSchema,
+  IsoDateTimeSchema,
+  LogoSourceSchema,
+} from "./primitives";
 import {
   CourseStatusSchema,
   EnrollmentStatusSchema,
@@ -156,6 +161,8 @@ export const UpdateCourseRequestSchema = z.object({
   summary: z.string().optional(),
   description: z.string().optional(),
   category: z.string().min(1).optional(),
+  /** An uploaded cover's address, or any image address; null takes it down. */
+  coverImageUrl: AssetPathSchema.nullable().optional(),
   visibility: z.enum(["CATALOG", "ASSIGNED_ONLY"]).optional(),
   completionRule: z.enum(["ALL_UNITS", "ALL_UNITS_AND_PASS_QUIZZES"]).optional(),
   certificateTemplateId: IdSchema.nullable().optional(),
@@ -322,7 +329,8 @@ export type MarkQuizAnswerRequest = z.infer<typeof MarkQuizAnswerRequestSchema>;
 export const SubmitAssignmentRequestSchema = z.object({
   assignmentId: IdSchema,
   text: z.string().nullable(),
-  fileNames: z.array(z.string()),
+  /** Files uploaded first, with purpose SUBMISSION, by the person handing in. */
+  fileIds: z.array(IdSchema),
 });
 export type SubmitAssignmentRequest = z.infer<typeof SubmitAssignmentRequestSchema>;
 

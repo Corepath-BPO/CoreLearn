@@ -143,12 +143,39 @@ export const EnvSchema = z.object({
 
   /** How far ahead "due soon" looks. */
   DUE_SOON_DAYS: z.coerce.number().int().min(1).max(30).default(3),
+
+  /**
+   * Where uploaded files go, resolved in `loadEnv` the way MAIL_TRANSPORT is.
+   *
+   * - `s3` — any S3-compatible store named by the STORAGE_* variables:
+   *   Cloudflare R2 in production, or S3, or Backblaze B2.
+   * - `local` — the S3Mock container in docker-compose. Development and CI.
+   * - `memory` — kept in the process, for tests.
+   *
+   * See docs/DECISIONS.md 188.
+   */
+  STORAGE_DRIVER: z.enum(["s3", "local", "memory"]).optional(),
+
+  /* Required when STORAGE_DRIVER is `s3`, checked below. */
+  STORAGE_ENDPOINT: z.string().default(""),
+  /** R2 wants `auto`; S3 wants the bucket's region. */
+  STORAGE_REGION: z.string().min(1).default("auto"),
+  STORAGE_BUCKET: z.string().default(""),
+  STORAGE_ACCESS_KEY_ID: z.string().default(""),
+  STORAGE_SECRET_ACCESS_KEY: z.string().default(""),
+
+  /** The S3Mock container. Only read when STORAGE_DRIVER is `local`. */
+  LOCAL_STORAGE_URL: z.url().default("http://localhost:9090"),
 });
 
 /** The environment after the defaults that depend on NODE_ENV are settled. */
-export type Env = Omit<z.infer<typeof EnvSchema>, "MAIL_TRANSPORT" | "JOBS_ENABLED"> & {
+export type Env = Omit<
+  z.infer<typeof EnvSchema>,
+  "MAIL_TRANSPORT" | "JOBS_ENABLED" | "STORAGE_DRIVER"
+> & {
   MAIL_TRANSPORT: "graph" | "mailpit" | "memory";
   JOBS_ENABLED: boolean;
+  STORAGE_DRIVER: "s3" | "local" | "memory";
 };
 
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
@@ -180,7 +207,27 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     ...raw,
     MAIL_TRANSPORT: mailTransportFor(raw),
     JOBS_ENABLED: raw.JOBS_ENABLED ?? raw.NODE_ENV !== "test",
+    STORAGE_DRIVER: storageDriverFor(raw),
   };
+
+  if (env.STORAGE_DRIVER === "s3") {
+    const missing = (
+      [
+        "STORAGE_ENDPOINT",
+        "STORAGE_BUCKET",
+        "STORAGE_ACCESS_KEY_ID",
+        "STORAGE_SECRET_ACCESS_KEY",
+      ] as const
+    ).filter((key) => env[key].trim().length === 0);
+
+    if (missing.length > 0) {
+      throw new Error(
+        `STORAGE_DRIVER is s3, but ${missing.join(", ")} ${
+          missing.length === 1 ? "is" : "are"
+        } not set. An S3-compatible store needs its endpoint, bucket and keys.`,
+      );
+    }
+  }
 
   if (env.MAIL_TRANSPORT === "graph") {
     const missing = (
@@ -202,6 +249,33 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   }
 
   return env;
+}
+
+/**
+ * Which store, when STORAGE_DRIVER does not say. The same reasoning as mail:
+ * production has no default, because `local` there points at a container that
+ * does not exist and `memory` loses every file on restart — and both would
+ * look like they worked until somebody opened a submission the next day.
+ */
+function storageDriverFor(raw: z.infer<typeof EnvSchema>): "s3" | "local" | "memory" {
+  if (raw.STORAGE_DRIVER) {
+    if (raw.STORAGE_DRIVER !== "s3" && raw.NODE_ENV === "production") {
+      throw new Error(
+        `STORAGE_DRIVER is ${raw.STORAGE_DRIVER} in production, which would ` +
+          "keep uploaded files somewhere that does not survive a restart.",
+      );
+    }
+    return raw.STORAGE_DRIVER;
+  }
+
+  if (raw.NODE_ENV === "production") {
+    throw new Error(
+      "STORAGE_DRIVER is not set. In production it has to be chosen: s3, with " +
+        "the STORAGE_* variables naming the bucket.",
+    );
+  }
+
+  return raw.NODE_ENV === "test" ? "memory" : "local";
 }
 
 /**

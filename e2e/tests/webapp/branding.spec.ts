@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 
+import { target } from "../backend";
 import {
   expect,
   expectNoAxeViolations,
@@ -248,8 +249,8 @@ test("a logo can be uploaded from this machine", async ({ page }) => {
     ),
   });
 
-  // The address box gives way, because the value is now the file itself and
-  // a data URL in a text input is a field nobody can read or edit.
+  // The address box gives way: an uploaded file's address is a uuid, and the
+  // mock's is the picture itself, and neither is anything to read or edit.
   await expect(page.getByText("A file you uploaded.")).toBeVisible();
   await expect(address).toHaveCount(0);
 
@@ -261,7 +262,39 @@ test("a logo can be uploaded from this machine", async ({ page }) => {
 
   const logo = page.getByRole("banner").getByRole("img", { name: "Northwind Academy" });
   await expect(logo).toBeVisible();
-  await expect(logo).toHaveAttribute("src", /^data:image\/svg\+xml;base64,/);
+  // Against the API, a file in the bucket served through the app's own
+  // origin; on the mock, which has no bucket, the picture itself.
+  await expect(logo).toHaveAttribute(
+    "src",
+    target === "api" ? /^\/api\/v1\/files\/[0-9a-f-]+$/ : /^data:image\/svg\+xml;base64,/,
+  );
+  // And it drew: an address that 404s would still be visible as an <img>.
+  await expect
+    .poll(() => logo.evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBeGreaterThan(0);
+});
+
+test("a file that only claims to be a picture is refused by the API", async ({
+  page,
+}) => {
+  // The mock reads names and sizes; reading the bytes is the API's job.
+  test.skip(target !== "api", "Only the API reads a file's bytes.");
+
+  await page.goto("/admin/settings");
+  await expect(page.getByRole("textbox", { name: "Logo", exact: true })).toBeVisible({
+    timeout: 15_000,
+  });
+
+  await page.getByLabel("Upload a logo", { exact: true }).setInputFiles({
+    name: "logo.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("<html><script>alert(1)</script></html>"),
+  });
+
+  await expect(
+    page.getByText("That file is named .png but is not one.", { exact: false }),
+  ).toBeVisible();
+  await expect(page.getByText("A file you uploaded.")).toHaveCount(0);
 });
 
 /**
@@ -339,15 +372,19 @@ test("a file that is not a logo is refused before it is saved", async ({ page })
     mimeType: "application/pdf",
     buffer: Buffer.from("%PDF-1.4 not a logo"),
   });
-  await expect(page.getByText(/That is not an image/)).toBeVisible();
+  await expect(
+    page.getByText("This takes PNG, JPG, JPEG, WEBP or SVG files."),
+  ).toBeVisible();
 
   // Too big, with the size in the message rather than just "too big".
   await page.getByLabel("Upload a logo", { exact: true }).setInputFiles({
     name: "enormous.png",
     mimeType: "image/png",
-    buffer: Buffer.alloc(300 * 1024),
+    buffer: Buffer.alloc(1.5 * 1024 * 1024),
   });
-  await expect(page.getByText(/300KB.*under 256KB/)).toBeVisible();
+  await expect(
+    page.getByText("That file is 1.5MB. The limit here is 1MB."),
+  ).toBeVisible();
 
   // And nothing was taken: the seeded logo is still what is set.
   await expect(address, "a refused file leaves the old one alone").toHaveValue(

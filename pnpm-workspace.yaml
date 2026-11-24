@@ -164,6 +164,16 @@ catalog:
   # fires once across however many API instances are running.
   "pg-boss": 12.38.0
 
+  # --- storage ---
+  # Files go to any S3-compatible store: Cloudflare R2 in production, Adobe's
+  # S3Mock in development and CI. lib-storage streams an upload of unknown
+  # length as a multipart upload, so a 100 MB recording never sits in memory;
+  # busboy is what reads it off the request as a stream in the first place.
+  "@aws-sdk/client-s3": 3.1153.0
+  "@aws-sdk/lib-storage": 3.1153.0
+  busboy: 1.6.0
+  "@types/busboy": 1.5.5
+
   # --- forms ---
   sonner: 2.0.8
   "react-hook-form": 7.88.0

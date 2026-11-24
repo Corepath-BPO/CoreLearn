@@ -23,6 +23,11 @@ export type RequestOptions = {
   method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
   /** Serialised as JSON. Omitted entirely when undefined. */
   body?: unknown;
+  /**
+   * Sent as multipart instead of `body`. The browser writes the Content-Type,
+   * because only it knows the boundary between the parts.
+   */
+  form?: FormData;
   /** Undefined and null entries are dropped rather than sent as "undefined". */
   query?: Record<string, string | number | boolean | undefined | null>;
   signal?: AbortSignal;
@@ -122,8 +127,13 @@ export class HttpTransport {
          * and omitting it produces a very confusing 401 on every request.
          */
         credentials: "include",
-        headers: options.body === undefined ? {} : { "Content-Type": "application/json" },
-        body: options.body === undefined ? undefined : JSON.stringify(options.body),
+        headers:
+          options.body === undefined || options.form !== undefined
+            ? {}
+            : { "Content-Type": "application/json" },
+        body:
+          options.form ??
+          (options.body === undefined ? undefined : JSON.stringify(options.body)),
         signal: options.signal,
       });
     } catch {
