@@ -39,11 +39,7 @@ import { AssignmentUnit } from "@/features/assignment/assignment-unit";
 import { CourseCompleteDialog } from "@/features/player/course-complete-dialog";
 import { NotesDrawer } from "@/features/player/notes-drawer";
 import { PlayerOutline } from "@/features/player/player-outline";
-import { UnitAudio } from "@/features/player/unit-audio";
-import { UnitEmbed } from "@/features/player/unit-embed";
-import { UnitPdf } from "@/features/player/unit-pdf";
-import { UnitText } from "@/features/player/unit-text";
-import { UnitVideo } from "@/features/player/unit-video";
+import { UnitPage } from "@/features/player/unit-page";
 import { useUnitProgressReporter } from "@/features/player/use-unit-progress";
 import { QuizUnit } from "@/features/quiz/quiz-unit";
 import { usePlayerShortcuts } from "@/features/player/use-player-shortcuts";
@@ -106,9 +102,9 @@ export function LessonPlayer({
   });
 
   const onPosition = useCallback(
-    (seconds: number) => {
+    (blockId: string, seconds: number) => {
       setPosition(seconds);
-      if (enrollmentId) reportPosition(seconds);
+      if (enrollmentId) reportPosition(seconds, blockId);
     },
     [enrollmentId, reportPosition],
   );
@@ -147,11 +143,22 @@ export function LessonPlayer({
     // nothing on the one unit type it was written for. The custom element
     // proxies play/pause/paused, which is all this needs — hence the cast:
     // it is not an HTMLMediaElement, it just behaves like one.
-    const node = document.querySelector("video, audio, hls-video");
-    if (!node || !("paused" in node)) return;
-    const media = node as unknown as HTMLMediaElement;
-    if (media.paused) void media.play();
-    else media.pause();
+    const media = [...document.querySelectorAll("video, audio, hls-video")]
+      .filter((node) => "paused" in node)
+      .map((node) => node as unknown as HTMLMediaElement & Element);
+
+    // A page can hold several. The one playing is the one to pause; failing
+    // that, the first one on screen is the one somebody is looking at.
+    const playing = media.find((item) => !item.paused);
+    if (playing) {
+      playing.pause();
+      return;
+    }
+    const onScreen = media.find((item) => {
+      const box = item.getBoundingClientRect();
+      return box.bottom > 0 && box.top < window.innerHeight;
+    });
+    void (onScreen ?? media[0])?.play();
   }, []);
 
   usePlayerShortcuts(
@@ -210,19 +217,23 @@ export function LessonPlayer({
   const earnsCompletion =
     unit.completionCriteria.kind === "PASSED_QUIZ" ||
     unit.completionCriteria.kind === "SUBMITTED";
-  const hasTimeline = unit.content.type === "VIDEO" || unit.content.type === "AUDIO";
+  // A note is timestamped on a page with one video or audio block: with two,
+  // a time alone would not say which one it was in.
+  const mediaBlocks =
+    unit.content.type === "PAGE"
+      ? unit.content.blocks.filter(
+          (block) => block.kind === "VIDEO" || block.kind === "AUDIO",
+        )
+      : [];
+  const timeline = mediaBlocks.length === 1 ? mediaBlocks[0] : undefined;
+  const hasTimeline = timeline !== undefined;
 
-  const watchPercent =
-    unit.completionCriteria.kind === "WATCH_PERCENT"
-      ? unit.completionCriteria.percent
-      : 90;
-
-  // `?t=` is how a timestamped note links back to its moment. It wins over the
-  // saved position, because someone who followed that link asked for that
-  // second specifically.
-  const seekTo = Number(searchParams.get("t"));
-  const resumeAt =
-    Number.isFinite(seekTo) && seekTo > 0 ? seekTo : (progress?.positionSeconds ?? 0);
+  // `?t=` is how a timestamped note links back to its moment.
+  const seconds = Number(searchParams.get("t"));
+  const seekTo =
+    timeline && Number.isFinite(seconds) && seconds > 0
+      ? { blockId: timeline.id, seconds }
+      : null;
 
   function renderUnit() {
     if (unit.isLocked) {
@@ -267,53 +278,21 @@ export function LessonPlayer({
     }
 
     switch (unit.content.type) {
-      case "VIDEO":
+      case "PAGE":
         return (
-          <UnitVideo
+          <UnitPage
+            // A different lesson is a different page: its parts, its videos'
+            // places and what has been played all start again.
+            key={unit.id}
             content={unit.content}
-            resumeAt={resumeAt}
-            completeAtPercent={watchPercent}
-            onPosition={onPosition}
-            onComplete={onComplete}
+            title={unit.title}
+            completionCriteria={unit.completionCriteria}
+            blockPositions={progress?.blockPositions ?? {}}
+            seekTo={seekTo}
             alreadyComplete={isComplete}
             showTranscript={!focusMode}
-          />
-        );
-      case "TEXT":
-        return (
-          <UnitText
-            content={unit.content}
-            onComplete={onComplete}
-            alreadyComplete={isComplete}
-          />
-        );
-      case "PDF":
-        return (
-          <UnitPdf
-            content={unit.content}
-            onComplete={onComplete}
-            alreadyComplete={isComplete}
-          />
-        );
-      case "EMBED":
-        return (
-          <UnitEmbed
-            content={unit.content}
-            title={unit.title}
-            onComplete={onComplete}
-            alreadyComplete={isComplete}
-          />
-        );
-      case "AUDIO":
-        return (
-          <UnitAudio
-            content={unit.content}
-            title={unit.title}
-            resumeAt={resumeAt}
-            completeAtPercent={watchPercent}
             onPosition={onPosition}
             onComplete={onComplete}
-            alreadyComplete={isComplete}
           />
         );
       case "QUIZ":

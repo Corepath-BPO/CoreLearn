@@ -1,7 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import request from "supertest";
 import { type INestApplication } from "@nestjs/common";
-import { CourseDetailSchema, PublishCheckSchema } from "@corelearn/contracts";
+import {
+  CourseDeleteCheckSchema,
+  CourseDetailSchema,
+  PublishCheckSchema,
+} from "@corelearn/contracts";
 
 import {
   DEMO_PASSWORD,
@@ -26,6 +30,9 @@ let admin: string;
 let cleo: string;
 let dev: string;
 let learner: string;
+
+/** A lesson page of one block, as the editor sends it. */
+const page = (block: Record<string, unknown>) => ({ type: "PAGE", blocks: [block] });
 
 const api = () => {
   const ip = newClientIp();
@@ -233,9 +240,53 @@ describe("the outline", () => {
 
     const unit = CourseDetailSchema.parse(response.body).sections[0]?.units[0];
 
+    // A page that starts with a video block, which has to be watched — the
+    // rule a video lesson had, on the block now (decision 213).
     expect(unit?.type).toBe("VIDEO");
-    expect(unit?.content.type).toBe("VIDEO");
-    expect(unit?.completionCriteria.kind).toBe("WATCH_PERCENT");
+    expect(unit?.content.type).toBe("PAGE");
+    const block = unit?.content.type === "PAGE" ? unit.content.blocks[0] : undefined;
+    expect(block?.kind).toBe("VIDEO");
+    expect(block?.kind === "VIDEO" ? block.requiredPercent : null).toBe(90);
+    expect(unit?.completionCriteria.kind).toBe("REACHED_END");
+  });
+
+  it("reads a page's type off the block it leads with", async () => {
+    const created = await api()
+      .post("/api/v1/units")
+      .set("Cookie", cleo)
+      .send({ sectionId, title: "A reading", type: "TEXT" })
+      .expect(201);
+    const unitId = created.body.sections[0].units[0].id as string;
+
+    const response = await api()
+      .patch(`/api/v1/units/${unitId}`)
+      .set("Cookie", cleo)
+      .send({
+        content: {
+          type: "PAGE",
+          blocks: [
+            {
+              id: "intro",
+              kind: "TEXT",
+              style: "PLAIN",
+              html: "<p>Before the video.</p>",
+            },
+            {
+              id: "film",
+              kind: "VIDEO",
+              playbackUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+              durationSeconds: 212,
+              captionsUrl: null,
+              transcript: null,
+              requiredPercent: null,
+            },
+          ],
+        },
+      })
+      .expect(200);
+
+    const unit = CourseDetailSchema.parse(response.body).sections[0]?.units[0];
+    expect(unit?.type, "a reading with a video in it reads as a video").toBe("VIDEO");
   });
 
   it("creates the quiz a quiz unit points at", async () => {
@@ -276,8 +327,8 @@ describe("the outline", () => {
   });
 
   it("refuses to change a unit's content to a different kind", async () => {
-    // The discriminant is a column and the content is jsonb; letting them
-    // disagree would break every reader that trusts the column.
+    // A page cannot become a quiz: a quiz points at a row of its own, which
+    // a page has not got.
     const created = await api()
       .post("/api/v1/units")
       .set("Cookie", cleo)
@@ -289,7 +340,7 @@ describe("the outline", () => {
     const response = await api()
       .patch(`/api/v1/units/${unitId}`)
       .set("Cookie", cleo)
-      .send({ content: { type: "TEXT", html: "<p>Not a video any more.</p>" } })
+      .send({ content: { type: "QUIZ", quizId: "not-this-lessons" } })
       .expect(409);
 
     expect(response.body.code).toBe("CONFLICT");
@@ -441,15 +492,23 @@ describe("what an author can store", () => {
       .patch(`/api/v1/units/${unitId}`)
       .set("Cookie", cleo)
       .send({
-        content: {
-          type: "TEXT",
+        content: page({
+          id: "t",
+          kind: "TEXT",
+          style: "PLAIN",
           html: "<p>Read this.</p><img src=x onerror=\"fetch('/api/v1/users')\">",
-        },
+        }),
       })
       .expect(200);
 
+    const cleaned = page({
+      id: "t",
+      kind: "TEXT",
+      style: "PLAIN",
+      html: "<p>Read this.</p>",
+    });
     const unit = CourseDetailSchema.parse(response.body).sections[0]?.units[0];
-    expect(unit?.content).toEqual({ type: "TEXT", html: "<p>Read this.</p>" });
+    expect(unit?.content).toEqual(cleaned);
 
     // The row itself, because a cleaner that only ran on the way out would
     // leave the payload waiting for the first reader that forgot to call it.
@@ -457,7 +516,44 @@ describe("what an author can store", () => {
       where: { id: unitId },
       select: { content: true },
     });
-    expect(row.content).toEqual({ type: "TEXT", html: "<p>Read this.</p>" });
+    expect(row.content).toEqual(cleaned);
+  });
+
+  it("cleans the text inside tabs and a process too", async () => {
+    const unitId = await newTextUnit();
+    const attack = '<p>Fine.</p><img src=x onerror="alert(1)">';
+
+    const response = await api()
+      .patch(`/api/v1/units/${unitId}`)
+      .set("Cookie", cleo)
+      .send({
+        content: {
+          type: "PAGE",
+          blocks: [
+            {
+              id: "tabs",
+              kind: "TABS",
+              layout: "TABS",
+              items: [{ id: "one", title: "One", html: attack, image: null }],
+            },
+            {
+              id: "steps",
+              kind: "PROCESS",
+              intro: { title: "How", html: attack },
+              steps: [{ id: "s1", title: "First", html: attack, image: null }],
+            },
+          ],
+        },
+      })
+      .expect(200);
+
+    const unit = CourseDetailSchema.parse(response.body).sections[0]?.units[0];
+    const blocks = unit?.content.type === "PAGE" ? unit.content.blocks : [];
+    const tabs = blocks.find((block) => block.kind === "TABS");
+    const steps = blocks.find((block) => block.kind === "PROCESS");
+    expect(tabs?.kind === "TABS" ? tabs.items[0]?.html : null).toBe("<p>Fine.</p>");
+    expect(steps?.kind === "PROCESS" ? steps.intro.html : null).toBe("<p>Fine.</p>");
+    expect(steps?.kind === "PROCESS" ? steps.steps[0]?.html : null).toBe("<p>Fine.</p>");
   });
 
   it("cleans a course description the same way", async () => {
@@ -478,11 +574,18 @@ describe("what an author can store", () => {
     const response = await api()
       .patch(`/api/v1/units/${unitId}`)
       .set("Cookie", cleo)
-      .send({ content: { type: "TEXT", html: "<script>alert(1)</script>" } })
+      .send({
+        content: page({
+          id: "t",
+          kind: "TEXT",
+          style: "PLAIN",
+          html: "<script>alert(1)</script>",
+        }),
+      })
       .expect(422);
 
     expect(response.body.code).toBe("VALIDATION_FAILED");
-    expect(response.body.fieldErrors).toHaveProperty("content.html");
+    expect(response.body.fieldErrors).toHaveProperty(["content.blocks.0.html"]);
   });
 
   it("refuses an address that is not a web address", async () => {
@@ -502,10 +605,14 @@ describe("what an author can store", () => {
       const response = await api()
         .patch(`/api/v1/units/${unitId}`)
         .set("Cookie", cleo)
-        .send({ content: { type: "EMBED", embedUrl, aspectRatio: "16/9" } })
+        .send({
+          content: page({ id: "e", kind: "EMBED", embedUrl, aspectRatio: "16/9" }),
+        })
         .expect(422);
 
-      expect(response.body.fieldErrors, embedUrl).toHaveProperty("content.embedUrl");
+      expect(Object.keys(response.body.fieldErrors ?? {}).join(), embedUrl).toMatch(
+        /content\.blocks\.0\.embedUrl/,
+      );
     }
   });
 });
@@ -586,7 +693,14 @@ describe("publishing", () => {
     await api()
       .patch(`/api/v1/units/${unitId}`)
       .set("Cookie", cleo)
-      .send({ content: { type: "TEXT", html: "<p>Something worth reading.</p>" } })
+      .send({
+        content: page({
+          id: "t",
+          kind: "TEXT",
+          style: "PLAIN",
+          html: "<p>Something worth reading.</p>",
+        }),
+      })
       .expect(200);
 
     const check = await api()
@@ -625,5 +739,98 @@ describe("publishing", () => {
       where: { id: fixture.courseId },
       data: { status: "PUBLISHED" },
     });
+  });
+});
+
+describe("deleting a course", () => {
+  it("deletes one nobody has been enrolled on, with everything in it", async () => {
+    const id = await newCourse(admin, "A Spare Draft");
+    const outline = await api()
+      .post("/api/v1/sections")
+      .set("Cookie", admin)
+      .send({ courseId: id, title: "Part one" })
+      .expect(201);
+    await api()
+      .post("/api/v1/units")
+      .set("Cookie", admin)
+      .send({ sectionId: outline.body.sections[0].id, title: "A lesson", type: "TEXT" })
+      .expect(201);
+
+    // Another course that asks for this one first, so the check has
+    // something to say about what deleting undoes.
+    const other = await newCourse(admin, "Comes After");
+    await fixture.owner.coursePrerequisite.create({
+      data: { courseId: other, prerequisiteId: id, tenantId: fixture.tenantId },
+    });
+
+    const check = await api()
+      .get(`/api/v1/courses/id/${id}/delete-check`)
+      .set("Cookie", admin)
+      .expect(200);
+
+    expect(CourseDeleteCheckSchema.parse(check.body)).toEqual({
+      enrolments: 0,
+      certificates: 0,
+      paths: 0,
+      groups: 0,
+      dependents: 1,
+      canDelete: true,
+    });
+
+    await api().delete(`/api/v1/courses/id/${id}`).set("Cookie", admin).expect(204);
+
+    expect(await fixture.owner.course.count({ where: { id } })).toBe(0);
+    expect(await fixture.owner.section.count({ where: { courseId: id } })).toBe(0);
+    expect(
+      await fixture.owner.coursePrerequisite.count({ where: { prerequisiteId: id } }),
+    ).toBe(0);
+  });
+
+  it("refuses one somebody has been enrolled on, and leaves it as it was", async () => {
+    const id = await newCourse(admin, "Taken Once");
+    const learner = await fixture.owner.user.findFirstOrThrow({
+      where: { tenantId: fixture.tenantId, email: fixture.learnerEmail },
+      select: { id: true },
+    });
+    await fixture.owner.enrollment.create({
+      data: {
+        tenantId: fixture.tenantId,
+        userId: learner.id,
+        courseId: id,
+        source: "MANUAL",
+        status: "IN_PROGRESS",
+        progressPercent: 0,
+        minutesRemaining: 0,
+        unitsRemaining: 0,
+      },
+    });
+
+    const check = await api()
+      .get(`/api/v1/courses/id/${id}/delete-check`)
+      .set("Cookie", admin)
+      .expect(200);
+
+    expect(check.body.enrolments).toBe(1);
+    expect(check.body.canDelete).toBe(false);
+
+    const response = await api()
+      .delete(`/api/v1/courses/id/${id}`)
+      .set("Cookie", admin)
+      .expect(409);
+
+    expect(response.body.message).toContain("Archive it instead");
+    expect(await fixture.owner.course.count({ where: { id } })).toBe(1);
+    expect(await fixture.owner.enrollment.count({ where: { courseId: id } })).toBe(1);
+  });
+
+  it("is for administrators, not the instructor who wrote it", async () => {
+    const id = await newCourse(cleo);
+
+    await api()
+      .get(`/api/v1/courses/id/${id}/delete-check`)
+      .set("Cookie", cleo)
+      .expect(403);
+    await api().delete(`/api/v1/courses/id/${id}`).set("Cookie", cleo).expect(403);
+    expect(await fixture.owner.course.count({ where: { id } })).toBe(1);
   });
 });

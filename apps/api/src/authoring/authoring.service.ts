@@ -2,12 +2,16 @@ import { randomUUID } from "node:crypto";
 import { Injectable } from "@nestjs/common";
 import { type Prisma } from "@corelearn/database";
 import {
+  CourseDeleteCheckSchema,
   PublishCheckSchema,
   QuestionSchema,
   UNPLAYABLE_VIDEO_MESSAGE,
   UnitContentSchema,
-  VIDEO_PLACEHOLDER_URL,
+  isPageUnitType,
+  isPlaceholderBlock,
+  leadTypeOf,
   videoSourceOf,
+  type CourseDeleteCheck,
   type CourseDetail,
   type CreateCourseRequest,
   type CreateSectionRequest,
@@ -15,6 +19,9 @@ import {
   type PublishCheck,
   type PublishIssue,
   type ReorderSectionsRequest,
+  type PageBlock,
+  type PageContent,
+  type PracticeQuestion,
   type ReorderUnitsRequest,
   type UnitContent,
   type UpdateCourseRequest,
@@ -287,7 +294,7 @@ export class AuthoringService {
         if (isEmptyUnit(unit.content)) {
           issues.push({
             code: "EMPTY_UNIT",
-            message: `"${unit.title}" is still the placeholder it was created with.`,
+            message: `"${unit.title}" still has a part that has not been filled in.`,
             unitId: unit.id,
             blocking: true,
           });
@@ -356,6 +363,36 @@ export class AuthoringService {
        */
       await tx.course.update({ where: { id: courseId }, data: { status: "ARCHIVED" } });
       return this.load(tx, courseId);
+    });
+  }
+
+  async deleteCheck(courseId: string): Promise<CourseDeleteCheck> {
+    return this.prisma.transaction(async (tx) => {
+      await this.assertCanEdit(tx, courseId);
+      return this.whatDeletingTakes(tx, courseId);
+    });
+  }
+
+  /**
+   * Gone, with its sections, lessons, quizzes and assignments — but only while
+   * nobody has been enrolled on it. Once somebody has, the way out is
+   * archiving, for the reason `archive` gives. Its uploads are left to the
+   * daily sweep, which finds them no longer used.
+   */
+  async remove(courseId: string): Promise<void> {
+    await this.prisma.transaction(async (tx) => {
+      await this.assertCanEdit(tx, courseId);
+
+      // Checked here as well as in the question the screen asked: somebody
+      // could have been enrolled in between.
+      const check = await this.whatDeletingTakes(tx, courseId);
+      if (!check.canDelete) {
+        throw conflict(
+          "People have been enrolled on this course, so it cannot be deleted. Archive it instead.",
+        );
+      }
+
+      await tx.course.delete({ where: { id: courseId } });
     });
   }
 
@@ -532,48 +569,21 @@ export class AuthoringService {
       await this.assertCanEdit(tx, unit.section.courseId);
 
       /*
-       * Content must stay the same variant as the unit's type. Changing a
-       * VIDEO unit's content to TEXT would leave the discriminant column and
-       * the jsonb disagreeing — and every reader of that row trusts the
-       * column.
+       * A page stays a page, and a quiz or an assignment stays what it is: the
+       * two point at rows of their own, which a page cannot stand in for.
+       * Between pages anything goes — a page's type is read off its blocks.
        */
-      if (input.content && input.content.type !== unit.type) {
-        throw conflict(
-          `This is a ${unit.type} lesson, so its content cannot be replaced with ${input.content.type}. Delete it and add the kind you want.`,
-        );
-      }
-
-      if (input.content?.type === "PDF") {
-        await this.files.checkReference(
-          input.content.fileUrl,
-          "LESSON_PDF",
-          "content.fileUrl",
-        );
-      }
-      if (input.content?.type === "AUDIO") {
-        await this.files.checkReference(
-          input.content.fileUrl,
-          "LESSON_AUDIO",
-          "content.fileUrl",
-        );
-      }
-      if (input.content?.type === "VIDEO") {
-        // The address has to be something the player can play; see videoSourceOf.
-        if (videoSourceOf(input.content.playbackUrl) === null) {
-          throw validationFailed({ "content.playbackUrl": [UNPLAYABLE_VIDEO_MESSAGE] });
-        }
-        await this.files.checkReference(
-          input.content.playbackUrl,
-          "LESSON_VIDEO",
-          "content.playbackUrl",
-        );
-        if (input.content.captionsUrl !== null) {
-          await this.files.checkReference(
-            input.content.captionsUrl,
-            "LESSON_CAPTIONS",
-            "content.captionsUrl",
+      if (input.content) {
+        const expected = isPageUnitType(unit.type) ? "PAGE" : unit.type;
+        if (input.content.type !== expected) {
+          throw conflict(
+            `This lesson is a ${expected === "PAGE" ? "page" : expected.toLowerCase()}, so its content cannot be replaced with a ${input.content.type.toLowerCase()}. Delete it and add the kind you want.`,
           );
         }
+      }
+
+      if (input.content?.type === "PAGE") {
+        await this.checkPage(input.content);
       }
 
       const content = input.content && cleanContent(input.content);
@@ -581,6 +591,8 @@ export class AuthoringService {
       await tx.unit.update({
         where: { id: unitId },
         data: {
+          // A page reads as its first video, audio, PDF or embed.
+          ...(content?.type === "PAGE" ? { type: leadTypeOf(content) } : {}),
           ...(input.title === undefined ? {} : { title: input.title }),
           ...(input.estimatedMinutes === undefined
             ? {}
@@ -595,6 +607,45 @@ export class AuthoringService {
       await this.recalc.recompute(tx, unit.section.courseId);
       return this.load(tx, unit.section.courseId);
     });
+  }
+
+  /**
+   * What the shape alone cannot say about a page: that each block's video can
+   * be played, that each uploaded file is this organisation's and of the
+   * right kind, that block ids are not repeated, and that a practice
+   * question's right answer is one of its options.
+   */
+  private async checkPage(page: PageContent): Promise<void> {
+    const seen = new Set<string>();
+
+    for (const [index, block] of page.blocks.entries()) {
+      const at = `content.blocks.${String(index)}`;
+
+      if (seen.has(block.id)) {
+        throw validationFailed({
+          [`${at}.id`]: ["Two blocks on this page share an id."],
+        });
+      }
+      seen.add(block.id);
+
+      for (const reference of fileReferencesOf(block)) {
+        await this.files.checkReference(
+          reference.url,
+          reference.purpose,
+          `${at}.${reference.field}`,
+        );
+      }
+
+      if (block.kind === "VIDEO" && videoSourceOf(block.playbackUrl) === null) {
+        // The address has to be something the player can play; see videoSourceOf.
+        throw validationFailed({ [`${at}.playbackUrl`]: [UNPLAYABLE_VIDEO_MESSAGE] });
+      }
+
+      if (block.kind === "QUESTION") {
+        const problem = practiceQuestionProblem(block.question);
+        if (problem) throw validationFailed({ [`${at}.question`]: [problem] });
+      }
+    }
   }
 
   async removeUnit(unitId: string): Promise<CourseDetail> {
@@ -709,6 +760,31 @@ export class AuthoringService {
     });
 
     if (!ability.can("edit", subject)) throw forbidden();
+  }
+
+  private async whatDeletingTakes(
+    tx: Prisma.TransactionClient,
+    courseId: string,
+  ): Promise<CourseDeleteCheck> {
+    // One after another: a transaction is one connection, which runs one
+    // query at a time whatever is asked of it.
+    const where = { courseId };
+    const enrolments = await tx.enrollment.count({ where });
+    const certificates = await tx.certificate.count({ where });
+    const paths = await tx.pathCourse.count({ where });
+    const groups = await tx.groupAutoEnrollCourse.count({ where });
+    const dependents = await tx.coursePrerequisite.count({
+      where: { prerequisiteId: courseId },
+    });
+
+    return CourseDeleteCheckSchema.parse({
+      enrolments,
+      certificates,
+      paths,
+      groups,
+      dependents,
+      canDelete: enrolments === 0 && certificates === 0,
+    });
   }
 
   private async findSection(tx: Prisma.TransactionClient, sectionId: string) {
@@ -855,30 +931,175 @@ export class AuthoringService {
   }
 }
 
+type FileReference = {
+  field: string;
+  url: string;
+  purpose: Parameters<FilesService["checkReference"]>[1];
+};
+
+/** The uploaded or linked files a block points at, with what each must be. */
+function fileReferencesOf(block: PageBlock): FileReference[] {
+  switch (block.kind) {
+    case "IMAGE":
+      return block.images.map((image, index) => ({
+        field: `images.${String(index)}.url`,
+        url: image.url,
+        purpose: "LESSON_IMAGE",
+      }));
+    case "VIDEO":
+      return [
+        { field: "playbackUrl", url: block.playbackUrl, purpose: "LESSON_VIDEO" },
+        ...(block.captionsUrl === null
+          ? []
+          : [
+              {
+                field: "captionsUrl",
+                url: block.captionsUrl,
+                purpose: "LESSON_CAPTIONS",
+              } satisfies FileReference,
+            ]),
+      ];
+    case "AUDIO":
+      return [{ field: "fileUrl", url: block.fileUrl, purpose: "LESSON_AUDIO" }];
+    case "PDF":
+      return [{ field: "fileUrl", url: block.fileUrl, purpose: "LESSON_PDF" }];
+    case "QUESTION":
+      return block.image === null
+        ? []
+        : [{ field: "image.url", url: block.image.url, purpose: "LESSON_IMAGE" }];
+    case "FLASHCARDS":
+      return block.cards.flatMap((card, index) =>
+        (["front", "back"] as const).flatMap((side) => {
+          const image = card[side].image;
+          return image === null
+            ? []
+            : [
+                {
+                  field: `cards.${String(index)}.${side}.image.url`,
+                  url: image.url,
+                  purpose: "LESSON_IMAGE" as const,
+                },
+              ];
+        }),
+      );
+    case "TABS":
+      return block.items.flatMap((item, index) =>
+        item.image === null
+          ? []
+          : [
+              {
+                field: `items.${String(index)}.image.url`,
+                url: item.image.url,
+                purpose: "LESSON_IMAGE" as const,
+              },
+            ],
+      );
+    case "PROCESS":
+      return block.steps.flatMap((step, index) =>
+        step.image === null
+          ? []
+          : [
+              {
+                field: `steps.${String(index)}.image.url`,
+                url: step.image.url,
+                purpose: "LESSON_IMAGE" as const,
+              },
+            ],
+      );
+    case "LABELLED_GRAPHIC":
+      return [{ field: "image.url", url: block.image.url, purpose: "LESSON_IMAGE" }];
+    case "CHART":
+    case "TEXT":
+    case "LIST":
+    case "EMBED":
+    case "DIVIDER":
+    case "CONTINUE":
+      return [];
+  }
+}
+
+/** Why a practice question could never be answered right, or null if it can. */
+function practiceQuestionProblem(question: PracticeQuestion): string | null {
+  switch (question.type) {
+    case "SINGLE":
+      return question.options.some((option) => option.id === question.correctOptionId)
+        ? null
+        : "Pick which option is right.";
+    case "MULTIPLE":
+      return question.correctOptionIds.every((id) =>
+        question.options.some((option) => option.id === id),
+      )
+        ? null
+        : "Each right answer has to be one of the options.";
+    case "TRUE_FALSE":
+    case "FILL_BLANK":
+    case "MATCHING":
+    case "ORDERING":
+      return null;
+  }
+}
+
+/** Rich text, cleaned; refused if nothing is left of it, on the field it came from. */
+function cleanHtml(html: string, field: string): string {
+  const clean = sanitizeRichText(html);
+  if (clean.trim().length === 0) {
+    throw validationFailed({
+      [field]: ["Nothing is left of this text once unsupported markup is removed."],
+    });
+  }
+  return clean;
+}
+
 /**
  * A unit's content as it may be stored.
  *
- * Only TEXT carries markup. A lesson that was nothing *but* markup the editor
+ * Text blocks, an image block's text, and the tabs' and a process's parts
+ * carry markup, cleaned the way a Reading lesson's always was. Text that was nothing *but* markup the editor
  * cannot write cleans down to an empty string, which the contract rejects on
  * the way back out — so it is refused here, on the field, rather than saved
  * and left to break the course outline for everybody who opens it.
  */
 function cleanContent(content: UnitContent): UnitContent {
-  if (content.type !== "TEXT") return content;
+  if (content.type !== "PAGE") return content;
 
-  const html = sanitizeRichText(content.html);
-  if (html.trim().length === 0) {
-    throw validationFailed({
-      "content.html": [
-        "Nothing is left of this lesson once unsupported markup is removed.",
-      ],
-    });
-  }
-
-  return { ...content, html };
+  return {
+    ...content,
+    blocks: content.blocks.map((block, index): PageBlock => {
+      const at = `content.blocks.${String(index)}`;
+      if (block.kind === "TEXT") {
+        return { ...block, html: cleanHtml(block.html, `${at}.html`) };
+      }
+      if (block.kind === "IMAGE" && block.html !== null) {
+        return { ...block, html: cleanHtml(block.html, `${at}.html`) };
+      }
+      if (block.kind === "TABS") {
+        return {
+          ...block,
+          items: block.items.map((item, index) => ({
+            ...item,
+            html: cleanHtml(item.html, `${at}.items.${String(index)}.html`),
+          })),
+        };
+      }
+      if (block.kind === "PROCESS") {
+        return {
+          ...block,
+          intro: {
+            ...block.intro,
+            html: cleanHtml(block.intro.html, `${at}.intro.html`),
+          },
+          steps: block.steps.map((step, index) => ({
+            ...step,
+            html: cleanHtml(step.html, `${at}.steps.${String(index)}.html`),
+          })),
+        };
+      }
+      return block;
+    }),
+  };
 }
 
-/** Still carrying the text it was created with. */
+/** Still holding a block the way it was added, so not finished. */
 function isEmptyUnit(content: unknown): boolean {
   const parsed = UnitContentSchema.safeParse(content);
 
@@ -886,16 +1107,7 @@ function isEmptyUnit(content: unknown): boolean {
   // publish check is not the place to say so.
   if (!parsed.success) return false;
 
-  switch (parsed.data.type) {
-    case "TEXT":
-      return parsed.data.html.trim() === "<p>Write this lesson.</p>";
-    case "VIDEO":
-      return parsed.data.playbackUrl === VIDEO_PLACEHOLDER_URL;
-    case "EMBED":
-      return parsed.data.embedUrl === "https://example.com/replace-this";
-    default:
-      return false;
-  }
+  return parsed.data.type === "PAGE" && parsed.data.blocks.some(isPlaceholderBlock);
 }
 
 function lacksAnswer(row: {

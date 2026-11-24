@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -13,6 +14,7 @@ import {
   CreateCourseRequestSchema,
   UpdateCourseRequestSchema,
   type CatalogParams,
+  type CourseDeleteCheck,
   type CourseDetail,
   type CourseListParams,
   type CourseOutline,
@@ -137,5 +139,20 @@ export class CoursesController {
   @HttpCode(HttpStatus.OK)
   archive(@Param("courseId") courseId: string): Promise<CourseDetail> {
     return this.authoring.archive(courseId);
+  }
+
+  /** What deleting would take with it, or why it cannot be deleted. */
+  @RequirePermission("course:delete")
+  @Get("id/:courseId/delete-check")
+  deleteCheck(@Param("courseId") courseId: string): Promise<CourseDeleteCheck> {
+    return this.authoring.deleteCheck(courseId);
+  }
+
+  /** Only a course nobody has been enrolled on; the rest are archived. */
+  @RequirePermission("course:delete")
+  @Delete("id/:courseId")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  remove(@Param("courseId") courseId: string): Promise<void> {
+    return this.authoring.remove(courseId);
   }
 }

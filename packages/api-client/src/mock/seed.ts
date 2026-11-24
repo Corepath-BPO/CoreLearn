@@ -185,13 +185,30 @@ export const MockStoreSchema: z.ZodType<MockStore> = z.object({
   }),
 });
 
-/** Expands one authored unit into its content and completion rule. */
-function buildUnitContent(unit: SeedUnit, quizId: string, assignmentId: string) {
+/**
+ * Expands one authored unit into its content and completion rule.
+ *
+ * Every lesson but a quiz or an assignment is a page (decision 213). A seeded
+ * one is the one block it used to be, with the id the database migration
+ * gives a converted lesson's block — `<unit id>_b1` — so seeded and migrated
+ * courses look the same.
+ */
+function buildUnitContent(
+  unit: SeedUnit,
+  unitId: string,
+  quizId: string,
+  assignmentId: string,
+) {
+  const page = <TBlock extends object>(block: TBlock) => ({
+    type: "PAGE" as const,
+    blocks: [{ id: `${unitId}_b1`, ...block }],
+  });
+
   switch (unit.kind) {
     case "video":
       return {
-        content: {
-          type: "VIDEO" as const,
+        content: page({
+          kind: "VIDEO" as const,
           playbackUrl: HLS_TEST_STREAM,
           durationSeconds: unit.seconds,
           captionsUrl: null,
@@ -199,46 +216,52 @@ function buildUnitContent(unit: SeedUnit, quizId: string, assignmentId: string) 
             startSeconds,
             text,
           })),
-        },
-        completionCriteria: { kind: "WATCH_PERCENT" as const, percent: 90 },
+          requiredPercent: 90,
+        }),
+        completionCriteria: { kind: "REACHED_END" as const },
         type: "VIDEO" as const,
       };
     case "text":
       return {
-        content: { type: "TEXT" as const, html: unit.html },
+        content: page({
+          kind: "TEXT" as const,
+          style: "PLAIN" as const,
+          html: unit.html,
+        }),
         completionCriteria: { kind: "REACHED_END" as const },
         type: "TEXT" as const,
       };
     case "pdf":
       return {
-        content: {
-          type: "PDF" as const,
+        content: page({
+          kind: "PDF" as const,
           fileUrl: SAMPLE_PDF,
           pageCount: unit.pages,
           downloadable: unit.downloadable,
-        },
+        }),
         completionCriteria: { kind: "REACHED_END" as const },
         type: "PDF" as const,
       };
     case "embed":
       return {
-        content: {
-          type: "EMBED" as const,
+        content: page({
+          kind: "EMBED" as const,
           embedUrl: SAMPLE_EMBED,
           aspectRatio: "16/9" as const,
-        },
+        }),
         completionCriteria: { kind: "MANUAL" as const },
         type: "EMBED" as const,
       };
     case "audio":
       return {
-        content: {
-          type: "AUDIO" as const,
+        content: page({
+          kind: "AUDIO" as const,
           fileUrl: SAMPLE_AUDIO,
           durationSeconds: unit.seconds,
           transcript: null,
-        },
-        completionCriteria: { kind: "WATCH_PERCENT" as const, percent: 90 },
+          requiredPercent: 90,
+        }),
+        completionCriteria: { kind: "REACHED_END" as const },
         type: "AUDIO" as const,
       };
     case "quiz":
@@ -560,6 +583,7 @@ export function buildSeed(): MockStore {
         const assignmentId = `asg_${unitId}`;
         const { content, completionCriteria, type } = buildUnitContent(
           seedUnit,
+          unitId,
           quizId,
           assignmentId,
         );
@@ -746,6 +770,13 @@ export function buildSeed(): MockStore {
                 ? "IN_PROGRESS"
                 : "NOT_STARTED",
           positionSeconds: index === completed ? (options.positionSeconds ?? 0) : 0,
+          // A resume point on a video or audio page is its one block's.
+          blockPositions:
+            index === completed &&
+            options.positionSeconds &&
+            (unit.type === "VIDEO" || unit.type === "AUDIO")
+              ? { [`${unit.id}_b1`]: options.positionSeconds }
+              : {},
           completedAt: index < completed ? iso(daysFrom(enrolledAt, index + 1)) : null,
         }),
       );

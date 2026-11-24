@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
@@ -11,9 +11,11 @@ import {
   CaretDown,
   CaretUp,
   CheckCircle,
+  DotsThree,
   GearSix,
   House,
   Info,
+  Trash,
   Warning,
 } from "@phosphor-icons/react/dist/ssr";
 import {
@@ -33,6 +35,12 @@ import type {
 import { Badge } from "@corelearn/ui/components/badge";
 import { Button } from "@corelearn/ui/components/button";
 import { ConfirmDialog } from "@corelearn/ui/components/confirm-dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@corelearn/ui/components/dropdown-menu";
 import { PageHeader } from "@corelearn/ui/components/page-header";
 import { SegmentedControl } from "@corelearn/ui/components/segmented-control";
 import { Skeleton } from "@corelearn/ui/components/skeleton";
@@ -57,6 +65,10 @@ import {
   type UnitView,
 } from "@/features/admin/builder/builder-selection";
 import { CourseSettings } from "@/features/admin/builder/course-settings";
+import {
+  CourseActionDialog,
+  useCourseActionRights,
+} from "@/features/admin/course-actions";
 import { QuizEditor } from "@/features/admin/builder/quiz-editor";
 import { UNIT_LABELS } from "@/features/admin/builder/unit-icons";
 import { UnitEditor, type EditorHandle } from "@/features/admin/builder/unit-editor";
@@ -414,6 +426,9 @@ export function CourseBuilder({
   initialQuery: { lesson?: string; view?: string };
 }) {
   const pathname = usePathname();
+  const router = useRouter();
+  const rights = useCourseActionRights();
+  const [deleting, setDeleting] = useState(false);
   const course = useAdminCourse(courseId);
   const check = usePublishCheck(courseId);
   const categories = useAllCourseCategories();
@@ -601,7 +616,31 @@ export function CourseBuilder({
                   selectUnit(unit);
                 }}
               />
-              <div className="ml-auto">
+              <div className="ml-auto flex items-center gap-1">
+                {rights.delete ? (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={`More for ${data.title}`}
+                      >
+                        <DotsThree weight="bold" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem
+                        variant="destructive"
+                        onSelect={() => {
+                          setDeleting(true);
+                        }}
+                      >
+                        <Trash weight={ICON_WEIGHT} aria-hidden />
+                        Delete course
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                ) : null}
                 {data.status === "PUBLISHED" ? (
                   <Button
                     size="sm"
@@ -614,6 +653,8 @@ export function CourseBuilder({
                     {archiveCourse.isPending ? "Archiving…" : "Archive"}
                   </Button>
                 ) : (
+                  // Publishing an archived course is what restores it, through
+                  // the same checklist.
                   <Button
                     size="sm"
                     disabled={!canPublish || publishCourse.isPending}
@@ -621,7 +662,13 @@ export function CourseBuilder({
                       publishCourse.mutate();
                     }}
                   >
-                    {publishCourse.isPending ? "Publishing…" : "Publish"}
+                    {data.status === "ARCHIVED"
+                      ? publishCourse.isPending
+                        ? "Restoring…"
+                        : "Restore"
+                      : publishCourse.isPending
+                        ? "Publishing…"
+                        : "Publish"}
                   </Button>
                 )}
               </div>
@@ -788,6 +835,17 @@ export function CourseBuilder({
         }}
         onCancel={() => {
           setPending(null);
+        }}
+      />
+
+      <CourseActionDialog
+        course={deleting ? data : null}
+        action={deleting ? "delete" : null}
+        onClose={() => {
+          setDeleting(false);
+        }}
+        onDeleted={() => {
+          router.replace("/admin/courses");
         }}
       />
     </>

@@ -22,6 +22,11 @@ export const UnitProgressSchema = z.object({
   status: UnitProgressStatusSchema,
   /** Resume point for video and audio, to the second. */
   positionSeconds: z.number().nonnegative(),
+  /**
+   * Where each video or audio block on a page got to, by block id: where it
+   * resumes from, and what "watched 90%" is checked against.
+   */
+  blockPositions: z.record(z.string(), z.number().nonnegative()),
   completedAt: IsoDateTimeSchema.nullable(),
 });
 export type UnitProgress = z.infer<typeof UnitProgressSchema>;

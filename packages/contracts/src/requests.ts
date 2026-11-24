@@ -197,6 +197,27 @@ export const PublishCheckSchema = z.object({
 });
 export type PublishCheck = z.infer<typeof PublishCheckSchema>;
 
+/**
+ * What deleting a course would take with it, asked before the question is.
+ *
+ * A course anybody has been enrolled on cannot be deleted: their progress and
+ * certificates refer to it, and deleting it would delete those too. It can be
+ * archived instead. The other three are what deleting quietly undoes, so the
+ * question can say so.
+ */
+export const CourseDeleteCheckSchema = z.object({
+  enrolments: z.number().int().nonnegative(),
+  certificates: z.number().int().nonnegative(),
+  /** Learning paths it would be taken out of. */
+  paths: z.number().int().nonnegative(),
+  /** Groups that enrol their new members on it. */
+  groups: z.number().int().nonnegative(),
+  /** Other courses that ask for it to be finished first. */
+  dependents: z.number().int().nonnegative(),
+  canDelete: z.boolean(),
+});
+export type CourseDeleteCheck = z.infer<typeof CourseDeleteCheckSchema>;
+
 export const InviteUsersRequestSchema = z.object({
   emails: z.array(z.string()).min(1, "Add at least one email address"),
   role: RoleSchema,
@@ -344,6 +365,11 @@ export const RecordProgressRequestSchema = z.object({
   enrollmentId: IdSchema,
   unitId: IdSchema,
   positionSeconds: z.number().nonnegative().optional(),
+  /**
+   * The video or audio block the position is in. A page can hold several, so
+   * each keeps its own place; without one the position is the unit's.
+   */
+  blockId: IdSchema.optional(),
   completed: z.boolean().optional(),
 });
 export type RecordProgressRequest = z.infer<typeof RecordProgressRequestSchema>;

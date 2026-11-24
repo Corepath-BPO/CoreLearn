@@ -6,16 +6,33 @@ import { AlertDialog as AlertDialogPrimitive } from "radix-ui";
 import { Button } from "@corelearn/ui/components/button";
 import { cn } from "@corelearn/ui/lib/utils";
 
-export type ConfirmDialogProps = {
+type ConfirmButton = {
+  /** Says what the button does: "Delete section", not "OK". */
+  confirmLabel: string;
+  /** Shown on the button while it runs: "Deleting…". */
+  pendingLabel: string;
+  /** While the answer is still being worked out — say, a check is loading. */
+  confirmDisabled?: boolean;
+  onConfirm: () => void;
+};
+
+/**
+ * No button but the one that closes: for when the answer turned out to be
+ * "you can't", and the dialog is left only to say why.
+ */
+type NothingToConfirm = {
+  confirmLabel?: never;
+  pendingLabel?: never;
+  confirmDisabled?: never;
+  onConfirm?: never;
+};
+
+export type ConfirmDialogProps = (ConfirmButton | NothingToConfirm) & {
   open: boolean;
   /** The question: "Delete “Section 2”?" */
   title: string;
   /** What happens, and what cannot be undone. */
   body: ReactNode;
-  /** Says what the button does: "Delete section", not "OK". */
-  confirmLabel: string;
-  /** Shown on the button while it runs: "Deleting…". */
-  pendingLabel: string;
   cancelLabel?: string;
   pending?: boolean;
   /** What went wrong, shown in the dialog so it stays with the question. */
@@ -27,7 +44,6 @@ export type ConfirmDialogProps = {
    * since it is only ever the answer that loses something.
    */
   alternative?: { label: string; onSelect: () => void };
-  onConfirm: () => void;
   onCancel: () => void;
 };
 
@@ -52,6 +68,7 @@ export function ConfirmDialog({
   error = null,
   tone = "destructive",
   alternative,
+  confirmDisabled = false,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -103,9 +120,15 @@ export function ConfirmDialog({
             ) : null}
             {/* Not AlertDialog.Action, which closes as it is pressed: this
                 stays open until the work is done or has failed. */}
-            <Button variant={tone} disabled={pending} onClick={onConfirm}>
-              {pending ? pendingLabel : confirmLabel}
-            </Button>
+            {onConfirm ? (
+              <Button
+                variant={tone}
+                disabled={pending || confirmDisabled}
+                onClick={onConfirm}
+              >
+                {pending ? pendingLabel : confirmLabel}
+              </Button>
+            ) : null}
           </div>
         </AlertDialogPrimitive.Content>
       </AlertDialogPrimitive.Portal>

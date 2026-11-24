@@ -1,27 +1,28 @@
+import { randomUUID } from "node:crypto";
+
 import {
   COURSE_SUMMARY_PLACEHOLDER,
-  VIDEO_PLACEHOLDER_URL,
+  newPageFor,
   type CompletionCriteria,
+  type PageUnitType,
   type UnitContent,
-  type UnitType,
 } from "@corelearn/contracts";
 
 /**
  * What a brand-new unit is made of.
  *
- * The content union has no empty case — a VIDEO unit cannot exist without a
- * playback URL, which is the whole point of it being a union — so creating one
- * means creating it with something. These are the same placeholders phase 1's
- * builder used, so a newly added lesson looks the way it did when the screens
- * were reviewed.
+ * A lesson is a page, and a new one starts with one block of the kind that
+ * was asked for (decision 213). A block has no empty case — a video block
+ * cannot exist without a playback URL — so it starts with a recognisable
+ * stand-in, which the publish check looks for (`isPlaceholderBlock`). The
+ * stand-ins live in the contracts, so the mock and the API cannot disagree
+ * about them.
  *
  * The text is written to be obviously unfinished. "Write this lesson." is
  * better than convincing filler, because filler is what gets published by
  * accident.
  */
 
-const PLACEHOLDER_HTML = "<p>Write this lesson.</p>";
-const PLACEHOLDER_EMBED_URL = "https://example.com/replace-this";
 const PLACEHOLDER_INSTRUCTIONS =
   "Describe what you want people to hand in, and what a good answer looks like.";
 
@@ -32,67 +33,21 @@ export type UnitSeed = {
 };
 
 /**
- * For the five types that are self-contained.
+ * For the five types that are pages.
  *
  * QUIZ and ASSIGNMENT are not here: each points at a row that has to exist
  * before the unit can reference it, so they are built by the authoring service
  * where there is a transaction to create both in.
  */
-export function placeholderFor(type: Exclude<UnitType, "QUIZ" | "ASSIGNMENT">): UnitSeed {
-  switch (type) {
-    case "VIDEO":
-      return {
-        estimatedMinutes: 5,
-        content: {
-          type: "VIDEO",
-          playbackUrl: VIDEO_PLACEHOLDER_URL,
-          durationSeconds: 300,
-          captionsUrl: null,
-          transcript: null,
-        },
-        completionCriteria: { kind: "WATCH_PERCENT", percent: 90 },
-      };
-
-    case "TEXT":
-      return {
-        estimatedMinutes: 3,
-        content: { type: "TEXT", html: PLACEHOLDER_HTML },
-        completionCriteria: { kind: "REACHED_END" },
-      };
-
-    case "PDF":
-      return {
-        estimatedMinutes: 5,
-        content: {
-          type: "PDF",
-          fileUrl: "/media/sample-guide.pdf",
-          pageCount: 1,
-          downloadable: true,
-        },
-        completionCriteria: { kind: "REACHED_END" },
-      };
-
-    case "EMBED":
-      return {
-        estimatedMinutes: 5,
-        content: { type: "EMBED", embedUrl: PLACEHOLDER_EMBED_URL, aspectRatio: "16/9" },
-        // Nothing to measure in somebody else's iframe, so this one is ticked
-        // by hand.
-        completionCriteria: { kind: "MANUAL" },
-      };
-
-    case "AUDIO":
-      return {
-        estimatedMinutes: 5,
-        content: {
-          type: "AUDIO",
-          fileUrl: "/media/sample-lesson.mp3",
-          durationSeconds: 300,
-          transcript: null,
-        },
-        completionCriteria: { kind: "WATCH_PERCENT", percent: 90 },
-      };
-  }
+export function placeholderFor(type: PageUnitType): UnitSeed {
+  return {
+    estimatedMinutes: type === "TEXT" ? 3 : 5,
+    content: newPageFor(type, randomUUID()),
+    completionCriteria:
+      // Nothing to measure in somebody else's iframe, so a page that leads
+      // with one is ticked by hand.
+      type === "EMBED" ? { kind: "MANUAL" } : { kind: "REACHED_END" },
+  };
 }
 
 export const NEW_QUIZ = {

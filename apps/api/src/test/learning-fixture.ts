@@ -40,6 +40,9 @@ export type LearningFixture = {
 
 const SLUG = "fixture-academy";
 
+/** The video block on the "Watch this" page, for reporting a position against. */
+export const VIDEO_BLOCK_ID = "video_b1";
+
 export async function buildLearningFixture(): Promise<LearningFixture> {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL is not set.");
@@ -168,7 +171,10 @@ export async function buildLearningFixture(): Promise<LearningFixture> {
       "Read this",
       0,
       "TEXT",
-      { type: "TEXT", html: "<p>Words.</p>" },
+      {
+        type: "PAGE",
+        blocks: [{ id: "text_b1", kind: "TEXT", style: "PLAIN", html: "<p>Words.</p>" }],
+      },
       {
         kind: "REACHED_END",
       },
@@ -182,13 +188,20 @@ export async function buildLearningFixture(): Promise<LearningFixture> {
       1,
       "VIDEO",
       {
-        type: "VIDEO",
-        playbackUrl: "https://example.org/stream.m3u8",
-        durationSeconds: 100,
-        captionsUrl: null,
-        transcript: null,
+        type: "PAGE",
+        blocks: [
+          {
+            id: VIDEO_BLOCK_ID,
+            kind: "VIDEO",
+            playbackUrl: "https://example.org/stream.m3u8",
+            durationSeconds: 100,
+            captionsUrl: null,
+            transcript: null,
+            requiredPercent: 90,
+          },
+        ],
       },
-      { kind: "WATCH_PERCENT", percent: 90 },
+      { kind: "REACHED_END" },
     ),
     select: { id: true },
   });

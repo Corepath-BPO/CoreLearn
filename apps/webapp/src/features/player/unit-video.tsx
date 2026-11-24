@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
-import { videoSourceOf, type VideoContent } from "@corelearn/contracts";
+import { videoSourceOf, type VideoBlock } from "@corelearn/contracts";
 
 import { EmptyState } from "@corelearn/ui/components/empty-state";
 import { ErrorIllustration } from "@corelearn/ui/components/illustrations";
@@ -11,7 +11,7 @@ import { Transcript } from "@/features/player/transcript";
 import { VideoPlayer } from "@/features/player/video-player";
 
 export type UnitVideoProps = {
-  content: VideoContent;
+  content: Pick<VideoBlock, "playbackUrl" | "captionsUrl" | "transcript">;
   /** Where the learner got to last time, in seconds. */
   resumeAt: number;
   /** Percentage of the video that counts as watched. */

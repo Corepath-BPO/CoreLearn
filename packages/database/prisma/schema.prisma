@@ -534,10 +534,11 @@ model Unit {
   type             UnitType
   estimatedMinutes Int      @map("estimated_minutes")
 
-  /// UnitContent — a seven-variant union. `type` above is the discriminant and
-  /// is a real column; this holds the rest. Video transcripts are arrays of
-  /// cue objects and genuinely document-shaped, so jsonb is not a shortcut
-  /// here, it is the right storage.
+  /// UnitContent — a page of blocks, a quiz or an assignment. For a page,
+  /// `type` above is what the page leads with (its first video, audio, PDF or
+  /// embed, else TEXT), rewritten on every save; see DECISIONS 213. Blocks are
+  /// an ordered list of variant objects, genuinely document-shaped, so jsonb is
+  /// not a shortcut here, it is the right storage.
   content Json
 
   /// CompletionCriteria. Small enough to have been columns, kept as jsonb so
@@ -776,6 +777,9 @@ model UnitProgress {
 
   status          UnitProgressStatus
   positionSeconds Float              @default(0) @map("position_seconds")
+  /// Where each video or audio block on the page got to, by block id. Checked
+  /// against a block's required percent before the page may be completed.
+  blockPositions  Json               @default("{}") @map("block_positions")
   completedAt     DateTime?          @map("completed_at")
 
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -1258,6 +1262,7 @@ enum FilePurpose {
   LESSON_AUDIO
   LESSON_VIDEO
   LESSON_CAPTIONS
+  LESSON_IMAGE
 }
 
 /// An uploaded file. The bytes are in object storage under `key`; this row is

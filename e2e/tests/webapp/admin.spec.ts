@@ -114,6 +114,54 @@ test("a lesson opens as soon as it is added", async ({ page }) => {
   ).toHaveAttribute("aria-current", "true");
 });
 
+/** Decision 215: a course nobody has been enrolled on can be deleted. */
+test("a course nobody has taken can be deleted from the list", async ({ page }) => {
+  await page.goto("/admin/courses");
+  await page.getByRole("button", { name: "New course" }).first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Title").fill("Throwaway draft");
+  await dialog.getByLabel("Category").fill("Compliance");
+  await dialog.getByRole("button", { name: "Create and open" }).click();
+  await expect(page.getByRole("heading", { name: "Throwaway draft" })).toBeVisible();
+
+  await page.getByRole("link", { name: "All courses" }).click();
+  // The list pages at ten, and a new course is not necessarily on the first.
+  await page.getByPlaceholder("Search courses").fill("Throwaway");
+  await page.getByRole("button", { name: "Actions for Throwaway draft" }).click();
+  await page.getByRole("menuitem", { name: "Delete course" }).click();
+
+  const question = page.getByRole("alertdialog", { name: "Delete “Throwaway draft”?" });
+  await expect(question).toContainText("This cannot be undone.");
+  await question.getByRole("button", { name: "Delete course" }).click();
+
+  await expect(question).toBeHidden();
+  await expect(page.getByRole("link", { name: "Throwaway draft" })).toHaveCount(0);
+});
+
+/** One people are on is archived instead, and Restore puts it back. */
+test("a course people are on is archived instead, and can be restored", async ({
+  page,
+}) => {
+  const title = "Workplace Safety Essentials";
+  const row = page.getByRole("row", { name: new RegExp(title) });
+  await page.goto("/admin/courses");
+
+  await page.getByRole("button", { name: `Actions for ${title}` }).click();
+  await page.getByRole("menuitem", { name: "Delete course" }).click();
+  const refusal = page.getByRole("alertdialog", { name: `“${title}” cannot be deleted` });
+  await expect(refusal).toContainText("Archive it instead");
+  await refusal.getByRole("button", { name: "Archive instead" }).click();
+  await expect(refusal).toBeHidden();
+  await expect(row).toContainText("Archived");
+
+  await page.getByRole("button", { name: `Actions for ${title}` }).click();
+  await page.getByRole("menuitem", { name: "Restore" }).click();
+  const restore = page.getByRole("alertdialog", { name: `Restore “${title}”?` });
+  await restore.getByRole("button", { name: "Restore course" }).click();
+  await expect(restore).toBeHidden();
+  await expect(row).toContainText("Published");
+});
+
 /**
  * The bug that got furthest: the wizard reported how many people it would
  * enrol and then enrolled nobody. So this checks the rows, not the dialog.

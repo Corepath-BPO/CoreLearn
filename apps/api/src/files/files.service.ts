@@ -46,8 +46,23 @@ const UPLOAD_PERMISSION: Record<FilePurpose, "settings:manage" | "course" | null
   LESSON_AUDIO: "course",
   LESSON_VIDEO: "course",
   LESSON_CAPTIONS: "course",
+  LESSON_IMAGE: "course",
   SUBMISSION: null,
 };
+
+/**
+ * Every string anywhere in a stored value: a lesson page's file addresses sit
+ * at any depth (an image block's images, a question's picture), and a walk of
+ * the whole document cannot be outrun by the next kind of block.
+ */
+function stringsIn(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  if (Array.isArray(value)) return value.flatMap(stringsIn);
+  if (value !== null && typeof value === "object") {
+    return Object.values(value).flatMap(stringsIn);
+  }
+  return [];
+}
 
 type Rules = { extensions: readonly string[]; maxBytes: number };
 
@@ -390,15 +405,9 @@ export class FilesService {
         where: { coverImageUrl: { startsWith: prefix } },
         select: { coverImageUrl: true },
       }),
-      // A PDF or audio lesson's file, a video lesson's video, or its captions.
-      db.unit.findMany({
-        where: {
-          OR: (["fileUrl", "playbackUrl", "captionsUrl"] as const).map((field) => ({
-            content: { path: [field], string_starts_with: prefix },
-          })),
-        },
-        select: { content: true },
-      }),
+      // Every lesson: a page's files can be in any of its blocks. Read whole
+      // rather than filtered by path, because there is no one path to them.
+      db.unit.findMany({ select: { content: true } }),
       db.submissionFile.findMany({
         where: { url: { startsWith: prefix } },
         select: { url: true },
@@ -409,14 +418,9 @@ export class FilesService {
       tenant.logoUrl,
       tenant.markUrl,
       ...courses.map((course) => course.coverImageUrl),
-      ...units.flatMap((unit) => {
-        const content = unit.content as {
-          fileUrl?: string;
-          playbackUrl?: string;
-          captionsUrl?: string | null;
-        } | null;
-        return [content?.fileUrl, content?.playbackUrl, content?.captionsUrl];
-      }),
+      ...units.flatMap((unit) =>
+        stringsIn(unit.content).filter((value) => value.startsWith(prefix)),
+      ),
       ...submissionFiles.map((file) => file.url),
     ];
 
@@ -475,6 +479,7 @@ export class FilesService {
       case "LESSON_AUDIO":
       case "LESSON_VIDEO":
       case "LESSON_CAPTIONS":
+      case "LESSON_IMAGE":
         return session !== null;
     }
   }

@@ -172,15 +172,41 @@ describe("units", () => {
     if (!textUnit) return;
 
     await expect(
-      api.units.update(textUnit.id, {
-        content: {
-          type: "AUDIO",
-          fileUrl: "/media/sample-audio.mp3",
-          durationSeconds: 120,
-          transcript: null,
-        },
-      }),
-    ).rejects.toThrow(/AUDIO content on a TEXT lesson/);
+      api.units.update(textUnit.id, { content: { type: "QUIZ", quizId: toId("qz_x") } }),
+    ).rejects.toThrow(/QUIZ content on a PAGE lesson/);
+  });
+
+  it("reads a page's type off the block it leads with", async () => {
+    const { api } = client();
+    const course = await api.courses.byId(SAFETY);
+    const textUnit = course.sections
+      .flatMap((section) => section.units)
+      .find((unit) => unit.type === "TEXT");
+    if (textUnit?.content.type !== "PAGE") return;
+
+    const after = await api.units.update(textUnit.id, {
+      content: {
+        type: "PAGE",
+        blocks: [
+          ...textUnit.content.blocks,
+          {
+            id: toId("added_audio"),
+            kind: "AUDIO",
+            fileUrl: "/media/sample-lesson.mp3",
+            durationSeconds: 120,
+            transcript: null,
+            requiredPercent: null,
+          },
+        ],
+      },
+    });
+    const updated = after.sections
+      .flatMap((section) => section.units)
+      .find((unit) => unit.id === textUnit.id);
+    expect(
+      updated?.type,
+      "a reading page with a recording added is an audio lesson",
+    ).toBe("AUDIO");
   });
 
   it("recalculates enrolment progress when the denominator changes", async () => {
@@ -241,7 +267,17 @@ describe("publish checks", () => {
     expect(blocked.canPublish).toBe(false);
 
     await api.units.update(created?.id ?? "", {
-      content: { type: "TEXT", html: "<p>Actually written now.</p>" },
+      content: {
+        type: "PAGE",
+        blocks: [
+          {
+            id: toId("written"),
+            kind: "TEXT",
+            style: "PLAIN",
+            html: "<p>Actually written now.</p>",
+          },
+        ],
+      },
     });
     const fixed = await api.courses.publishCheck(SAFETY);
     expect(fixed.issues.some((item) => item.code === "EMPTY_UNIT")).toBe(false);
@@ -255,6 +291,48 @@ describe("publish checks", () => {
 
     await api.units.create({ sectionId: section.id, title: "Untouched", type: "TEXT" });
     await expect(api.courses.publish(SAFETY)).rejects.toThrow(/checklist/);
+  });
+});
+
+describe("deleting a course", () => {
+  it("deletes one nobody is enrolled on, and takes it out of the paths it was in", async () => {
+    const { api } = client();
+    const course = await api.courses.create({
+      title: "A Spare Draft",
+      category: "Compliance",
+      templateId: null,
+    });
+    await api.sections.create({ courseId: course.id, title: "Part one" });
+    const path = await api.paths.save({
+      pathId: null,
+      title: "With the spare draft",
+      description: "",
+      courseIds: [toId(SAFETY), course.id],
+      enforceOrder: false,
+      certificateTemplateId: null,
+    });
+
+    expect(await api.courses.deleteCheck(course.id)).toMatchObject({
+      enrolments: 0,
+      paths: 1,
+      canDelete: true,
+    });
+
+    await api.courses.remove(course.id);
+
+    await expect(api.courses.byId(course.id)).rejects.toThrow();
+    const paths = await api.paths.list();
+    expect(paths.find((item) => item.id === path.id)?.courseIds).toEqual([SAFETY]);
+  });
+
+  it("refuses one somebody is enrolled on, and leaves it as it was", async () => {
+    const { api } = client();
+    const check = await api.courses.deleteCheck(SAFETY);
+
+    expect(check.enrolments).toBeGreaterThan(0);
+    expect(check.canDelete).toBe(false);
+    await expect(api.courses.remove(SAFETY)).rejects.toThrow(/Archive it instead/);
+    expect((await api.courses.byId(SAFETY)).id).toBe(SAFETY);
   });
 });
 

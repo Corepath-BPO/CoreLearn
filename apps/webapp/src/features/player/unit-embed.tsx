@@ -1,13 +1,13 @@
 "use client";
 
 import { ArrowSquareOut } from "@phosphor-icons/react/dist/ssr";
-import type { EmbedContent } from "@corelearn/contracts";
+import type { EmbedBlock } from "@corelearn/contracts";
 
 import { Button } from "@corelearn/ui/components/button";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { cn } from "@corelearn/ui/lib/utils";
 
-const ASPECT: Record<EmbedContent["aspectRatio"], string> = {
+const ASPECT: Record<EmbedBlock["aspectRatio"], string> = {
   "16/9": "aspect-video",
   "4/3": "aspect-4/3",
   "1/1": "aspect-square",
@@ -21,20 +21,16 @@ const ASPECT: Record<EmbedContent["aspectRatio"], string> = {
  * `allow-same-origin` alongside `allow-scripts`, because together they let the
  * frame reach back out of the sandbox.
  *
- * Completion is manual — there is no reliable way to know when someone has
- * finished with a page we do not control, and guessing would either mark it
- * done too early or never.
+ * There is no reliable way to know when someone has finished with a page we
+ * do not control, so a lesson page that leads with an embed is finished by
+ * hand, with the player's Mark complete.
  */
 export function UnitEmbed({
   content,
   title,
-  onComplete,
-  alreadyComplete,
 }: {
-  content: EmbedContent;
+  content: Pick<EmbedBlock, "embedUrl" | "aspectRatio">;
   title: string;
-  onComplete: () => void;
-  alreadyComplete: boolean;
 }) {
   return (
     <div className="space-y-4">
@@ -55,12 +51,7 @@ export function UnitEmbed({
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
-        {!alreadyComplete ? (
-          <Button onClick={onComplete}>Mark as done</Button>
-        ) : (
-          <p className="text-sm text-muted-foreground">You have finished this one.</p>
-        )}
-        <Button variant="ghost" size="sm" asChild>
+        <Button variant="ghost" size="sm" asChild className="-ml-3">
           <a href={content.embedUrl} target="_blank" rel="noopener noreferrer">
             Open in a new tab
             <ArrowSquareOut weight={ICON_WEIGHT} />

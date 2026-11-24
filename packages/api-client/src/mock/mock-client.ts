@@ -6,6 +6,7 @@ import {
   CertificateSchema,
   CertificateVerificationSchema,
   CourseCompletionSchema,
+  CourseDeleteCheckSchema,
   CourseDetailSchema,
   CourseOutlineSchema,
   CourseSchema,
@@ -45,8 +46,11 @@ import {
   CertificateTemplateSchema,
   COURSE_SUMMARY_PLACEHOLDER,
   DEFAULT_CERTIFICATE_DESIGN,
-  VIDEO_PLACEHOLDER_URL,
   DEFAULT_CERTIFICATE_FIELDS,
+  isPageUnitType,
+  isPlaceholderBlock,
+  leadTypeOf,
+  newPageFor,
   FILE_RULES,
   OrganisationSettingsSchema,
   emailDomainAllowed,
@@ -97,8 +101,6 @@ import { loadStore, saveStore, type MockStore } from "./store";
  * these exact values to tell an untouched unit from one an author meant to
  * leave short.
  */
-const PLACEHOLDER_HTML = "<p>Write this lesson.</p>";
-const PLACEHOLDER_EMBED_URL = "https://example.com/replace-this";
 const PLACEHOLDER_INSTRUCTIONS = "Describe what you want handed in.";
 
 /** A handoff from the bare domain, in the mock: this, then who signed in. */
@@ -356,6 +358,31 @@ export class MockApiClient implements ApiClient {
    * one that actually breaks something: a completed unit that no longer exists
    * keeps counting towards a percentage whose denominator has shrunk.
    */
+  /** As the API counts it, for the delete question and the delete itself. */
+  #whatDeletingTakes(courseId: string) {
+    if (!this.#store.courses.some((course) => course.id === courseId)) {
+      throw notFound("That course");
+    }
+    const enrolments = this.#store.enrollments.filter(
+      (e) => e.courseId === courseId,
+    ).length;
+    const certificates = this.#store.certificates.filter(
+      (certificate) => certificate.courseId === courseId,
+    ).length;
+    const has = (ids: readonly string[]) => ids.includes(courseId);
+
+    return {
+      enrolments,
+      certificates,
+      paths: this.#store.paths.filter((path) => has(path.courseIds)).length,
+      groups: this.#store.groups.filter((group) => has(group.autoEnrollCourseIds)).length,
+      dependents: this.#store.courses.filter((course) =>
+        has(course.prerequisiteCourseIds),
+      ).length,
+      canDelete: enrolments === 0 && certificates === 0,
+    };
+  }
+
   #detachUnit(unit: Unit): void {
     const quizIds = this.#store.quizzes
       .filter((quiz) => quiz.unitId === unit.id)
@@ -383,64 +410,27 @@ export class MockApiClient implements ApiClient {
   /**
    * What a brand-new unit starts as.
    *
-   * The content union has no empty case on purpose — `course.ts` says a VIDEO
-   * unit cannot be constructed without a playback URL — so a new unit is
+   * The block union has no empty case on purpose — `page.ts` says a video
+   * block cannot be constructed without a playback URL — so a new lesson is
    * seeded with real, obviously-placeholder content and the publish check
    * flags it until an author replaces it. The alternative is loosening the
    * schema, which would throw away the guarantee the union exists for.
    */
   #placeholderUnit(type: UnitType, unitId: string) {
+    if (isPageUnitType(type)) {
+      // A page that starts with one block of the kind asked for, as the API's
+      // placeholderFor makes it (decision 213).
+      return {
+        estimatedMinutes: type === "TEXT" ? 3 : 5,
+        content: newPageFor(type, `${unitId}_b1`),
+        completionCriteria:
+          type === "EMBED"
+            ? { kind: "MANUAL" as const }
+            : { kind: "REACHED_END" as const },
+      };
+    }
+
     switch (type) {
-      case "VIDEO":
-        return {
-          estimatedMinutes: 5,
-          content: {
-            type: "VIDEO" as const,
-            playbackUrl: VIDEO_PLACEHOLDER_URL,
-            durationSeconds: 300,
-            captionsUrl: null,
-            transcript: null,
-          },
-          completionCriteria: { kind: "WATCH_PERCENT" as const, percent: 90 },
-        };
-      case "TEXT":
-        return {
-          estimatedMinutes: 3,
-          content: { type: "TEXT" as const, html: PLACEHOLDER_HTML },
-          completionCriteria: { kind: "REACHED_END" as const },
-        };
-      case "PDF":
-        return {
-          estimatedMinutes: 5,
-          content: {
-            type: "PDF" as const,
-            fileUrl: "/media/sample-guide.pdf",
-            pageCount: 1,
-            downloadable: true,
-          },
-          completionCriteria: { kind: "REACHED_END" as const },
-        };
-      case "EMBED":
-        return {
-          estimatedMinutes: 5,
-          content: {
-            type: "EMBED" as const,
-            embedUrl: PLACEHOLDER_EMBED_URL,
-            aspectRatio: "16/9" as const,
-          },
-          completionCriteria: { kind: "MANUAL" as const },
-        };
-      case "AUDIO":
-        return {
-          estimatedMinutes: 5,
-          content: {
-            type: "AUDIO" as const,
-            fileUrl: "/media/sample-audio.mp3",
-            durationSeconds: 300,
-            transcript: null,
-          },
-          completionCriteria: { kind: "WATCH_PERCENT" as const, percent: 90 },
-        };
       case "QUIZ": {
         // A quiz unit is not a quiz — it points at one, so the quiz has to
         // exist before the unit can reference it.
@@ -542,6 +532,7 @@ export class MockApiClient implements ApiClient {
           unitId: unit.id,
           status: "NOT_STARTED",
           positionSeconds: 0,
+          blockPositions: {},
           completedAt: null,
         }),
       );
@@ -1092,7 +1083,7 @@ export class MockApiClient implements ApiClient {
         if (!isPlaceholder(unit)) continue;
         issues.push({
           code: "EMPTY_UNIT",
-          message: `"${unit.title}" is still the placeholder it was created with.`,
+          message: `"${unit.title}" still has a part that has not been filled in.`,
           unitId: unit.id,
           blocking: true,
         });
@@ -1154,6 +1145,60 @@ export class MockApiClient implements ApiClient {
       this.#store.courses[index] = updated;
       this.#commit();
       return updated;
+    },
+
+    deleteCheck: async (courseId) => {
+      await this.#settle();
+      return this.#respond(CourseDeleteCheckSchema, this.#whatDeletingTakes(courseId));
+    },
+
+    remove: async (courseId) => {
+      await this.#settle();
+      // Refused as the API refuses it: somebody's progress refers to it.
+      if (!this.#whatDeletingTakes(courseId).canDelete) {
+        throw new ApiClientError(
+          {
+            code: "CONFLICT",
+            message:
+              "People have been enrolled on this course, so it cannot be deleted. Archive it instead.",
+          },
+          409,
+        );
+      }
+
+      for (const section of this.#sectionsFor(courseId)) {
+        for (const unit of section.units) this.#detachUnit(unit);
+      }
+      this.#store.sections = this.#store.sections.filter((s) => s.courseId !== courseId);
+
+      // What the database's cascades do: out of every path, group and
+      // prerequisite list it was in.
+      const has = (ids: readonly string[]) => ids.includes(courseId);
+      const without = (ids: readonly string[]) => ids.filter((id) => id !== courseId);
+      this.#store.courses = this.#store.courses
+        .filter((course) => course.id !== courseId)
+        .map((course) =>
+          has(course.prerequisiteCourseIds)
+            ? CourseSchema.parse({
+                ...course,
+                prerequisiteCourseIds: without(course.prerequisiteCourseIds),
+              })
+            : course,
+        );
+      this.#store.paths = this.#store.paths.map((path) =>
+        has(path.courseIds)
+          ? LearningPathSchema.parse({ ...path, courseIds: without(path.courseIds) })
+          : path,
+      );
+      this.#store.groups = this.#store.groups.map((group) =>
+        has(group.autoEnrollCourseIds)
+          ? GroupSchema.parse({
+              ...group,
+              autoEnrollCourseIds: without(group.autoEnrollCourseIds),
+            })
+          : group,
+      );
+      this.#commit();
     },
   };
 
@@ -1240,11 +1285,12 @@ export class MockApiClient implements ApiClient {
       const existing = section.units.find((unit) => unit.id === unitId);
       if (!existing) throw notFound("That lesson");
 
-      if (input.content && input.content.type !== existing.type) {
+      const expected = isPageUnitType(existing.type) ? "PAGE" : existing.type;
+      if (input.content && input.content.type !== expected) {
         throw new ApiClientError(
           {
             code: "CONTENT_TYPE_MISMATCH",
-            message: `That is ${input.content.type} content on a ${existing.type} lesson.`,
+            message: `That is ${input.content.type} content on a ${expected} lesson.`,
           },
           422,
         );
@@ -1252,6 +1298,8 @@ export class MockApiClient implements ApiClient {
 
       const updated = UnitSchema.parse({
         ...existing,
+        // A page reads as its first video, audio, PDF or embed.
+        ...(input.content?.type === "PAGE" ? { type: leadTypeOf(input.content) } : {}),
         ...(input.title === undefined ? {} : { title: input.title }),
         ...(input.estimatedMinutes === undefined
           ? {}
@@ -1485,6 +1533,7 @@ export class MockApiClient implements ApiClient {
             unitId,
             status: "NOT_STARTED" as const,
             positionSeconds: 0,
+            blockPositions: {},
             completedAt: null,
           })
         : null;
@@ -1513,6 +1562,13 @@ export class MockApiClient implements ApiClient {
 
       if (input.positionSeconds !== undefined) {
         progress.positionSeconds = input.positionSeconds;
+        // A video or audio block on a page keeps its own place.
+        if (input.blockId !== undefined) {
+          progress.blockPositions = {
+            ...progress.blockPositions,
+            [input.blockId]: input.positionSeconds,
+          };
+        }
         if (progress.status === "NOT_STARTED") progress.status = "IN_PROGRESS";
       }
       if (input.completed) {
@@ -3066,6 +3122,8 @@ async function standIn(purpose: FilePurpose, file: File): Promise<string> {
       return "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8";
     case "LESSON_CAPTIONS":
       return "/media/sample-captions.vtt";
+    case "LESSON_IMAGE":
+      return "/media/sample-cover.svg";
     case "LESSON_PDF":
     case "SUBMISSION":
       return "/media/sample-guide.pdf";
@@ -3091,29 +3149,15 @@ function fileRejected(message: string, field = "file"): ApiClientError {
 }
 
 /**
- * True while a unit still holds exactly what `units.create` gave it.
+ * True while a page still holds a block exactly as it was added.
  *
  * Matching on the placeholder values rather than on emptiness is what lets a
- * deliberately short lesson through while catching one nobody has opened. The
- * check is the mock's stand-in for what phase 2 will do with a `draft` flag
- * set at creation and cleared on first edit.
+ * deliberately short lesson through while catching one nobody has filled in.
+ * A quiz with no questions and an assignment with placeholder instructions
+ * are caught on their own terms.
  */
 function isPlaceholder(unit: Unit): boolean {
-  switch (unit.content.type) {
-    case "TEXT":
-      return unit.content.html === PLACEHOLDER_HTML;
-    case "VIDEO":
-      return unit.content.playbackUrl === VIDEO_PLACEHOLDER_URL;
-    case "EMBED":
-      return unit.content.embedUrl === PLACEHOLDER_EMBED_URL;
-    case "PDF":
-    case "AUDIO":
-    case "QUIZ":
-    case "ASSIGNMENT":
-      // These carry no text of their own — a quiz with no questions and an
-      // assignment with placeholder instructions are caught on their own terms.
-      return false;
-  }
+  return unit.content.type === "PAGE" && unit.content.blocks.some(isPlaceholderBlock);
 }
 
 /** Removes the answer key so the browser never receives it. */

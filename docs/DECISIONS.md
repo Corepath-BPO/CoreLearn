@@ -4282,3 +4282,138 @@ lesson; "Discard changes" goes back to the saved copy instead. `SortableGroups` 
 for the narrow outline, since the builder is its only user. An in-app link away from a
 dirty editor is still not caught, for the reason 078 gives; the editor says "Unsaved
 changes" beside Save.
+
+---
+
+## 213 — A lesson is a page of blocks
+
+212 is taken on `apex-sign-in` (signing in on the main domain).
+
+**Context.** The owner tried TalentLMS's TalentCraft editor and wanted the same: one lesson
+that holds reading, a video, a picture and a question together, rather than one lesson per
+kind of thing. Asked, they chose to turn every existing lesson into a page (not to add a
+page type beside the others), to have every TalentCraft block in the end (but not its AI
+generation or stock pictures, which need a paid service), and to make questions on a page
+practice only.
+
+**Decision.** Reading, Video, PDF, Audio and Embed lessons are all pages:
+`{ type: "PAGE", blocks: [...] }`, a union of blocks in `packages/contracts/src/page.ts`,
+each with a stable id. Quiz and Assignment stay as they are. This first part brings the
+blocks a lesson already had, and more: text (plain, two columns, note, tip, quote), list
+(bullets, numbered, a checklist the learner ticks for themselves), image (centred, full
+width, beside text either side, text on the image, carousel, grid), video, audio, PDF,
+embed, divider (a line, or numbered), Continue, and a practice question. Flashcards, tabs
+and accordions, process steps, a labelled graphic and charts follow, each a new member of
+the same union.
+
+- **The type stays, as a label.** A page's `type` is what it leads with — its first video,
+  audio, PDF or embed, else TEXT — written on every save. So a page that is mostly a video
+  still reads "Video · 8 min" in the outline, and the enum, the outline, the icons and the
+  export did not change. A page cannot become a quiz or an assignment, which point at rows
+  of their own.
+- **"Watch 90%" moved onto the block.** `WATCH_PERCENT` was a rule of the whole unit while
+  a unit could only be one video. It is a video or audio block's `requiredPercent` now, so
+  a page with two videos can require both, and a page's rule is REACHED_END or MANUAL. The
+  player finishes a page when its end has been seen and every required block played that
+  far; the API checks the second half against `unit_progress.block_positions`, a position
+  per block, which is also where each block resumes from. A position reported with no
+  block, on a page with one video or audio block, is that block's — what a player opened
+  before this sends.
+- **Continue** ends a part; what follows stays hidden until it is pressed, and focus moves
+  into the part it opens. Which parts were open is not saved: a finished page opens with
+  everything showing, a half-read one from the top.
+- **Practice questions** are marked in the browser, by the quiz's rules, and recorded
+  nowhere. So their answers travel with the page, readable by anyone who looks; a question
+  that has to count belongs in a Quiz lesson. Written answers are left out, having nobody
+  to mark them. They reuse the quiz's answer inputs and its answer fields in the builder.
+- **The builder** edits a page as cards, one per block, each with its style, its fields,
+  and up, down, duplicate, delete and add-below; a toolbar at the end adds to the end. A
+  page keeps at least one block. Save says what is missing — an image nobody has
+  described, an empty point — before the API would refuse it.
+- **Stand-ins** for new blocks are recognisable, and the publish check flags a page still
+  holding one. The bundled samples are marked with `#placeholder`, so a lesson that really
+  uses the sample PDF is not taken for an unfinished one.
+- **Pictures** are a new upload purpose, `LESSON_IMAGE`: PNG, JPEG, WebP or GIF up to
+  10MB. No SVG, which can carry script.
+- **The file sweep** used to look for a lesson's files at the top of its content only. It
+  now reads every string in every lesson, so a file in any block, at any depth, is kept —
+  and the next kind of block cannot slip past it.
+
+**Migration.** `20261029120100_lessons_become_pages` turns each lesson into a one-block
+page, the block's id `<unit id>_b1` (the seeds use the same), moves "watch 90%" onto the
+block, and copies a video or audio lesson's resume point to its block. It skips anything
+already a page, so it is safe to run twice. Run on a copy of a development database: 64
+lessons, 48 became pages, every one parses, and every page's type is its lead block's.
+
+**Consequence.** A PDF on a page no longer finishes the lesson on its last page — the page
+finishes at its end, wherever the PDF is. A learner coming back to a half-read page presses
+its Continue buttons again. Whoever upgrades has to run the migration before the new API
+reads its lessons: until then they do not parse.
+
+---
+
+## 214 — The interactive blocks: flashcards, tabs, a process, a labelled graphic, a chart
+
+**Context.** Decision 213 made lessons pages of blocks and named five more to follow, to
+finish matching what the owner liked in TalentCraft.
+
+**Decision.** Five more members of the block union, none of them recorded and none holding
+up finishing a page:
+
+- **Flashcards**, all at once or one at a time. Each card is a real button that says which
+  side is showing; words on both sides, a picture on either. The turn is a flip only for
+  those who have not asked for less motion.
+- **Tabs or an accordion**, from the same list of titled parts, each rich text with an
+  optional picture — the shared tabs and accordion components, so the keyboard works as it
+  does everywhere else.
+- **A process**: an introduction, then one step at a time with Back and Next, a bar showing
+  how far along, and Start again at the end. One at a time because the order is the point.
+- **A labelled graphic**: a picture with numbered markers placed by percentage, so they
+  stay on their spot at any width. The chosen marker's label opens under the picture rather
+  than in a bubble over it, where it would hide the part it is about and be read out of
+  order. In the builder, clicking the picture places a marker; number fields move it, so
+  nobody needs a pointer.
+- **A chart** — bars, a line, a pie, a ring or half a ring — from a short table of labels
+  and numbers, drawn as SVG in the theme's `--chart-*` colours. No charting library: five
+  small shapes from one table did not justify one. The numbers are always there as a table
+  under "Show the numbers", and the drawing has a text description.
+
+Their rich text is cleaned on the server like a text block's, their pictures are
+`LESSON_IMAGE` uploads checked against the organisation, and Save says what is missing — a
+card with a blank side, a tab without a title, a picture nobody has described. A labelled
+graphic still on the stand-in picture is flagged by the publish check, like an image block.
+
+**Consequence.** Nothing a learner does with these is kept: a card turned over, a tab
+opened or a step reached is forgotten when the page is left. The chart's pie and ring leave
+out negative numbers, which have no slice; bars and the line show them below the zero line.
+
+---
+
+## 215 — A course nobody has been enrolled on can be deleted; the rest are archived
+
+**Context.** Courses could only be archived, and only once published — so a draft, or a
+published course nobody ever took, had no way out of the list. Archiving was never a delete
+by design: deleting a course deletes, by cascade, everyone's enrolment, progress and
+certificate on it.
+
+**Decision.** Delete, for administrators (`course:delete`), on any course nobody has been
+enrolled on and nobody holds a certificate for. Its sections, lessons, quizzes and
+assignments go with it; it comes out of any learning path, group auto-enrolment and other
+course's prerequisites; its uploads are left to the daily sweep. A course somebody has been
+enrolled on is refused with 409, and the question says why and offers Archive instead.
+
+The question is asked from the API first (`GET /courses/id/:id/delete-check`), so the dialog
+says what goes and what else is undone before anybody presses Delete — and the delete
+checks again, since somebody could be enrolled in between.
+
+**Restore is Publish.** An archived course goes back to published, not to draft, because
+learners already on an archived course still see it, and a draft would vanish from their
+home page. It goes through the publishing checklist, as Publish does: the builder's button
+reads Restore on an archived course and is held back by the same checklist.
+
+The course list has a "…" on each row — open, archive, restore, delete — and those ask
+before they act, since a slip on a list lands on the wrong row, and the dialog is where a
+refusal shows. The builder has Delete under a "…" beside Publish.
+
+**Consequence.** Nothing keeps a deleted course: there is no bin to restore it from. The
+dialog says so, and only administrators see it.

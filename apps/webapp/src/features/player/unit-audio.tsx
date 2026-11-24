@@ -2,12 +2,12 @@
 
 import { useEffect, useRef } from "react";
 import { SpeakerHigh } from "@phosphor-icons/react/dist/ssr";
-import type { AudioContent } from "@corelearn/contracts";
+import type { AudioBlock } from "@corelearn/contracts";
 
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 
 /**
- * An audio unit.
+ * An audio block on a lesson page.
  *
  * The native `<audio controls>` element, deliberately: browsers give it a
  * keyboard-operable, screen-reader-labelled player for free, and a custom skin
@@ -22,7 +22,7 @@ export function UnitAudio({
   onComplete,
   alreadyComplete,
 }: {
-  content: AudioContent;
+  content: Pick<AudioBlock, "fileUrl" | "transcript">;
   title: string;
   resumeAt: number;
   completeAtPercent: number;
@@ -70,7 +70,7 @@ export function UnitAudio({
         </span>
         <div className="min-w-0">
           <p className="font-medium">{title}</p>
-          <p className="text-sm text-muted-foreground">Audio lesson</p>
+          <p className="text-sm text-muted-foreground">Recording</p>
         </div>
       </div>
 

@@ -127,15 +127,28 @@ describe("the seed matches the content spec", () => {
   });
 
   it("writes real lesson text, not filler", () => {
-    const textUnits = store.sections
+    const textBlocks = store.sections
       .flatMap((s) => s.units)
-      .filter((u) => u.content.type === "TEXT");
+      .flatMap((u) =>
+        u.content.type === "PAGE"
+          ? u.content.blocks.map((block) => ({ title: u.title, block }))
+          : [],
+      )
+      .flatMap(({ title, block }) =>
+        block.kind === "TEXT" ? [{ title, html: block.html }] : [],
+      );
 
-    expect(textUnits.length).toBeGreaterThan(10);
-    for (const unit of textUnits) {
-      if (unit.content.type !== "TEXT") continue;
-      expect(unit.content.html.length, `${unit.title} is too short`).toBeGreaterThan(80);
-      expect(unit.content.html.toLowerCase()).not.toContain("lorem");
+    expect(textBlocks.length).toBeGreaterThan(10);
+    for (const { title, html } of textBlocks) {
+      expect(html.length, `${title} is too short`).toBeGreaterThan(80);
+      expect(html.toLowerCase()).not.toContain("lorem");
+    }
+  });
+
+  it("gives every page block the id a migrated lesson's block gets", () => {
+    for (const unit of store.sections.flatMap((s) => s.units)) {
+      if (unit.content.type !== "PAGE") continue;
+      expect(unit.content.blocks[0]?.id).toBe(`${unit.id}_b1`);
     }
   });
 

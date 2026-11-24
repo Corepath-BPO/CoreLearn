@@ -505,6 +505,7 @@ async function main(): Promise<void> {
       tenantId,
       status: progress.status,
       positionSeconds: progress.positionSeconds,
+      blockPositions: progress.blockPositions,
       completedAt: toDateOrNull(progress.completedAt),
     })),
   });

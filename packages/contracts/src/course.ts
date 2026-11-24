@@ -1,12 +1,7 @@
 import { z } from "zod";
 
-import {
-  AssetPathSchema,
-  IdSchema,
-  IsoDateTimeSchema,
-  SlugSchema,
-  UrlSchema,
-} from "./primitives";
+import { AssetPathSchema, IdSchema, IsoDateTimeSchema, SlugSchema } from "./primitives";
+import { PageContentSchema } from "./page";
 import {
   CompletionRuleSchema,
   CourseStatusSchema,
@@ -18,8 +13,9 @@ import {
  * Course, section and unit.
  *
  * Unit content is a discriminated union on `type` rather than a bag of
- * optional fields, so a VIDEO unit cannot be constructed without a playback
- * URL and a TEXT unit cannot carry a duration it does not have.
+ * optional fields: a page, a quiz or an assignment. A page's blocks are a
+ * union of their own, so a video block cannot be built without a playback
+ * URL and a text block cannot carry a duration it does not have.
  */
 
 /**
@@ -93,64 +89,9 @@ export function videoSourceOf(url: string): VideoSource | null {
 export const COURSE_SUMMARY_PLACEHOLDER =
   "Add a summary so people know what this covers.";
 
-/**
- * What a new video lesson points at until somebody chooses its video. The
- * publish check treats a lesson still on it as unfinished.
- */
-export const VIDEO_PLACEHOLDER_URL =
-  "https://media.corelearn.test/placeholder/index.m3u8";
-
 /** Why an address cannot be a video lesson, for the person who pasted it. */
 export const UNPLAYABLE_VIDEO_MESSAGE =
   "That address is not a video a lesson can play. Use a YouTube or Vimeo link, or a link that ends in .mp4, .webm or .m3u8 — or upload the file.";
-
-export const VideoContentSchema = z.object({
-  type: z.literal("VIDEO"),
-  /**
-   * An uploaded file, a video file or HLS manifest elsewhere, or a YouTube or
-   * Vimeo page — see videoSourceOf. Checked when a lesson is saved rather
-   * than here, so a lesson stored before a source stopped being accepted
-   * still loads, and says what is wrong in the builder.
-   */
-  playbackUrl: AssetPathSchema,
-  durationSeconds: z.number().int().positive(),
-  /** WebVTT, uploaded or linked. YouTube and Vimeo bring their own. */
-  captionsUrl: AssetPathSchema.nullable(),
-  transcript: z
-    .array(
-      z.object({
-        startSeconds: z.number().nonnegative(),
-        text: z.string().min(1),
-      }),
-    )
-    .nullable(),
-});
-
-export const TextContentSchema = z.object({
-  type: z.literal("TEXT"),
-  html: z.string().min(1),
-});
-
-export const PdfContentSchema = z.object({
-  type: z.literal("PDF"),
-  fileUrl: AssetPathSchema,
-  pageCount: z.number().int().positive(),
-  downloadable: z.boolean(),
-});
-
-export const EmbedContentSchema = z.object({
-  type: z.literal("EMBED"),
-  embedUrl: UrlSchema,
-  /** Rendered in a sandboxed iframe at this aspect ratio. */
-  aspectRatio: z.enum(["16/9", "4/3", "1/1"]),
-});
-
-export const AudioContentSchema = z.object({
-  type: z.literal("AUDIO"),
-  fileUrl: AssetPathSchema,
-  durationSeconds: z.number().int().positive(),
-  transcript: z.string().nullable(),
-});
 
 export const QuizContentSchema = z.object({
   type: z.literal("QUIZ"),
@@ -162,35 +103,30 @@ export const AssignmentContentSchema = z.object({
   assignmentId: IdSchema,
 });
 
-export type VideoContent = z.infer<typeof VideoContentSchema>;
-export type TextContent = z.infer<typeof TextContentSchema>;
-export type PdfContent = z.infer<typeof PdfContentSchema>;
-export type EmbedContent = z.infer<typeof EmbedContentSchema>;
-export type AudioContent = z.infer<typeof AudioContentSchema>;
 export type QuizContent = z.infer<typeof QuizContentSchema>;
 export type AssignmentContent = z.infer<typeof AssignmentContentSchema>;
 
+/**
+ * A lesson is a page of blocks, a quiz or an assignment (decision 213). The
+ * page's own union, of blocks, is in page.ts.
+ */
 export const UnitContentSchema = z.discriminatedUnion("type", [
-  VideoContentSchema,
-  TextContentSchema,
-  PdfContentSchema,
-  EmbedContentSchema,
-  AudioContentSchema,
+  PageContentSchema,
   QuizContentSchema,
   AssignmentContentSchema,
 ]);
 export type UnitContent = z.infer<typeof UnitContentSchema>;
 
 /**
- * What counts as finishing a unit. Also a union, because "watch 90%" and
- * "passed the quiz" are not the same kind of rule and the player has to branch
- * on them anyway.
+ * What counts as finishing a unit. Also a union, because "reached the end"
+ * and "passed the quiz" are not the same kind of rule and the player has to
+ * branch on them anyway.
+ *
+ * A page is REACHED_END or MANUAL. "Watch 90%" was a rule of the whole unit
+ * while a unit could only be one video; it is a video or audio block's
+ * `requiredPercent` now, so a page with two videos can require both.
  */
 export const CompletionCriteriaSchema = z.discriminatedUnion("kind", [
-  z.object({
-    kind: z.literal("WATCH_PERCENT"),
-    percent: z.number().int().min(1).max(100),
-  }),
   z.object({ kind: z.literal("REACHED_END") }),
   z.object({ kind: z.literal("PASSED_QUIZ") }),
   z.object({ kind: z.literal("SUBMITTED") }),
