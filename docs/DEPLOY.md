@@ -1,8 +1,8 @@
 # Deploying CoreLearn
 
 CoreLearn runs with Docker Compose on a server it shares with Texas Renters and Crystal
-Creek Air, behind the Caddy that server already runs, at corelearn.academy (DECISIONS
-218–224):
+Creek Air, behind the edge proxy every site there shares, at corelearn.academy (DECISIONS
+218–225):
 
 | Address                    | What it is                                  |
 | -------------------------- | ------------------------------------------- |
@@ -16,10 +16,10 @@ a running installation, then covers updates, backups and restores.
 ## What you need
 
 - **The server**: the Hostinger KVM 2 at `2.25.108.43` (Ubuntu 24.04, 2 vCPUs, 8GB),
-  which already runs Docker and, in `/opt/texasrenters`, the Caddy that holds ports 80
-  and 443 for every site on it. CoreLearn adds containers and three lines to that
-  Caddy's configuration, and changes nothing else there. Its images are built on GitHub,
-  so nothing is ever built on the server.
+  which already runs Docker and, in `/opt/edge`, the one Caddy that holds ports 80 and 443
+  for every site on it. CoreLearn adds containers and one file of routes to that proxy,
+  and touches nothing of the other sites'. Its images are built on GitHub, so nothing is
+  ever built on the server.
 - **The domain's DNS at Hostinger**, where corelearn.academy is registered, in hPanel
   under **Domains → corelearn.academy → DNS / Nameservers**.
 - **Two R2 buckets of production's own**, made in step 3 in the Texas Renters Cloudflare
@@ -183,8 +183,8 @@ shown as **S3 API** on the R2 overview page.
 | CNAME | `www` | `corelearn.academy` |
 
 IPv4 only, like the other sites on this server. Nothing proxies these names: the
-certificate checks have to reach the server's Caddy itself, and lesson videos are up to
-1GB (DECISIONS 219, 223).
+certificate checks have to reach the server's edge proxy itself, and lesson videos are up
+to 1GB (DECISIONS 219, 223).
 
 The mail records from step 2 stay as they are: `*` never answers for a name that has
 records of its own.
@@ -253,15 +253,11 @@ database passwords.
 
 ## 6. Start it
 
-**Once: teach the server's Caddy about CoreLearn.** Its Caddyfile is
-`/opt/texasrenters/docker/proxy/Caddyfile`. Copy it first, then add an `on_demand_tls`
-block to the global options at the top, and one `import` after the existing one:
-
-```sh
-cp /opt/texasrenters/docker/proxy/Caddyfile \
-   /opt/texasrenters/docker/proxy/Caddyfile.bak-before-corelearn
-nano /opt/texasrenters/docker/proxy/Caddyfile
-```
+**The edge proxy.** Every site on this server shares one Caddy, in `/opt/edge`, which
+alone publishes ports 80 and 443 (DECISIONS 225). Each site keeps its routes in a file of
+its own in `/opt/edge/caddy/sites/`; CoreLearn's is `corelearn.caddy`, which `deploy.sh`
+writes. The edge's Caddyfile holds only what the sites share, including the question
+Caddy asks CoreLearn's API before issuing an organisation's address a certificate:
 
 ```caddy
 {
@@ -274,14 +270,14 @@ nano /opt/texasrenters/docker/proxy/Caddyfile
 	}
 }
 
-import sites.caddy
-import corelearn*.caddy
+import sites/*.caddy
 ```
 
-The glob means a missing `corelearn.caddy` is skipped rather than fatal, so this Caddy, and
-every site on it, still starts if CoreLearn is ever removed. `on_demand_tls` does nothing
-for a site that does not ask for it; only CoreLearn's wildcard does. Do not reload yet:
-`deploy.sh` writes `corelearn.caddy` and reloads.
+It is already running on this server, and `/opt/edge/README.md` describes it. On a server
+that has none, make one before deploying: `/opt/edge/compose.yaml` runs
+`caddy:2.11.4-alpine` with ports 80, 443 and 443/udp, `./caddy` mounted at `/etc/caddy`,
+volumes for `/data` and `/config`, and a network named `edge`. The three `PROXY_*` values
+in `deploy/.env` name its network, its `sites/` directory and its container.
 
 **Then deploy:**
 
@@ -290,14 +286,14 @@ for a site that does not ask for it; only CoreLearn's wildcard does. Do not relo
 ```
 
 The first run pulls every image, creates the database and runs every migration, starts
-everything, then installs CoreLearn's routes and reloads the Caddy. The other sites keep
+everything, then installs CoreLearn's routes and reloads the edge. The other sites keep
 serving throughout: a reload swaps the configuration in place, and Caddy keeps the old
 one if the new one is refused.
 
 The first visit to each address gets its certificate, which takes a second or two. Watch:
 
 ```sh
-docker logs -f --since 5m texasrenters-prod-caddy-1 2>&1 | grep -i corelearn
+docker logs -f --since 5m edge-caddy-1 2>&1 | grep -i corelearn
 ```
 
 Then:
@@ -380,8 +376,8 @@ docker compose up -d
 ```
 
 **Onto another server:** do steps 4 to 6 there with the **same** `.env`, pointing the
-three records at its address. If that server runs no Caddy of its own, one will have to be
-added there first. Copy the dump into `deploy/backups/`, then:
+three records at its address. If that server has no edge proxy yet, make one first (step
+6). Copy the dump into `deploy/backups/`, then:
 
 ```sh
 cd /opt/corelearn/deploy

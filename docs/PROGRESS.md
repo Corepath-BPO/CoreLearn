@@ -49,46 +49,47 @@ the one that runs Texas Renters and Crystal Creek Air, and the owner chose to sh
 
 ### Exit criteria
 
-| Criterion                                      | Result                                                                          |
-| ---------------------------------------------- | ------------------------------------------------------------------------------- |
-| Every service has a production image           | ✅ one Dockerfile: migrate, api, webapp, web; and backup                        |
-| Built off the server, pulled by commit         | ✅ the Images workflow publishes to ghcr.io on every commit to main             |
-| Nothing disturbs the other sites               | ✅ unique service names, no ports, its own Postgres; prunes only its own images |
-| A new database comes up with tenancy intact    | ✅ the development roles, with the server's own app password                    |
-| Migrations run before the new API, and gate it | ✅ `deploy.sh` runs migrate on its own before swapping anything                 |
-| Every organisation's subdomain gets HTTPS      | ✅ on demand in the shared Caddy, once the API says the name is ours            |
-| Uploads up to 1GB still work                   | ✅ DNS-only records, and `/api/*` straight from Caddy to the API                |
-| Email from corelearn.academy, locked down      | ✅ one mailbox, "CoreLearn"; the app may send as it and no other (222)          |
-| Secrets stay out of git and images             | ✅ `deploy/.env`, ignored by both                                               |
-| Nightly backups, off the server                | ✅ `pg_dump` as the owner, copied to a bucket of its own                        |
-| Proven before it runs                          | ✅ the Images workflow builds, migrates, calls each service, checks the routes  |
+| Criterion                                      | Result                                                                            |
+| ---------------------------------------------- | --------------------------------------------------------------------------------- |
+| Every service has a production image           | ✅ one Dockerfile: migrate, api, webapp, web; and backup                          |
+| Built off the server, pulled by commit         | ✅ the Images workflow publishes to ghcr.io on every commit to main               |
+| Nothing disturbs the other sites               | ✅ its own routes file in the shared edge proxy, no ports, its own Postgres (225) |
+| A new database comes up with tenancy intact    | ✅ the development roles, with the server's own app password                      |
+| Migrations run before the new API, and gate it | ✅ `deploy.sh` runs migrate on its own before swapping anything                   |
+| Every organisation's subdomain gets HTTPS      | ✅ on demand in the edge proxy, once the API says the name is ours                |
+| Uploads up to 1GB still work                   | ✅ DNS-only records, and `/api/*` straight from Caddy to the API                  |
+| Email from corelearn.academy, locked down      | ✅ one mailbox, "CoreLearn"; the app may send as it and no other (222)            |
+| Secrets stay out of git and images             | ✅ `deploy/.env`, ignored by both                                                 |
+| Nightly backups, off the server                | ✅ `pg_dump` as the owner, copied to a bucket of its own                          |
+| Proven before it runs                          | ✅ the Images workflow builds, migrates, calls each service, checks the routes    |
 
 ### What changed
 
-**`deploy/`** (DECISIONS 218–223): the Dockerfile, the compose file, CoreLearn's routes
-for the shared Caddy, the Postgres init script for the app role's password, the backup
+**`deploy/`** (DECISIONS 218–225): the Dockerfile, the compose file, CoreLearn's routes
+for the server's edge proxy, the Postgres init script for the app role's password, the backup
 job and `deploy.sh`. **`docs/DEPLOY.md`** goes from nothing to a running installation:
-the DNS, email, the buckets (224), the server, the settings, the one change to the
-shared Caddy, the first start, updates, backups and restores.
+the DNS, email, the buckets (224), the server, the settings, the edge proxy, the first
+start, updates, backups and restores.
 
-**In the apps:** `GET /tls/ask`, which the shared Caddy asks before issuing a certificate;
+**In the apps:** `GET /tls/ask`, which the edge proxy asks before issuing a certificate;
 Next's standalone output, only when the Dockerfile asks for it; the sign-up form's first
 paint names the real domain; and the sender-name setting is gone (222).
 
 ### Known gaps
 
-- **Not yet running.** DEPLOY.md's steps 1 to 3 are done: the mail records at Hostinger;
-  email from no-reply@corelearn.academy, which arrives signed with DKIM and passes SPF and
-  DMARC; and the two buckets, each key checked from the server (224). What is left waits
-  on a Corepath-BPO owner allowing deploy keys, then the server's checkout, the one
-  change to the shared Caddy, and pointing the domain at the server.
+- **Running, but not public yet.** Everything up to the domain is done: the mail records,
+  email signed with DKIM and passing SPF and DMARC, the two buckets, the server's checkout
+  and settings, and the edge proxy (225). CoreLearn runs there, checked through the edge's
+  network, and its first backup is in `corelearn-backups`. Left: pointing the domain's
+  records at the server, then `deploy.sh` to install its routes.
 - **Email still uses development's app registration.** The server's `MICROSOFT_*` values
   are the app development uses, chosen for now by the owner, so the key there can still
   send as any mailbox in the tenant. Moving to **CoreLearn mail** and its one-mailbox
   scope (222) is DEPLOY.md step 2's Exchange commands, a new secret, and two values in
   `deploy/.env`.
-- **Shared server.** A CoreLearn deploy reloads the Caddy every site there uses, and no
-  memory limits are set. One server is one point of failure for all of them; restoring is
+- **Shared server.** A CoreLearn deploy reloads the edge proxy every site there uses (a
+  bad file is refused, not served), and no memory limits are set. Texas Renters' route
+  changes have to be copied into the edge by hand (225). One server is one point of failure for all of them; restoring is
   documented, and worth rehearsing once.
 - **Node 24.22.3** is out; `.nvmrc` and the Dockerfile are on 24.22.1 and should move
   together.

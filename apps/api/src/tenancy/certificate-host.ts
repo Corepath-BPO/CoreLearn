@@ -3,9 +3,10 @@ import { tenantSlugFromHost } from "./tenant-host.js";
 /**
  * Which names the proxy in front may get an HTTPS certificate for.
  *
- * Production shares its server's Caddy, which issues certificates on demand:
- * the first time a browser asks for a name, Caddy asks the API whether that
- * name is one of ours before asking Let's Encrypt for it (DECISIONS 223).
+ * Production sits behind its server's edge proxy, a Caddy every site there
+ * shares, which issues certificates on demand: the first time a browser asks
+ * for a name, Caddy asks the API whether that name is one of ours before asking
+ * Let's Encrypt for it (DECISIONS 223, 225).
  * Without the question, anybody pointing a hostname at the server could make
  * it request certificates for names of their choosing, until Let's Encrypt's
  * rate limits stopped it for everybody.
