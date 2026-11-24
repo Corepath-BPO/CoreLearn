@@ -2,3 +2,324 @@
 @import "@corelearn/ui/styles/theme.css";
 
 @source "../../../../packages/ui/src";
+
+/*
+ * `dark:` follows the theme the tokens follow — `data-theme="dark"` on an
+ * element — rather than Tailwind's default, the operating system's setting.
+ * Otherwise a visitor whose OS is dark would get the components' dark styles
+ * (grey inputs, for one) on a light page, and not get them on a night section.
+ */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@theme {
+  /* The marketing site's entrance curve; EASE_OUT in src/lib/motion.ts. */
+  --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
+  /* The dark theme's page colour (theme.css, [data-theme="dark"] --background),
+     named so a light page can fade up out of a night section above it. */
+  --color-night: #12150f;
+}
+
+/*
+ * Accent tones. The marketing pages give a section, a card or a plan a tone
+ * of its own — `data-tone="sky"` — drawn from colours the theme already has:
+ * the brand green, the chart blue, violet and teal, and reward gold. Each
+ * sets `--tone` for fills and glows, and `--tone-text`, the same hue pulled
+ * toward the text colour far enough to read as text on either theme.
+ *
+ * Gold keeps its meaning: it is for certificates and anything else earned.
+ */
+[data-tone="leaf"] {
+  --tone: var(--primary);
+}
+[data-tone="sky"] {
+  --tone: var(--chart-2);
+}
+[data-tone="violet"] {
+  --tone: var(--chart-4);
+}
+[data-tone="teal"] {
+  --tone: var(--chart-5);
+}
+[data-tone="gold"] {
+  --tone: var(--reward);
+}
+[data-tone] {
+  --tone-text: color-mix(in oklab, var(--tone) 62%, var(--foreground));
+}
+[data-tone="gold"] {
+  --tone-text: color-mix(in oklab, var(--tone) 45%, var(--foreground));
+}
+
+@utility tone-chip {
+  background-color: color-mix(in oklab, var(--tone, var(--primary)) 16%, transparent);
+  color: var(--tone-text, var(--primary-strong));
+}
+
+@utility tone-text {
+  color: var(--tone-text, var(--primary-strong));
+}
+
+@utility tone-fill {
+  background-color: var(--tone, var(--primary));
+}
+
+@utility tone-glow {
+  box-shadow: 0 28px 80px -36px
+    color-mix(in oklab, var(--tone, var(--primary)) 70%, transparent);
+}
+
+@utility tone-wash {
+  background-image: radial-gradient(
+    120% 120% at 0% 0%,
+    color-mix(in oklab, var(--tone, var(--primary)) 15%, transparent),
+    transparent 60%
+  );
+}
+
+@layer base {
+  /* In-page links glide. theme.css switches this off under reduced motion. */
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+/*
+ * Above-the-fold entrances (src/components/motion/entrance.tsx). Plain CSS so
+ * they run on first paint, before React has hydrated.
+ */
+@keyframes word-rise {
+  from {
+    transform: translateY(110%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.word-rise {
+  display: inline-block;
+  animation: word-rise 1s var(--ease-out-expo) both;
+  animation-delay: var(--delay, 0s);
+}
+
+.fade-up {
+  animation: fade-up 0.9s var(--ease-out-expo) both;
+  animation-delay: var(--delay, 0s);
+}
+
+/*
+ * The landing page's night sky (src/components/story/story.tsx): two slow
+ * pools of brand-green light drifting behind the particles, so the dark is
+ * never flat.
+ */
+@keyframes aurora-drift {
+  from {
+    transform: translate3d(-4%, -2%, 0) scale(1);
+  }
+  to {
+    transform: translate3d(5%, 3%, 0) scale(1.12);
+  }
+}
+
+.aurora {
+  overflow: hidden;
+}
+
+.aurora::before,
+.aurora::after {
+  content: "";
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(60px);
+  animation: aurora-drift 18s ease-in-out infinite alternate;
+}
+
+.aurora::before {
+  top: -20%;
+  right: -10%;
+  width: 70vw;
+  height: 70vw;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in oklab, var(--primary) 16%, transparent),
+    transparent
+  );
+}
+
+.aurora::after {
+  bottom: -30%;
+  left: -15%;
+  width: 60vw;
+  height: 60vw;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in oklab, var(--primary-700) 22%, transparent),
+    transparent
+  );
+  animation-duration: 24s;
+  animation-direction: alternate-reverse;
+}
+
+/*
+ * A torch passed over a card (src/components/motion/spotlight-card.tsx): a
+ * soft glow on the surface and a brighter one on the border, both centred on
+ * the cursor. The border is a masked layer one pixel wide.
+ */
+.spotlight::before,
+.spotlight::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 300ms ease;
+}
+
+.spotlight::before {
+  background: radial-gradient(
+    420px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+    color-mix(in oklab, var(--tone, var(--primary)) 12%, transparent),
+    transparent 65%
+  );
+}
+
+.spotlight::after {
+  padding: 1px;
+  background: radial-gradient(
+    280px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+    color-mix(in oklab, var(--tone, var(--primary)) 85%, transparent),
+    transparent 70%
+  );
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+
+.spotlight:hover::before,
+.spotlight:hover::after {
+  opacity: 1;
+}
+
+/* A certificate's foil: a thin iridescent edge that catches the light. */
+.foil-edge {
+  padding: 1px;
+  background: conic-gradient(
+    from 140deg,
+    color-mix(in oklab, var(--reward) 70%, transparent),
+    transparent 25%,
+    color-mix(in oklab, var(--primary) 50%, transparent) 50%,
+    transparent 75%,
+    color-mix(in oklab, var(--reward) 70%, transparent)
+  );
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+
+/*
+ * A border that light runs around, through every tone in turn: for the one
+ * thing on a page that is the recommendation. An element of its own, laid
+ * over the card (`<span class="conic-ring" />`), so it never competes with a
+ * card's other pseudo-elements. The angle is a registered property so the
+ * gradient itself can be animated.
+ */
+@property --ring-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes ring-spin {
+  to {
+    --ring-angle: 360deg;
+  }
+}
+
+.conic-ring {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  padding: 1.5px;
+  pointer-events: none;
+  background: conic-gradient(
+    from var(--ring-angle),
+    var(--primary),
+    var(--chart-5),
+    var(--chart-2),
+    var(--chart-4),
+    var(--reward),
+    var(--primary)
+  );
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  animation: ring-spin 6s linear infinite;
+}
+
+/* A slow fall of faint stars behind a night section. */
+@keyframes star-drift {
+  to {
+    transform: translateY(240px);
+  }
+}
+
+.starfield {
+  overflow: hidden;
+}
+
+.starfield::before {
+  content: "";
+  position: absolute;
+  inset: -240px 0 0;
+  opacity: 0.6;
+  background-image:
+    radial-gradient(1px 1px at 24px 40px, rgb(255 255 255 / 0.7), transparent),
+    radial-gradient(1px 1px at 130px 90px, rgb(255 255 255 / 0.5), transparent),
+    radial-gradient(1.5px 1.5px at 200px 170px, rgb(255 255 255 / 0.6), transparent),
+    radial-gradient(1px 1px at 80px 200px, rgb(255 255 255 / 0.4), transparent),
+    radial-gradient(1px 1px at 170px 20px, rgb(255 255 255 / 0.45), transparent);
+  background-size: 240px 240px;
+  animation: star-drift 40s linear infinite;
+}
+
+/* A strip that slides sideways, forever, and stops under the cursor. */
+@keyframes marquee {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.marquee-track {
+  animation: marquee 48s linear infinite;
+}
+
+.marquee:hover .marquee-track {
+  animation-play-state: paused;
+}
+
+/* theme.css shortens animations under reduced motion but keeps their delays,
+   which would hold the headline's later words back. These go entirely. */
+@media (prefers-reduced-motion: reduce) {
+  .word-rise,
+  .fade-up,
+  .aurora::before,
+  .aurora::after,
+  .conic-ring,
+  .starfield::before,
+  .marquee-track {
+    animation: none;
+  }
+}

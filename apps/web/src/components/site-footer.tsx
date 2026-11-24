@@ -14,7 +14,7 @@ import { CONTACT_EMAIL, NAV_LINKS, signInUrl } from "@/lib/site";
 export function SiteFooter() {
   return (
     <footer className="border-t border-border bg-muted/40">
-      <div className="mx-auto grid max-w-6xl gap-8 px-4 py-12 sm:px-6 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="mx-auto grid max-w-7xl gap-8 px-4 py-12 sm:px-6 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
         <div>
           <div className="flex items-center gap-2.5">
             <BrandMark size={24} />
@@ -66,7 +66,7 @@ export function SiteFooter() {
       </div>
 
       <div className="border-t border-border">
-        <p className="mx-auto max-w-6xl px-4 py-5 text-sm text-muted-foreground sm:px-6">
+        <p className="mx-auto max-w-7xl px-4 py-5 text-sm text-muted-foreground sm:px-6">
           © {new Date().getFullYear()} CoreLearn. A demonstration product, not a real
           company.
         </p>
