@@ -242,6 +242,12 @@ describe("the shape of the API itself", () => {
     expect(response.body.status).toBe("ok");
   });
 
+  it("answers readiness without a version or a tenant, once the database answers", async () => {
+    // What the server's update waits for before calling a release healthy.
+    const response = await api().get("/health/ready").expect(200);
+    expect(response.body.status).toBe("ready");
+  });
+
   it("answers an unknown path with JSON rather than an HTML error page", async () => {
     // A client that asked for JSON and parses the reply would otherwise fail
     // on a syntax error instead of reading a 404.

@@ -4816,3 +4816,51 @@ the edge too, and its pull request says so. The `on_demand_tls` question names
 CoreLearn's API in a shared file; if CoreLearn is down, only new organisation addresses
 wait for a certificate. Supersedes 223's "No Caddy of CoreLearn's own" and its one-time
 Caddyfile change; the on-demand certificates, unique names and images stand.
+
+---
+
+## 226 — The server deploys releases by itself, and puts the previous one back when a release is not healthy
+
+**Context.** Until now `deploy.sh` brought the server up to `main` when someone ran it,
+pulling the images CI had published for that commit. The owner wants what Texas Renters
+has: a GitHub release is what ships, its images go to GHCR, and the server pulls each one
+on its own and rolls back when it fails. Texas Renters' `auto-update.sh` asks GitHub's
+releases API with a token, which stopped working for weeks when its repository went
+private.
+
+**Decision.**
+
+- **A release is a published GitHub release whose tag is a plain `vX.Y.Z`.** The Images
+  workflow runs for it as for any commit (build, a database from nothing, every
+  migration, each service, the routes), then publishes the images tagged `X.Y.Z` as well
+  as with the commit. A pre-release, or any other tag, is built and never deployed.
+  Commits on `main` are still published by commit, for CI and for going back to one by
+  hand.
+- **The server finds releases through its read-only deploy key**, with
+  `git ls-remote --tags`: no GitHub token on the server at all. A published release
+  creates its tag; a draft has none. The checkout then follows the release's tag
+  (detached), because the compose file and the routes ship with the release.
+- **`deploy/deploy.sh` is the one way in**: with no argument it deploys the newest
+  release if it is newer than what runs; `--check` reports; `vX.Y.Z` deploys that release,
+  which is a rollback or a retry by hand. It locks, checks out the code and pulls the
+  images before touching anything (a release whose images are still building waits for
+  the next run), runs the migrations on their own, swaps the containers, and then needs
+  the release to answer through the edge's network within two minutes: the API's new
+  `/health/ready`, the site and the app. Only then does it install the routes.
+- **Rollback is code, images and routes, not the database.** Migrations only go forward,
+  and restoring a dump would lose everything written since. A rollback that crossed a
+  migration says so in the log. A release that was rolled back is not tried again every
+  five minutes; a newer release, or deploying it by hand, does.
+- **`/health/ready`** answers 200 only when the API reaches its database, and 503
+  otherwise. `/health` stays liveness only, which never touches the database (its
+  comment explains why).
+- **`corelearn-update.timer`** runs it every five minutes, scattered by up to a minute;
+  the service logs to the journal and exits 1 after a rollback, so it shows as failed.
+
+**Consequence.** Shipping is publishing a release: the server has it within about five
+minutes of its images, which take about six to build. Migrations have to stay backward
+compatible across one release (add, then remove a release later), or a rollback leaves a
+release running against a schema it does not understand; the log says so, and a human
+takes it from there. A `vX.Y.Z` tag pushed without a release would be deployed too, so
+version tags are only made through releases. Supersedes 223's manual `deploy.sh` that
+fast-forwarded to `main`.

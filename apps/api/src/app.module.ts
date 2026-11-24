@@ -150,6 +150,7 @@ export class AppModule implements NestModule {
       .apply(TenantMiddleware)
       .exclude(
         { path: "health", method: RequestMethod.ALL },
+        { path: "health/ready", method: RequestMethod.GET },
         // The proxy asking whether a name may have a certificate. See TlsController.
         { path: "tls/ask", method: RequestMethod.GET },
         // Signing up happens before the organisation exists. See SignupService.

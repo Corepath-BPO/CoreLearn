@@ -1,0 +1,15 @@
+# Looks for a new CoreLearn release every five minutes (DECISIONS 226). Most
+# runs do nothing: one `git ls-remote` through the deploy key, and an exit.
+
+[Unit]
+Description=Check for a new CoreLearn release every 5 minutes
+Documentation=file:///opt/corelearn/docs/DEPLOY.md
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+# Scattered, so it does not land on the same second as Texas Renters' check.
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=timers.target

@@ -194,8 +194,9 @@ end-to-end suite against a real API and Postgres.
 `.github/workflows/images.yml` builds the production images, creates a database from
 nothing, runs every migration, checks each service answers and validates the Caddy
 routes. On every commit to `main` it then publishes the images to GitHub's registry,
-tagged with the commit, for the server to pull. On a pull request it runs only when
-something the images are built from changes.
+tagged with the commit; for a published `vX.Y.Z` release, tagged with its version as
+well, which the server deploys by itself (docs/DEPLOY.md, Releasing). On a pull request it
+runs only when something the images are built from changes.
 
 The database comes from this repo's own `docker-compose.yml` rather than a GitHub
 `services:` block, because the two roles that make row-level security mean anything are
