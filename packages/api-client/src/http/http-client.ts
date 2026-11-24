@@ -8,6 +8,8 @@ import {
   CertificateVerificationSchema,
   CourseDeleteCheckSchema,
   CourseDetailSchema,
+  SurveyResultsSchema,
+  type SubmitSurveyRequest,
   CourseOutlineSchema,
   CourseSchema,
   CourseSummarySchema,
@@ -249,6 +251,14 @@ export class HttpApiClient implements ApiClient {
 
     remove: (courseId: string) =>
       this.#http.send(`/courses/id/${encode(courseId)}`, { method: "DELETE" }),
+  };
+
+  readonly surveys: ApiClient["surveys"] = {
+    submit: (input: SubmitSurveyRequest) =>
+      this.#http.send("/surveys/responses", { method: "POST", body: input }),
+
+    results: (unitId: string) =>
+      this.#http.request(SurveyResultsSchema, `/surveys/${encode(unitId)}/results`),
   };
 
   /* ---- sections and units ---------------------------------------------- */

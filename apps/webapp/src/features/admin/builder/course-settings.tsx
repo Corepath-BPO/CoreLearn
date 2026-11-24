@@ -27,6 +27,7 @@ import { formatDuration } from "@corelearn/ui/lib/format";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 
 import { CategoryField } from "@/features/admin/builder/category-field";
+import { InstructorsField } from "@/features/admin/builder/instructors-field";
 import type { EditorHandle } from "@/features/admin/builder/unit-editor";
 import { CertificatePicker } from "@/features/admin/delivery/certificate-picker";
 import { UploadButton } from "@/features/files/upload-button";
@@ -34,6 +35,11 @@ import { describeRules } from "@/lib/check-upload";
 import { useUnsavedChangesWarning } from "@/lib/use-unsaved-changes";
 
 const NO_DUE = "__none__";
+
+/** The same people, in any order. */
+function sameMembers(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((id) => b.includes(id));
+}
 
 /**
  * Everything about the course that is not its outline.
@@ -77,6 +83,7 @@ export function CourseSettings({
     completionRule: course.completionRule,
     dueInDays: course.dueInDays === null ? NO_DUE : String(course.dueInDays),
     certificateTemplateId: course.certificateTemplateId as string | null,
+    instructorIds: course.instructorIds.map(String),
   });
   const [saved, setSaved] = useState(false);
 
@@ -89,7 +96,8 @@ export function CourseSettings({
     form.visibility !== course.visibility ||
     form.completionRule !== course.completionRule ||
     form.dueInDays !== (course.dueInDays === null ? NO_DUE : String(course.dueInDays)) ||
-    form.certificateTemplateId !== course.certificateTemplateId;
+    form.certificateTemplateId !== course.certificateTemplateId ||
+    !sameMembers(form.instructorIds, course.instructorIds);
 
   useUnsavedChangesWarning(dirty);
 
@@ -122,6 +130,11 @@ export function CourseSettings({
       dueInDays: form.dueInDays === NO_DUE ? null : Number(form.dueInDays),
       certificateTemplateId:
         form.certificateTemplateId === null ? null : toId(form.certificateTemplateId),
+      // Only when changed: it is an administrator's to change, and sending it
+      // unchanged from an instructor's form would be refused. DECISIONS 217.
+      ...(sameMembers(form.instructorIds, course.instructorIds)
+        ? {}
+        : { instructorIds: form.instructorIds.map(toId) }),
     };
     await updateCourse.mutateAsync(input);
     setSaved(true);
@@ -323,6 +336,22 @@ export function CourseSettings({
           value={form.certificateTemplateId}
           onChange={(templateId) => {
             set("certificateTemplateId", templateId);
+          }}
+        />
+      </section>
+
+      <section className="space-y-3 rounded-card border border-border bg-card p-6">
+        <div>
+          <h2 className="font-medium">Who teaches it</h2>
+          <p className="pt-1 text-sm text-pretty text-muted-foreground">
+            They can change it, mark its work and see how its learners are doing, in the
+            instructor area.
+          </p>
+        </div>
+        <InstructorsField
+          value={form.instructorIds}
+          onChange={(instructorIds) => {
+            set("instructorIds", instructorIds);
           }}
         />
       </section>

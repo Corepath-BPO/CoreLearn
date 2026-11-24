@@ -62,6 +62,10 @@ export const queryKeys = {
       [QUERY_KEY_ROOT, "courses", "delete-check", courseId] as const,
   },
 
+  surveys: {
+    results: (unitId: string) => [QUERY_KEY_ROOT, "surveys", "results", unitId] as const,
+  },
+
   enrollments: {
     list: (params?: EnrollmentListParams) =>
       [QUERY_KEY_ROOT, "enrollments", "list", params ?? {}] as const,

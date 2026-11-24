@@ -23,6 +23,8 @@ import type {
   Course,
   CourseDeleteCheck,
   CourseDetail,
+  SubmitSurveyRequest,
+  SurveyResults,
   CourseListParams,
   CourseOutline,
   CourseSummary,
@@ -1073,6 +1075,130 @@ export function useDeleteCourse(): UseMutationResult<void, Error, string> {
         ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
       );
     },
+  });
+}
+
+/**
+ * What a bulk action managed, and what it could not — with the API's own
+ * reason for each, so the screen can say which were left and why.
+ */
+export type BulkResult = {
+  done: string[];
+  refused: { id: string; message: string }[];
+};
+
+/**
+ * The single-item action, once per id, one after another.
+ *
+ * In turn rather than all at once: they touch the same lists and counts, and
+ * a dozen in flight together would race each other for them. A refusal is
+ * recorded rather than thrown, so one course people are on does not stop the
+ * other nine. DECISIONS 217.
+ */
+async function eachOf(
+  ids: readonly string[],
+  act: (id: string) => Promise<unknown>,
+): Promise<BulkResult> {
+  const result: BulkResult = { done: [], refused: [] };
+  for (const id of ids) {
+    try {
+      await act(id);
+      result.done.push(id);
+    } catch (error) {
+      result.refused.push({
+        id,
+        message: error instanceof Error ? error.message : "That did not work.",
+      });
+    }
+  }
+  return result;
+}
+
+export function useArchiveCourses(): UseMutationResult<BulkResult, Error, string[]> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (courseIds) => eachOf(courseIds, (id) => api.courses.archive(id)),
+    onSettled: async () => {
+      await Promise.all(
+        [[QUERY_KEY_ROOT, "courses"], queryKeys.reports.dashboard()].map((queryKey) =>
+          queryClient.invalidateQueries({ queryKey }),
+        ),
+      );
+    },
+  });
+}
+
+export function useDeleteCourses(): UseMutationResult<BulkResult, Error, string[]> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (courseIds) => eachOf(courseIds, (id) => api.courses.remove(id)),
+    onSettled: async () => {
+      await Promise.all(
+        [
+          [QUERY_KEY_ROOT, "courses", "list"],
+          [QUERY_KEY_ROOT, "courses", "catalog"],
+          [QUERY_KEY_ROOT, "courses", "categories"],
+          [QUERY_KEY_ROOT, "paths"],
+          [QUERY_KEY_ROOT, "groups"],
+          queryKeys.reports.dashboard(),
+        ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      );
+    },
+  });
+}
+
+export function useDeactivateUsers(): UseMutationResult<BulkResult, Error, string[]> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (userIds) => eachOf(userIds, (id) => api.users.deactivate(id)),
+    onSettled: async () => {
+      await Promise.all(
+        [
+          [QUERY_KEY_ROOT, "users"],
+          [QUERY_KEY_ROOT, "gamification"],
+          queryKeys.reports.dashboard(),
+        ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      );
+    },
+  });
+}
+
+/**
+ * Sends a learner's survey answers, which completes the lesson — so the
+ * player, the outline and the learner's progress are fetched again.
+ */
+export function useSubmitSurvey(): UseMutationResult<void, Error, SubmitSurveyRequest> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: SubmitSurveyRequest) => api.surveys.submit(input),
+    onSuccess: async (_, input) => {
+      await Promise.all(
+        [
+          [QUERY_KEY_ROOT, "progress"],
+          [QUERY_KEY_ROOT, "courses", "outline"],
+          queryKeys.surveys.results(input.unitId),
+          queryKeys.me.home(),
+          queryKeys.me.learning(),
+        ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      );
+    },
+  });
+}
+
+export function useSurveyResults(unitId: string): UseQueryResult<SurveyResults> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.surveys.results(unitId),
+    queryFn: () => api.surveys.results(unitId),
+    enabled: unitId.length > 0,
   });
 }
 

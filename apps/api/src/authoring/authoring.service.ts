@@ -10,6 +10,7 @@ import {
   isPageUnitType,
   isPlaceholderBlock,
   leadTypeOf,
+  newSurvey,
   videoSourceOf,
   type CourseDeleteCheck,
   type CourseDetail,
@@ -53,6 +54,7 @@ import {
   NEW_QUIZ,
   PLACEHOLDER_SUMMARY,
   QUIZ_UNIT_MINUTES,
+  SURVEY_UNIT_MINUTES,
   placeholderFor,
 } from "./placeholders.js";
 
@@ -300,6 +302,15 @@ export class AuthoringService {
           });
         }
 
+        if (isQuestionlessSurvey(unit.content)) {
+          issues.push({
+            code: "EMPTY_UNIT",
+            message: `"${unit.title}" is a survey with no questions.`,
+            unitId: unit.id,
+            blocking: true,
+          });
+        }
+
         if (unit.quiz) {
           for (const question of unit.quiz.questions) {
             if (lacksAnswer(question)) {
@@ -487,7 +498,21 @@ export class AuthoringService {
       const order = last === null ? 0 : last.order + 1;
       const tenantId = this.context.tenantId();
 
-      if (input.type === "QUIZ" || input.type === "ASSIGNMENT") {
+      if (input.type === "SURVEY") {
+        // Its questions are its content, as a page's blocks are. DECISIONS 217.
+        await tx.unit.create({
+          data: {
+            sectionId: input.sectionId,
+            tenantId,
+            title: input.title,
+            order,
+            type: "SURVEY",
+            estimatedMinutes: SURVEY_UNIT_MINUTES,
+            content: newSurvey(randomUUID()),
+            completionCriteria: { kind: "SUBMITTED" },
+          },
+        });
+      } else if (input.type === "QUIZ" || input.type === "ASSIGNMENT") {
         /*
          * These two point at a row rather than carrying their content, so two
          * rows have to be created and each needs the other's id.
@@ -885,11 +910,33 @@ export class AuthoringService {
     });
   }
 
+  /**
+   * Who teaches the course: an administrator's decision, not an
+   * instructor's, so nobody can take a course from a colleague or lock
+   * themselves out of their own — and only somebody who can teach, so a
+   * learner is never handed the builder. DECISIONS 217.
+   */
   private async setInstructors(
     tx: Prisma.TransactionClient,
     courseId: string,
     instructorIds: string[],
   ): Promise<void> {
+    const session = this.context.requireSession();
+    if (session.role !== "ADMIN" && session.role !== "SUPER_ADMIN") throw forbidden();
+
+    const unique = [...new Set(instructorIds)];
+    const teachers = await tx.user.count({
+      where: {
+        id: { in: unique },
+        role: { in: ["INSTRUCTOR", "ADMIN", "SUPER_ADMIN"] },
+      },
+    });
+    if (teachers !== unique.length) {
+      throw validationFailed({
+        instructorIds: ["Only instructors and administrators can teach a course."],
+      });
+    }
+
     await tx.courseInstructor.deleteMany({ where: { courseId } });
 
     if (instructorIds.length === 0) return;
@@ -1108,6 +1155,13 @@ function isEmptyUnit(content: unknown): boolean {
   if (!parsed.success) return false;
 
   return parsed.data.type === "PAGE" && parsed.data.blocks.some(isPlaceholderBlock);
+}
+
+function isQuestionlessSurvey(content: unknown): boolean {
+  const parsed = UnitContentSchema.safeParse(content);
+  return (
+    parsed.success && parsed.data.type === "SURVEY" && parsed.data.questions.length === 0
+  );
 }
 
 function lacksAnswer(row: {

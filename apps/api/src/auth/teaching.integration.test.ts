@@ -34,6 +34,8 @@ const api = () => {
       agent.get(url).set("X-Forwarded-For", ip).set("Host", fixture.host),
     post: (url: string) =>
       agent.post(url).set("X-Forwarded-For", ip).set("Host", fixture.host),
+    patch: (url: string) =>
+      agent.patch(url).set("X-Forwarded-For", ip).set("Host", fixture.host),
     delete: (url: string) =>
       agent.delete(url).set("X-Forwarded-For", ip).set("Host", fixture.host),
   };
@@ -113,6 +115,46 @@ describe("the course list", () => {
     ]);
     // Switched to the instructor view, an administrator sees what they teach.
     expect(titles((await list(admin, true)).body)).toEqual(["Eve's Course"]);
+  });
+});
+
+describe("who teaches a course", () => {
+  it("is set by an administrator, and the course is then the instructor's", async () => {
+    const devs = await newCourse(dev, "Dev's Course");
+    const cleoId = await userId(fixture.instructorEmail);
+
+    await api()
+      .patch(`/api/v1/courses/id/${devs}`)
+      .set("Cookie", admin)
+      .send({ instructorIds: [cleoId] })
+      .expect(200);
+
+    const theirs = await api().get("/api/v1/courses").set("Cookie", cleo).expect(200);
+    expect(titles(theirs.body)).toEqual(["Dev's Course"]);
+    // Dev is no longer on it, so it has left his list.
+    const his = await api().get("/api/v1/courses").set("Cookie", dev).expect(200);
+    expect(titles(his.body)).toEqual([]);
+  });
+
+  it("is not an instructor's to change, even on their own course", async () => {
+    const cleos = await newCourse(cleo, "Cleo's Course");
+
+    await api()
+      .patch(`/api/v1/courses/id/${cleos}`)
+      .set("Cookie", cleo)
+      .send({ instructorIds: [await userId(fixture.otherInstructorEmail)] })
+      .expect(403);
+  });
+
+  it("is only ever somebody who can teach", async () => {
+    const eves = await newCourse(admin, "Eve's Course");
+
+    const response = await api()
+      .patch(`/api/v1/courses/id/${eves}`)
+      .set("Cookie", admin)
+      .send({ instructorIds: [await userId(fixture.learnerEmail)] })
+      .expect(422);
+    expect(response.body.fieldErrors.instructorIds).toBeDefined();
   });
 });
 

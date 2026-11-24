@@ -71,6 +71,7 @@ import {
 } from "@/features/admin/course-actions";
 import { useAreaHref } from "@/lib/area";
 import { QuizEditor } from "@/features/admin/builder/quiz-editor";
+import { SurveyResults } from "@/features/admin/builder/survey-results";
 import { UNIT_LABELS } from "@/features/admin/builder/unit-icons";
 import { UnitEditor, type EditorHandle } from "@/features/admin/builder/unit-editor";
 
@@ -391,6 +392,20 @@ function LessonHeader({
           options={[
             { value: "questions", label: "Questions" },
             { value: "details", label: "Details" },
+          ]}
+          value={view}
+          onValueChange={(nextView) => {
+            onSelect({ kind: "unit", unitId: unit.id, view: nextView });
+          }}
+        />
+      ) : null}
+
+      {unit.content.type === "SURVEY" ? (
+        <SegmentedControl
+          label="What to see"
+          options={[
+            { value: "details", label: "Questions" },
+            { value: "results", label: "Results" },
           ]}
           value={view}
           onValueChange={(nextView) => {
@@ -785,7 +800,9 @@ export function CourseBuilder({
               />
               {/* Keyed on the lesson and the view, so each opens from its
                   own saved copy rather than the last one's draft. */}
-              {openUnit.content.type === "QUIZ" && selection.view === "questions" ? (
+              {openUnit.content.type === "SURVEY" && selection.view === "results" ? (
+                <SurveyResults key={`${openUnit.id}-results`} unitId={openUnit.id} />
+              ) : openUnit.content.type === "QUIZ" && selection.view === "questions" ? (
                 <QuizEditor
                   key={`${openUnit.id}-questions`}
                   quizId={openUnit.content.quizId}

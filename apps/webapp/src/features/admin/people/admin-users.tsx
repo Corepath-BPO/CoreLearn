@@ -2,18 +2,27 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { EnvelopeSimple, Prohibit, UserPlus } from "@phosphor-icons/react/dist/ssr";
 import {
+  EnvelopeSimple,
+  GraduationCap,
+  Prohibit,
+  UserPlus,
+  UsersThree,
+} from "@phosphor-icons/react/dist/ssr";
+import {
+  useDeactivateUsers,
   useGroups,
   useInviteUsers,
   useOrganisationSettings,
   useSession,
+  useSetGroupMembers,
   useSetUserActive,
   useUsers,
 } from "@corelearn/api-client";
 import {
   UserStatusSchema,
   emailDomainAllowed,
+  fullName,
   toId,
   type Role,
   type User,
@@ -47,6 +56,8 @@ import { NoResultsIllustration } from "@corelearn/ui/components/illustrations";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { formatRelativeDay } from "@corelearn/ui/lib/format";
 
+import { BulkActionDialog } from "@/features/admin/bulk-action-dialog";
+import { EnrolDialog } from "@/features/admin/people/admin-enrollments";
 import { useFilterParam } from "@/lib/use-filter-param";
 
 const ALL = "__all__";
@@ -270,6 +281,13 @@ export function AdminUsers() {
   const organisation = useOrganisationSettings().data;
   const ownerId = organisation?.owner?.id;
   const viewerIsOwner = organisation?.viewerIsOwner ?? false;
+  // Several people at once, from the rows ticked. DECISIONS 217.
+  const [bulk, setBulk] = useState<{
+    action: "enrol" | "group" | "deactivate";
+    ids: string[];
+    clear: () => void;
+  } | null>(null);
+  const deactivateUsers = useDeactivateUsers();
 
   const columns = useMemo<DataTableColumn<User>[]>(
     () => [
@@ -401,6 +419,42 @@ export function AdminUsers() {
         columns={columns}
         data={users.data?.items ?? []}
         getRowId={(row) => row.id}
+        getRowLabel={(row) => fullName(row)}
+        bulkActions={(ids, clear) => (
+          <>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setBulk({ action: "enrol", ids, clear });
+              }}
+            >
+              <GraduationCap weight={ICON_WEIGHT} aria-hidden />
+              Enrol on…
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setBulk({ action: "group", ids, clear });
+              }}
+            >
+              <UsersThree weight={ICON_WEIGHT} aria-hidden />
+              Add to group
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-destructive hover:text-destructive"
+              onClick={() => {
+                setBulk({ action: "deactivate", ids, clear });
+              }}
+            >
+              <Prohibit weight={ICON_WEIGHT} aria-hidden />
+              Deactivate
+            </Button>
+          </>
+        )}
         density="compact"
         pageSize={25}
         searchPlaceholder="Search by name or email"
@@ -512,6 +566,170 @@ export function AdminUsers() {
       />
 
       <InviteDialog open={inviting} onOpenChange={setInviting} />
+
+      {bulk?.action === "enrol" ? (
+        <EnrolDialog
+          open
+          initialUserIds={bulk.ids}
+          onOpenChange={(open) => {
+            if (!open) {
+              bulk.clear();
+              setBulk(null);
+            }
+          }}
+        />
+      ) : null}
+
+      {bulk?.action === "group" ? (
+        <AddToGroupDialog
+          userIds={bulk.ids}
+          onDone={() => {
+            bulk.clear();
+            setBulk(null);
+          }}
+          onCancel={() => {
+            setBulk(null);
+          }}
+        />
+      ) : null}
+
+      {bulk?.action === "deactivate"
+        ? (() => {
+            /*
+             * The same people the row's own button is offered for: never
+             * yourself, never the owner, and another administrator only when
+             * you are the owner. Already deactivated is already done.
+             */
+            const people = (users.data?.items ?? []).filter((user) =>
+              bulk.ids.includes(user.id),
+            );
+            const eligible = people.filter(
+              (user) =>
+                user.status !== "DEACTIVATED" &&
+                user.id !== myId &&
+                user.id !== ownerId &&
+                (user.role !== "ADMIN" || viewerIsOwner),
+            );
+            const skipped = people.length - eligible.length;
+            return (
+              <BulkActionDialog
+                open
+                tone="destructive"
+                title={`Deactivate ${plural(eligible.length, "person", "people")}?`}
+                body={[
+                  "They can no longer sign in, and drop out of reminders and the leaderboard. Their records stay, and they can be reactivated.",
+                  skipped > 0
+                    ? `${plural(skipped, "of those ticked is", "of those ticked are")} left as they are: yourself, the owner, other administrators unless you own the organisation, or people already deactivated.`
+                    : "",
+                ]
+                  .filter((sentence) => sentence.length > 0)
+                  .join(" ")}
+                confirmLabel="Deactivate"
+                pendingLabel="Deactivating…"
+                doneVerb="Deactivated"
+                names={new Map(people.map((user) => [user.id as string, fullName(user)]))}
+                run={async () => {
+                  const result = await deactivateUsers.mutateAsync(
+                    eligible.map((user) => user.id),
+                  );
+                  bulk.clear();
+                  return result;
+                }}
+                onClose={() => {
+                  setBulk(null);
+                }}
+              />
+            );
+          })()
+        : null}
     </>
+  );
+}
+
+function plural(count: number, one: string, many: string): string {
+  return count === 1 ? `1 ${one}` : `${String(count)} ${many}`;
+}
+
+/**
+ * Adds the ticked people to one group, keeping everybody already in it — the
+ * group's own screen sets the whole membership, so this adds to it rather
+ * than replacing it. Anyone joining is enrolled on what the group enrols.
+ */
+function AddToGroupDialog({
+  userIds,
+  onDone,
+  onCancel,
+}: {
+  userIds: readonly string[];
+  onDone: () => void;
+  onCancel: () => void;
+}) {
+  const groups = useGroups();
+  const setMembers = useSetGroupMembers();
+  const [groupId, setGroupId] = useState("");
+  const group = (groups.data ?? []).find((candidate) => candidate.id === groupId);
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onCancel();
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>
+            Add {plural(userIds.length, "person", "people")} to a group
+          </DialogTitle>
+          <DialogDescription>
+            Everyone already in the group stays. Anybody new is enrolled on whatever the
+            group enrols its members on.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div>
+          <Label htmlFor="bulk-group">Group</Label>
+          <Select value={groupId} onValueChange={setGroupId}>
+            <SelectTrigger id="bulk-group" className="mt-2 w-full">
+              <SelectValue placeholder="Choose a group" />
+            </SelectTrigger>
+            <SelectContent>
+              {(groups.data ?? []).map((candidate) => (
+                <SelectItem key={candidate.id} value={candidate.id}>
+                  {candidate.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        {setMembers.error ? (
+          <p role="alert" className="text-sm text-destructive">
+            {setMembers.error.message}
+          </p>
+        ) : null}
+
+        <DialogFooter>
+          <Button variant="ghost" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button
+            disabled={!group || setMembers.isPending}
+            onClick={() => {
+              if (!group) return;
+              setMembers.mutate(
+                {
+                  groupId: group.id,
+                  userIds: [...new Set([...group.memberIds, ...userIds])].map(toId),
+                },
+                { onSuccess: onDone },
+              );
+            }}
+          >
+            {setMembers.isPending ? "Adding…" : "Add to group"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

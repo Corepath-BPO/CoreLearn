@@ -43,6 +43,7 @@ import { PlayerOutline } from "@/features/player/player-outline";
 import { UnitPage } from "@/features/player/unit-page";
 import { useUnitProgressReporter } from "@/features/player/use-unit-progress";
 import { QuizUnit } from "@/features/quiz/quiz-unit";
+import { SurveyUnit } from "@/features/player/survey-unit";
 import { usePlayerShortcuts } from "@/features/player/use-player-shortcuts";
 import { workAreaFor } from "@/lib/navigation";
 import { useStoredFlag } from "@/lib/use-stored-flag";
@@ -317,6 +318,17 @@ export function LessonPlayer({
           <AssignmentUnit
             assignmentId={unit.content.assignmentId}
             unitComplete={isComplete}
+            onSubmitted={onComplete}
+          />
+        );
+      case "SURVEY":
+        return (
+          <SurveyUnit
+            key={unit.id}
+            unitId={unit.id}
+            content={unit.content}
+            unitComplete={isComplete}
+            preview={preview}
             onSubmitted={onComplete}
           />
         );

@@ -5,7 +5,8 @@ import type { CourseDetail, Unit } from "@corelearn/contracts";
  * every other lesson has one. The questions are the point of a quiz, so they
  * are what opens first.
  */
-export type UnitView = "details" | "questions";
+/** "questions" is a quiz's; "results" is a survey's (DECISIONS 217). */
+export type UnitView = "details" | "questions" | "results";
 
 /** What the builder's main pane is showing. */
 export type BuilderSelection =
@@ -45,8 +46,9 @@ export function selectionFromQuery(
     const unit = allUnits(course).find((candidate) => candidate.id === query.lesson);
     if (!unit) return OVERVIEW;
     const view =
-      unit.content.type === "QUIZ" &&
-      (query.view === "details" || query.view === "questions")
+      (unit.content.type === "QUIZ" &&
+        (query.view === "details" || query.view === "questions")) ||
+      (unit.content.type === "SURVEY" && query.view === "results")
         ? query.view
         : defaultView(unit);
     return { kind: "unit", unitId: unit.id, view };
