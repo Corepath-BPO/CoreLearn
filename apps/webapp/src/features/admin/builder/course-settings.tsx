@@ -1,10 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useImperativeHandle, useState, type Ref } from "react";
 import { Trash } from "@phosphor-icons/react/dist/ssr";
 import { useUpdateCourse } from "@corelearn/api-client";
 import {
+  COURSE_SUMMARY_PLACEHOLDER,
   FILE_RULES,
+  toId,
   type CourseDetail,
   type UpdateCourseRequest,
 } from "@corelearn/contracts";
@@ -24,6 +26,9 @@ import {
 import { formatDuration } from "@corelearn/ui/lib/format";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 
+import { CategoryField } from "@/features/admin/builder/category-field";
+import type { EditorHandle } from "@/features/admin/builder/unit-editor";
+import { CertificatePicker } from "@/features/admin/delivery/certificate-picker";
 import { UploadButton } from "@/features/files/upload-button";
 import { describeRules } from "@/lib/check-upload";
 import { useUnsavedChangesWarning } from "@/lib/use-unsaved-changes";
@@ -40,69 +45,97 @@ const NO_DUE = "__none__";
  * Length and lesson count are shown but not editable. The contract calls them
  * "auto-summed from unit estimates; never entered by hand", and an input that
  * silently loses its value is worse than a number with an explanation.
+ *
+ * It tells the builder when it has unsaved changes, so leaving for a lesson
+ * asks first. As a tab it did not, and switching to the outline lost them.
  */
 export function CourseSettings({
   course,
   categories,
+  handle,
+  onDirtyChange,
 }: {
   course: CourseDetail;
   categories: readonly string[];
+  handle?: Ref<EditorHandle>;
+  onDirtyChange: (dirty: boolean) => void;
 }) {
   const updateCourse = useUpdateCourse(course.id);
 
+  // The stand-in a new course is created with is shown as an empty box, not
+  // as a summary somebody wrote — which is what it looked like.
+  const storedSummary =
+    course.summary === COURSE_SUMMARY_PLACEHOLDER ? "" : course.summary;
+
   const [form, setForm] = useState({
     title: course.title,
-    summary: course.summary,
+    summary: storedSummary,
     description: course.description,
     category: course.category,
     coverImageUrl: course.coverImageUrl ?? "",
     visibility: course.visibility,
     completionRule: course.completionRule,
     dueInDays: course.dueInDays === null ? NO_DUE : String(course.dueInDays),
+    certificateTemplateId: course.certificateTemplateId as string | null,
   });
   const [saved, setSaved] = useState(false);
 
   const dirty =
     form.title !== course.title ||
-    form.summary !== course.summary ||
+    form.summary !== storedSummary ||
     form.description !== course.description ||
     form.category !== course.category ||
     form.coverImageUrl !== (course.coverImageUrl ?? "") ||
     form.visibility !== course.visibility ||
     form.completionRule !== course.completionRule ||
-    form.dueInDays !== (course.dueInDays === null ? NO_DUE : String(course.dueInDays));
+    form.dueInDays !== (course.dueInDays === null ? NO_DUE : String(course.dueInDays)) ||
+    form.certificateTemplateId !== course.certificateTemplateId;
 
   useUnsavedChangesWarning(dirty);
+
+  useEffect(() => {
+    onDirtyChange(dirty);
+  }, [dirty, onDirtyChange]);
+
+  useEffect(
+    () => () => {
+      onDirtyChange(false);
+    },
+    [onDirtyChange],
+  );
 
   function set<TKey extends keyof typeof form>(key: TKey, value: (typeof form)[TKey]) {
     setForm((current) => ({ ...current, [key]: value }));
     setSaved(false);
   }
 
-  function save() {
+  async function save() {
     const input: UpdateCourseRequest = {
       title: form.title.trim(),
-      summary: form.summary.trim(),
+      // Left blank, the stand-in stays: a course always has a summary.
+      summary: form.summary.trim() === "" ? undefined : form.summary.trim(),
       description: form.description,
-      category: form.category,
+      category: form.category.trim(),
       coverImageUrl: form.coverImageUrl === "" ? null : form.coverImageUrl,
       visibility: form.visibility,
       completionRule: form.completionRule,
       dueInDays: form.dueInDays === NO_DUE ? null : Number(form.dueInDays),
+      certificateTemplateId:
+        form.certificateTemplateId === null ? null : toId(form.certificateTemplateId),
     };
-    updateCourse.mutate(input, {
-      onSuccess: () => {
-        setSaved(true);
-      },
-    });
+    await updateCourse.mutateAsync(input);
+    setSaved(true);
   }
+
+  useImperativeHandle(handle, () => ({ save }));
 
   return (
     <form
-      className="max-w-2xl space-y-6"
+      className="space-y-6"
       onSubmit={(event) => {
         event.preventDefault();
-        if (dirty) save();
+        // The error is on the mutation and shown above the button.
+        if (dirty && form.category.trim().length > 0) save().catch(() => undefined);
       }}
     >
       <section className="space-y-4 rounded-card border border-border bg-card p-6">
@@ -130,6 +163,7 @@ export function CourseSettings({
             id="course-summary"
             rows={2}
             value={form.summary}
+            placeholder="What somebody will be able to do after it, in one sentence."
             onChange={(event) => {
               set("summary", event.target.value);
             }}
@@ -157,7 +191,8 @@ export function CourseSettings({
           />
         </div>
 
-        <div>
+        {/* The id is where the publish checklist's "Add one" lands. */}
+        <div id="course-cover-field" className="scroll-mt-24">
           {/* Labelled by the upload control below; this names the group. */}
           <span className="text-sm leading-none font-medium">Cover image</span>
           <p className="pt-1 pb-2 text-sm text-muted-foreground">
@@ -205,25 +240,19 @@ export function CourseSettings({
           </div>
         </div>
 
-        <div className="max-w-56">
+        <div className="max-w-64">
           <Label htmlFor="course-category">Category</Label>
-          <Select
+          <CategoryField
+            id="course-category"
             value={form.category}
-            onValueChange={(value) => {
+            known={categories}
+            onChange={(value) => {
               set("category", value);
             }}
-          >
-            <SelectTrigger id="course-category" className="mt-2 w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {categories.map((name) => (
-                <SelectItem key={name} value={name}>
-                  {name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          />
+          {form.category.trim().length === 0 ? (
+            <p className="pt-1.5 text-sm text-destructive">Give the course a category.</p>
+          ) : null}
         </div>
       </section>
 
@@ -288,6 +317,14 @@ export function CourseSettings({
             </SelectContent>
           </Select>
         </div>
+
+        <CertificatePicker
+          id="course-certificate"
+          value={form.certificateTemplateId}
+          onChange={(templateId) => {
+            set("certificateTemplateId", templateId);
+          }}
+        />
       </section>
 
       <section className="rounded-card border border-border bg-muted p-6">
@@ -313,19 +350,26 @@ export function CourseSettings({
         </dl>
       </section>
 
-      {updateCourse.error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {updateCourse.error.message}
-        </p>
-      ) : null}
-
-      <div className="flex items-center gap-3">
-        <Button type="submit" disabled={!dirty || updateCourse.isPending}>
-          {updateCourse.isPending ? "Saving…" : "Save changes"}
-        </Button>
-        <p aria-live="polite" className="text-sm text-muted-foreground">
-          {saved && !dirty ? "Saved" : ""}
-        </p>
+      {/* Pinned, like the lesson editor's: the form is three cards long. */}
+      <div className="sticky bottom-0 border-t border-border bg-background/95 py-3 backdrop-blur">
+        {updateCourse.error ? (
+          <p role="alert" className="pb-2 text-sm text-destructive">
+            {updateCourse.error.message}
+          </p>
+        ) : null}
+        <div className="flex items-center gap-3">
+          <Button
+            type="submit"
+            disabled={
+              !dirty || form.category.trim().length === 0 || updateCourse.isPending
+            }
+          >
+            {updateCourse.isPending ? "Saving…" : "Save changes"}
+          </Button>
+          <p aria-live="polite" className="text-sm text-muted-foreground">
+            {dirty ? "Unsaved changes" : saved ? "Saved" : ""}
+          </p>
+        </div>
       </div>
     </form>
   );

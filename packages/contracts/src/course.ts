@@ -22,12 +22,100 @@ import {
  * URL and a TEXT unit cannot carry a duration it does not have.
  */
 
+/**
+ * Where a video lesson's video comes from, read off its address.
+ *
+ * Derived rather than stored: the address already says it, every lesson made
+ * before this keeps working unchanged, and there is no second field to fall
+ * out of step with the first. See docs/DECISIONS.md 199.
+ *
+ * - UPLOAD: a file uploaded here (`/api/v1/files/…`).
+ * - FILE: a video file somewhere else, by its extension.
+ * - HLS: a streaming manifest (`.m3u8`), as from Mux or Cloudflare Stream.
+ * - YOUTUBE, VIMEO: a page on either; played inside the lesson's own player,
+ *   so progress and completion count just the same.
+ */
+export type VideoSource =
+  | { kind: "UPLOAD" | "FILE" | "HLS"; url: string }
+  | { kind: "YOUTUBE" | "VIMEO"; url: string; id: string };
+
+const YOUTUBE =
+  /^https?:\/\/(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?(?:[^#]*&)?v=|embed\/|shorts\/|live\/)|youtube-nocookie\.com\/embed\/|youtu\.be\/)([A-Za-z0-9_-]{11})(?:[?&#/]|$)/i;
+const VIMEO =
+  /^https?:\/\/(?:www\.)?(?:vimeo\.com\/(?:video\/)?|player\.vimeo\.com\/video\/)(\d{6,12})(?:\/([0-9a-f]{6,20}))?(?:[?#/]|$)/i;
+const VIMEO_HASH = /[?&]h=([0-9a-f]{6,20})/i;
+
+/** The address without its query or fragment, for reading an extension off. */
+function pathOf(url: string): string {
+  return url.split(/[?#]/, 1)[0]?.toLowerCase() ?? "";
+}
+
+/** What kind of video this address is, or null for one a lesson cannot play. */
+export function videoSourceOf(url: string): VideoSource | null {
+  const address = url.trim();
+  if (address.startsWith("/api/v1/files/")) return { kind: "UPLOAD", url: address };
+
+  const youtube = YOUTUBE.exec(address);
+  if (youtube?.[1]) {
+    // One shape for the player, whichever of the five it was pasted as.
+    return {
+      kind: "YOUTUBE",
+      id: youtube[1],
+      url: `https://www.youtube.com/watch?v=${youtube[1]}`,
+    };
+  }
+
+  const vimeo = VIMEO.exec(address);
+  if (vimeo?.[1]) {
+    // An unlisted video carries a hash, in the path or as ?h=, without which
+    // Vimeo refuses to play it.
+    const hash = vimeo[2] ?? VIMEO_HASH.exec(address)?.[1];
+    return {
+      kind: "VIMEO",
+      id: vimeo[1],
+      url: `https://vimeo.com/${vimeo[1]}${hash ? `/${hash}` : ""}`,
+    };
+  }
+
+  if (!/^https?:\/\/\S+$/i.test(address) && !address.startsWith("/")) return null;
+
+  const path = pathOf(address);
+  if (path.endsWith(".m3u8")) return { kind: "HLS", url: address };
+  if (/\.(mp4|m4v|webm|mov)$/.test(path)) return { kind: "FILE", url: address };
+  return null;
+}
+
+/**
+ * A new course's summary until somebody writes one. The publish check treats a
+ * course still carrying it as having none, and the builder shows its summary
+ * box empty rather than seeming already filled in.
+ */
+export const COURSE_SUMMARY_PLACEHOLDER =
+  "Add a summary so people know what this covers.";
+
+/**
+ * What a new video lesson points at until somebody chooses its video. The
+ * publish check treats a lesson still on it as unfinished.
+ */
+export const VIDEO_PLACEHOLDER_URL =
+  "https://media.corelearn.test/placeholder/index.m3u8";
+
+/** Why an address cannot be a video lesson, for the person who pasted it. */
+export const UNPLAYABLE_VIDEO_MESSAGE =
+  "That address is not a video a lesson can play. Use a YouTube or Vimeo link, or a link that ends in .mp4, .webm or .m3u8 — or upload the file.";
+
 export const VideoContentSchema = z.object({
   type: z.literal("VIDEO"),
-  /** HLS manifest. Signed by the VideoProvider in phase 2. */
-  playbackUrl: UrlSchema,
+  /**
+   * An uploaded file, a video file or HLS manifest elsewhere, or a YouTube or
+   * Vimeo page — see videoSourceOf. Checked when a lesson is saved rather
+   * than here, so a lesson stored before a source stopped being accepted
+   * still loads, and says what is wrong in the builder.
+   */
+  playbackUrl: AssetPathSchema,
   durationSeconds: z.number().int().positive(),
-  captionsUrl: UrlSchema.nullable(),
+  /** WebVTT, uploaded or linked. YouTube and Vimeo bring their own. */
+  captionsUrl: AssetPathSchema.nullable(),
   transcript: z
     .array(
       z.object({
@@ -132,6 +220,23 @@ export const SectionSchema = z.object({
   units: z.array(UnitSchema),
 });
 export type Section = z.infer<typeof SectionSchema>;
+
+/**
+ * Categories a new organisation is offered before it has any of its own.
+ * Suggestions only: a category is free text, and an organisation's own show
+ * up beside these as soon as it uses them.
+ */
+export const SUGGESTED_COURSE_CATEGORIES = [
+  "Compliance",
+  "Health and safety",
+  "Onboarding",
+  "Customer service",
+  "Leadership",
+  "Product knowledge",
+  "Sales",
+  "Technical skills",
+  "Wellbeing",
+] as const;
 
 export const CourseSchema = z.object({
   id: IdSchema,

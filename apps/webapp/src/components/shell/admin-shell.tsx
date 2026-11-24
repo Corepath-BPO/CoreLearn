@@ -254,7 +254,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
               </Button>
               <NotificationsPopover />
               {session.data ? (
-                <AvatarMenu session={session.data} />
+                <AvatarMenu session={session.data} area="admin" />
               ) : (
                 <Skeleton className="size-9 rounded-full" />
               )}

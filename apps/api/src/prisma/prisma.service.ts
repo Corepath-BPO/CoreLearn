@@ -8,12 +8,15 @@ import {
 import {
   assertNotPrivileged,
   createAppClient,
+  createSignupRequest,
+  findMemberships,
   forTenant,
   listTenants,
   resolveTenantBySlug,
   verifyCertificateByCode,
   withTenantTransaction,
   type CertificateVerificationRow,
+  type NewSignupRequest,
   type PrismaClient,
   type TenantClient,
 } from "@corelearn/database";
@@ -31,9 +34,9 @@ import { RequestContext } from "../tenancy/request-context.js";
  * else's rows — the policy is in PostgreSQL, so this is a convenience over a
  * guarantee rather than the guarantee itself.
  *
- * The two genuinely tenant-less operations are named methods with their own
+ * The genuinely tenant-less operations are named methods with their own
  * justification, and they go through SECURITY DEFINER functions that return
- * fixed columns. Adding a third should feel like a decision.
+ * fixed columns. Adding another should feel like a decision.
  */
 @Injectable()
 export class PrismaService implements OnModuleInit, OnApplicationShutdown {
@@ -103,8 +106,41 @@ export class PrismaService implements OnModuleInit, OnApplicationShutdown {
     return verifyCertificateByCode(this.client, code);
   }
 
+  /**
+   * A request for a new organisation, which belongs to none yet. Through
+   * `app_create_signup_request`; see docs/DECISIONS.md 194.
+   */
+  createSignupRequest(request: NewSignupRequest): Promise<void> {
+    return createSignupRequest(this.client, request);
+  }
+
+  /**
+   * One transaction scoped to an organisation that does not exist yet — the
+   * one in which it is created.
+   *
+   * The application role may insert a tenant row only when `app.tenant_id`
+   * is that row's own id, which is exactly what this sets; so the one way to
+   * create an organisation is to name it first, and a request cannot create
+   * one on another's behalf. Signing up is the only caller.
+   */
+  createOrganisation<T>(
+    tenantId: string,
+    work: Parameters<typeof withTenantTransaction<T>>[2],
+  ): Promise<T> {
+    return withTenantTransaction(this.client, tenantId, work, { timeoutMs: 30_000 });
+  }
+
   /** Every organisation, for the scheduled jobs. See `listTenants`. */
   listTenants(): Promise<{ id: string; slug: string; name: string }[]> {
     return listTenants(this.client);
+  }
+
+  /**
+   * The organisations an address has an active account at, for signing in on
+   * the bare domain, which belongs to none of them. Names only: the password
+   * is checked inside each one, scoped as usual. See docs/DECISIONS.md 212.
+   */
+  findMemberships(email: string): Promise<{ id: string; slug: string; name: string }[]> {
+    return findMemberships(this.client, email);
   }
 }

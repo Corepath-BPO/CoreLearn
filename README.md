@@ -64,20 +64,35 @@ API's integration tests, not by the seed.)
 The variable is the whole switch: set, the app builds an `HttpApiClient`; unset, it falls
 back to the mock. Nothing else in the app knows which it got.
 
+### Organisations and addresses
+
+Every organisation is a subdomain: `corepath.corelearn.app` in production, and
+`corepath.localhost:3001` locally — browsers send every `*.localhost` name to this
+machine, so there is nothing to configure. Plain `localhost:3001` is the front door, as
+the bare domain is in production: sign in there and you are handed on to your own
+organisation's address, or choose one if you are at several. The browser reaches the API
+through the app's own origin (`/api/v1`), which the webapp forwards to
+`NEXT_PUBLIC_API_URL`.
+
+`DEFAULT_TENANT_SLUG` is for a single-tenant installation only: set, the bare domain _is_
+that organisation and there is no front door. Leave it empty locally.
+
 ### A new organisation
 
-There is no sign-up: people are invited by an administrator. The first administrator of
-a new organisation is invited by a command, which creates the organisation and emails the
-invitation through `MAIL_TRANSPORT` (Mailpit unless you say `graph`):
+An owner signs up at `/signup` (the marketing site's "Start free"): the form emails a link
+— to Mailpit locally — and following it creates the organisation, on its own subdomain,
+with them signed in as its administrator. Everybody after them is invited.
+
+An organisation can also be made by a command, which invites its first administrator by
+email through `MAIL_TRANSPORT` (Mailpit unless you say `graph`):
 
 ```bash
 pnpm --filter @corelearn/api build
 pnpm --filter @corelearn/api org:create -- --slug corepath --name "Corepath BPO" --admin you@example.com
 ```
 
-The link in the email lets them choose their own name and password. Locally, set
-`DEFAULT_TENANT_SLUG` to the new slug to make it the organisation `localhost` opens.
-Re-seeding (`pnpm db:setup`, and every API end-to-end test) resets only the seed's Northwind
+The link in the email lets them choose their own name and password, at
+`corepath.localhost:3001`. Re-seeding (`pnpm db:setup`, and every API end-to-end test) resets only the seed's Northwind
 organisation and leaves any other alone.
 
 ### Email

@@ -55,7 +55,9 @@ export class MeService {
 
   private async homeCore(tx: Prisma.TransactionClient, userId: string) {
     const rows = await tx.enrollment.findMany({
-      where: { userId },
+      // A draft is not shown to learners, even somebody enrolled on one before
+      // that was refused. DECISIONS 204.
+      where: { userId, course: { status: { not: "DRAFT" } } },
       select: { id: true, courseId: true, status: true, dueAt: true },
     });
 
@@ -119,7 +121,10 @@ export class MeService {
     const where: Prisma.EnrollmentWhereInput = {
       userId: session.userId,
       ...(params.status ? { status: params.status } : {}),
-      ...(params.category ? { course: { category: params.category } } : {}),
+      course: {
+        status: { not: "DRAFT" },
+        ...(params.category ? { category: params.category } : {}),
+      },
       ...dueFilter(params.due),
     };
 

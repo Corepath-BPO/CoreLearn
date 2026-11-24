@@ -42,6 +42,14 @@ async function bootstrap(): Promise<void> {
   // integration tests exercise the same configuration rather than their own.
   await configureApp(app, env);
 
+  /*
+   * Node ends any request still arriving after five minutes. A gigabyte of
+   * lesson video on an ordinary office uplink takes longer than that, so the
+   * whole-request limit is thirty minutes. Slow-header attacks are still cut
+   * off by headersTimeout, which is unchanged. See docs/DECISIONS.md 199.
+   */
+  app.getHttpServer().requestTimeout = 30 * 60_000;
+
   await app.listen(env.API_PORT);
 
   new Logger("Bootstrap").log(

@@ -10,12 +10,15 @@ import {
 } from "@tanstack/react-query";
 import type {
   AcceptInviteRequest,
+  ConfirmSignupRequest,
+  DeleteOrganisationRequest,
   AdminDashboard,
   Assignment,
   Badge,
   CatalogParams,
   Certificate,
   CertificateListParams,
+  CertificateTemplateSummary,
   CertificateVerification,
   Course,
   CourseDetail,
@@ -31,6 +34,8 @@ import type {
   EnrolPreview,
   EnrolRequest,
   ForgotPasswordRequest,
+  FrontDoorSignIn,
+  FrontDoorSignInRequest,
   GamificationSummary,
   GradeSubmissionRequest,
   Group,
@@ -47,6 +52,7 @@ import type {
   Note,
   NoteWithContext,
   Notification,
+  OrganisationSettings,
   Paginated,
   PathDetail,
   PendingAnswer,
@@ -58,19 +64,26 @@ import type {
   QuizAttempt,
   QuizForLearner,
   RecordProgressRequest,
+  RedeemHandoffRequest,
   ReportRange,
   ResetPasswordRequest,
   SaveBadgeRequest,
+  SaveCertificateTemplateRequest,
   SaveGroupRequest,
   SavePathRequest,
   SaveQuizRequest,
   Session,
   SetGroupMembersRequest,
+  SignupRequest,
+  SignupStarted,
+  SlugAvailability,
   StoredFile,
   Submission,
   SubmitAssignmentRequest,
   Tenant,
+  TransferOwnershipRequest,
   UpdateCourseRequest,
+  UpdateOrganisationSettingsRequest,
   UpdateTenantRequest,
   UpdateUnitRequest,
   UploadFileParams,
@@ -81,6 +94,7 @@ import type {
 } from "@corelearn/contracts";
 import { toId } from "@corelearn/contracts";
 
+import type { UploadOptions } from "./client";
 import { useApiClient } from "./provider";
 import { QUERY_KEY_ROOT, queryKeys } from "./query-keys";
 
@@ -160,6 +174,85 @@ export function useResetPassword(): UseMutationResult<void, Error, ResetPassword
   return useMutation({ mutationFn: (input) => api.auth.resetPassword(input) });
 }
 
+/**
+ * Whether an address can be had. Disabled for an empty one; the form passes
+ * the address once somebody has stopped typing.
+ */
+export function useSlugAvailability(slug: string): UseQueryResult<SlugAvailability> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.signup.availability(slug),
+    queryFn: () => api.signup.availability(slug),
+    enabled: slug.length > 0,
+    staleTime: 30_000,
+  });
+}
+
+export function useSignup(): UseMutationResult<SignupStarted, Error, SignupRequest> {
+  const api = useApiClient();
+  return useMutation({
+    mutationFn: (input: SignupRequest) => api.signup.request(input),
+  });
+}
+
+/** Confirming creates the organisation and signs its administrator in. */
+export function useConfirmSignup(): UseMutationResult<
+  Session,
+  Error,
+  ConfirmSignupRequest
+> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: ConfirmSignupRequest) => api.signup.confirm(input),
+    onSuccess: (session) => {
+      queryClient.clear();
+      queryClient.setQueryData(queryKeys.auth.session(), session);
+    },
+  });
+}
+
+/**
+ * Signing in on the bare domain. Nothing to cache: no session is made here,
+ * only an answer — go on to one organisation, or choose between several.
+ */
+export function useFrontDoorSignIn(): UseMutationResult<
+  FrontDoorSignIn,
+  Error,
+  FrontDoorSignInRequest
+> {
+  const api = useApiClient();
+  return useMutation({
+    mutationFn: (input: FrontDoorSignInRequest) => api.frontDoor.signIn(input),
+  });
+}
+
+export function useFrontDoorForgotPassword(): UseMutationResult<
+  void,
+  Error,
+  ForgotPasswordRequest
+> {
+  const api = useApiClient();
+  return useMutation({ mutationFn: (input) => api.frontDoor.forgotPassword(input) });
+}
+
+/** The far end of the bare domain's sign-in: a session, as signing in makes one. */
+export function useRedeemHandoff(): UseMutationResult<
+  Session,
+  Error,
+  RedeemHandoffRequest
+> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: RedeemHandoffRequest) => api.auth.redeemHandoff(input),
+    onSuccess: (session) => {
+      queryClient.clear();
+      queryClient.setQueryData(queryKeys.auth.session(), session);
+    },
+  });
+}
+
 export function useAcceptInvite(): UseMutationResult<
   Session,
   Error,
@@ -210,6 +303,15 @@ export function useCourseCategories(): UseQueryResult<string[]> {
     queryKey: queryKeys.courses.categories(),
     queryFn: () => api.courses.categories(),
     staleTime: 10 * 60_000,
+  });
+}
+
+/** Every category in use, drafts included — for the admin's filter and suggestions. */
+export function useAllCourseCategories(): UseQueryResult<string[]> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.courses.allCategories(),
+    queryFn: () => api.courses.allCategories(),
   });
 }
 
@@ -867,9 +969,13 @@ export function useCreateCourse(): UseMutationResult<Course, Error, CreateCourse
   return useMutation({
     mutationFn: (input: CreateCourseRequest) => api.courses.create(input),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({
-        queryKey: [QUERY_KEY_ROOT, "courses", "list"],
-      });
+      await Promise.all(
+        [
+          [QUERY_KEY_ROOT, "courses", "list"],
+          // A new course can bring a new category with it.
+          queryKeys.courses.categories(),
+        ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      );
     },
   });
 }
@@ -889,6 +995,7 @@ export function useUpdateCourse(
           queryKeys.courses.publishCheck(courseId),
           [QUERY_KEY_ROOT, "courses", "list"],
           [QUERY_KEY_ROOT, "courses", "detail"],
+          queryKeys.courses.categories(),
         ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
       );
     },
@@ -1138,6 +1245,43 @@ export function useRevokeCertificate(): UseMutationResult<void, Error, string> {
   });
 }
 
+export function useCertificateTemplates(): UseQueryResult<CertificateTemplateSummary[]> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.certificates.templates(),
+    queryFn: () => api.certificates.templates(),
+  });
+}
+
+/** Creates a template, or with `templateId`, changes one. */
+export function useSaveCertificateTemplate(): UseMutationResult<
+  CertificateTemplateSummary,
+  Error,
+  { templateId: string | null; input: SaveCertificateTemplateRequest }
+> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      templateId,
+      input,
+    }: {
+      templateId: string | null;
+      input: SaveCertificateTemplateRequest;
+    }) =>
+      templateId === null
+        ? api.certificates.createTemplate(input)
+        : api.certificates.updateTemplate(templateId, input),
+    onSuccess: async () => {
+      // A new design changes how every certificate from the template looks,
+      // so certificates are stale too, not just the templates list.
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.resource("certificates"),
+      });
+    },
+  });
+}
+
 export function useAdminPath(pathId: string): UseQueryResult<PathDetail> {
   const api = useApiClient();
   return useQuery({
@@ -1221,6 +1365,73 @@ export function useRemoveBadge(): UseMutationResult<void, Error, string> {
   });
 }
 
+/** What only administrators see. Owner-only actions read `viewerIsOwner`. */
+export function useOrganisationSettings(): UseQueryResult<OrganisationSettings> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.settings.organisation(),
+    queryFn: () => api.settings.organisation(),
+  });
+}
+
+export function useUpdateOrganisationSettings(): UseMutationResult<
+  OrganisationSettings,
+  Error,
+  UpdateOrganisationSettingsRequest
+> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: UpdateOrganisationSettingsRequest) =>
+      api.settings.updateOrganisation(input),
+    onSuccess: (settings) => {
+      queryClient.setQueryData(queryKeys.settings.organisation(), settings);
+    },
+  });
+}
+
+export function useTransferOwnership(): UseMutationResult<
+  OrganisationSettings,
+  Error,
+  TransferOwnershipRequest
+> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: TransferOwnershipRequest) =>
+      api.settings.transferOwnership(input),
+    onSuccess: (settings) => {
+      queryClient.setQueryData(queryKeys.settings.organisation(), settings);
+    },
+  });
+}
+
+export function useExportOrganisation(): UseMutationResult<
+  { fileName: string; data: Blob },
+  Error,
+  void
+> {
+  const api = useApiClient();
+  return useMutation({ mutationFn: () => api.settings.exportData() });
+}
+
+/** Deletes the organisation; the session goes with it, so everything cached goes too. */
+export function useDeleteOrganisation(): UseMutationResult<
+  void,
+  Error,
+  DeleteOrganisationRequest
+> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: DeleteOrganisationRequest) =>
+      api.settings.deleteOrganisation(input),
+    onSuccess: () => {
+      queryClient.clear();
+    },
+  });
+}
+
 export function useUpdateTenant(): UseMutationResult<Tenant, Error, UpdateTenantRequest> {
   const api = useApiClient();
   const queryClient = useQueryClient();
@@ -1242,12 +1453,16 @@ export function useUpdateTenant(): UseMutationResult<Tenant, Error, UpdateTenant
 export function useUploadFile(): UseMutationResult<
   StoredFile,
   Error,
-  { params: UploadFileParams; file: File }
+  { params: UploadFileParams; file: File } & UploadOptions
 > {
   const api = useApiClient();
   return useMutation({
-    mutationFn: ({ params, file }: { params: UploadFileParams; file: File }) =>
-      api.files.upload(params, file),
+    mutationFn: ({
+      params,
+      file,
+      ...options
+    }: { params: UploadFileParams; file: File } & UploadOptions) =>
+      api.files.upload(params, file, options),
   });
 }
 

@@ -7,7 +7,9 @@ import type {
   Certificate,
   CertificateListParams,
   CertificateRow,
+  CertificateTemplateSummary,
   CertificateVerification,
+  ConfirmSignupRequest,
   Course,
   CourseCompletion,
   CourseCompletionRow,
@@ -17,6 +19,7 @@ import type {
   CourseSummary,
   CreateCourseRequest,
   CursorParams,
+  DeleteOrganisationRequest,
   CreateNoteRequest,
   CreateSectionRequest,
   CreateUnitRequest,
@@ -26,6 +29,8 @@ import type {
   Enrollment,
   EnrollmentListParams,
   ForgotPasswordRequest,
+  FrontDoorSignIn,
+  FrontDoorSignInRequest,
   GamificationSummary,
   GradeSubmissionRequest,
   GradingQueueParams,
@@ -45,6 +50,7 @@ import type {
   Note,
   NoteWithContext,
   Notification,
+  OrganisationSettings,
   Paginated,
   PendingAnswer,
   PathDetail,
@@ -59,18 +65,25 @@ import type {
   ReorderUnitsRequest,
   SaveQuizRequest,
   RecordProgressRequest,
+  RedeemHandoffRequest,
   ReportRange,
   SaveBadgeRequest,
+  SaveCertificateTemplateRequest,
   SaveGroupRequest,
   SavePathRequest,
   SetGroupMembersRequest,
+  SignupRequest,
+  SignupStarted,
+  SlugAvailability,
   StoredFile,
   ResetPasswordRequest,
   Session,
   Submission,
   SubmitAssignmentRequest,
   Tenant,
+  TransferOwnershipRequest,
   UpdateCourseRequest,
+  UpdateOrganisationSettingsRequest,
   UpdateTenantRequest,
   UpdateUnitRequest,
   UploadFileParams,
@@ -91,6 +104,12 @@ import type {
  *
  * Methods are grouped by resource, matching the API modules in phase 2.
  */
+/** How an upload reports progress, and how it is called off. */
+export type UploadOptions = {
+  onProgress?: (fraction: number) => void;
+  signal?: AbortSignal;
+};
+
 export interface ApiClient {
   readonly auth: {
     login(input: LoginRequest): Promise<Session>;
@@ -101,6 +120,18 @@ export interface ApiClient {
     resetPassword(input: ResetPasswordRequest): Promise<void>;
     invitePreview(token: string): Promise<InvitePreview>;
     acceptInvite(input: AcceptInviteRequest): Promise<Session>;
+    /** At an organisation's address: trades a handoff from the bare domain for a session. */
+    redeemHandoff(input: RedeemHandoffRequest): Promise<Session>;
+  };
+
+  /**
+   * The bare domain, which belongs to no organisation: signing in there names
+   * the organisations the password opens and hands off to one of them, and a
+   * forgotten password is reset at each. See docs/DECISIONS.md 212.
+   */
+  readonly frontDoor: {
+    signIn(input: FrontDoorSignInRequest): Promise<FrontDoorSignIn>;
+    forgotPassword(input: ForgotPasswordRequest): Promise<void>;
   };
 
   readonly me: {
@@ -112,7 +143,10 @@ export interface ApiClient {
   readonly courses: {
     list(params?: CourseListParams): Promise<Paginated<CourseSummary>>;
     catalog(params?: CatalogParams): Promise<Paginated<CourseSummary>>;
+    /** The catalogue's: published, catalogue-visible courses only. */
     categories(): Promise<string[]>;
+    /** Every category any course uses, drafts and hidden ones included. Admin. */
+    allCategories(): Promise<string[]>;
     bySlug(slug: string): Promise<CourseDetail>;
     /** The admin side works in ids; slugs are a learner-facing thing. */
     byId(courseId: string): Promise<CourseDetail>;
@@ -221,6 +255,15 @@ export interface ApiClient {
      * which is the whole point of revoking it.
      */
     revoke(certificateId: string): Promise<void>;
+    /** The organisation's templates, for choosing one on a course or path. */
+    templates(): Promise<CertificateTemplateSummary[]>;
+    createTemplate(
+      input: SaveCertificateTemplateRequest,
+    ): Promise<CertificateTemplateSummary>;
+    updateTemplate(
+      templateId: string,
+      input: SaveCertificateTemplateRequest,
+    ): Promise<CertificateTemplateSummary>;
   };
 
   readonly gamification: {
@@ -273,6 +316,17 @@ export interface ApiClient {
   readonly settings: {
     tenant(): Promise<Tenant>;
     updateTenant(input: UpdateTenantRequest): Promise<Tenant>;
+    /** What only administrators see: allowed domains, email, default certificate, owner. */
+    organisation(): Promise<OrganisationSettings>;
+    updateOrganisation(
+      input: UpdateOrganisationSettingsRequest,
+    ): Promise<OrganisationSettings>;
+    /** Owner only. To an active administrator. */
+    transferOwnership(input: TransferOwnershipRequest): Promise<OrganisationSettings>;
+    /** Owner only. Everything, as one JSON file. */
+    exportData(): Promise<{ fileName: string; data: Blob }>;
+    /** Owner only, with the address typed out. Signs the owner out. */
+    deleteOrganisation(input: DeleteOrganisationRequest): Promise<void>;
   };
 
   /**
@@ -281,6 +335,24 @@ export interface ApiClient {
    * other — a logo field, a cover, a lesson, the files of a hand-in.
    */
   readonly files: {
-    upload(params: UploadFileParams, file: File): Promise<StoredFile>;
+    /**
+     * `onProgress` is told how much has been sent, 0 to 1 — worth having for
+     * a video, where an upload can take minutes. `signal` cancels it.
+     */
+    upload(
+      params: UploadFileParams,
+      file: File,
+      options?: UploadOptions,
+    ): Promise<StoredFile>;
+  };
+
+  /**
+   * Creating an organisation. Asking sends an email; its link confirms, which
+   * creates the organisation and signs its first administrator in there.
+   */
+  readonly signup: {
+    availability(slug: string): Promise<SlugAvailability>;
+    request(input: SignupRequest): Promise<SignupStarted>;
+    confirm(input: ConfirmSignupRequest): Promise<Session>;
   };
 }

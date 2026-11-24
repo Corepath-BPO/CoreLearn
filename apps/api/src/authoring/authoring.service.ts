@@ -4,7 +4,10 @@ import { type Prisma } from "@corelearn/database";
 import {
   PublishCheckSchema,
   QuestionSchema,
+  UNPLAYABLE_VIDEO_MESSAGE,
   UnitContentSchema,
+  VIDEO_PLACEHOLDER_URL,
+  videoSourceOf,
   type CourseDetail,
   type CreateCourseRequest,
   type CreateSectionRequest,
@@ -32,6 +35,7 @@ import {
   toCourseDetail,
 } from "../courses/course.mappers.js";
 import { abilityFor, asCourse } from "../auth/permissions.js";
+import { assertOwnTemplate } from "../certificates/certificates.service.js";
 import { FilesService } from "../files/files.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { RequestContext } from "../tenancy/request-context.js";
@@ -72,6 +76,11 @@ export class AuthoringService {
 
     return this.prisma.transaction(async (tx) => {
       const slug = await this.uniqueSlug(tx, input.title);
+      // What the organisation awards by default, chosen under Settings.
+      const { defaultCertificateTemplateId } = await tx.tenant.findUniqueOrThrow({
+        where: { id: session.tenantId },
+        select: { defaultCertificateTemplateId: true },
+      });
 
       const course = await tx.course.create({
         data: {
@@ -92,7 +101,7 @@ export class AuthoringService {
           estimatedMinutes: 0,
           unitCount: 0,
           completionRule: "ALL_UNITS",
-          certificateTemplateId: null,
+          certificateTemplateId: defaultCertificateTemplateId,
           dueInDays: null,
           /*
            * Whoever created it teaches it. Without this an instructor makes a
@@ -118,6 +127,7 @@ export class AuthoringService {
         "COURSE_COVER",
         "coverImageUrl",
       );
+      await assertOwnTemplate(tx, input.certificateTemplateId);
 
       if (input.prerequisiteCourseIds) {
         await this.setPrerequisites(tx, courseId, input.prerequisiteCourseIds);
@@ -221,6 +231,7 @@ export class AuthoringService {
       code: PublishIssue["code"];
       message: string;
       unitId: string | null;
+      sectionId?: string;
       blocking: boolean;
     };
 
@@ -267,6 +278,7 @@ export class AuthoringService {
           code: "EMPTY_SECTION",
           message: `"${section.title}" has no lessons in it.`,
           unitId: null,
+          sectionId: section.id,
           blocking: true,
         });
       }
@@ -544,6 +556,24 @@ export class AuthoringService {
           "LESSON_AUDIO",
           "content.fileUrl",
         );
+      }
+      if (input.content?.type === "VIDEO") {
+        // The address has to be something the player can play; see videoSourceOf.
+        if (videoSourceOf(input.content.playbackUrl) === null) {
+          throw validationFailed({ "content.playbackUrl": [UNPLAYABLE_VIDEO_MESSAGE] });
+        }
+        await this.files.checkReference(
+          input.content.playbackUrl,
+          "LESSON_VIDEO",
+          "content.playbackUrl",
+        );
+        if (input.content.captionsUrl !== null) {
+          await this.files.checkReference(
+            input.content.captionsUrl,
+            "LESSON_CAPTIONS",
+            "content.captionsUrl",
+          );
+        }
       }
 
       const content = input.content && cleanContent(input.content);
@@ -860,7 +890,7 @@ function isEmptyUnit(content: unknown): boolean {
     case "TEXT":
       return parsed.data.html.trim() === "<p>Write this lesson.</p>";
     case "VIDEO":
-      return parsed.data.playbackUrl.includes("media.corelearn.test/placeholder");
+      return parsed.data.playbackUrl === VIDEO_PLACEHOLDER_URL;
     case "EMBED":
       return parsed.data.embedUrl === "https://example.com/replace-this";
     default:

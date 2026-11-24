@@ -13,6 +13,7 @@ import {
   EnrolPreviewSchema,
   EnrolledCourseSchema,
   EnrollmentSchema,
+  FrontDoorSignInSchema,
   GamificationSummarySchema,
   GroupSchema,
   InvitePreviewSchema,
@@ -41,14 +42,23 @@ import {
   UnitSchema,
   UserDetailSchema,
   UserSchema,
+  CertificateTemplateSchema,
+  COURSE_SUMMARY_PLACEHOLDER,
+  DEFAULT_CERTIFICATE_DESIGN,
+  VIDEO_PLACEHOLDER_URL,
+  DEFAULT_CERTIFICATE_FIELDS,
   FILE_RULES,
+  OrganisationSettingsSchema,
+  emailDomainAllowed,
   describeExtensions,
   extensionOf,
   formatFileLimit,
+  slugProblem,
   submissionRules,
   type ApiError,
   type FilePurpose,
   type StoredFile,
+  type Certificate,
   type Course,
   type CourseDetail,
   type Enrollment,
@@ -69,7 +79,13 @@ import {
 import type { z } from "zod";
 
 import type { ApiClient } from "../client";
-import { ApiClientError, notFound, unauthenticated, validationFailed } from "../errors";
+import {
+  ApiClientError,
+  forbidden,
+  notFound,
+  unauthenticated,
+  validationFailed,
+} from "../errors";
 import { LATENCY_RANGES, type MockConfigStore, type Persona } from "./config";
 import { SEED_LEVELS } from "./seed";
 import { loadStore, saveStore, type MockStore } from "./store";
@@ -82,9 +98,11 @@ import { loadStore, saveStore, type MockStore } from "./store";
  * leave short.
  */
 const PLACEHOLDER_HTML = "<p>Write this lesson.</p>";
-const PLACEHOLDER_VIDEO_URL = "https://media.corelearn.test/placeholder/index.m3u8";
 const PLACEHOLDER_EMBED_URL = "https://example.com/replace-this";
 const PLACEHOLDER_INSTRUCTIONS = "Describe what you want handed in.";
+
+/** A handoff from the bare domain, in the mock: this, then who signed in. */
+const MOCK_HANDOFF = "mock-handoff:";
 
 /**
  * MockApiClient — the phase 1 implementation of ApiClient.
@@ -378,7 +396,7 @@ export class MockApiClient implements ApiClient {
           estimatedMinutes: 5,
           content: {
             type: "VIDEO" as const,
-            playbackUrl: PLACEHOLDER_VIDEO_URL,
+            playbackUrl: VIDEO_PLACEHOLDER_URL,
             durationSeconds: 300,
             captionsUrl: null,
             transcript: null,
@@ -571,9 +589,14 @@ export class MockApiClient implements ApiClient {
     };
   }
 
+  /** The viewer's enrolments, leaving out drafts, as the API does (DECISIONS 204). */
   #myEnrollments(): Enrollment[] {
     const user = this.#currentUser();
-    return this.#store.enrollments.filter((e) => e.userId === user.id);
+    return this.#store.enrollments.filter(
+      (e) =>
+        e.userId === user.id &&
+        this.#store.courses.find((c) => c.id === e.courseId)?.status !== "DRAFT",
+    );
   }
 
   /** Recomputes everything derived from per-unit progress, in one place. */
@@ -672,13 +695,7 @@ export class MockApiClient implements ApiClient {
         );
       }
       // Any password works in the mock; the persona switcher is the real control.
-      const persona: Persona =
-        user.role === "ADMIN"
-          ? "ADMIN"
-          : user.role === "INSTRUCTOR"
-            ? "INSTRUCTOR"
-            : "LEARNER";
-      this.#config.set({ persona });
+      this.#config.set({ persona: personaFor(user.role) });
       return this.auth.me();
     },
 
@@ -719,6 +736,58 @@ export class MockApiClient implements ApiClient {
       await this.#settle();
       this.#config.set({ persona: "NEW_LEARNER" });
       return this.auth.me();
+    },
+
+    redeemHandoff: async (input) => {
+      await this.#settle();
+      const userId = input.token.startsWith(MOCK_HANDOFF)
+        ? input.token.slice(MOCK_HANDOFF.length)
+        : "";
+      const user = this.#store.users.find((u) => u.id === userId);
+      if (!user) {
+        throw notAllowedError("That sign-in link has expired. Sign in again.");
+      }
+      this.#config.set({ persona: personaFor(user.role) });
+      return this.auth.me();
+    },
+  };
+
+  /*
+   * The mock is one organisation, so the bare domain's answer is always to go
+   * straight on — to this same app, with a token naming who signed in. Any
+   * password works, as it does for signing in.
+   */
+  readonly frontDoor: ApiClient["frontDoor"] = {
+    signIn: async (input) => {
+      await this.#settle();
+      const user = this.#store.users.find(
+        (u) => u.email.toLowerCase() === input.email.toLowerCase(),
+      );
+      if (!user) {
+        throw new ApiClientError(
+          {
+            code: "INVALID_CREDENTIALS",
+            message: "That email and password do not match an account.",
+          },
+          401,
+        );
+      }
+      return this.#respond(FrontDoorSignInSchema, {
+        kind: "continue",
+        organisation: {
+          slug: this.#store.tenant.slug,
+          name: this.#store.tenant.name,
+          url:
+            typeof window === "undefined"
+              ? "http://localhost:3001"
+              : window.location.origin,
+        },
+        token: `${MOCK_HANDOFF}${user.id}`,
+      });
+    },
+
+    forgotPassword: async () => {
+      await this.#settle();
     },
   };
 
@@ -865,10 +934,23 @@ export class MockApiClient implements ApiClient {
       return [...new Set(this.#store.courses.map((c) => c.category))].sort();
     },
 
+    allCategories: async () => {
+      await this.#settle();
+      if (this.#emptyMode) return [];
+      return [...new Set(this.#store.courses.map((c) => c.category))].sort();
+    },
+
     bySlug: async (slug) => {
       await this.#settle();
+      const user = this.#currentUser();
       const course = this.#store.courses.find((c) => c.slug === slug);
-      if (!course) throw notFound("That course");
+      // A draft is for whoever builds courses, as on the API.
+      const buildsCourses = PERMISSIONS_BY_ROLE[user.role].some((p) =>
+        p.startsWith("course:"),
+      );
+      if (!course || (course.status === "DRAFT" && !buildsCourses)) {
+        throw notFound("That course");
+      }
       return this.#respond(CourseDetailSchema, {
         ...course,
         sections: this.#sectionsFor(course.id),
@@ -930,7 +1012,7 @@ export class MockApiClient implements ApiClient {
         tenantId: this.#store.tenant.id,
         title: input.title,
         slug: `${slug}-${String(this.#store.courses.length + 1)}`,
-        summary: "Add a summary so people know what this covers.",
+        summary: COURSE_SUMMARY_PLACEHOLDER,
         description: "",
         coverImageUrl: null,
         category: input.category,
@@ -940,7 +1022,7 @@ export class MockApiClient implements ApiClient {
         instructorIds: [this.#currentUser().id],
         prerequisiteCourseIds: [],
         completionRule: "ALL_UNITS",
-        certificateTemplateId: null,
+        certificateTemplateId: this.#store.organisation.defaultCertificateTemplateId,
         dueInDays: null,
         unitCount: 0,
         updatedAt: new Date().toISOString(),
@@ -975,6 +1057,7 @@ export class MockApiClient implements ApiClient {
         code: string;
         message: string;
         unitId: string | null;
+        sectionId?: string;
         blocking: boolean;
       }[] = [];
 
@@ -998,8 +1081,9 @@ export class MockApiClient implements ApiClient {
         if (section.units.length === 0) {
           issues.push({
             code: "EMPTY_SECTION",
-            message: `"${section.title}" has no units in it.`,
+            message: `"${section.title}" has no lessons in it.`,
             unitId: null,
+            sectionId: section.id,
             blocking: true,
           });
         }
@@ -1319,10 +1403,19 @@ export class MockApiClient implements ApiClient {
         for (const memberId of group?.memberIds ?? []) userIds.add(memberId);
       }
 
-      const courseIds = new Set(input.courseIds);
+      const chosen = new Set(input.courseIds);
       for (const pathId of input.pathIds) {
         const path = this.#store.paths.find((p) => p.id === pathId);
-        for (const courseId of path?.courseIds ?? []) courseIds.add(courseId);
+        for (const courseId of path?.courseIds ?? []) chosen.add(courseId);
+      }
+      // Published courses only, as the API enrols.
+      const courseIds = [...chosen].filter(
+        (id) => this.#store.courses.find((c) => c.id === id)?.status === "PUBLISHED",
+      );
+      if (courseIds.length === 0 && chosen.size > 0) {
+        throw notAllowedError(
+          "Nobody can be enrolled on a course until it is published. Publish it first.",
+        );
       }
 
       let created = 0;
@@ -1378,17 +1471,23 @@ export class MockApiClient implements ApiClient {
       const enrollment = this.#store.enrollments.find(
         (e) => e.userId === user.id && e.courseId === course.id,
       );
-      if (!enrollment) throw notFound("Your enrolment on that course");
+      // A preview for whoever builds courses, as the API does.
+      const previewing =
+        !enrollment &&
+        PERMISSIONS_BY_ROLE[user.role].some((p) => p.startsWith("course:"));
+      if (!enrollment && !previewing) throw notFound("Your enrolment on that course");
 
-      const progress = this.#store.unitProgress.find(
-        (p) => p.enrollmentId === enrollment.id && p.unitId === unitId,
-      ) ?? {
-        enrollmentId: enrollment.id,
-        unitId,
-        status: "NOT_STARTED" as const,
-        positionSeconds: 0,
-        completedAt: null,
-      };
+      const progress = enrollment
+        ? (this.#store.unitProgress.find(
+            (p) => p.enrollmentId === enrollment.id && p.unitId === unitId,
+          ) ?? {
+            enrollmentId: enrollment.id,
+            unitId,
+            status: "NOT_STARTED" as const,
+            positionSeconds: 0,
+            completedAt: null,
+          })
+        : null;
 
       return this.#respond(PlayerUnitSchema, {
         unit,
@@ -1396,7 +1495,7 @@ export class MockApiClient implements ApiClient {
         courseTitle: course.title,
         courseSlug: course.slug,
         sectionTitle: section.title,
-        enrollment,
+        enrollment: enrollment ?? null,
         progress,
         previousUnitId: units[index - 1]?.id ?? null,
         nextUnitId: units[index + 1]?.id ?? null,
@@ -1940,6 +2039,14 @@ export class MockApiClient implements ApiClient {
 
   /* ---- certificates ---------------------------------------------------- */
 
+  /** A certificate as the API returns it: with its template's design as it is now. */
+  #withDesign(certificate: Certificate): Certificate {
+    const template = this.#store.certificateTemplates.find(
+      (t) => t.id === certificate.templateId,
+    );
+    return { ...certificate, design: template?.design ?? DEFAULT_CERTIFICATE_DESIGN };
+  }
+
   readonly certificates: ApiClient["certificates"] = {
     mine: async () => {
       await this.#settle();
@@ -1947,14 +2054,14 @@ export class MockApiClient implements ApiClient {
       const user = this.#currentUser();
       return this.#store.certificates
         .filter((c) => c.userId === user.id)
-        .map((c) => CertificateSchema.parse(c));
+        .map((c) => CertificateSchema.parse(this.#withDesign(c)));
     },
 
     get: async (certificateId) => {
       await this.#settle();
       const certificate = this.#store.certificates.find((c) => c.id === certificateId);
       if (!certificate) throw notFound("That certificate");
-      return CertificateSchema.parse(certificate);
+      return CertificateSchema.parse(this.#withDesign(certificate));
     },
 
     list: async (params) => {
@@ -2033,6 +2140,55 @@ export class MockApiClient implements ApiClient {
         issuedAt: certificate.issuedAt,
         expiresAt: certificate.expiresAt,
       });
+    },
+
+    templates: async () => {
+      await this.#settle();
+      return [...this.#store.certificateTemplates]
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map(({ id, name, expiresAfterDays, design }) => ({
+          id,
+          name,
+          expiresAfterDays,
+          design,
+        }));
+    },
+
+    createTemplate: async (input) => {
+      await this.#settle();
+      const template = CertificateTemplateSchema.parse({
+        id: `tpl_${String(Date.now())}`,
+        tenantId: this.#store.tenant.id,
+        name: input.name,
+        backgroundUrl: null,
+        fields: DEFAULT_CERTIFICATE_FIELDS,
+        design: input.design ?? DEFAULT_CERTIFICATE_DESIGN,
+        expiresAfterDays: input.expiresAfterDays,
+      });
+      this.#store.certificateTemplates.push(template);
+      this.#commit();
+      return {
+        id: template.id,
+        name: template.name,
+        expiresAfterDays: template.expiresAfterDays,
+        design: template.design,
+      };
+    },
+
+    updateTemplate: async (templateId, input) => {
+      await this.#settle();
+      const template = this.#store.certificateTemplates.find((t) => t.id === templateId);
+      if (!template) throw notFound("That certificate template");
+      template.name = input.name;
+      template.expiresAfterDays = input.expiresAfterDays;
+      if (input.design) template.design = input.design;
+      this.#commit();
+      return {
+        id: template.id,
+        name: template.name,
+        expiresAfterDays: template.expiresAfterDays,
+        design: template.design,
+      };
     },
   };
 
@@ -2358,6 +2514,13 @@ export class MockApiClient implements ApiClient {
 
     invite: async (input) => {
       await this.#settle();
+      const domains = this.#store.organisation.allowedEmailDomains;
+      const outside = input.emails.filter((email) => !emailDomainAllowed(email, domains));
+      if (outside.length > 0) {
+        throw notAllowedError(
+          `Invitations here only go to ${domains.map((d) => `@${d}`).join(", ")} addresses. Take out ${outside.join(", ")}, or change the allowed domains in Settings.`,
+        );
+      }
       return { invited: input.emails.length };
     },
 
@@ -2366,6 +2529,15 @@ export class MockApiClient implements ApiClient {
       const index = this.#store.users.findIndex((u) => u.id === userId);
       const existing = this.#store.users[index];
       if (index === -1 || !existing) throw notFound("That person");
+      const ownerId = this.#store.organisation.ownerId;
+      if (userId === ownerId) {
+        throw notAllowedError(
+          "This is the organisation's owner. They have to hand ownership to another administrator first.",
+        );
+      }
+      if (existing.role === "ADMIN" && this.#currentUser().id !== ownerId) {
+        throw notAllowedError("Only the owner can deactivate another administrator.");
+      }
       const updated = UserSchema.parse({ ...existing, status: "DEACTIVATED" });
       this.#store.users[index] = updated;
       this.#commit();
@@ -2649,6 +2821,10 @@ export class MockApiClient implements ApiClient {
         ...(input.logoUrl === undefined ? {} : { logoUrl: input.logoUrl }),
         ...(input.markUrl === undefined ? {} : { markUrl: input.markUrl }),
         ...(input.productName === undefined ? {} : { productName: input.productName }),
+        ...(input.supportEmail === undefined
+          ? {}
+          : { supportEmail: input.supportEmail?.toLowerCase() ?? null }),
+        ...(input.timeZone === undefined ? {} : { timeZone: input.timeZone }),
         ...(input.settings === undefined ? {} : { settings: input.settings }),
       });
       this.#store.tenant = updated;
@@ -2660,12 +2836,103 @@ export class MockApiClient implements ApiClient {
       await this.#settle();
       return TenantSchema.parse(this.#store.tenant);
     },
+
+    organisation: async () => {
+      await this.#settle();
+      return this.#organisationSettings();
+    },
+
+    updateOrganisation: async (input) => {
+      await this.#settle();
+      const templateId = input.defaultCertificateTemplateId;
+      if (
+        templateId &&
+        !this.#store.certificateTemplates.some((t) => t.id === templateId)
+      ) {
+        throw validationFailed({
+          defaultCertificateTemplateId: ["That certificate template no longer exists."],
+        });
+      }
+      this.#store.organisation = {
+        ...this.#store.organisation,
+        ...(input.allowedEmailDomains === undefined
+          ? {}
+          : { allowedEmailDomains: [...new Set(input.allowedEmailDomains)].sort() }),
+        ...(input.emailFromName === undefined
+          ? {}
+          : { emailFromName: input.emailFromName }),
+        ...(input.replyToEmail === undefined
+          ? {}
+          : { replyToEmail: input.replyToEmail?.toLowerCase() ?? null }),
+        ...(templateId === undefined ? {} : { defaultCertificateTemplateId: templateId }),
+      };
+      this.#commit();
+      return this.#organisationSettings();
+    },
+
+    transferOwnership: async (input) => {
+      await this.#settle();
+      if (this.#currentUser().id !== this.#store.organisation.ownerId) throw forbidden();
+      const target = this.#store.users.find((u) => u.id === input.userId);
+      if (!target) throw notFound("That person");
+      if (target.role !== "ADMIN" || target.status !== "ACTIVE") {
+        throw notAllowedError(
+          "Ownership can only go to an active administrator. Make them an administrator first.",
+        );
+      }
+      this.#store.organisation = { ...this.#store.organisation, ownerId: target.id };
+      this.#commit();
+      return this.#organisationSettings();
+    },
+
+    exportData: async () => {
+      await this.#settle();
+      if (this.#currentUser().id !== this.#store.organisation.ownerId) throw forbidden();
+      const { personaUserIds: _personas, ...data } = this.#store;
+      const day = new Date().toISOString().slice(0, 10);
+      const body = JSON.stringify(
+        { exportedAt: new Date().toISOString(), ...data },
+        null,
+        2,
+      );
+      return {
+        fileName: `${this.#store.tenant.slug}-export-${day}.json`,
+        data: new Blob([body], { type: "application/json" }),
+      };
+    },
+
+    deleteOrganisation: async () => {
+      await this.#settle();
+      throw notAllowedError(
+        "The demo cannot delete its organisation. Run the app against the API to try it.",
+      );
+    },
   };
+
+  #organisationSettings() {
+    const organisation = this.#store.organisation;
+    const owner = this.#store.users.find((u) => u.id === organisation.ownerId) ?? null;
+    return OrganisationSettingsSchema.parse({
+      allowedEmailDomains: organisation.allowedEmailDomains,
+      emailFromName: organisation.emailFromName,
+      replyToEmail: organisation.replyToEmail,
+      defaultCertificateTemplateId: organisation.defaultCertificateTemplateId,
+      owner: owner
+        ? {
+            id: owner.id,
+            firstName: owner.firstName,
+            lastName: owner.lastName,
+            email: owner.email,
+          }
+        : null,
+      viewerIsOwner: this.#currentUser().id === organisation.ownerId,
+    });
+  }
 
   /* ---- files ---------------------------------------------------------- */
 
   readonly files: ApiClient["files"] = {
-    upload: async (params, file) => {
+    upload: async (params, file, options) => {
       await this.#settle();
       this.#currentUser();
 
@@ -2686,6 +2953,9 @@ export class MockApiClient implements ApiClient {
         );
       }
 
+      // Nothing is sent, so the progress is the whole file at once.
+      options?.onProgress?.(1);
+
       const id = `upl_${String(Date.now())}_${String(this.#uploads.size)}`;
       const stored = StoredFileSchema.parse({
         id,
@@ -2698,6 +2968,46 @@ export class MockApiClient implements ApiClient {
       return stored;
     },
   };
+
+  /* ---- signup --------------------------------------------------------- */
+
+  /**
+   * The mock is one organisation and has nowhere to make another. It checks
+   * addresses and accepts the form, so the form can be reviewed; confirming
+   * says plainly that the demo stops there.
+   */
+  readonly signup: ApiClient["signup"] = {
+    availability: async (slug) => {
+      await this.#settle();
+      const problem = slugProblem(slug) ?? this.#slugTaken(slug);
+      return { slug, available: problem === null, reason: problem };
+    },
+
+    request: async (input) => {
+      await this.#settle();
+      const problem = slugProblem(input.slug) ?? this.#slugTaken(input.slug);
+      if (problem !== null) throw validationFailed({ slug: [problem] });
+      return { email: input.email.toLowerCase() };
+    },
+
+    confirm: async () => {
+      await this.#settle();
+      throw new ApiClientError(
+        {
+          code: "NOT_ALLOWED",
+          message:
+            "The demo cannot create organisations. Run the app against the API to sign up for real.",
+        },
+        422,
+      );
+    },
+  };
+
+  #slugTaken(slug: string): string | null {
+    return slug === this.#store.tenant.slug
+      ? "That address is taken. Try another."
+      : null;
+  }
 
   #submissionRules(assignmentId: string | undefined) {
     if (!assignmentId) {
@@ -2751,10 +3061,25 @@ async function standIn(purpose: FilePurpose, file: File): Promise<string> {
       return "/media/sample-cover.svg";
     case "LESSON_AUDIO":
       return "/media/sample-lesson.mp3";
+    case "LESSON_VIDEO":
+      // A public test stream, as the seed's video lessons use.
+      return "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8";
+    case "LESSON_CAPTIONS":
+      return "/media/sample-captions.vtt";
     case "LESSON_PDF":
     case "SUBMISSION":
       return "/media/sample-guide.pdf";
   }
+}
+
+/** Who an account signs in as, in the mock. Any password works; the role decides. */
+function personaFor(role: User["role"]): Persona {
+  return role === "ADMIN" ? "ADMIN" : role === "INSTRUCTOR" ? "INSTRUCTOR" : "LEARNER";
+}
+
+/** A request that is fine on its face but cannot be done, as the API words it. */
+function notAllowedError(message: string): ApiClientError {
+  return new ApiClientError({ code: "NOT_ALLOWED", message }, 422);
 }
 
 /** A refusal about a file, worded for a toast and placed for a form. */
@@ -2778,7 +3103,7 @@ function isPlaceholder(unit: Unit): boolean {
     case "TEXT":
       return unit.content.html === PLACEHOLDER_HTML;
     case "VIDEO":
-      return unit.content.playbackUrl === PLACEHOLDER_VIDEO_URL;
+      return unit.content.playbackUrl === VIDEO_PLACEHOLDER_URL;
     case "EMBED":
       return unit.content.embedUrl === PLACEHOLDER_EMBED_URL;
     case "PDF":

@@ -20,6 +20,8 @@ export const FilePurposeSchema = z.enum([
   "COURSE_COVER",
   "LESSON_PDF",
   "LESSON_AUDIO",
+  "LESSON_VIDEO",
+  "LESSON_CAPTIONS",
 ]);
 export type FilePurpose = z.infer<typeof FilePurposeSchema>;
 
@@ -55,6 +57,16 @@ export const FILE_RULES: Record<
     extensions: [".mp3", ".m4a", ".ogg", ".wav"],
     maxBytes: 200 * 1024 * 1024,
   },
+  /*
+   * Played as uploaded — there is no transcoding — so only what every browser
+   * plays: MP4 (H.264) and WebM. A gigabyte is about an hour of 1080p from a
+   * screen recorder. See docs/DECISIONS.md 199.
+   */
+  LESSON_VIDEO: {
+    extensions: [".mp4", ".m4v", ".webm"],
+    maxBytes: 1024 * 1024 * 1024,
+  },
+  LESSON_CAPTIONS: { extensions: [".vtt"], maxBytes: 1024 * 1024 },
   SUBMISSION: {
     extensions: [
       ".pdf",
@@ -113,8 +125,10 @@ export function submissionRules(assignment: {
   };
 }
 
-/** `5242880` → "5MB"; `1572864` → "1.5MB"; `262144` → "256KB". */
+/** `5242880` → "5MB"; `1572864` → "1.5MB"; `262144` → "256KB"; `1073741824` → "1GB". */
 export function formatFileLimit(bytes: number): string {
+  const gb = Math.round((bytes / (1024 * 1024 * 1024)) * 10) / 10;
+  if (gb >= 1) return `${String(gb)}GB`;
   const mb = Math.round((bytes / (1024 * 1024)) * 10) / 10;
   return mb >= 1 ? `${String(mb)}MB` : `${String(Math.round(bytes / 1024))}KB`;
 }

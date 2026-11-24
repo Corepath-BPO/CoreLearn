@@ -13,7 +13,8 @@ import { reactConfig } from "./react.mjs";
 export const nextConfig = [
   ...reactConfig,
   next.configs["core-web-vitals"],
-  { ignores: [".next/**", "next-env.d.ts"] },
+  // .next-mock is the mock dev server's build (apps/webapp next.config.ts, distDir).
+  { ignores: [".next/**", ".next-mock/**", "next-env.d.ts"] },
 ];
 
 export default nextConfig;

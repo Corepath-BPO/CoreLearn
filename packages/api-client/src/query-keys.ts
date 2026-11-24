@@ -29,6 +29,11 @@ export const queryKeys = {
   all: [QUERY_KEY_ROOT] as const,
   resource: (resource: ApiResource) => [QUERY_KEY_ROOT, resource] as const,
 
+  signup: {
+    availability: (slug: string) =>
+      [QUERY_KEY_ROOT, "signup", "availability", slug] as const,
+  },
+
   auth: {
     session: () => [QUERY_KEY_ROOT, "auth", "session"] as const,
     invitePreview: (token: string) => [QUERY_KEY_ROOT, "auth", "invite", token] as const,
@@ -46,6 +51,7 @@ export const queryKeys = {
     catalog: (params?: CatalogParams) =>
       [QUERY_KEY_ROOT, "courses", "catalog", params ?? {}] as const,
     categories: () => [QUERY_KEY_ROOT, "courses", "categories"] as const,
+    allCategories: () => [QUERY_KEY_ROOT, "courses", "categories", "all"] as const,
     detail: (slug: string) => [QUERY_KEY_ROOT, "courses", "detail", slug] as const,
     byId: (courseId: string) => [QUERY_KEY_ROOT, "courses", "by-id", courseId] as const,
     outline: (courseId: string) =>
@@ -95,6 +101,7 @@ export const queryKeys = {
     verify: (code: string) => [QUERY_KEY_ROOT, "certificates", "verify", code] as const,
     list: (params?: CertificateListParams) =>
       [QUERY_KEY_ROOT, "certificates", "list", params ?? {}] as const,
+    templates: () => [QUERY_KEY_ROOT, "certificates", "templates"] as const,
   },
 
   gamification: {
@@ -136,6 +143,7 @@ export const queryKeys = {
 
   settings: {
     tenant: () => [QUERY_KEY_ROOT, "settings", "tenant"] as const,
+    organisation: () => [QUERY_KEY_ROOT, "settings", "organisation"] as const,
   },
 } as const;
 

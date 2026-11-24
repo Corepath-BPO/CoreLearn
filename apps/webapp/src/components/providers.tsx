@@ -23,8 +23,8 @@ import { ThemePreference } from "@/components/theme-preference";
  */
 export function Providers({ children }: { children: ReactNode }) {
   const client = useMemo(() => {
-    const baseUrl = process.env.NEXT_PUBLIC_API_URL;
-    return baseUrl ? new HttpApiClient(baseUrl) : undefined;
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL;
+    return apiUrl ? new HttpApiClient(sameOriginApiPath(apiUrl)) : undefined;
   }, []);
 
   return (
@@ -36,4 +36,19 @@ export function Providers({ children }: { children: ReactNode }) {
       {children}
     </ApiClientProvider>
   );
+}
+
+/**
+ * `http://localhost:4000/api/v1` → `/api/v1`.
+ *
+ * The browser talks to the API through this app's own origin, and
+ * next.config.ts forwards `/api/v1` to the address the variable names. Each
+ * organisation is a subdomain, and the API learns which from the host the
+ * request arrived at — so a request sent straight to the API's own address
+ * would arrive at no organisation at all, and its session cookie would be
+ * shared by all of them. See docs/DECISIONS.md 193.
+ */
+function sameOriginApiPath(apiUrl: string): string {
+  if (apiUrl.startsWith("/")) return apiUrl;
+  return new URL(apiUrl).pathname.replace(/\/+$/, "");
 }

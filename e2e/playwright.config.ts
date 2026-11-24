@@ -30,6 +30,13 @@ const WEBAPP_PORT = process.env.WEBAPP_PORT ?? "3001";
 
 const SITE = `http://localhost:${SITE_PORT}`;
 const WEBAPP = `http://localhost:${WEBAPP_PORT}`;
+/*
+ * Where the webapp's specs run: Northwind's own address, as each
+ * organisation's people use theirs. Plain localhost is the front door, the
+ * bare domain (DECISIONS 212), which the front-door spec visits by name; the
+ * server is still waited for there, since it answers on every name.
+ */
+const NORTHWIND = `http://northwind.localhost:${WEBAPP_PORT}`;
 
 /**
  * Which backend the same specs run against.
@@ -83,15 +90,21 @@ const apiServers = againstApi
         env: {
           MAIL_TRANSPORT: "mailpit",
           MAILPIT_URL: MAILPIT_URL,
-          WEBAPP_URL: WEBAPP,
+          // Each organisation's own subdomain, as in production: the sign-up
+          // link has to land on the new one, and an invitation on Northwind's.
+          WEBAPP_URL: `http://{tenant}.localhost:${WEBAPP_PORT}`,
           /*
            * Uploads go to docker-compose's S3Mock whatever .env says, so a
            * developer trying their real bucket out does not have the suite
-           * writing fixtures into it. And the organisation is the seed's,
-           * which is the one every spec is written against.
+           * writing fixtures into it.
+           *
+           * And no default organisation, whatever .env says, so the bare
+           * localhost is the front door it is in production. The specs reach
+           * the seed's organisation at its own address instead (NORTHWIND).
+           * Empty rather than absent: dotenv fills in only what is unset.
            */
           STORAGE_DRIVER: "local",
-          DEFAULT_TENANT_SLUG: "northwind",
+          DEFAULT_TENANT_SLUG: "",
         },
         /*
          * Ignored, which is the default, and spelled out because the obvious
@@ -154,7 +167,7 @@ export default defineConfig({
     {
       name: "webapp",
       testMatch: /webapp\/.*\.spec\.ts/,
-      use: { ...devices["Desktop Chrome"], baseURL: WEBAPP },
+      use: { ...devices["Desktop Chrome"], baseURL: NORTHWIND },
     },
     {
       name: "site",

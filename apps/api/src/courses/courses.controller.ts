@@ -64,6 +64,13 @@ export class CoursesController {
     return this.courses.categories();
   }
 
+  /** Every category in use, drafts included, so behind the same permissions as the admin list. */
+  @RequirePermission("course:create", "course:edit", "course:publish", "course:delete")
+  @Get("categories/all")
+  allCategories(): Promise<string[]> {
+    return this.courses.allCategories();
+  }
+
   /*
    * `categories` and `catalog` are declared before `:slug`, and that ordering
    * matters: Express matches in registration order, so a `:slug` route

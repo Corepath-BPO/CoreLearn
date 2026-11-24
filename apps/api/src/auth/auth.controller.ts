@@ -15,11 +15,13 @@ import {
   AcceptInviteRequestSchema,
   ForgotPasswordRequestSchema,
   LoginRequestSchema,
+  RedeemHandoffRequestSchema,
   ResetPasswordRequestSchema,
   type AcceptInviteRequest,
   type ForgotPasswordRequest,
   type InvitePreview,
   type LoginRequest,
+  type RedeemHandoffRequest,
   type ResetPasswordRequest,
   type Session,
 } from "@corelearn/contracts";
@@ -60,6 +62,23 @@ export class AuthController {
     @Res({ passthrough: true }) response: Response,
   ): Promise<Session> {
     return this.auth.login(body, request, response);
+  }
+
+  /**
+   * The far end of signing in on the bare domain: a one-time token from there,
+   * traded here, at the organisation's own address, for a session. The token
+   * is 256 random bits, so the limit is about load rather than guessing.
+   */
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post("handoff")
+  @HttpCode(HttpStatus.OK)
+  redeemHandoff(
+    @Body(zodBody(RedeemHandoffRequestSchema)) body: RedeemHandoffRequest,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<Session> {
+    return this.auth.redeemHandoff(body.token, request, response);
   }
 
   /**

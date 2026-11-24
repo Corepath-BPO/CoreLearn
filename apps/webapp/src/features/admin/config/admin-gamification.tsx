@@ -25,6 +25,7 @@ import { EmptyState } from "@corelearn/ui/components/empty-state";
 import { Input } from "@corelearn/ui/components/input";
 import { Label } from "@corelearn/ui/components/label";
 import { PageHeader } from "@corelearn/ui/components/page-header";
+import { ConfirmDialog } from "@corelearn/ui/components/confirm-dialog";
 import { SettingToggle } from "@corelearn/ui/components/setting-toggle";
 import { Skeleton } from "@corelearn/ui/components/skeleton";
 import { Textarea } from "@corelearn/ui/components/textarea";
@@ -250,40 +251,67 @@ export function AdminGamification() {
         }
       />
 
-      <div className="max-w-3xl space-y-6">
-        <section className="rounded-card border border-border bg-card p-6">
-          <h2 className="pb-2 font-medium">What learners see</h2>
-          {settings ? (
-            <>
-              <SettingToggle
-                id="gamification-enabled"
-                label="Points, levels and badges"
-                description="Turning this off hides all of it. Nothing is deleted, and points keep accruing underneath."
-                checked={settings.gamificationEnabled}
-                disabled={updateTenant.isPending}
-                onChange={(next) => {
-                  updateTenant.mutate({
-                    settings: { ...settings, gamificationEnabled: next },
-                  });
-                }}
-              />
-              <SettingToggle
-                id="leaderboards-enabled"
-                label="Leaderboards"
-                description="People can still opt out individually. This removes the board for everyone."
-                checked={settings.leaderboardsEnabled}
-                disabled={updateTenant.isPending || !settings.gamificationEnabled}
-                onChange={(next) => {
-                  updateTenant.mutate({
-                    settings: { ...settings, leaderboardsEnabled: next },
-                  });
-                }}
-              />
-            </>
-          ) : (
-            <Skeleton className="h-24 w-full" />
-          )}
-        </section>
+      <div className="space-y-8 pt-6">
+        <div className="grid items-start gap-6 lg:grid-cols-2">
+          <section className="rounded-card border border-border bg-card p-6">
+            <h2 className="pb-2 font-medium">What learners see</h2>
+            {settings ? (
+              <>
+                <SettingToggle
+                  id="gamification-enabled"
+                  label="Points, levels and badges"
+                  description="Turning this off hides all of it. Nothing is deleted, and points keep accruing underneath."
+                  checked={settings.gamificationEnabled}
+                  disabled={updateTenant.isPending}
+                  onChange={(next) => {
+                    updateTenant.mutate({
+                      settings: { ...settings, gamificationEnabled: next },
+                    });
+                  }}
+                />
+                <SettingToggle
+                  id="leaderboards-enabled"
+                  label="Leaderboards"
+                  description="People can still opt out individually. This removes the board for everyone."
+                  checked={settings.leaderboardsEnabled}
+                  disabled={updateTenant.isPending || !settings.gamificationEnabled}
+                  onChange={(next) => {
+                    updateTenant.mutate({
+                      settings: { ...settings, leaderboardsEnabled: next },
+                    });
+                  }}
+                />
+              </>
+            ) : (
+              <Skeleton className="h-24 w-full" />
+            )}
+          </section>
+
+          <section className="rounded-card border border-border bg-card p-6">
+            <h2 className="pb-1 font-medium">Levels</h2>
+            <p className="pb-4 text-sm text-pretty text-muted-foreground">
+              Everybody climbs the same levels as they earn points. These are set for
+              every organisation and cannot be changed here yet.
+            </p>
+            <ol className="divide-y divide-border">
+              {(levels.data ?? []).map((level) => (
+                <li
+                  key={level.number}
+                  className="flex items-baseline justify-between gap-4 py-2.5"
+                >
+                  <span className="font-medium">
+                    {level.number}. {level.name}
+                  </span>
+                  <span className="text-sm text-muted-foreground tabular-nums">
+                    {level.pointsRequired === 0
+                      ? "From the start"
+                      : `${formatCount(level.pointsRequired)} points`}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </section>
+        </div>
 
         <section>
           <h2 className="pb-4 font-display text-xl">Badges</h2>
@@ -297,6 +325,7 @@ export function AdminGamification() {
           ) : (badges.data ?? []).length === 0 ? (
             <EmptyState
               size="sm"
+              className="rounded-card border border-dashed border-border"
               illustration={<NoCoursesIllustration size={72} />}
               title="No badges yet"
               body="A badge is a named thing worth doing. Finishing quickly, a perfect quiz, a six-week streak."
@@ -312,7 +341,7 @@ export function AdminGamification() {
               }
             />
           ) : (
-            <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
               {(badges.data ?? []).map((badge) => (
                 <li
                   key={badge.id}
@@ -364,60 +393,27 @@ export function AdminGamification() {
             </ul>
           )}
 
-          {confirmingDelete ? (
-            <div className="mt-4 flex flex-wrap items-center gap-3 rounded-card border border-destructive/40 bg-destructive/5 p-4">
-              <p className="min-w-0 flex-1 text-pretty">
-                Delete &ldquo;{confirmingDelete.name}&rdquo;? Anyone who earned it loses
-                it — a medal with nothing behind it is worse than no medal.
-              </p>
-              <Button
-                variant="destructive"
-                disabled={removeBadge.isPending}
-                onClick={() => {
-                  removeBadge.mutate(confirmingDelete.id, {
-                    onSuccess: () => {
-                      setConfirmingDelete(null);
-                    },
-                  });
-                }}
-              >
-                {removeBadge.isPending ? "Deleting…" : "Yes, delete it"}
-              </Button>
-              <Button
-                variant="ghost"
-                onClick={() => {
+          <ConfirmDialog
+            open={confirmingDelete !== null}
+            title={`Delete “${confirmingDelete?.name ?? "this badge"}”?`}
+            body="Anyone who earned it loses it. This cannot be undone."
+            confirmLabel="Delete badge"
+            pendingLabel="Deleting…"
+            pending={removeBadge.isPending}
+            error={removeBadge.error?.message ?? null}
+            onConfirm={() => {
+              if (confirmingDelete === null) return;
+              removeBadge.mutate(confirmingDelete.id, {
+                onSuccess: () => {
                   setConfirmingDelete(null);
-                }}
-              >
-                Keep it
-              </Button>
-            </div>
-          ) : null}
-        </section>
-
-        <section className="rounded-card border border-border bg-card p-6">
-          <h2 className="pb-1 font-medium">Levels</h2>
-          <p className="pb-4 text-sm text-pretty text-muted-foreground">
-            Fixed in this release. Editing the thresholds would move everyone between
-            levels at once, which needs a migration rather than a form.
-          </p>
-          <ol className="divide-y divide-border">
-            {(levels.data ?? []).map((level) => (
-              <li
-                key={level.number}
-                className="flex items-baseline justify-between gap-4 py-2.5"
-              >
-                <span className="font-medium">
-                  {level.number}. {level.name}
-                </span>
-                <span className="text-sm text-muted-foreground tabular-nums">
-                  {level.pointsRequired === 0
-                    ? "From the start"
-                    : `${formatCount(level.pointsRequired)} points`}
-                </span>
-              </li>
-            ))}
-          </ol>
+                },
+              });
+            }}
+            onCancel={() => {
+              removeBadge.reset();
+              setConfirmingDelete(null);
+            }}
+          />
         </section>
 
         {updateTenant.error ? (

@@ -66,19 +66,22 @@ function PickerList({
   options,
   selected,
   onToggle,
+  empty = "Nothing to pick from.",
 }: {
   label: string;
   options: readonly { id: string; label: string; note?: string }[];
   selected: readonly string[];
   onToggle: (id: string, on: boolean) => void;
+  /** What an empty list says: why there is nothing, if there is a reason. */
+  empty?: string;
 }) {
   return (
     <fieldset>
       <legend className="pb-2 text-sm font-medium">{label}</legend>
       <div className="max-h-48 space-y-2 overflow-y-auto rounded-card border border-border p-3">
         {options.length === 0 ? (
-          <p className="py-4 text-center text-sm text-muted-foreground">
-            Nothing to pick from.
+          <p className="px-2 py-4 text-center text-sm text-pretty text-muted-foreground">
+            {empty}
           </p>
         ) : (
           options.map((option) => (
@@ -200,12 +203,11 @@ function EnrolDialog({
           <PickerList
             label="Courses"
             selected={courseIds}
-            options={(courses.data?.items ?? []).map((course) => ({
-              id: course.id,
-              label: course.title,
-              note:
-                course.status === "PUBLISHED" ? undefined : course.status.toLowerCase(),
-            }))}
+            // Published only: the API refuses a draft, and listing one invited it.
+            options={(courses.data?.items ?? [])
+              .filter((course) => course.status === "PUBLISHED")
+              .map((course) => ({ id: course.id, label: course.title }))}
+            empty="No published courses yet. A course can be assigned once it is published."
             onToggle={(id, on) => {
               toggle(setCourseIds, id, on);
             }}

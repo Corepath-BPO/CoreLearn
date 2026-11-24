@@ -1,16 +1,22 @@
 import {
+  Body,
   Controller,
   Delete,
   Get,
   HttpCode,
   HttpStatus,
   Param,
+  Patch,
+  Post,
   Query,
 } from "@nestjs/common";
 import { z } from "zod";
 import {
   CertificateListParamsSchema,
+  SaveCertificateTemplateRequestSchema,
   type Certificate,
+  type CertificateTemplateSummary,
+  type SaveCertificateTemplateRequest,
   type CertificateListParams,
   type CertificateRow,
   type CertificateVerification,
@@ -18,7 +24,7 @@ import {
 } from "@corelearn/contracts";
 
 import { Public, RequirePermission } from "../auth/auth.decorators.js";
-import { zodQuery } from "../common/zod.pipe.js";
+import { zodBody, zodQuery } from "../common/zod.pipe.js";
 import { CertificatesService } from "./certificates.service.js";
 
 const CertificateListQuerySchema = CertificateListParamsSchema.extend({
@@ -51,6 +57,37 @@ export class CertificatesController {
     @Query(zodQuery(CertificateListQuerySchema)) params: CertificateListParams,
   ): Promise<Paginated<CertificateRow>> {
     return this.certificates.list(params);
+  }
+
+  /*
+   * Templates, declared before `:certificateId` so "templates" is not read as
+   * a certificate's id. Readable by whoever builds courses and paths, because
+   * that is where one is chosen.
+   */
+  @RequirePermission("certificate:manage", "course:create", "course:edit", "path:manage")
+  @Get("templates")
+  templates(): Promise<CertificateTemplateSummary[]> {
+    return this.certificates.templates();
+  }
+
+  @RequirePermission("certificate:manage")
+  @Post("templates")
+  createTemplate(
+    @Body(zodBody(SaveCertificateTemplateRequestSchema))
+    body: SaveCertificateTemplateRequest,
+  ): Promise<CertificateTemplateSummary> {
+    return this.certificates.createTemplate(body);
+  }
+
+  @RequirePermission("certificate:manage")
+  @Patch("templates/:templateId")
+  @HttpCode(HttpStatus.OK)
+  updateTemplate(
+    @Param("templateId") templateId: string,
+    @Body(zodBody(SaveCertificateTemplateRequestSchema))
+    body: SaveCertificateTemplateRequest,
+  ): Promise<CertificateTemplateSummary> {
+    return this.certificates.updateTemplate(templateId, body);
   }
 
   @Get(":certificateId")

@@ -230,16 +230,40 @@ model Tenant {
   /// TenantSettings, flattened. It is a fixed five-field shape that admin
   /// screens filter and report on, so columns beat a jsonb blob here — unlike
   /// the content unions, there is nothing variant about it.
-  weeklyGoalMinutes               Int     @map("weekly_goal_minutes")
-  gamificationEnabled             Boolean @map("gamification_enabled")
-  leaderboardsEnabled             Boolean @map("leaderboards_enabled")
-  selfEnrolmentEnabled            Boolean @map("self_enrolment_enabled")
-  certificateExpiryRemindersDays  Int     @map("certificate_expiry_reminders_days")
+  weeklyGoalMinutes              Int     @map("weekly_goal_minutes")
+  gamificationEnabled            Boolean @map("gamification_enabled")
+  leaderboardsEnabled            Boolean @map("leaderboards_enabled")
+  selfEnrolmentEnabled           Boolean @map("self_enrolment_enabled")
+  certificateExpiryRemindersDays Int     @map("certificate_expiry_reminders_days")
+
+  /// Organisation settings an administrator sets (M21, DECISIONS 196).
+  ///
+  /// Who to contact for help: shown on the sign-in page, and where replies go
+  /// when no reply-to address is set.
+  supportEmail                 String?              @map("support_email")
+  /// IANA, e.g. America/Chicago. Dates in emails are written in it.
+  timeZone                     String               @default("UTC") @map("time_zone")
+  /// Lower-case domains invitations may go to; empty means any.
+  allowedEmailDomains          String[]             @default([]) @map("allowed_email_domains")
+  /// The name emails come from; null is the platform's name.
+  emailFromName                String?              @map("email_from_name")
+  replyToEmail                 String?              @map("reply_to_email")
+  /// How many days before a due date "due soon" reminders start.
+  dueSoonDays                  Int                  @default(3) @map("due_soon_days")
+  /// Off sends nobody the weekly summary, whatever their own setting.
+  weeklySummaryEnabled         Boolean              @default(true) @map("weekly_summary_enabled")
+  /// What a new course awards until somebody chooses otherwise.
+  defaultCertificateTemplateId String?              @map("default_certificate_template_id")
+  defaultCertificateTemplate   CertificateTemplate? @relation("DefaultCertificateTemplate", fields: [defaultCertificateTemplateId], references: [id], onDelete: SetNull)
+  /// The administrator who owns the organisation: the only one who can hand
+  /// it over, change another administrator, export everything or delete it.
+  ownerId                      String?              @unique @map("owner_id")
+  owner                        User?                @relation("OrganisationOwner", fields: [ownerId], references: [id], onDelete: SetNull)
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  users                User[]
+  users                User[]                @relation("TenantMembers")
   groups               Group[]
   courses              Course[]
   sections             Section[]
@@ -252,7 +276,7 @@ model Tenant {
   enrollments          Enrollment[]
   unitProgress         UnitProgress[]
   paths                LearningPath[]
-  certificateTemplates CertificateTemplate[]
+  certificateTemplates CertificateTemplate[] @relation("TenantTemplates")
   certificates         Certificate[]
   badges               Badge[]
   earnedBadges         EarnedBadge[]
@@ -264,6 +288,7 @@ model Tenant {
   authSessions         AuthSession[]
   invites              Invite[]
   passwordResets       PasswordResetToken[]
+  signInHandoffs       SignInHandoff[]
   emailDeliveries      EmailDelivery[]
   storedFiles          StoredFile[]
 
@@ -301,25 +326,28 @@ model User {
   theme            ThemePreference
   leaderboardOptIn Boolean         @map("leaderboard_opt_in")
 
-  notifyCourseAssigned   Boolean @map("notify_course_assigned")
-  notifyDueSoon          Boolean @map("notify_due_soon")
-  notifyOverdue          Boolean @map("notify_overdue")
-  notifySubmissionGraded Boolean @map("notify_submission_graded")
+  notifyCourseAssigned    Boolean @map("notify_course_assigned")
+  notifyDueSoon           Boolean @map("notify_due_soon")
+  notifyOverdue           Boolean @map("notify_overdue")
+  notifySubmissionGraded  Boolean @map("notify_submission_graded")
   notifyCertificateEarned Boolean @map("notify_certificate_earned")
-  notifyWeeklySummary    Boolean @map("notify_weekly_summary")
+  notifyWeeklySummary     Boolean @map("notify_weekly_summary")
 
   lastActiveAt DateTime? @map("last_active_at")
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation("TenantMembers", fields: [tenantId], references: [id], onDelete: Cascade)
+
+  /// The organisation this person owns, if they own it.
+  ownedTenant Tenant? @relation("OrganisationOwner")
 
   groupMemberships  GroupMember[]
   instructorOn      CourseInstructor[]
   enrollments       Enrollment[]
   quizAttempts      QuizAttempt[]
   submissions       Submission[]
-  gradedSubmissions Submission[]        @relation("GradedBy")
+  gradedSubmissions Submission[]         @relation("GradedBy")
   certificates      Certificate[]
   earnedBadges      EarnedBadge[]
   pointsEvents      PointsEvent[]
@@ -329,7 +357,8 @@ model User {
   activity          ActivityEvent[]
   authSessions      AuthSession[]
   passwordResets    PasswordResetToken[]
-  invitesSent       Invite[]            @relation("InvitedBy")
+  signInHandoffs    SignInHandoff[]
+  invitesSent       Invite[]             @relation("InvitedBy")
   emailDeliveries   EmailDelivery[]
   storedFiles       StoredFile[]
 
@@ -337,6 +366,9 @@ model User {
   /// an account at two customers, and making it global would let one customer
   /// discover that by trying to invite them.
   @@unique([tenantId, email])
+  /// For `app_find_memberships`, which signing in on the bare domain asks by
+  /// email alone. The unique index above leads with the tenant, so it cannot.
+  @@index([email])
   @@index([tenantId, status])
   @@index([tenantId, role])
   @@map("users")
@@ -434,14 +466,14 @@ model Course {
   tenant              Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   certificateTemplate CertificateTemplate? @relation(fields: [certificateTemplateId], references: [id], onDelete: SetNull)
 
-  sections      Section[]
-  instructors   CourseInstructor[]
-  prerequisites CoursePrerequisite[] @relation("Dependent")
-  requiredBy    CoursePrerequisite[] @relation("Prerequisite")
-  enrollments   Enrollment[]
-  pathCourses   PathCourse[]
-  certificates  Certificate[]
-  notes         Note[]
+  sections        Section[]
+  instructors     CourseInstructor[]
+  prerequisites   CoursePrerequisite[]    @relation("Dependent")
+  requiredBy      CoursePrerequisite[]    @relation("Prerequisite")
+  enrollments     Enrollment[]
+  pathCourses     PathCourse[]
+  certificates    Certificate[]
+  notes           Note[]
   groupAutoEnroll GroupAutoEnrollCourse[]
 
   @@unique([tenantId, slug])
@@ -513,7 +545,7 @@ model Unit {
   /// migration.
   completionCriteria Json @map("completion_criteria")
 
-  tenant  Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   section Section @relation(fields: [sectionId], references: [id], onDelete: Cascade)
 
   quiz         Quiz?
@@ -535,12 +567,12 @@ model Quiz {
   unitId   String @unique @map("unit_id")
   tenantId String @map("tenant_id")
 
-  title             String
-  passMark          Int          @map("pass_mark")
-  timeLimitSeconds  Int?         @map("time_limit_seconds")
-  attemptsAllowed   Int?         @map("attempts_allowed")
-  shuffleQuestions  Boolean      @map("shuffle_questions")
-  feedbackMode      FeedbackMode @map("feedback_mode")
+  title            String
+  passMark         Int          @map("pass_mark")
+  timeLimitSeconds Int?         @map("time_limit_seconds")
+  attemptsAllowed  Int?         @map("attempts_allowed")
+  shuffleQuestions Boolean      @map("shuffle_questions")
+  feedbackMode     FeedbackMode @map("feedback_mode")
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   unit   Unit   @relation(fields: [unitId], references: [id], onDelete: Cascade)
@@ -615,13 +647,13 @@ model Assignment {
   unitId   String @unique @map("unit_id")
   tenantId String @map("tenant_id")
 
-  title            String
-  instructions     String
-  dueAt            DateTime? @map("due_at")
-  allowFiles       Boolean   @map("allow_files")
-  allowText        Boolean   @map("allow_text")
-  acceptedFileTypes String[] @map("accepted_file_types")
-  maxFileSizeBytes Int       @map("max_file_size_bytes")
+  title             String
+  instructions      String
+  dueAt             DateTime? @map("due_at")
+  allowFiles        Boolean   @map("allow_files")
+  allowText         Boolean   @map("allow_text")
+  acceptedFileTypes String[]  @map("accepted_file_types")
+  maxFileSizeBytes  Int       @map("max_file_size_bytes")
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   unit   Unit   @relation(fields: [unitId], references: [id], onDelete: Cascade)
@@ -815,10 +847,17 @@ model CertificateTemplate {
   /// coordinates and an alignment. A layout document, stored as one.
   fields Json
 
+  /// CertificateDesign — style, colour, wording and signatures, set in the
+  /// template designer. Null is the standard design. See DECISIONS 198.
+  design Json?
+
   /// Null means it never expires.
   expiresAfterDays Int? @map("expires_after_days")
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation("TenantTemplates", fields: [tenantId], references: [id], onDelete: Cascade)
+
+  /// Organisations that start new courses with this template.
+  defaultFor Tenant[] @relation("DefaultCertificateTemplate")
 
   courses      Course[]
   paths        LearningPath[]
@@ -1092,6 +1131,32 @@ model PasswordResetToken {
   @@map("password_reset_tokens")
 }
 
+/// The hop from the bare domain to an organisation's own address.
+///
+/// Signing in on the bare domain proves the password there, but the session
+/// cookie belongs to the organisation's subdomain and can only be set by it.
+/// So the bare domain makes one of these in that organisation, and the
+/// subdomain trades it for a session: once, within a minute. Hashed like a
+/// session token, and under the same row level security, so a handoff made for
+/// one organisation is invisible at another's address. See DECISIONS 212.
+model SignInHandoff {
+  id       String @id @default(uuid(7))
+  userId   String @map("user_id")
+  tenantId String @map("tenant_id")
+
+  tokenHash String @unique @map("token_hash")
+
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, expiresAt])
+  @@map("sign_in_handoffs")
+}
+
 model Invite {
   id       String @id @default(uuid(7))
   tenantId String @map("tenant_id")
@@ -1191,6 +1256,8 @@ enum FilePurpose {
   COURSE_COVER
   LESSON_PDF
   LESSON_AUDIO
+  LESSON_VIDEO
+  LESSON_CAPTIONS
 }
 
 /// An uploaded file. The bytes are in object storage under `key`; this row is
@@ -1227,4 +1294,35 @@ model StoredFile {
   /// The daily sweep's question: this organisation's uploads older than a day.
   @@index([tenantId, createdAt])
   @@map("stored_files")
+}
+
+/// Somebody asking for a new organisation, waiting for them to confirm their
+/// email. Belongs to no tenant — there is none yet — so it has no row level
+/// security and the application role has no access to it at all: the API
+/// reaches it only through `app_create_signup_request` and
+/// `app_claim_signup_request`, two SECURITY DEFINER functions that do exactly
+/// one thing each. See docs/DECISIONS.md 194.
+model SignupRequest {
+  id String @id @default(uuid(7))
+
+  email            String
+  firstName        String @map("first_name")
+  lastName         String @map("last_name")
+  organisationName String @map("organisation_name")
+  /// The address asked for. Checked when asked and again when confirmed —
+  /// somebody else may have taken it in between.
+  slug             String
+  /// argon2id, from the password chosen on the sign-up form, so confirming
+  /// needs nothing but the link.
+  passwordHash     String @map("password_hash")
+  /// sha256 of the token in the confirmation link. The token itself is only
+  /// ever in the email.
+  tokenHash        String @unique @map("token_hash")
+
+  expiresAt   DateTime  @map("expires_at")
+  confirmedAt DateTime? @map("confirmed_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@index([email])
+  @@map("signup_requests")
 }

@@ -56,6 +56,30 @@ export function invitation(input: {
   };
 }
 
+/**
+ * The one email sent before there is an organisation: confirming the address
+ * somebody signed up with. Following its link creates the organisation.
+ */
+export function signupConfirmation(input: {
+  organisationName: string;
+  address: string;
+  link: string;
+  expiresAt: Date;
+  date: DateFormat;
+}): Message {
+  return {
+    subject: `Confirm your email to create ${input.organisationName}`,
+    title: "Confirm your email",
+    lines: [
+      `You asked to set up ${input.organisationName} on CoreLearn, at ${input.address}.`,
+      `Confirm it was you, and the organisation is created with you as its administrator. The link works until ${input.date(input.expiresAt)}.`,
+    ],
+    action: { label: "Create my organisation", href: input.link },
+    reason:
+      "You're getting this because somebody signed up with this address. If it wasn't you, ignore it and nothing will be created.",
+  };
+}
+
 export function passwordReset(input: { productName: string; link: string }): Message {
   return {
     subject: `Reset your ${input.productName} password`,

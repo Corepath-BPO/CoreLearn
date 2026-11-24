@@ -10,6 +10,7 @@ pnpm-lock.yaml
 
 # Build output.
 .next/
+.next-mock/
 dist/
 .turbo/
 *.tsbuildinfo

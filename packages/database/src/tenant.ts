@@ -159,6 +159,25 @@ export async function listTenants(
   >`SELECT id, slug, name FROM app_list_tenants()`;
 }
 
+/**
+ * The organisations an address has an active account at, for signing in on
+ * the bare domain — which belongs to none of them, so cannot ask from inside
+ * one.
+ *
+ * Through `app_find_memberships`, which returns the same three columns as
+ * `app_resolve_tenant` and nothing about the accounts themselves. Whether the
+ * password is right is asked afterwards, inside each organisation, under its
+ * own row level security. See docs/DECISIONS.md 212.
+ */
+export async function findMemberships(
+  client: PrismaClient,
+  email: string,
+): Promise<{ id: string; slug: string; name: string }[]> {
+  return client.$queryRaw<
+    { id: string; slug: string; name: string }[]
+  >`SELECT id, slug, name FROM app_find_memberships(${email})`;
+}
+
 /** What `app_verify_certificate` returns, before it is shaped into a contract. */
 export type CertificateVerificationRow = {
   learner_name: string;

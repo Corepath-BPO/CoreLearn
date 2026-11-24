@@ -8,7 +8,12 @@ import {
   Prohibit,
   SealCheck,
 } from "@phosphor-icons/react/dist/ssr";
-import { useResetProgress, useSetUserActive, useUser } from "@corelearn/api-client";
+import {
+  useResetProgress,
+  useSession,
+  useSetUserActive,
+  useUser,
+} from "@corelearn/api-client";
 import type { EnrolledCourse } from "@corelearn/contracts";
 
 import { Badge } from "@corelearn/ui/components/badge";
@@ -29,8 +34,8 @@ function DetailSkeleton() {
   return (
     <div className="space-y-4" aria-busy>
       <Skeleton className="h-9 w-1/3" />
-      <Skeleton className="h-24 w-full max-w-3xl rounded-card" />
-      <Skeleton className="h-64 w-full max-w-3xl rounded-card" />
+      <Skeleton className="h-24 w-full rounded-card" />
+      <Skeleton className="h-64 w-full rounded-card" />
     </div>
   );
 }
@@ -129,6 +134,7 @@ function EnrolmentRow({ enrolled }: { enrolled: EnrolledCourse }) {
  */
 export function UserDetailView({ userId }: { userId: string }) {
   const user = useUser(userId);
+  const session = useSession();
   const setActive = useSetUserActive();
 
   if (user.isPending) return <DetailSkeleton />;
@@ -146,6 +152,8 @@ export function UserDetailView({ userId }: { userId: string }) {
   const data = user.data;
   const person = data.user;
   const active = data.status !== "DEACTIVATED";
+  // The API refuses it anyway; a button that can only fail is not offered.
+  const isSelf = session.data?.user.id === person.id;
 
   return (
     <>
@@ -161,16 +169,18 @@ export function UserDetailView({ userId }: { userId: string }) {
           </Button>
         }
         actions={
-          <Button
-            variant="outline"
-            disabled={setActive.isPending}
-            onClick={() => {
-              setActive.mutate({ userId, active: !active });
-            }}
-          >
-            {active ? <Prohibit weight={ICON_WEIGHT} aria-hidden /> : null}
-            {setActive.isPending ? "Saving…" : active ? "Deactivate" : "Reactivate"}
-          </Button>
+          isSelf ? undefined : (
+            <Button
+              variant="outline"
+              disabled={setActive.isPending}
+              onClick={() => {
+                setActive.mutate({ userId, active: !active });
+              }}
+            >
+              {active ? <Prohibit weight={ICON_WEIGHT} aria-hidden /> : null}
+              {setActive.isPending ? "Saving…" : active ? "Deactivate" : "Reactivate"}
+            </Button>
+          )
         }
         below={
           <div className="flex flex-wrap items-center gap-2">
@@ -188,7 +198,7 @@ export function UserDetailView({ userId }: { userId: string }) {
         }
       />
 
-      <div className="grid max-w-3xl gap-4 pb-8 sm:grid-cols-3">
+      <div className="grid gap-4 pt-6 pb-8 sm:grid-cols-3">
         <div className="rounded-card border border-border bg-card p-5">
           <p className="text-sm text-muted-foreground">Points</p>
           <div className="pt-2">
@@ -212,7 +222,7 @@ export function UserDetailView({ userId }: { userId: string }) {
         </div>
       </div>
 
-      <section aria-labelledby="enrolments-heading" className="max-w-3xl">
+      <section aria-labelledby="enrolments-heading">
         <h2 id="enrolments-heading" className="pb-4 font-display text-xl">
           What they are on
         </h2>
@@ -220,6 +230,7 @@ export function UserDetailView({ userId }: { userId: string }) {
         {data.enrollments.length === 0 ? (
           <EmptyState
             size="sm"
+            className="rounded-card border border-dashed border-border"
             illustration={<NoCoursesIllustration size={72} />}
             title="Not enrolled on anything"
             body="Put them in a group that enrols people, or assign a course directly."
@@ -230,7 +241,7 @@ export function UserDetailView({ userId }: { userId: string }) {
             }
           />
         ) : (
-          <ul className="space-y-3">
+          <ul className="grid gap-3 xl:grid-cols-2">
             {data.enrollments.map((enrolled) => (
               <EnrolmentRow key={enrolled.enrollment.id} enrolled={enrolled} />
             ))}

@@ -24,6 +24,7 @@ const CONFIG = {
 const EMAIL: OutgoingEmail = {
   to: { address: "learner@example.com", name: null },
   fromName: "Northwind Academy",
+  replyTo: null,
   subject: "You're invited",
   html: "<p>Hello</p>",
   text: "Hello",
@@ -105,6 +106,16 @@ describe("sending through Microsoft Graph", () => {
       },
       saveToSentItems: false,
     });
+  });
+
+  it("sends replies where the organisation said, when it said", async () => {
+    const { calls, http } = fakeGraph([token(), accepted()]);
+    await new GraphTransport(CONFIG, http).send({ ...EMAIL, replyTo: "help@acme.test" });
+
+    const message = (
+      JSON.parse(calls[1]?.body ?? "") as { message: { replyTo: unknown } }
+    ).message;
+    expect(message.replyTo).toEqual([{ emailAddress: { address: "help@acme.test" } }]);
   });
 
   it("reuses a token until shortly before it expires", async () => {

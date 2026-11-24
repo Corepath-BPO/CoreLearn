@@ -38,6 +38,15 @@ const PNG = Buffer.concat([
   Buffer.alloc(64, 1),
 ]);
 const SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"/>');
+/** An MP4's opening box, which is all the sniff reads. */
+const MP4 = Buffer.concat([
+  Buffer.from([0x00, 0x00, 0x00, 0x18]),
+  Buffer.from("ftypisom"),
+  Buffer.alloc(64, 0),
+]);
+/** WebM opens with Matroska's EBML header. */
+const WEBM = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(64, 0)]);
+const VTT = Buffer.from("WEBVTT\n\n00:00.000 --> 00:02.000\nHello.\n");
 
 const api = () => {
   const ip = newClientIp();
@@ -414,5 +423,119 @@ describe("the daily sweep", () => {
     });
     expect(left.map((file) => file.id).sort()).toEqual([kept.id, fresh.id].sort());
     expect([...store.objects.keys()].some((key) => key.endsWith(dropped.id))).toBe(false);
+  });
+});
+
+describe("video lessons", () => {
+  async function videoUnit(): Promise<string> {
+    const section = await fixture.owner.section.findFirstOrThrow({
+      where: { courseId: fixture.courseId },
+      select: { id: true },
+    });
+    const title = `A video ${String(Date.now())}`;
+    await api()
+      .post("/api/v1/units")
+      .set("Cookie", admin)
+      .send({ sectionId: section.id, title, type: "VIDEO" })
+      .expect(201);
+    return (
+      await fixture.owner.unit.findFirstOrThrow({
+        where: { title },
+        select: { id: true },
+      })
+    ).id;
+  }
+
+  function saveVideo(unitId: string, playbackUrl: string, captionsUrl: string | null) {
+    return api()
+      .patch(`/api/v1/units/${unitId}`)
+      .set("Cookie", admin)
+      .send({
+        content: {
+          type: "VIDEO",
+          playbackUrl,
+          durationSeconds: 120,
+          captionsUrl,
+          transcript: null,
+        },
+      });
+  }
+
+  it("takes an MP4 or WebM video and WebVTT captions, typed by their bytes", async () => {
+    const mp4 = StoredFileSchema.parse(
+      (await upload(admin, "purpose=LESSON_VIDEO", "Intro.mp4", MP4).expect(201)).body,
+    );
+    expect(mp4.contentType).toBe("video/mp4");
+
+    const webm = StoredFileSchema.parse(
+      (await upload(admin, "purpose=LESSON_VIDEO", "Intro.webm", WEBM).expect(201)).body,
+    );
+    expect(webm.contentType).toBe("video/webm");
+
+    const vtt = StoredFileSchema.parse(
+      (await upload(admin, "purpose=LESSON_CAPTIONS", "Intro.vtt", VTT).expect(201)).body,
+    );
+    expect(vtt.contentType).toBe("text/vtt; charset=utf-8");
+  });
+
+  it("refuses a document dressed as a video, and a video from a learner", async () => {
+    await upload(admin, "purpose=LESSON_VIDEO", "Intro.mp4", PDF).expect(422);
+    await upload(learner, "purpose=LESSON_VIDEO", "Intro.mp4", MP4).expect(403);
+  });
+
+  it("saves an uploaded video or a YouTube link, and refuses what cannot play", async () => {
+    const unitId = await videoUnit();
+    const video = StoredFileSchema.parse(
+      (await upload(admin, "purpose=LESSON_VIDEO", "Intro.mp4", MP4).expect(201)).body,
+    );
+    const captions = StoredFileSchema.parse(
+      (await upload(admin, "purpose=LESSON_CAPTIONS", "Intro.vtt", VTT).expect(201)).body,
+    );
+
+    await saveVideo(unitId, video.url, captions.url).expect(200);
+    await saveVideo(unitId, "https://youtu.be/dQw4w9WgXcQ", null).expect(200);
+
+    const refused = await saveVideo(
+      unitId,
+      "https://drive.google.com/file/d/abc/view",
+      null,
+    ).expect(422);
+    expect(refused.body.fieldErrors["content.playbackUrl"]).toBeDefined();
+
+    // A captions file is not a video, even though both are uploads.
+    await saveVideo(unitId, captions.url, null).expect(422);
+  });
+
+  it("keeps an uploaded video and its captions through the daily sweep", async () => {
+    const unitId = await videoUnit();
+    const video = StoredFileSchema.parse(
+      (await upload(admin, "purpose=LESSON_VIDEO", "Kept.mp4", MP4).expect(201)).body,
+    );
+    const captions = StoredFileSchema.parse(
+      (await upload(admin, "purpose=LESSON_CAPTIONS", "Kept.vtt", VTT).expect(201)).body,
+    );
+    await saveVideo(unitId, video.url, captions.url).expect(200);
+
+    await fixture.owner.storedFile.updateMany({
+      where: { id: { in: [video.id, captions.id] } },
+      data: { createdAt: new Date(Date.now() - 2 * 86_400_000) },
+    });
+    await app.get(RequestContext).run(
+      {
+        tenant: {
+          id: fixture.tenantId,
+          slug: "fixture-academy",
+          name: "Fixture Academy",
+        },
+        session: null,
+      },
+      () => app.get(FilesService).sweepForTenant(new Date()),
+    );
+
+    const left = await fixture.owner.storedFile.findMany({
+      where: { id: { in: [video.id, captions.id] } },
+      select: { id: true },
+    });
+    expect(left).toHaveLength(2);
   });
 });

@@ -64,14 +64,19 @@ export const EnvSchema = z.object({
   APP_BASE_DOMAIN: z.string().min(1).default("corelearn.app"),
 
   /**
-   * Which tenant a request with no usable subdomain belongs to.
+   * Which tenant a request with no usable subdomain belongs to — for a
+   * single-tenant installation, and nothing else.
    *
-   * `localhost:3001` has no subdomain to read, so development would otherwise
-   * have no tenant at all and every screen would be empty. Allowed in
-   * production too, deliberately — a single-tenant installation is a real
-   * deployment shape, and forcing one customer to invent a subdomain to use
-   * their own LMS would be silly. It is refused only when it would be
-   * ambiguous, which is checked below.
+   * Empty, the bare domain (and `localhost:3001`) belongs to no organisation:
+   * it is the front door, where somebody signs in and is handed on to their
+   * own organisation's address (DECISIONS 212). That is every installation
+   * with more than one organisation, development included.
+   *
+   * Set, the bare domain *is* that organisation, with no front door — a
+   * single-tenant installation is a real deployment shape, and forcing one
+   * customer to invent a subdomain to use their own LMS would be silly. Set it
+   * on a multi-tenant installation and everybody signing in on the bare domain
+   * is signing in to that one organisation, whoever they are.
    */
   DEFAULT_TENANT_SLUG: z.string().default(""),
 
@@ -81,12 +86,15 @@ export const EnvSchema = z.object({
    * `{tenant}` is replaced with the organisation's slug, so production is
    * `https://{tenant}.corelearn.app` and an email to Northwind links to
    * Northwind's own address. Without the placeholder every tenant shares one
-   * address — a single-tenant installation, or localhost.
+   * address — a single-tenant installation.
+   *
+   * Locally the default is the same shape, on `*.localhost`, which every
+   * browser sends to this machine.
    */
   WEBAPP_URL: z
     .string()
     .min(1)
-    .default("http://localhost:3001")
+    .default("http://{tenant}.localhost:3001")
     .refine((value) => URL.canParse(value.replaceAll("{tenant}", "tenant")), {
       message: "WEBAPP_URL must be a URL, optionally containing {tenant}",
     }),
@@ -140,9 +148,6 @@ export const EnvSchema = z.object({
   REMINDERS_CRON: z.string().min(1).default("0 8 * * *"),
   WEEKLY_SUMMARY_CRON: z.string().min(1).default("0 8 * * 1"),
   JOBS_TIMEZONE: z.string().min(1).default("UTC"),
-
-  /** How far ahead "due soon" looks. */
-  DUE_SOON_DAYS: z.coerce.number().int().min(1).max(30).default(3),
 
   /**
    * Where uploaded files go, resolved in `loadEnv` the way MAIL_TRANSPORT is.

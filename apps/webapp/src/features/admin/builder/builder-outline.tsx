@@ -6,8 +6,8 @@ import {
   DotsThree,
   PencilSimple,
   Plus,
+  Question,
   Trash,
-  Warning,
 } from "@phosphor-icons/react/dist/ssr";
 import {
   useCreateSection,
@@ -23,89 +23,209 @@ import { Button } from "@corelearn/ui/components/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@corelearn/ui/components/dropdown-menu";
-import { EmptyState } from "@corelearn/ui/components/empty-state";
 import { InlineEditableText } from "@corelearn/ui/components/inline-editable-text";
 import { SortableGroups } from "@corelearn/ui/components/sortable-groups";
-import { NoCoursesIllustration } from "@corelearn/ui/components/illustrations";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
-import { formatDuration } from "@corelearn/ui/lib/format";
+import { ConfirmDialog } from "@corelearn/ui/components/confirm-dialog";
+import { formatUnitCount } from "@corelearn/ui/lib/format";
 import { cn } from "@corelearn/ui/lib/utils";
 
-import { UNIT_ICONS, UNIT_LABELS, UNIT_TYPES } from "@/features/admin/builder/unit-icons";
+import { allUnits, type UnitView } from "@/features/admin/builder/builder-selection";
+import {
+  UNIT_GROUPS,
+  UNIT_ICONS,
+  UNIT_LABELS,
+} from "@/features/admin/builder/unit-icons";
 
-/** "Add a lesson", as a menu of the seven types. */
-function AddUnitMenu({
-  sectionId,
-  courseId,
-  compact,
+/**
+ * Adding a lesson, and handing back the one that was added.
+ *
+ * The mutation answers with the whole course (decision 059), so the new
+ * lesson is whichever id was not there before. The builder opens it, the way
+ * picking "Video" and then hunting the outline for "New video" never did.
+ */
+function useAddUnit(course: CourseDetail, onAdded: (unit: Unit) => void) {
+  const createUnit = useCreateUnit(course.id);
+
+  function add(sectionId: string, type: UnitType) {
+    const before = new Set(allUnits(course).map((unit) => unit.id));
+    createUnit.mutate(
+      {
+        sectionId: toId(sectionId),
+        title: `New ${UNIT_LABELS[type].toLowerCase()}`,
+        type,
+      },
+      {
+        onSuccess: (next) => {
+          const added = allUnits(next).find((unit) => !before.has(unit.id));
+          if (added) onAdded(added);
+        },
+      },
+    );
+  }
+
+  return { add, pending: createUnit.isPending, error: createUnit.error };
+}
+
+/** The seven kinds, grouped into reading and doing. Shared by both Add menus. */
+function UnitTypeItems({ onPick }: { onPick: (type: UnitType) => void }) {
+  return (
+    <>
+      {UNIT_GROUPS.map((group, index) => (
+        <DropdownMenuGroup key={group.label}>
+          {index > 0 ? <DropdownMenuSeparator /> : null}
+          <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
+            {group.label}
+          </DropdownMenuLabel>
+          {group.types.map((type) => {
+            const Icon = UNIT_ICONS[type];
+            return (
+              <DropdownMenuItem
+                key={type}
+                onSelect={() => {
+                  onPick(type);
+                }}
+              >
+                <Icon weight={ICON_WEIGHT} aria-hidden />
+                {UNIT_LABELS[type]}
+              </DropdownMenuItem>
+            );
+          })}
+        </DropdownMenuGroup>
+      ))}
+    </>
+  );
+}
+
+/**
+ * The one Add button at the top of the outline.
+ *
+ * A lesson goes into the section you are working in — the open lesson's — or
+ * the last one when nothing is open, and the menu says which before you pick.
+ * In a course with no sections yet, picking a lesson makes "Section 1" first,
+ * rather than offering a choice that would fail.
+ */
+export function BuilderAddMenu({
+  course,
+  activeSectionId,
+  onAdded,
 }: {
-  sectionId: string;
-  courseId: string;
-  compact?: boolean;
+  course: CourseDetail;
+  /** The open lesson's section, if a lesson is open. */
+  activeSectionId: string | null;
+  onAdded: (unit: Unit) => void;
 }) {
-  const createUnit = useCreateUnit(courseId);
+  const createSection = useCreateSection(course.id);
+  const addUnit = useAddUnit(course, onAdded);
 
-  function add(type: UnitType) {
-    createUnit.mutate({
-      sectionId: toId(sectionId),
-      title: `New ${UNIT_LABELS[type].toLowerCase()}`,
-      type,
+  const target =
+    course.sections.find((section) => section.id === activeSectionId) ??
+    course.sections.at(-1);
+  const pending = addUnit.pending || createSection.isPending;
+
+  function addSection() {
+    createSection.mutate(`Section ${String(course.sections.length + 1)}`);
+  }
+
+  function addLesson(type: UnitType) {
+    if (target) {
+      addUnit.add(target.id, type);
+      return;
+    }
+    createSection.mutate("Section 1", {
+      onSuccess: (next) => {
+        const first = next.sections[0];
+        if (first) addUnit.add(first.id, type);
+      },
     });
   }
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant={compact ? "outline" : "ghost"} size="sm">
+        <Button size="sm" variant="outline" disabled={pending}>
           <Plus weight={ICON_WEIGHT} aria-hidden />
-          Add a lesson
+          {pending ? "Adding…" : "Add"}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start">
-        <DropdownMenuLabel>What kind?</DropdownMenuLabel>
+      <DropdownMenuContent align="start" className="w-64">
+        <DropdownMenuLabel className="text-pretty">
+          {target ? `Adds to “${target.title}”` : "Adds to a new Section 1"}
+        </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        {UNIT_TYPES.map((type) => {
-          const Icon = UNIT_ICONS[type];
-          return (
-            <DropdownMenuItem
-              key={type}
-              onSelect={() => {
-                add(type);
-              }}
-            >
-              <Icon weight={ICON_WEIGHT} aria-hidden />
-              {UNIT_LABELS[type]}
-            </DropdownMenuItem>
-          );
-        })}
+        <UnitTypeItems onPick={addLesson} />
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={addSection}>
+          <Plus weight={ICON_WEIGHT} aria-hidden />
+          Section
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** "Add to this section", under a section that is empty or being worked in. */
+function AddToSection({
+  course,
+  sectionId,
+  onAdded,
+}: {
+  course: CourseDetail;
+  sectionId: string;
+  onAdded: (unit: Unit) => void;
+}) {
+  const addUnit = useAddUnit(course, onAdded);
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-8 w-full justify-start pl-8 font-normal text-muted-foreground"
+          disabled={addUnit.pending}
+        >
+          <Plus weight={ICON_WEIGHT} aria-hidden />
+          {addUnit.pending ? "Adding…" : "Add to this section"}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-56">
+        <UnitTypeItems
+          onPick={(type) => {
+            addUnit.add(sectionId, type);
+          }}
+        />
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
 /**
- * The course outline, as the thing you build it with.
+ * The course outline, pinned beside whatever is being edited.
  *
- * Drag moves lessons inside a section and between sections, and moves whole
- * sections. Everything a drag can do is also in the lesson's menu, because
- * dnd-kit's keyboard sensor cannot cross containers and "use a mouse" is not
- * an acceptable answer to that.
+ * One line per lesson so a whole course fits in view, and the lesson that is
+ * open stays lit as you move between them. Drag moves lessons inside a
+ * section and between sections, and moves whole sections. Everything a drag
+ * can do is also in a menu, because dnd-kit's keyboard sensor cannot cross
+ * containers and "use a mouse" is not an acceptable answer to that.
  */
 export function BuilderOutline({
   course,
+  selectedUnitId,
   problemUnitIds,
-  onEditUnit,
-  onEditQuiz,
+  onSelectUnit,
 }: {
   course: CourseDetail;
+  selectedUnitId: string | null;
   problemUnitIds: ReadonlySet<string>;
-  onEditUnit: (unit: Unit) => void;
-  onEditQuiz: (quizId: string, unitTitle: string) => void;
+  /** Opens a lesson, or for a quiz one of its two views. */
+  onSelectUnit: (unit: Unit, view?: UnitView) => void;
 }) {
   const courseId = course.id;
   const createSection = useCreateSection(courseId);
@@ -125,6 +245,9 @@ export function BuilderOutline({
     return course.sections.find((section) => section.id === sectionId);
   }
 
+  const activeSectionId =
+    allUnits(course).find((unit) => unit.id === selectedUnitId)?.sectionId ?? null;
+
   function moveUnitTo(unit: Unit, targetSectionId: string) {
     const target = sectionOf(targetSectionId);
     if (!target) return;
@@ -136,27 +259,32 @@ export function BuilderOutline({
 
   if (course.sections.length === 0) {
     return (
-      <EmptyState
-        illustration={<NoCoursesIllustration />}
-        title="Nothing in this course yet"
-        body="Start with a section — a chapter heading learners will see — then add lessons to it."
-        action={
-          <Button
-            disabled={createSection.isPending}
-            onClick={() => {
-              createSection.mutate("Section 1");
-            }}
-          >
-            <Plus weight={ICON_WEIGHT} aria-hidden />
-            {createSection.isPending ? "Adding…" : "Add the first section"}
-          </Button>
-        }
-      />
+      <div className="rounded-control border border-dashed border-border px-4 py-6 text-center">
+        <p className="text-sm font-medium">Nothing in this course yet</p>
+        <p className="pt-1 pb-3 text-sm text-pretty text-muted-foreground">
+          Start with a section — a chapter heading learners will see — then add lessons to
+          it.
+        </p>
+        <Button
+          id="add-first-section"
+          size="sm"
+          disabled={createSection.isPending}
+          onClick={() => {
+            createSection.mutate("Section 1");
+          }}
+        >
+          <Plus weight={ICON_WEIGHT} aria-hidden />
+          {createSection.isPending ? "Adding…" : "Add the first section"}
+        </Button>
+      </div>
     );
   }
 
+  const deleting = confirmingSection === null ? undefined : sectionOf(confirmingSection);
+  const deletingLessons = deleting?.units.length ?? 0;
+
   return (
-    <div className="max-w-3xl">
+    <div>
       <SortableGroups
         label="Course outline"
         groups={groups}
@@ -172,20 +300,19 @@ export function BuilderOutline({
           const index = course.sections.indexOf(section);
 
           return (
-            <div className="flex items-center gap-2 border-b border-border px-3 py-2.5">
+            <div
+              // Where the publish checklist's "Show me" lands.
+              id={`section-${sectionId}`}
+              className="flex scroll-mt-24 items-center gap-0.5 rounded-control py-0.5 transition-shadow duration-300"
+            >
               {handle}
 
               <div className="min-w-0 flex-1">
-                <p className="text-xs text-muted-foreground">
-                  Section {index + 1} ·{" "}
-                  {section.units.length === 1
-                    ? "1 lesson"
-                    : `${String(section.units.length)} lessons`}
-                </p>
                 <InlineEditableText
                   value={section.title}
                   label={`Section ${String(index + 1)} title`}
-                  textClassName="font-display text-lg"
+                  className="-ml-1 w-full px-1 py-0.5"
+                  textClassName="text-sm font-medium"
                   onValueChange={(title) => {
                     if (title.trim().length > 0) {
                       renameSection.mutate({ sectionId, title: title.trim() });
@@ -194,9 +321,20 @@ export function BuilderOutline({
                 />
               </div>
 
+              <span className="shrink-0 px-1 text-xs text-muted-foreground tabular-nums">
+                {section.units.length}
+                <span className="sr-only">
+                  {section.units.length === 1 ? " lesson" : " lessons"}
+                </span>
+              </span>
+
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon-sm" aria-label="Section actions">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Actions for ${section.title}`}
+                  >
                     <DotsThree weight="bold" />
                   </Button>
                 </DropdownMenuTrigger>
@@ -245,46 +383,49 @@ export function BuilderOutline({
         renderItem={(unit, handle) => {
           const Icon = UNIT_ICONS[unit.type];
           const flagged = problemUnitIds.has(unit.id);
+          const selected = unit.id === selectedUnitId;
           const section = sectionOf(unit.sectionId);
 
           return (
             <div
               className={cn(
-                "flex items-center gap-2 rounded-card border bg-background px-2 py-2",
-                flagged ? "border-warning-foreground/40" : "border-border",
+                "flex items-center gap-0.5 rounded-control transition-colors duration-150",
+                selected
+                  ? "bg-primary-soft text-primary-soft-foreground"
+                  : "hover:bg-muted",
               )}
             >
               {handle}
 
-              <span
-                aria-hidden
-                className="flex size-8 shrink-0 items-center justify-center rounded-control bg-muted text-muted-foreground"
-              >
-                <Icon size={16} weight={ICON_WEIGHT} />
-              </span>
-
               <button
                 type="button"
-                className="min-w-0 flex-1 text-left"
+                aria-current={selected ? "true" : undefined}
+                className="flex min-w-0 flex-1 items-center gap-2 rounded-control py-1.5 text-left text-sm focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
                 onClick={() => {
-                  onEditUnit(unit);
+                  onSelectUnit(unit);
                 }}
               >
-                <span className="block truncate font-medium">{unit.title}</span>
-                <span className="block text-xs text-muted-foreground">
-                  {UNIT_LABELS[unit.type]} · {formatDuration(unit.estimatedMinutes)}
+                <Icon
+                  size={16}
+                  weight={selected ? "fill" : ICON_WEIGHT}
+                  aria-hidden
+                  className={cn("shrink-0", !selected && "text-muted-foreground")}
+                />
+                <span className={cn("truncate", selected && "font-medium")}>
+                  {unit.title}
                 </span>
+                <span className="sr-only">{` (${UNIT_LABELS[unit.type]})`}</span>
+                {flagged ? (
+                  <>
+                    <span
+                      aria-hidden
+                      className="ml-auto size-2 shrink-0 rounded-full bg-warning-foreground"
+                      title="This lesson has an item on the publish checklist"
+                    />
+                    <span className="sr-only">, needs work</span>
+                  </>
+                ) : null}
               </button>
-
-              {flagged ? (
-                <span
-                  className="flex shrink-0 items-center gap-1 rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning-foreground"
-                  title="This lesson has an item on the publish checklist"
-                >
-                  <Warning size={12} weight={ICON_WEIGHT} aria-hidden />
-                  Needs work
-                </span>
-              ) : null}
 
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -292,32 +433,41 @@ export function BuilderOutline({
                     variant="ghost"
                     size="icon-sm"
                     aria-label={`Actions for ${unit.title}`}
+                    className="shrink-0"
                   >
                     <DotsThree weight="bold" />
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  <DropdownMenuItem
-                    onSelect={() => {
-                      onEditUnit(unit);
-                    }}
-                  >
-                    <PencilSimple weight={ICON_WEIGHT} aria-hidden />
-                    Edit lesson
-                  </DropdownMenuItem>
-
                   {unit.content.type === "QUIZ" ? (
+                    <>
+                      <DropdownMenuItem
+                        onSelect={() => {
+                          onSelectUnit(unit, "questions");
+                        }}
+                      >
+                        <Question weight={ICON_WEIGHT} aria-hidden />
+                        Edit questions
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onSelect={() => {
+                          onSelectUnit(unit, "details");
+                        }}
+                      >
+                        <PencilSimple weight={ICON_WEIGHT} aria-hidden />
+                        Edit details
+                      </DropdownMenuItem>
+                    </>
+                  ) : (
                     <DropdownMenuItem
                       onSelect={() => {
-                        if (unit.content.type === "QUIZ") {
-                          onEditQuiz(unit.content.quizId, unit.title);
-                        }
+                        onSelectUnit(unit);
                       }}
                     >
                       <PencilSimple weight={ICON_WEIGHT} aria-hidden />
-                      Edit questions
+                      Edit lesson
                     </DropdownMenuItem>
-                  ) : null}
+                  )}
 
                   {course.sections.length > 1 ? (
                     <>
@@ -343,23 +493,39 @@ export function BuilderOutline({
           );
         }}
         renderEmptyGroup={(sectionId) => (
-          <div className="rounded-card border border-dashed border-border px-4 py-6 text-center">
-            <p className="text-sm text-muted-foreground">Nothing in this section yet.</p>
-            <div className="pt-2">
-              <AddUnitMenu sectionId={sectionId} courseId={courseId} compact />
-            </div>
+          <div className="pt-0.5">
+            <p className="pb-0.5 pl-8 text-xs text-muted-foreground">No lessons yet</p>
+            <AddToSection
+              course={course}
+              sectionId={sectionId}
+              onAdded={(unit) => {
+                onSelectUnit(unit);
+              }}
+            />
           </div>
         )}
-        renderGroupBody={(sectionId) => (
-          <div className="pt-2">
-            <AddUnitMenu sectionId={sectionId} courseId={courseId} />
-          </div>
-        )}
+        // Only under the section being worked in: on every section it would
+        // put a line of "Add" between each chapter, and the Add button at the
+        // top already reaches all of them.
+        renderGroupBody={(sectionId) =>
+          sectionId === activeSectionId &&
+          (sectionOf(sectionId)?.units.length ?? 0) > 0 ? (
+            <AddToSection
+              course={course}
+              sectionId={sectionId}
+              onAdded={(unit) => {
+                onSelectUnit(unit);
+              }}
+            />
+          ) : null
+        }
       />
 
-      <div className="flex flex-wrap items-center gap-3 pt-4">
+      <div className="pt-3">
         <Button
-          variant="outline"
+          variant="ghost"
+          size="sm"
+          className="w-full justify-start text-muted-foreground"
           disabled={createSection.isPending}
           onClick={() => {
             createSection.mutate(`Section ${String(course.sections.length + 1)}`);
@@ -370,42 +536,39 @@ export function BuilderOutline({
         </Button>
 
         {(reorderUnits.error ?? reorderSections.error) ? (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="pt-2 text-sm text-destructive">
             {(reorderUnits.error ?? reorderSections.error)?.message}
           </p>
         ) : null}
       </div>
 
-      {confirmingSection !== null ? (
-        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-card border border-destructive/40 bg-destructive/5 p-4">
-          <p className="flex-1 text-pretty">
-            Delete &ldquo;{sectionOf(confirmingSection)?.title}&rdquo;? Its{" "}
-            {sectionOf(confirmingSection)?.units.length ?? 0} lessons go with it, along
-            with everyone&rsquo;s progress on them.
-          </p>
-          <Button
-            variant="destructive"
-            disabled={removeSection.isPending}
-            onClick={() => {
-              removeSection.mutate(confirmingSection, {
-                onSuccess: () => {
-                  setConfirmingSection(null);
-                },
-              });
-            }}
-          >
-            {removeSection.isPending ? "Deleting…" : "Delete it"}
-          </Button>
-          <Button
-            variant="ghost"
-            onClick={() => {
+      <ConfirmDialog
+        open={confirmingSection !== null}
+        title={`Delete “${deleting?.title ?? "this section"}”?`}
+        body={
+          deletingLessons === 0
+            ? "It has no lessons, so nothing else goes with it."
+            : deletingLessons === 1
+              ? "Its one lesson goes with it, along with everyone’s progress on it. This cannot be undone."
+              : `Its ${formatUnitCount(deletingLessons)} go with it, along with everyone’s progress on them. This cannot be undone.`
+        }
+        confirmLabel="Delete section"
+        pendingLabel="Deleting…"
+        pending={removeSection.isPending}
+        error={removeSection.error?.message ?? null}
+        onConfirm={() => {
+          if (confirmingSection === null) return;
+          removeSection.mutate(confirmingSection, {
+            onSuccess: () => {
               setConfirmingSection(null);
-            }}
-          >
-            Keep it
-          </Button>
-        </div>
-      ) : null}
+            },
+          });
+        }}
+        onCancel={() => {
+          removeSection.reset();
+          setConfirmingSection(null);
+        }}
+      />
     </div>
   );
 }

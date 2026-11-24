@@ -15,7 +15,7 @@ export const CONTACT_EMAIL = "hello@corelearn.example";
 export const SALES_EMAIL = "sales@corelearn.example";
 
 export const signInUrl = `${APP_URL}/login`;
-export const signUpUrl = `${APP_URL}/login`;
+export const signUpUrl = `${APP_URL}/signup`;
 
 /**
  * Pages that open at night: a dark section edge to edge at the top. On these

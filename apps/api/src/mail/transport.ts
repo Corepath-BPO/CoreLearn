@@ -11,6 +11,8 @@ export type OutgoingEmail = {
   to: { address: string; name: string | null };
   /** Who it is from, as a person reads it: the organisation's product name. */
   fromName: string;
+  /** Where replies go. Null: back to the sending mailbox, which nobody reads. */
+  replyTo: string | null;
   subject: string;
   html: string;
   text: string;

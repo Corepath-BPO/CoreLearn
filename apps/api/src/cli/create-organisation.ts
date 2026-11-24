@@ -9,6 +9,11 @@ import { NestFactory } from "@nestjs/core";
 import { EmailSchema, SlugSchema } from "@corelearn/contracts";
 import { createOwnerClient } from "@corelearn/database";
 
+import {
+  DEFAULT_CERTIFICATE_TEMPLATE,
+  ORGANISATION_DEFAULTS,
+} from "../tenancy/organisation-defaults.js";
+
 /*
  * Creates an organisation and invites its first administrator.
  *
@@ -36,16 +41,6 @@ process.env.JOBS_ENABLED = "false";
 
 const INVITE_VALID_DAYS = 14;
 const DAY_MS = 86_400_000;
-
-/** The product's defaults, the same ones the seeded organisation starts with. */
-const DEFAULTS = {
-  brandColor: "#7bc043",
-  weeklyGoalMinutes: 90,
-  gamificationEnabled: true,
-  leaderboardsEnabled: true,
-  selfEnrolmentEnabled: true,
-  certificateExpiryRemindersDays: 30,
-};
 
 function fail(message: string): never {
   console.error(message);
@@ -86,15 +81,16 @@ async function main(): Promise<void> {
       fail(`There is already an organisation at "${slug.data}".`);
     }
     tenant = await owner.tenant.create({
-      data: {
-        name,
-        slug: slug.data,
-        productName: null,
-        logoUrl: null,
-        markUrl: null,
-        ...DEFAULTS,
-      },
+      data: { name, slug: slug.data, ...ORGANISATION_DEFAULTS },
       select: { id: true, slug: true, name: true },
+    });
+    const template = await owner.certificateTemplate.create({
+      data: { tenantId: tenant.id, ...DEFAULT_CERTIFICATE_TEMPLATE },
+      select: { id: true },
+    });
+    await owner.tenant.update({
+      where: { id: tenant.id },
+      data: { defaultCertificateTemplateId: template.id },
     });
   } finally {
     await owner.$disconnect();
@@ -170,6 +166,12 @@ async function main(): Promise<void> {
           });
 
           await notify.invitation(tx, { id: invite.id, userId: user.id });
+          // The first administrator owns it, from the start.
+          await tx.tenant.update({
+            where: { id: tenant.id },
+            data: { ownerId: user.id },
+          });
+
           return invite.id;
         });
 

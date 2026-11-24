@@ -12,6 +12,7 @@ import {
 
 import { notFound } from "../common/api-error.js";
 import { decodeCursor, paginate } from "../common/pagination.js";
+import { COURSE_EDITING } from "../auth/permissions.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { RequestContext } from "../tenancy/request-context.js";
 import {
@@ -109,6 +110,21 @@ export class CoursesService {
     return rows.map((row) => row.category);
   }
 
+  /**
+   * Every category any course here uses — drafts, archived and hidden ones
+   * included. The admin side filters and suggests from this; the catalogue's
+   * list above would leave out a category whose only course is a draft.
+   */
+  async allCategories(): Promise<string[]> {
+    const rows = await this.prisma.scoped.course.findMany({
+      select: { category: true },
+      distinct: ["category"],
+      orderBy: { category: "asc" },
+    });
+
+    return rows.map((row) => row.category);
+  }
+
   /** Learner-facing: slugs are what appear in a learner's address bar. */
   async bySlug(slug: string): Promise<CourseDetail> {
     const row = await this.prisma.scoped.course.findFirst({
@@ -119,8 +135,18 @@ export class CoursesService {
       },
     });
 
-    if (!row) throw notFound("That course");
+    // A draft is for the people building it — the builder's Preview — and does
+    // not exist for anybody else. DECISIONS 204.
+    if (!row || (row.status === "DRAFT" && !this.buildsCourses())) {
+      throw notFound("That course");
+    }
     return toCourseDetail(row);
+  }
+
+  /** Whoever is asking can make or change courses, and so may see drafts. */
+  private buildsCourses(): boolean {
+    const permissions = this.context.requireSession().permissions;
+    return COURSE_EDITING.some((permission) => permissions.includes(permission));
   }
 
   /** Admin-facing: the builder works in ids, because a slug can be edited. */

@@ -25,6 +25,217 @@ Updated at the end of every milestone.
 | —   | Cleanup after M17          | ✅ Complete — awaiting review |
 | M18 | Email and reminders        | ✅ Complete — awaiting review |
 | M19 | File storage               | ✅ Complete — awaiting review |
+| M20 | Owner sign-up              | ✅ Complete — awaiting review |
+| M21 | Organisation settings      | ✅ Complete — awaiting review |
+
+---
+
+## M21 — Organisation settings ✅
+
+The settings page was hard to follow and missing what an owner needs. Reviewed with the
+owner, who chose every addition offered.
+
+### Exit criteria
+
+| Criterion                         | Result                                                             |
+| --------------------------------- | ------------------------------------------------------------------ |
+| One way of saving, everywhere     | ✅ each section has Save and Discard; numbers checked on save      |
+| Plain language                    | ✅ no "square mark", "sunken area" or contrast ratios              |
+| Easy to find your way             | ✅ a section list alongside; across the top on a phone             |
+| Sign-in address and help contact  | ✅ address with Copy; help contact on the sign-in page             |
+| Time zone                         | ✅ dates in emails written in it                                   |
+| Allowed email domains             | ✅ invitations outside them refused, in the dialog and the API     |
+| An owner                          | ✅ handed over, never deactivated; alone can change admins         |
+| Email sender details              | ✅ sender name; replies to reply-to, else the help contact         |
+| Reminder timing                   | ✅ "due soon" days per organisation; weekly summary off for all    |
+| Default certificate               | ✅ new courses start with it                                       |
+| Export and delete                 | ✅ owner only; JSON download; delete with the address typed        |
+| Format, lint, types, tests, build | ✅ 1,150 tests, cache bypassed; e2e: 67 on the API, 62 on the mock |
+
+### What changed
+
+**The page** (DECISIONS 196) is General, Branding, Learning, Email and reminders, Who can
+join, Owner, and — the owner's alone — Danger zone. The sign-in page's footer names the
+help contact; the Users list marks the owner and offers Deactivate only where it is
+allowed; the invite dialog says which domains it takes; personal preferences say the
+organisation's number of days and hide the weekly summary when it is off.
+
+**Existing organisations** got an owner (their earliest administrator) and, where they had
+no certificate template, "Certificate of completion" as their default.
+
+**Logos, after review** (DECISIONS 197). Uploading a square logo made the organisation's
+name disappear from the header. Now only a wide logo stands alone; a square one has the
+platform name beside it, and the logo preview in settings says which it will be. A small
+logo set without a full one no longer brings back CoreLearn's mark.
+
+### Tests
+
+- API: organisation settings end to end — general fields, reminder timing, allowed domains
+  on invitations, sender and reply-to on a delivered email, the default certificate,
+  switching the weekly summary off, owner rules, handover, export and deletion (13); the
+  reply-to in a Graph message (1).
+- e2e, both backends: sections save on their own and a typed 120 stays 120; the help
+  contact on the sign-in page; allowed domains in the invite dialog; the owner's export
+  download and typed delete confirmation; handover removing the danger zone; a square logo
+  keeping the name beside it.
+- Webapp: which logo shapes count as wide (3).
+
+### Known gaps
+
+- **Deletion is immediate.** No grace period and no undo; the export comes first.
+- **The reminder schedule** is still the installation's; only the window is per
+  organisation.
+- **No layout editor for certificates**, carried over from M20.
+
+---
+
+### After review: a two-pane course builder (DECISIONS 211)
+
+The outline is pinned on the left and whatever is open fills the rest: the overview with
+the publish checklist, the settings, or a lesson or quiz, edited in the page rather than
+in a drawer. One Add button, grouped into reading and doing, puts a new lesson in the
+section you are working in and opens it. The open lesson is in the address, and leaving
+unsaved changes — settings included — asks in a dialog: save them, keep editing, or throw
+them away.
+
+### After review: richer certificate templates (DECISIONS 205)
+
+Templates can now choose a heading and a name typeface (eight faces, including script and
+handwriting), a paper colour with type that adapts to it, a background pattern, portrait
+or landscape, a seal, the logo's size, and a watermark — words or the logo, with size,
+opacity, angle and single or repeated layout.
+
+### After review: drafts stay with their builders (DECISIONS 204)
+
+A draft could be assigned, and then showed on learners' home pages and was announced by
+email. Enrolling now needs a published course, the wizard offers only those, and learners
+never see a draft — not on home or My learning, nor by its address.
+
+### After review: a checklist that says where (DECISIONS 203)
+
+Each publish checklist item has a button to its fix — the summary box, the cover image,
+the empty section, or the lesson's editor — and a new course's stand-in summary shows as
+an empty box rather than as if it had been written.
+
+### After review: course builder layout and confirmations (DECISIONS 202)
+
+The builder puts the checklist and a course summary beside the outline on wide screens.
+Deleting a section or a badge and revoking a certificate ask in a dialog, which cannot be
+scrolled out of sight, instead of a banner elsewhere on the page.
+
+### After review: uploads over 10MB (DECISIONS 201)
+
+Uploads over 10MB failed with a 500 after thirty seconds: Next's `/api/v1` rewrite forwards
+at most 10MB of a request body. `POST /api/v1/files` now has a route that streams the
+upload to the API instead; checked up to 300MB.
+
+### After review: previewing a draft's lessons (DECISIONS 200)
+
+Course Preview now opens a draft's lessons for whoever builds courses, unenrolled, marked
+as a preview with a way back to the builder. Nothing is recorded; quizzes and assignments
+show a notice rather than saving an attempt or a hand-in.
+
+### After review: video lessons uploaded or linked (DECISIONS 199)
+
+- **Upload or link.** A video lesson takes an uploaded MP4/WebM (up to 1GB, with progress
+  and Cancel) or a YouTube, Vimeo, `.mp4`, `.webm` or `.m3u8` link, and previews it in
+  the learners' player, which reads the length in. Captions can be uploaded as `.vtt`.
+- **One player** for every source: YouTube and Vimeo through Media Chrome's elements, so
+  resume, speed and "watched 90%" count the same.
+- **Also fixed:** the unused-upload sweep would have deleted uploaded videos after a day;
+  the API's five-minute request limit would have cut off large uploads; the admin
+  Courses category filter now includes drafts' categories.
+- Migration `20261023140000_lesson_video_files` adds two file purposes.
+
+### After review: certificate designer and admin layout (DECISIONS 198)
+
+An audit of the administration area, page by page, on Virgo.
+
+- **Certificates can be designed.** Templates open a designer with the real certificate as
+  a live preview: classic, modern or minimal; brand colour or any accent; every line of
+  wording; up to two signatures; logo, issuer and code on or off. Issued certificates show
+  their template's current design. The templates list shows each one as a thumbnail.
+  Migration `20261023120000_certificate_design` adds a nullable `design` column.
+- **Layout.** A person's page, Gamification, Grading and the certificates banner use the
+  page's width instead of a narrow left column; empty states sit in a dashed frame; the
+  dashboard's five action cards share one row; your own profile has no Deactivate button.
+- **Tests.** API 434 and webapp 138 pass, with new API tests for saving and validating a
+  design. The template e2e spec was rewritten for the designer page but not run: the
+  local dev server was in API mode against real organisations.
+
+## M20 — Owner sign-up ✅
+
+"Start free" went to the sign-in page: nobody could create an organisation without
+somebody running a command for them. Decided with the owner at the start: each
+organisation on its own subdomain, the owner confirms their email before anything is
+created, and no 10-person limit until there is billing.
+
+### Exit criteria
+
+| Criterion                                       | Result                                                             |
+| ----------------------------------------------- | ------------------------------------------------------------------ |
+| An owner can create an organisation             | ✅ `/signup`, from "Start free" and from the sign-in page          |
+| Nothing exists until the email is confirmed     | ✅ the link creates the organisation, once, within 24 hours        |
+| The owner lands signed in, on their own address | ✅ `{address}.corelearn.app/admin`, as administrator               |
+| Each organisation is its own subdomain          | ✅ API through the app's origin; a cookie per subdomain            |
+| Taken and reserved addresses are refused early  | ✅ checked as typed; checked again on asking and on confirming     |
+| Pending sign-ups cannot leak                    | ✅ app role has no access; two narrow SECURITY DEFINER functions   |
+| Format, lint, types, tests, build               | ✅ 1,136 tests, cache bypassed; e2e: 62 on the API, 58 on the mock |
+
+### What changed
+
+**Subdomains, end to end** (DECISIONS 193). The browser calls `/api/v1` on the page's own
+origin and the webapp forwards it to the API, which reads the organisation from the
+forwarded host. Locally `corepath.localhost:3001` is Corepath; email links point at each
+organisation's own subdomain.
+
+**Sign-up** (194). The form suggests an address from the organisation's name and checks it
+as it is typed. Asking emails a link; following it creates the organisation, makes the
+person its administrator and signs them in. Requests sit in a table the application cannot
+read, reached through two functions; the organisation is created in the same transaction
+that claims the link, so losing a race for an address gives the link back.
+
+### Tests
+
+- API: sign-up end to end against the database — addresses, the email, confirming on the
+  right and wrong hosts, once only, a race for one address, and the cookie working only on
+  its own subdomain (16); `*.localhost` resolution (1).
+- e2e, both backends: the address follows the name and is checked as typed; signing up
+  shows "check your email". Against the API: the email arrives, its link opens on the new
+  subdomain, and the owner lands on the dashboard. The organisation is deleted afterwards.
+- The whole API e2e run (58) now goes through the same-origin route.
+
+### Finishing the administration area
+
+Found by signing up a new organisation and using it as its administrator:
+
+- **The account menu** in administration listed the learner's pages and "Switch to admin".
+  It now holds the person's preferences — at `/admin/preferences`, inside administration —
+  the organisation's settings and sign out.
+- **No first course.** The category picker listed the categories already in use, so a new
+  organisation could not create a course at all. Category is now a text box with
+  suggestions: the organisation's own, plus a short starter list.
+- **No certificates.** Nothing could award one (DECISIONS 195). Templates are made and
+  edited under Certificates, chosen in a course's settings or the path builder, and every
+  new organisation starts with one.
+- **Self-deactivation.** An administrator's own row no longer offers Deactivate, which the
+  API refused anyway.
+- **Demo addresses** (`@northwind.example`) no longer appear as examples on sign-in,
+  password reset and invitations; and the preferences page tells an administrator where
+  to change their own details rather than to ask one.
+
+### Known gaps
+
+- **No "find my organisation"** on the bare domain: people need their address.
+- **No limit on people, and no billing.** "Free for up to 10 people" is still copy.
+- **No captcha.** Sign-up is rate-limited per address and every request costs an email.
+- **One flaky accessibility check**, unrelated: a data-table row on Reports intermittently
+  fails colour contrast under axe, in light and dark. Pre-existing.
+
+### Proposed next
+
+Deploy to staging, which this milestone made concrete: a wildcard DNS record and
+certificate for `*.corelearn.app`, the webapp in front, and `/api/v1` routed to the API.
 
 ---
 

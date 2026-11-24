@@ -1,7 +1,5 @@
-import { Inject, Injectable, Logger } from "@nestjs/common";
+import { Injectable, Logger } from "@nestjs/common";
 
-import { ENV } from "../config/config.module.js";
-import { type Env } from "../config/env.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { RequestContext } from "../tenancy/request-context.js";
 import { DeliveryService } from "./delivery.service.js";
@@ -28,7 +26,6 @@ export class RemindersService {
     private readonly context: RequestContext,
     private readonly notify: NotifyService,
     private readonly deliveries: DeliveryService,
-    @Inject(ENV) private readonly env: Env,
   ) {}
 
   async runDaily(now = new Date()): Promise<void> {
@@ -44,7 +41,12 @@ export class RemindersService {
    * tenant context of their choosing without the scheduler.
    */
   async dailyForTenant(now: Date): Promise<void> {
-    const dueSoonUntil = new Date(now.getTime() + this.env.DUE_SOON_DAYS * DAY_MS);
+    // The organisation's own window for "due soon", set under Settings.
+    const { dueSoonDays } = await this.prisma.scoped.tenant.findUniqueOrThrow({
+      where: { id: this.context.tenantId() },
+      select: { dueSoonDays: true },
+    });
+    const dueSoonUntil = new Date(now.getTime() + dueSoonDays * DAY_MS);
     const week = isoWeek(now);
 
     await this.prisma.transaction(
@@ -153,6 +155,13 @@ export class RemindersService {
 
   async weeklyForTenant(now: Date): Promise<void> {
     const week = isoWeek(now);
+
+    // Switched off for the whole organisation, whatever each person chose.
+    const { weeklySummaryEnabled } = await this.prisma.scoped.tenant.findUniqueOrThrow({
+      where: { id: this.context.tenantId() },
+      select: { weeklySummaryEnabled: true },
+    });
+    if (!weeklySummaryEnabled) return;
 
     await this.prisma.transaction(
       async (tx) => {

@@ -27,11 +27,11 @@ async function setBrandColour(page: Page, hex: string): Promise<void> {
 
   // Not just aria-busy: the field is empty until the tenant arrives, and
   // filling it before then is typed into a box that is about to be replaced.
-  const field = page.getByLabel("Brand colour");
+  const field = page.getByLabel("Brand colour", { exact: true });
   await expect(field).toHaveValue(/^#[0-9a-f]{6}$/i, { timeout: 15_000 });
   await field.fill(hex);
 
-  const save = page.getByRole("button", { name: "Save changes" });
+  const save = page.locator("#branding").getByRole("button", { name: "Save changes" });
   await expect(save, "the form should be dirty after a real change").toBeEnabled();
   await save.click();
 
@@ -130,8 +130,37 @@ test("the organisation's logo stands in for ours", async ({ page }) => {
   await expect(header.getByRole("img", { name: "Northwind Academy" })).toBeVisible();
   await expect(
     header.getByText("Northwind Academy"),
-    "a logo carries its own name, so no wordmark sits beside it",
+    "a wide logo carries its own name, so no wordmark sits beside it",
   ).toHaveCount(0);
+});
+
+/**
+ * Not every logo spells the name out. A square one is a symbol — at header
+ * height any words in it are too small to read — and the name disappearing
+ * when one was uploaded is how this was found.
+ */
+test("a square logo keeps the name beside it", async ({ page }) => {
+  await page.goto("/admin/settings");
+  const field = page.getByRole("textbox", { name: "Logo", exact: true });
+  await expect(field).toHaveValue(/\S/, { timeout: 15_000 });
+  const branding = page.locator("#branding");
+  await expect(branding.getByText(/the header shows it on its own/)).toBeVisible();
+
+  await field.fill("/media/northwind-mark.svg");
+  await expect(
+    branding.getByText(/the header shows your platform name beside it/),
+  ).toBeVisible();
+  await branding.getByRole("button", { name: "Save changes" }).click();
+  await expect(branding.getByText(/^Saved$/)).toBeVisible();
+
+  await page.goto("/learning");
+  await expect(page.locator("[aria-busy]")).toHaveCount(0, { timeout: 15_000 });
+
+  const header = page.getByRole("banner");
+  await expect(header.locator('img[src="/media/northwind-mark.svg"]')).toBeVisible();
+  await expect(header.getByText("Northwind Academy", { exact: true })).toBeVisible();
+  // The picture is decorative beside the name, or the name is read out twice.
+  await expect(header.getByRole("img", { name: "Northwind Academy" })).toHaveCount(0);
 });
 
 test("clearing the logo gives the product mark back", async ({ page }) => {
@@ -141,7 +170,7 @@ test("clearing the logo gives the product mark back", async ({ page }) => {
   await expect(field).toHaveValue(/\S/, { timeout: 15_000 });
 
   await field.fill("");
-  await page.getByRole("button", { name: "Save changes" }).click();
+  await page.locator("#branding").getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText(/^Saved$/)).toBeVisible();
 
   await page.goto("/learning");
@@ -254,7 +283,7 @@ test("a logo can be uploaded from this machine", async ({ page }) => {
   await expect(page.getByText("A file you uploaded.")).toBeVisible();
   await expect(address).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Save changes" }).click();
+  await page.locator("#branding").getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText(/^Saved$/)).toBeVisible();
 
   await page.goto("/learning");
@@ -330,11 +359,11 @@ test("without a mark the collapsed sidebar shrinks the logo instead", async ({
   page,
 }) => {
   await page.goto("/admin/settings");
-  const field = page.getByRole("textbox", { name: "Square mark", exact: true });
+  const field = page.getByRole("textbox", { name: "Small logo", exact: true });
   await expect(field).toHaveValue(/\S/, { timeout: 15_000 });
 
   await field.fill("");
-  await page.getByRole("button", { name: "Save changes" }).click();
+  await page.locator("#branding").getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText(/^Saved$/)).toBeVisible();
 
   await page.goto("/admin");
@@ -352,14 +381,16 @@ test("without a mark the collapsed sidebar shrinks the logo instead", async ({
 
 test("a mark that is not square is allowed, and said so", async ({ page }) => {
   await page.goto("/admin/settings");
-  const field = page.getByRole("textbox", { name: "Square mark", exact: true });
+  const field = page.getByRole("textbox", { name: "Small logo", exact: true });
   await expect(field).toHaveValue(/\S/, { timeout: 15_000 });
 
   // The wide logo in the square box: a real mistake, and not one worth
   // blocking a save over, so it is advice rather than an error.
   await field.fill("/media/northwind-logo.svg");
   await expect(page.getByText(/wider than it is tall/)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Save changes" })).toBeEnabled();
+  await expect(
+    page.locator("#branding").getByRole("button", { name: "Save changes" }),
+  ).toBeEnabled();
 });
 
 test("a file that is not a logo is refused before it is saved", async ({ page }) => {
@@ -408,20 +439,22 @@ test("an address that loads nothing is called out before it is saved", async ({
   // A shape it does not accept is refused outright.
   await field.fill("northwind logo");
   await expect(page.getByText(/A web address, or blank for none/)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  await expect(
+    page.locator("#branding").getByRole("button", { name: "Save changes" }),
+  ).toBeDisabled();
 });
 
 test("the settings screen says what it will do with the colour", async ({ page }) => {
   await page.goto("/admin/settings");
   await expect(page.locator("[aria-busy]")).toHaveCount(0, { timeout: 15_000 });
 
-  await page.getByLabel("Brand colour").fill("#f2c200");
+  await page.getByLabel("Brand colour", { exact: true }).fill("#f2c200");
 
   // Light colours get darkened for text, and an administrator who is not told
   // that will report it as a bug — or keep nudging the hex until the text
   // looks right and the buttons come out wrong.
-  await expect(page.getByText(/Text and focus rings use #/)).toBeVisible();
+  await expect(page.getByText(/slightly darker shade of it/)).toBeVisible();
 
-  await page.getByLabel("Brand colour").fill("#2f4fb8");
+  await page.getByLabel("Brand colour", { exact: true }).fill("#2f4fb8");
   await expect(page.getByText(/dark enough to use everywhere/)).toBeVisible();
 });

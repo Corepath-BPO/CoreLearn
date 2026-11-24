@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import {
   AssetPathSchema,
+  EmailSchema,
   IdSchema,
   IsoDateTimeSchema,
   LogoSourceSchema,
@@ -17,8 +18,8 @@ import {
   UserStatusSchema,
 } from "./enums";
 import { CompletionCriteriaSchema, UnitContentSchema } from "./course";
-import { CertificateSchema } from "./enrollment";
-import { TenantSettingsSchema, UserSummarySchema } from "./org";
+import { CertificateDesignSchema, CertificateSchema } from "./enrollment";
+import { TenantSettingsSchema, TimeZoneSchema, UserSummarySchema } from "./org";
 import { QuestionSchema } from "./assessment";
 
 /**
@@ -184,6 +185,8 @@ export const PublishIssueSchema = z.object({
   message: z.string().min(1),
   /** Where to go and fix it. */
   unitId: IdSchema.nullable(),
+  /** The section, for one with no lessons, so the checklist can go to it. */
+  sectionId: IdSchema.nullable().optional(),
   blocking: z.boolean(),
 });
 export type PublishIssue = z.infer<typeof PublishIssueSchema>;
@@ -299,6 +302,9 @@ export const UpdateTenantRequestSchema = z.object({
   logoUrl: LogoSourceSchema.nullable().optional(),
   /** Null goes back to shrinking the full logo. */
   markUrl: LogoSourceSchema.nullable().optional(),
+  /** Null goes back to "ask your organisation's administrator". */
+  supportEmail: EmailSchema.nullable().optional(),
+  timeZone: TimeZoneSchema.optional(),
   settings: TenantSettingsSchema.optional(),
 });
 export type UpdateTenantRequest = z.infer<typeof UpdateTenantRequestSchema>;
@@ -348,3 +354,27 @@ export const CreateNoteRequestSchema = z.object({
   positionSeconds: z.number().nonnegative().nullable(),
 });
 export type CreateNoteRequest = z.infer<typeof CreateNoteRequestSchema>;
+
+/**
+ * Creating or changing a certificate template: what it is called, how long it
+ * lasts, and how its certificates look. Leaving the design out keeps the one
+ * it has — or, for a new template, starts it with the standard one.
+ */
+export const SaveCertificateTemplateRequestSchema = z.object({
+  design: CertificateDesignSchema.optional(),
+  name: z
+    .string()
+    .trim()
+    .min(1, "Give the template a name")
+    .max(80, "Keep it under 80 characters"),
+  /** Null: it never expires. */
+  expiresAfterDays: z
+    .number()
+    .int("Whole days")
+    .positive("At least one day")
+    .max(3650, "Ten years at most")
+    .nullable(),
+});
+export type SaveCertificateTemplateRequest = z.infer<
+  typeof SaveCertificateTemplateRequestSchema
+>;

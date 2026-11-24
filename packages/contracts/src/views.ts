@@ -46,8 +46,13 @@ export const PlayerUnitSchema = z.object({
   courseTitle: z.string().min(1),
   courseSlug: z.string().min(1),
   sectionTitle: z.string().min(1),
-  enrollment: EnrollmentSchema,
-  progress: UnitProgressSchema,
+  /**
+   * Both null in a preview: somebody who builds courses opening a lesson on a
+   * course they are not enrolled on — a draft, most often. Nothing they do in
+   * a preview is recorded. See docs/DECISIONS.md 200.
+   */
+  enrollment: EnrollmentSchema.nullable(),
+  progress: UnitProgressSchema.nullable(),
   previousUnitId: IdSchema.nullable(),
   nextUnitId: IdSchema.nullable(),
   /** Position in the flattened outline, for "Lesson 3 of 12". */

@@ -29,6 +29,8 @@
     "react-hook-form": "catalog:",
     "react-pdf": "catalog:",
     "sonner": "catalog:",
+    "vimeo-video-element": "catalog:",
+    "youtube-video-element": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {

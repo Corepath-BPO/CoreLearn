@@ -9,9 +9,15 @@ import {
   type CertificateRow,
   type CertificateVerification,
   type Paginated,
+  CertificateDesignSchema,
+  DEFAULT_CERTIFICATE_DESIGN,
+  DEFAULT_CERTIFICATE_FIELDS,
+  type CertificateDesign,
+  type CertificateTemplateSummary,
+  type SaveCertificateTemplateRequest,
 } from "@corelearn/contracts";
 
-import { notFound } from "../common/api-error.js";
+import { notFound, validationFailed } from "../common/api-error.js";
 import { USER_SUMMARY_SELECT, iso, isoOrNull, toUserSummary } from "../common/mappers.js";
 import { decodeCursor, paginate } from "../common/pagination.js";
 import { PrismaService } from "../prisma/prisma.service.js";
@@ -31,6 +37,7 @@ const CERTIFICATE_SELECT = {
   verificationCode: true,
   issuedAt: true,
   expiresAt: true,
+  template: { select: { design: true } },
 } as const;
 
 type CertificateRowData = {
@@ -45,7 +52,19 @@ type CertificateRowData = {
   verificationCode: string;
   issuedAt: Date;
   expiresAt: Date | null;
+  template: { design: Prisma.JsonValue };
 };
+
+/**
+ * A stored design, or the standard one. A design written by an older version
+ * that no longer parses falls back too, rather than leaving a certificate
+ * nobody can open.
+ */
+function toDesign(stored: Prisma.JsonValue): CertificateDesign {
+  if (stored === null) return DEFAULT_CERTIFICATE_DESIGN;
+  const parsed = CertificateDesignSchema.safeParse(stored);
+  return parsed.success ? parsed.data : DEFAULT_CERTIFICATE_DESIGN;
+}
 
 function toCertificate(row: CertificateRowData): Certificate {
   return CertificateSchema.parse({
@@ -60,6 +79,7 @@ function toCertificate(row: CertificateRowData): Certificate {
     verificationCode: row.verificationCode,
     issuedAt: iso(row.issuedAt),
     expiresAt: isoOrNull(row.expiresAt),
+    design: toDesign(row.template.design),
   });
 }
 
@@ -224,6 +244,61 @@ export class CertificatesService {
     // both cases there is no live certificate with that id.
     if (updated.count === 0) throw notFound("That certificate");
   }
+
+  /** The organisation's templates, for the pickers on courses and paths. */
+  async templates(): Promise<CertificateTemplateSummary[]> {
+    const rows = await this.prisma.scoped.certificateTemplate.findMany({
+      select: TEMPLATE_SUMMARY_SELECT,
+      orderBy: { name: "asc" },
+    });
+    return rows.map(toTemplateSummary);
+  }
+
+  /** A new template, with the standard layout; see DEFAULT_CERTIFICATE_FIELDS. */
+  async createTemplate(
+    input: SaveCertificateTemplateRequest,
+  ): Promise<CertificateTemplateSummary> {
+    const row = await this.prisma.scoped.certificateTemplate.create({
+      data: {
+        tenantId: this.context.tenantId(),
+        name: input.name,
+        backgroundUrl: null,
+        fields: DEFAULT_CERTIFICATE_FIELDS,
+        design: input.design ?? DEFAULT_CERTIFICATE_DESIGN,
+        expiresAfterDays: input.expiresAfterDays,
+      },
+      select: TEMPLATE_SUMMARY_SELECT,
+    });
+    return toTemplateSummary(row);
+  }
+
+  /**
+   * Renames a template, changes how long its certificates last, or changes how
+   * they look. Certificates already issued keep the expiry they were issued
+   * with, but take on the new design: it changes how they look, never what
+   * they certify.
+   */
+  async updateTemplate(
+    templateId: string,
+    input: SaveCertificateTemplateRequest,
+  ): Promise<CertificateTemplateSummary> {
+    const existing = await this.prisma.scoped.certificateTemplate.findUnique({
+      where: { id: templateId },
+      select: { id: true },
+    });
+    if (!existing) throw notFound("That certificate template");
+
+    const row = await this.prisma.scoped.certificateTemplate.update({
+      where: { id: templateId },
+      data: {
+        name: input.name,
+        expiresAfterDays: input.expiresAfterDays,
+        ...(input.design ? { design: input.design } : {}),
+      },
+      select: TEMPLATE_SUMMARY_SELECT,
+    });
+    return toTemplateSummary(row);
+  }
 }
 
 /**
@@ -249,5 +324,47 @@ function stateFilter(
       };
     default:
       return {};
+  }
+}
+
+const TEMPLATE_SUMMARY_SELECT = {
+  id: true,
+  name: true,
+  expiresAfterDays: true,
+  design: true,
+} as const;
+
+function toTemplateSummary(row: {
+  id: string;
+  name: string;
+  expiresAfterDays: number | null;
+  design: Prisma.JsonValue;
+}): CertificateTemplateSummary {
+  return {
+    id: row.id as CertificateTemplateSummary["id"],
+    name: row.name,
+    expiresAfterDays: row.expiresAfterDays,
+    design: toDesign(row.design),
+  };
+}
+
+/**
+ * Checks a template a course or path is about to name belongs to this
+ * organisation. The foreign key alone would accept another organisation's
+ * template id; inside a tenant transaction its row is simply not there.
+ */
+export async function assertOwnTemplate(
+  tx: Prisma.TransactionClient,
+  templateId: string | null | undefined,
+): Promise<void> {
+  if (templateId === null || templateId === undefined) return;
+  const template = await tx.certificateTemplate.findUnique({
+    where: { id: templateId },
+    select: { id: true },
+  });
+  if (!template) {
+    throw validationFailed({
+      certificateTemplateId: ["That certificate template no longer exists."],
+    });
   }
 }

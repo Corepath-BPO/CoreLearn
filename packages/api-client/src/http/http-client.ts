@@ -4,6 +4,7 @@ import {
   BadgeSchema,
   CertificateRowSchema,
   CertificateSchema,
+  CertificateTemplateSummarySchema,
   CertificateVerificationSchema,
   CourseDetailSchema,
   CourseOutlineSchema,
@@ -15,6 +16,7 @@ import {
   EnrolPreviewSchema,
   EnrolledCourseSchema,
   EnrollmentSchema,
+  FrontDoorSignInSchema,
   GamificationSummarySchema,
   GroupSchema,
   InvitePreviewSchema,
@@ -34,7 +36,10 @@ import {
   QuizAttemptSchema,
   QuizForLearnerSchema,
   QuizSchema,
+  OrganisationSettingsSchema,
   SessionSchema,
+  SignupStartedSchema,
+  SlugAvailabilitySchema,
   StoredFileSchema,
   SubmissionSchema,
   TenantSchema,
@@ -50,9 +55,11 @@ import {
   type CreateSectionRequest,
   type CreateUnitRequest,
   type CursorParams,
+  type DeleteOrganisationRequest,
   type EnrolRequest,
   type EnrollmentListParams,
   type ForgotPasswordRequest,
+  type FrontDoorSignInRequest,
   type GradeSubmissionRequest,
   type GradingQueueParams,
   type InviteUsersRequest,
@@ -63,25 +70,31 @@ import {
   type MyLearningParams,
   type QuizAnswer,
   type RecordProgressRequest,
+  type RedeemHandoffRequest,
   type ReorderSectionsRequest,
   type ReorderUnitsRequest,
   type ReportRange,
   type ResetPasswordRequest,
   type SaveBadgeRequest,
+  type SaveCertificateTemplateRequest,
   type SaveGroupRequest,
   type SavePathRequest,
   type SaveQuizRequest,
   type SetGroupMembersRequest,
   type SubmitAssignmentRequest,
+  type TransferOwnershipRequest,
   type UpdateCourseRequest,
+  type UpdateOrganisationSettingsRequest,
   type UpdateTenantRequest,
   type UpdateUnitRequest,
   type UploadFileParams,
+  type ConfirmSignupRequest,
+  type SignupRequest,
   type UserListParams,
   type UserPreferences,
 } from "@corelearn/contracts";
 
-import type { ApiClient } from "../client";
+import type { ApiClient, UploadOptions } from "../client";
 import { HttpTransport, type RequestOptions } from "./transport";
 
 /**
@@ -127,6 +140,20 @@ export class HttpApiClient implements ApiClient {
         method: "POST",
         body: input,
       }),
+
+    redeemHandoff: (input: RedeemHandoffRequest) =>
+      this.#http.request(SessionSchema, "/auth/handoff", { method: "POST", body: input }),
+  };
+
+  readonly frontDoor: ApiClient["frontDoor"] = {
+    signIn: (input: FrontDoorSignInRequest) =>
+      this.#http.request(FrontDoorSignInSchema, "/front-door/sign-in", {
+        method: "POST",
+        body: input,
+      }),
+
+    forgotPassword: (input: ForgotPasswordRequest) =>
+      this.#http.send("/front-door/forgot-password", { method: "POST", body: input }),
   };
 
   /* ---- me -------------------------------------------------------------- */
@@ -160,6 +187,8 @@ export class HttpApiClient implements ApiClient {
       }),
 
     categories: () => this.#http.request(z.array(z.string()), "/courses/categories"),
+    allCategories: () =>
+      this.#http.request(z.array(z.string()), "/courses/categories/all"),
 
     bySlug: (slug: string) =>
       this.#http.request(CourseDetailSchema, `/courses/${encode(slug)}`),
@@ -422,6 +451,25 @@ export class HttpApiClient implements ApiClient {
 
     revoke: (certificateId: string) =>
       this.#http.send(`/certificates/${encode(certificateId)}`, { method: "DELETE" }),
+
+    templates: () =>
+      this.#http.request(
+        z.array(CertificateTemplateSummarySchema),
+        "/certificates/templates",
+      ),
+
+    createTemplate: (input: SaveCertificateTemplateRequest) =>
+      this.#http.request(CertificateTemplateSummarySchema, "/certificates/templates", {
+        method: "POST",
+        body: input,
+      }),
+
+    updateTemplate: (templateId: string, input: SaveCertificateTemplateRequest) =>
+      this.#http.request(
+        CertificateTemplateSummarySchema,
+        `/certificates/templates/${encode(templateId)}`,
+        { method: "PATCH", body: input },
+      ),
   };
 
   /* ---- engagement ------------------------------------------------------ */
@@ -546,18 +594,66 @@ export class HttpApiClient implements ApiClient {
 
     updateTenant: (input: UpdateTenantRequest) =>
       this.#http.request(TenantSchema, "/settings", { method: "PATCH", body: input }),
+
+    organisation: () =>
+      this.#http.request(OrganisationSettingsSchema, "/settings/organisation"),
+
+    updateOrganisation: (input: UpdateOrganisationSettingsRequest) =>
+      this.#http.request(OrganisationSettingsSchema, "/settings/organisation", {
+        method: "PATCH",
+        body: input,
+      }),
+
+    transferOwnership: (input: TransferOwnershipRequest) =>
+      this.#http.request(OrganisationSettingsSchema, "/settings/organisation/owner", {
+        method: "POST",
+        body: input,
+      }),
+
+    exportData: () => this.#http.download("/settings/organisation/export"),
+
+    deleteOrganisation: (input: DeleteOrganisationRequest) =>
+      this.#http.send("/settings/organisation", { method: "DELETE", body: input }),
   };
 
   readonly files: ApiClient["files"] = {
-    upload: (params: UploadFileParams, file: File) => {
+    upload: (params: UploadFileParams, file: File, options?: UploadOptions) => {
       const form = new FormData();
       form.append("file", file, file.name);
+      const query = { purpose: params.purpose, assignmentId: params.assignmentId };
+
+      // Through XMLHttpRequest only when somebody is watching the progress.
+      if (options?.onProgress) {
+        return this.#http.upload(StoredFileSchema, "/files", {
+          form,
+          query,
+          signal: options.signal,
+          onProgress: options.onProgress,
+        });
+      }
       return this.#http.request(StoredFileSchema, "/files", {
         method: "POST",
-        query: { purpose: params.purpose, assignmentId: params.assignmentId },
+        query,
         form,
+        signal: options?.signal,
       });
     },
+  };
+
+  readonly signup: ApiClient["signup"] = {
+    availability: (slug: string) =>
+      this.#http.request(SlugAvailabilitySchema, "/signup/availability", {
+        query: { slug },
+      }),
+
+    request: (input: SignupRequest) =>
+      this.#http.request(SignupStartedSchema, "/signup", { method: "POST", body: input }),
+
+    confirm: (input: ConfirmSignupRequest) =>
+      this.#http.request(SessionSchema, "/signup/confirm", {
+        method: "POST",
+        body: input,
+      }),
   };
 }
 

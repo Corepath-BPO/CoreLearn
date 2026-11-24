@@ -31,7 +31,15 @@ export class TenantMiddleware implements NestMiddleware {
   // The response is unused — this middleware only reads a header and opens a
   // context — but NestMiddleware's signature requires the parameter.
   use(request: Request, _response: Response, next: NextFunction): void {
-    const slug = tenantSlugFromHost(request.headers.host, {
+    /*
+     * `hostname` rather than the Host header: behind the webapp's rewrite of
+     * /api/v1, Host is the API's own address and the organisation's is in
+     * X-Forwarded-Host, which Express reads because the app trusts one proxy
+     * hop. Trusting it gives a caller nothing they could not get by typing
+     * that organisation's address — sessions belong to one organisation, so a
+     * borrowed host finds nobody signed in. See docs/DECISIONS.md 193.
+     */
+    const slug = tenantSlugFromHost(request.hostname, {
       baseDomain: this.env.APP_BASE_DOMAIN,
       defaultSlug: this.env.DEFAULT_TENANT_SLUG,
     });

@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from "@corelearn/ui/components/select";
 
+import { VideoContentEditor } from "@/features/admin/builder/video-content-editor";
 import { UploadButton } from "@/features/files/upload-button";
 import { describeRules } from "@/lib/check-upload";
 
@@ -28,7 +29,7 @@ import { describeRules } from "@/lib/check-upload";
  * editor — impossible to see.
  *
  * Content is edited as a whole object and handed back on every keystroke. The
- * drawer above holds it until Save, so nothing is written per character.
+ * lesson editor above holds it until Save, so nothing is written per character.
  */
 export function UnitContentEditor({
   content,
@@ -65,50 +66,22 @@ export function UnitContentEditor({
 
     case "VIDEO":
       return (
-        <div className="space-y-4">
-          <div>
-            <Label htmlFor="unit-playback">Playback URL</Label>
-            <Input
-              id="unit-playback"
-              value={content.playbackUrl}
-              className="mt-2"
-              placeholder="https://…/index.m3u8"
-              onChange={(event) => {
-                onChange({ ...content, playbackUrl: event.target.value });
+        <VideoContentEditor
+          content={content}
+          onChange={onChange}
+          durationField={(lengthRead) => (
+            <SecondsField
+              // Remounted when the preview reads the length, so it shows it.
+              key={lengthRead}
+              id="unit-duration"
+              label="Length"
+              value={content.durationSeconds}
+              onChange={(durationSeconds) => {
+                onChange({ ...content, durationSeconds });
               }}
             />
-            <p className="pt-1.5 text-sm text-muted-foreground">
-              An HLS manifest. Phase 2 signs these; for now paste one directly.
-            </p>
-          </div>
-          <SecondsField
-            id="unit-duration"
-            label="Length"
-            value={content.durationSeconds}
-            onChange={(durationSeconds) => {
-              onChange({ ...content, durationSeconds });
-            }}
-          />
-          <div>
-            <Label htmlFor="unit-captions">Captions URL</Label>
-            <Input
-              id="unit-captions"
-              value={content.captionsUrl ?? ""}
-              className="mt-2"
-              placeholder="Leave blank if there are none yet"
-              onChange={(event) => {
-                onChange({
-                  ...content,
-                  captionsUrl:
-                    event.target.value.trim() === "" ? null : event.target.value,
-                });
-              }}
-            />
-            <p className="pt-1.5 text-sm text-muted-foreground">
-              A video without captions is a video some of your people cannot take.
-            </p>
-          </div>
-        </div>
+          )}
+        />
       );
 
     case "AUDIO":

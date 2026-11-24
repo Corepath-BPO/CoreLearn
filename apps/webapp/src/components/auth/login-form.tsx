@@ -9,17 +9,10 @@ import { ApiClientError, useLogin, useMockConfig } from "@corelearn/api-client";
 import { LoginRequestSchema, type LoginRequest } from "@corelearn/contracts";
 
 import { Button } from "@corelearn/ui/components/button";
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@corelearn/ui/components/form";
-import { Input } from "@corelearn/ui/components/input";
+import { Form } from "@corelearn/ui/components/form";
 import { Separator } from "@corelearn/ui/components/separator";
 
+import { CredentialFields } from "@/components/auth/credential-fields";
 import { FormError } from "@/components/auth/form-error";
 import { SsoButtons } from "@/components/auth/sso-buttons";
 import { safeReturnPath } from "@/lib/sign-in-redirect";
@@ -82,46 +75,7 @@ export function LoginForm() {
         >
           <FormError error={login.error} />
 
-          <FormField
-            control={form.control}
-            name="email"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Email</FormLabel>
-                <FormControl>
-                  <Input
-                    type="email"
-                    autoComplete="email"
-                    placeholder="you@northwind.example"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-
-          <FormField
-            control={form.control}
-            name="password"
-            render={({ field }) => (
-              <FormItem>
-                <div className="flex items-baseline justify-between gap-2">
-                  <FormLabel>Password</FormLabel>
-                  <Link
-                    href="/forgot-password"
-                    className="text-xs text-primary-strong underline-offset-4 hover:underline"
-                  >
-                    Forgot password?
-                  </Link>
-                </div>
-                <FormControl>
-                  <Input type="password" autoComplete="current-password" {...field} />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
+          <CredentialFields control={form.control} />
 
           <Button type="submit" className="w-full" disabled={login.isPending}>
             {login.isPending ? "Signing in…" : "Sign in"}
@@ -138,6 +92,13 @@ export function LoginForm() {
         believing the screen. `useMockConfig` returns null when a real client
         is supplied, which is exactly the question being asked.
       */}
+      <p className="text-center text-sm text-muted-foreground">
+        New to CoreLearn?{" "}
+        <Link href="/signup" className="font-medium text-primary-strong hover:underline">
+          Create an organisation
+        </Link>
+      </p>
+
       {onMockData ? (
         <p className="text-center text-xs text-muted-foreground">
           This is running on mock data: any password works, and the account you land on

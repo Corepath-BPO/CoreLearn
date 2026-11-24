@@ -3762,3 +3762,523 @@ never missing for anyone else. The seeder names the organisations it leaves alon
 **Consequence.** Re-seeding takes about two seconds, as before, and an organisation made
 with `org:create` survives it. A database seeded by the old truncating version needs nothing
 special. Uploaded bytes for Northwind stay in the local bucket, as they did before.
+
+---
+
+## 193 — Every organisation is a subdomain, and the browser reaches the API through it
+
+**Context.** Owner sign-up means many organisations, and the owner chose subdomains —
+`corepath.corelearn.app` — over one shared address. The API already resolved the tenant
+from the Host header. But the webapp sent every request straight to the API's own address
+(`localhost:4000`), where the Host names no organisation, and the session cookie belonged
+to that one API host, shared by all of them.
+
+**Decision.** The browser calls `/api/v1` on the page's own origin, and the webapp's
+`next.config.ts` rewrites it to the API; `NEXT_PUBLIC_API_URL` still names where the API
+is. Next forwards the original host as `X-Forwarded-Host`, and the tenant middleware reads
+`request.hostname`, which Express takes from that header because the app trusts one proxy
+hop. Trusting it gives a caller nothing they could not get by typing that organisation's
+address: sessions belong to one organisation, so a borrowed host finds nobody signed in.
+The session cookie is now set by, and only sent to, the organisation's own subdomain.
+
+Locally, `*.localhost` names an organisation whatever the base domain — browsers send them
+all to this machine — so `corepath.localhost:3001` is Corepath and plain `localhost:3001`
+is the default. Email links default to `http://{tenant}.localhost:3001`.
+
+**Consequence.** No CSP or CORS change: everything is `'self'`. The end-to-end API run
+passes with every request going through the rewrite. The rate limits read
+`X-Forwarded-For` as before, which Next passes through untouched, so in production the
+load balancer in front must append the client's address — as it already had to. The bare
+domain has no "find my organisation" page yet: somebody has to know their address.
+
+---
+
+## 194 — An owner signs up by confirming their email; the link creates the organisation
+
+**Context.** "Start free" went to the sign-in page, and the only way to make an
+organisation was a command (`org:create`). The owner chose: confirm the email first, and
+no 10-person limit until there is billing.
+
+**Decision.** `/signup` takes the organisation's name and address and its owner's name,
+email and password. `POST /signup` records a request — the password already
+argon2-hashed, the token stored as a sha256 — and emails a link to
+`https://{address}.corelearn.app/signup/confirm/<token>`. Following it creates the
+organisation, makes the person its administrator and signs them in, on its own subdomain,
+which is where the cookie has to be set; opened at any other address the link is refused
+and left unused.
+
+Requests belong to no organisation, so `signup_requests` has no row level security and the
+application role has no grant on it at all. It is reached through two SECURITY DEFINER
+functions, `app_create_signup_request` and `app_claim_signup_request` (which marks a
+request confirmed and returns it, once) — the arrangement `app_resolve_tenant` already
+uses, so a bug in the API cannot list pending sign-ups. The organisation row is created by
+the application role from inside its own tenant context (the policy allows exactly that),
+in the same transaction as the claim: if the address was taken meanwhile, the claim rolls
+back too. The sign-up routes are outside the tenant middleware, and the session guard no
+longer looks for a session where there is no organisation.
+
+The confirmation email is sent during the request rather than queued: the outbox belongs
+to an organisation and there is none yet, and someone waiting on "check your email" is
+better told at once that it failed. Asking is limited to five a minute per address.
+
+**Consequence.** Address rules — format, length, reserved names — live in the contracts
+and are applied by the form, the mock and the API alike. Unconfirmed requests expire after
+24 hours and are cleared a week later. The mock checks addresses and shows "check your
+email", then says it cannot create organisations. No limit on people, no captcha, and no
+"find my organisation" page yet.
+
+---
+
+## 195 — Organisations make their own certificate templates; the layout is the standard one
+
+**Context.** Signing up a new organisation and using it showed that no course could award a
+certificate. Templates only ever came from the seed, so a new organisation had none, and
+there was nowhere to make one or to choose one for a course or a path.
+
+**Decision.** Templates can be listed, created and changed — a name, and how long its
+certificates last, or never — under Certificates, by whoever holds `certificate:manage`;
+they are listed for anyone who builds courses or paths, because that is where one is
+chosen. A course's settings and the path builder have a Certificate picker. Every new
+organisation, by sign-up or `org:create`, starts with "Certificate of completion", which
+never expires. Choosing a template checks it belongs to the organisation: the foreign key
+alone would accept another organisation's.
+
+The layout is not editable. Every template uses DEFAULT_CERTIFICATE_FIELDS — the learner's
+name, the course, the date and the verification code — because a layout editor is its own
+piece of work, and a fixed, legible certificate is better than none.
+
+**Consequence.** Changing a template's lifetime affects certificates issued afterwards
+only. Organisations made before this — Corepath and Texra locally — have no template until
+an administrator adds one, which is one click. No background image, logo placement or
+signature yet.
+
+---
+
+## 196 — Organisation settings: one page in sections, an owner, and the settings an owner needs
+
+**Context.** The settings page mixed two ways of saving — a button for the top half, every
+keystroke for the bottom, so a typed "120" was sent as 1, 12 and 120 and a minimum of 5
+turned the "1" into 5 — and explained itself in implementation terms ("square mark", "a
+sunken area", contrast ratios). It also lacked what an organisation's owner needs. The
+owner chose all eight additions offered: the sign-in address and a help contact, a time
+zone, allowed email domains, an owner role, email sender details, reminder timing, a
+default certificate, and export and deletion.
+
+**Decision.** One page with a section list alongside (across the top on a phone): General,
+Branding, Learning, Email and reminders, Who can join, Owner, and — for the owner only —
+Danger zone. Every section saves the same way: its own Save and Discard, "Saved" after,
+a warning before leaving with changes. Numbers are checked when saved, not clamped while
+typed.
+
+Storage. Columns on `tenants`: `support_email`, `time_zone` (IANA, default UTC),
+`allowed_email_domains`, `email_from_name`, `reply_to_email`, `due_soon_days`,
+`weekly_summary_enabled`, `default_certificate_template_id` and `owner_id`. The help
+contact and time zone are on the public `Tenant` — the sign-in page shows the contact;
+reminder timing joins the learning settings there. The rest is behind
+`GET/PATCH /settings/organisation` (`settings:manage`): which domains an organisation
+invites from and who owns it are its own business.
+
+The owner is one administrator, not a new role: `tenants.owner_id`. Whoever signs up or is
+first invited by `org:create` owns the organisation; the migration made each existing
+organisation's earliest administrator its owner. Only the owner can hand ownership over (to
+an active administrator), deactivate another administrator, export everything, or delete
+the organisation; nobody can deactivate the owner. The API enforces all of it, and the
+screens do not offer what would be refused.
+
+What the settings do. Invitations outside the allowed domains are refused, all or none,
+naming the addresses. Emails come from the sender name, with replies to the reply-to
+address or else the help contact, and dates written in the organisation's time zone.
+"Due soon" uses the organisation's number of days (the `DUE_SOON_DAYS` variable is gone);
+the weekly summary can be switched off for everybody. New courses start with the default
+certificate; new organisations get "Certificate of completion" as theirs, and the
+migration gave one to any organisation without a template. Export is one JSON document —
+people, groups, courses, paths, enrolments, certificates, hand-ins — without password
+hashes, tokens or uploaded files. Deletion needs the address typed out, deletes the rows
+(certificates first) and then the uploaded files, and signs the owner out.
+
+**Consequence.** The daily reminder job still runs on the installation's schedule; only
+what it counts as "due soon" is per organisation. The sign-in address is shown as the page's
+own origin. Deletion is immediate — no grace period or undo. The demo mock keeps the same
+rules but will not delete its organisation.
+
+---
+
+## 197 — A square logo has the name beside it; only a wide one stands alone
+
+**Context.** The header showed any logo on its own, on the assumption that a logo spells
+out the organisation's name. Virgo uploaded its symbol — a 360×360 picture with no words in
+it — and its name vanished from the sidebar. A small logo set without a full one went
+further: the expanded header fell back to CoreLearn's mark.
+
+**Decision.** The shape decides, because at 32px only a wide logo can carry a name: one at
+least twice as wide as it is tall stands alone and carries the name for screen readers;
+anything squarer is decorative, with the platform name beside it in words, where the
+initials would otherwise be. A small logo with no full one is treated as square. Nobody
+picks a layout — the picture's own proportions say which it is — and the settings preview
+tells the administrator which they will get.
+
+The shape is measured in the browser once the picture loads (its natural size, or the box
+it was laid out in where the browser reports none) and remembered per address in
+`localStorage` (`corelearn.logo-shape.v1.*`). The settings preview lays the logo out
+exactly as the header does, so it records the shape before saving.
+
+**Consequence.** The first visit in a fresh browser shows the name until a wide logo has
+loaded, then drops it: never wrong, briefly redundant. A square logo that contains the
+name in small type — a stacked lockup — gets the name again beside it, which at 32px is the
+legible one.
+
+---
+
+## 198 — Certificates are designed from a panel, not placed freely; and admin pages use their width
+
+**Context.** An audit of the administration area for Virgo found two things the owner
+asked to fix. Certificates could be named and given a lifetime but not changed in any
+other way: every one said "Certificate of completion", in the brand colour, with the same
+wording (195). And several pages capped their content at a narrow column under a
+full-width header — a person's page, Gamification, Grading, the certificate templates —
+so cards and empty states sat off to the left of the page they belonged to, and the
+dashboard showed four action cards and a stray fifth.
+
+**Decision.** A template has a design, set on its own page (`/admin/certificates/templates/
+[id]`, and `/new`), with the real certificate as a live preview beside the form. The owner
+chose a design panel over a drag-and-drop canvas: a style (classic, modern or minimal),
+an accent colour or the brand colour, every line of wording (heading, the line before the
+name, the line before the course, an optional closing line), up to two signatures (a name
+and a role), and whether the logo, the issuer and the verification code are shown. Any
+combination still comes out balanced, which free placement would not promise.
+
+It is stored as a nullable `design` JSONB column on `certificate_templates`; null is the
+standard design, so no existing template changed. The positioned `fields` column (an
+unused earlier idea of a layout) is left as it was. A certificate is returned with its
+template's design as it is now: a new design changes how already-issued certificates
+look, never what they certify — the name, the course, the dates and the code are the
+certificate's own. A stored design that no longer parses reads as the standard one rather
+than breaking a certificate. Accent text is mixed with the foreground colour, so a pale or
+dark accent stays readable in both themes; the frame and rules take it as chosen.
+
+Admin pages fill their width: lists, stats and empty states span the page (empty states in
+a dashed frame, so they are centred in something visible), Gamification puts its settings
+and levels side by side above the badges, and the dashboard's action cards are whole-card
+links laid out as many-across-as-fit, so five share one row on a laptop. Forms that are
+edited field by field (settings, a course's settings, the path builder, a group) keep
+their reading-width column. An administrator's own profile no longer offers a Deactivate
+button the API was always going to refuse.
+
+**Consequence.** No signature images, background images or custom fonts yet; each would
+be a field on the same design. The verification code can be hidden, and the designer says
+what that costs: a printed copy can no longer be checked.
+
+---
+
+## 199 — A video lesson is uploaded or linked, and either plays in the lesson's own player
+
+**Context.** A video lesson took one thing: an HLS manifest address, pasted in, with the
+help text "Phase 2 signs these". Nobody running a training programme has one of those to
+hand. The owner tried a video lesson first and asked for both: their own video uploaded,
+or a YouTube (or any) video linked — playing in our player either way.
+
+**Decision.** The lesson editor offers "Upload a file" or "Use a link", then shows the
+video in the same player learners get, which also reads its length and fills it in.
+
+- **Uploads** are a new file purpose, `LESSON_VIDEO`: MP4 (`.mp4`, `.m4v`) or WebM, up to
+  1GB, checked by their first bytes like every upload (an `ftyp` box, or WebM's EBML
+  header). They are stored as uploaded and streamed back with range requests — no
+  transcoding service, so no new bill and no waiting, at the cost of one quality for every
+  connection. The editor says to export MP4 (H.264), the one format every browser plays.
+  Caption files are a purpose too, `LESSON_CAPTIONS` (`.vtt`, served as `text/vtt`).
+- **Links** can be YouTube (watch, youtu.be, embed, shorts, live), Vimeo (including an
+  unlisted video's hash), or a direct `.mp4`, `.webm`, `.mov` or `.m3u8` address. What a
+  link is gets read off the address by `videoSourceOf` in the contracts, not stored in a
+  second field, so every existing lesson keeps working and nothing can disagree with the
+  address. Anything else is refused on save with one sentence saying what will do; the
+  Embed lesson type remains for other players.
+- **One player.** YouTube and Vimeo play through `youtube-video-element` and
+  `vimeo-video-element`, from the same family as the existing `hls-video-element`: each
+  behaves like a `<video>`, so Media Chrome's controls, the resume point, the speed
+  preference and "watched 90%" work the same for every source. YouTube is loaded from its
+  no-cookie host. Captions are offered for our own and linked files; YouTube and Vimeo
+  bring their own.
+- **Uploads show progress**: "312 MB of 840 MB" with a Cancel button. fetch cannot report
+  upload progress, so an upload with a progress listener goes through XMLHttpRequest in
+  the transport, with the same errors and parsing as every other request.
+- **The API allows a request thirty minutes** instead of Node's five, so a large upload on
+  an ordinary uplink is not cut off. headersTimeout is unchanged.
+- The daily sweep of unreferenced uploads now counts a lesson's `playbackUrl` and
+  `captionsUrl` as references, without which every uploaded video would have been deleted
+  a day after it was uploaded.
+
+**Consequence.** A browser tab has to stay open while a video uploads, and an interrupted
+upload starts again; resumable uploads would need direct-to-bucket multipart uploads,
+which is the next step if large files become common. A `.mov` can be linked but not
+uploaded, because many are not H.264 and would not play. Learners watching a linked
+YouTube video can still find it on YouTube; completion only counts what is watched here.
+
+---
+
+## 200 — Whoever builds courses can preview a lesson without being enrolled
+
+**Context.** The builder's Preview link opened the course page, but every lesson on a
+draft said "That lesson no longer exists": the player's endpoint answered 404 to anybody
+not enrolled, and nobody is enrolled on a draft — the course cannot be assigned until it
+is published. So the one time an author most wants to see a lesson as learners will, they
+could not.
+
+**Decision.** The player's endpoint answers somebody who holds a course permission
+(`course:create`, `course:edit`, `course:publish` or `course:delete`) even when they are
+not enrolled, with `enrollment` and `progress` both null — a preview. A learner who is not
+enrolled still gets 404. In a preview the player shows a "Preview" marker, says nothing is
+recorded, and links back to the builder; it reports no position and offers no "Mark
+complete". Quizzes and assignments show a notice instead of their form, because an
+attempt would be saved in the author's name and a hand-in would land in the marking
+queue; enrolling yourself is how to try them as a learner.
+
+**Consequence.** An enrolled author is not previewing — they are a learner on that course,
+with progress, as before. Notes taken in a preview are the author's own, as anywhere.
+
+---
+
+## 201 — Uploads stream past the /api/v1 rewrite, which stops at 10MB
+
+**Context.** The owner's first real lesson video failed with "Something went wrong on our
+side". Uploads of 9.9MB worked and 10.1MB did not: Next forwards a rewritten request from
+a copy of its body that it caps at `proxyClientMaxBodySize`, 10MB by default, and keeps in
+memory. Past the cap the copy simply ends, the API waits for the rest of a multipart body
+that never arrives, and after thirty seconds Next answers 500. It applies to every
+rewritten request whether or not `proxy.ts` matches it. The tests had used a 250KB video.
+
+**Decision.** `POST /api/v1/files` has a route handler of its own, which outranks the
+rewrite for that one path and pipes the request to the API with Node's http client: the
+same headers the API reads (cookie, content type and length, X-Forwarded-Host from the
+page's host, X-Forwarded-For), byte for byte, with backpressure, nothing held in memory
+and no timeout but the API's. Every other `/api/v1` request still goes through the
+rewrite. Raising the cap instead would have meant holding each upload, up to a gigabyte,
+in the webapp's memory. `apiTarget()` is shared by the rewrite and the route so the two
+cannot disagree about where the API is.
+
+**Consequence.** Where a load balancer sends `/api` straight to the API in production, this
+route is never reached and nothing changes. Uploads were checked at 10.1, 20, 40, 150 and
+300MB, with the last byte read back.
+
+---
+
+## 202 — The course builder uses the page; "are you sure" is a dialog
+
+**Context.** The course builder had the same narrow left column as the pages fixed in 198:
+the publish checklist and the outline stopped two-thirds of the way across, under a
+full-width header. And deleting a section asked its question in a banner under the
+outline, out of view of the menu that asked for it, so Delete seemed to do nothing — the
+same was true of deleting a badge (under the badge grid) and revoking a certificate
+(above the table). The section's question also read "Its 0 lessons go with it".
+
+**Decision.** On wide screens the builder has two columns: the outline or settings on the
+left, and on the right, kept in view, the publish checklist and the course at a glance
+(lessons, length, category, who can take it, certificate, last changed). Below that
+width the checklist sits above the work and the summary is left out, since it only
+repeats Settings and would push the lessons down. Confirmations that sat away from their
+button are now `ConfirmDialog`, in `@corelearn/ui`: an alert dialog, focus on the safe
+choice, Escape to keep things as they are, and open until the action has finished or
+failed, with the error inside it. Confirmations already next to their button — in the
+lesson and quiz drawers, and the danger zone — are unchanged. Each section's menu is
+named for its section, as lessons' already were.
+
+---
+
+## 203 — The publish checklist takes you to each fix, and a stand-in summary looks empty
+
+**Context.** "Write a summary" on the publish checklist did not say where. The summary is
+on the Settings tab — and there its box was already filled in, with the stand-in every new
+course is created with ("Add a summary so people know what this covers."), so it looked as
+if a summary had been written and the checklist was wrong.
+
+**Decision.** Every checklist item has a button that goes to its fix: "Write it" and "Add
+one" switch to Settings and bring the summary box (with the cursor in it) or the cover
+image into view; "Show me" scrolls to the empty section and lights it up briefly; "Open the
+lesson" and "Open the quiz" open that lesson's editor or the quiz's. Empty-section issues
+now say which section (`sectionId`), which they did not. The summary box shows the stand-in
+as an empty box with a hint; left empty, saving other settings keeps the stand-in, because
+a course always has a summary. The stand-in is `COURSE_SUMMARY_PLACEHOLDER` in the
+contracts, shared by the API, the mock and the form.
+
+---
+
+## 204 — A draft is for the people building it
+
+**Context.** The owner found an unpublished course on their own learner home page. The
+Enroll people wizard listed drafts (marked "draft"), and enrolling never checked a
+course's status — so a draft could be assigned, and every person assigned was emailed that
+they had a course they could not yet use. The learner's home page and My learning listed
+whatever they were enrolled on, and a draft's course page opened for anybody signed in who
+had its address.
+
+**Decision.** Nobody can be enrolled on a course until it is published. Every route in —
+the wizard, groups and paths — goes through one function, which now enrols on published
+courses only; choosing only drafts is refused with "Publish it first", and a path with a
+draft in it enrols on the rest. The wizard lists published courses only, and says why when
+there are none. A learner never sees a draft: home and My learning leave them out, even
+for enrolments made before this, and a draft's course page and lessons answer only
+whoever builds courses — on a draft that is always a preview, enrolled or not.
+`COURSE_EDITING` in `auth/permissions.ts` is that one list of permissions, shared by the
+course page and the player.
+
+**Consequence.** An enrolment made on a draft before this is kept, hidden, and shows up
+once the course is published. The mock client follows the same rules.
+
+---
+
+## 205 — Certificates get typefaces, paper, patterns, a portrait page, a seal and a watermark
+
+**Context.** With the designer in use, the owner asked for more control: more font
+styles, a background colour, and a watermark whose size, look, opacity and angle they
+can set — "and others that help us create our templates".
+
+**Decision.** The design gains, each with a default so every design saved before reads
+exactly as it did and no migration is needed:
+
+- **Typefaces**, two choices: the heading and course title (your brand's, an elegant
+  serif, a book serif, engraved capitals, a clean sans, a typewriter), and the learner's
+  name, which may also be a script or a handwritten face; signatures follow the name.
+  They are Playfair Display, Cormorant Garamond, Cinzel, Montserrat, Courier Prime, Great
+  Vibes and Dancing Script, self-hosted through `next/font` with `preload: false`, so the
+  CSP's `font-src 'self'` holds and a page without a certificate downloads none of them.
+  The designer shows each in itself.
+- **Paper**: follow the light or dark theme (as before), six presets, or any colour. The
+  ink is the theme's near-black or near-white, chosen by the paper's relative luminance,
+  so no paper leaves the type unreadable. The presets live in the contracts, since
+  components may not hold colours.
+- **Pattern**: none, dots, lines or grid, faint, in the accent colour.
+- **Page**: landscape or portrait. Sizes are multiples of `--u`, a hundredth of the
+  sheet's width in landscape and 1.35 of that in portrait, so type prints at much the
+  same size either way; a portrait sheet prints on a named portrait `@page`.
+- **A seal**: a rosette in the accent colour, drawn as SVG so it takes the template's
+  colour and prints sharp. **Logo size**: small, medium or large.
+- **A watermark**: words (blank uses the organisation's name) or the logo; size, opacity
+  (2–40%, so it cannot drown the name), an angle from −90° to 90° with Level, Slanted,
+  Diagonal and Upright as shortcuts, the certificate's or the text's colour, and one
+  large mark or a repeated tile. A single mark turns about its own centre; a tile covers
+  a field twice the sheet's size, turned as a whole.
+
+**Consequence.** A logo watermark is the logo file as uploaded, so a logo with its own
+background shows that background, faintly; a transparent PNG or SVG shows the mark alone.
+
+---
+
+## 212 — The bare domain is a front door: sign in there, and be handed off to your own organisation
+
+**Context.** Every organisation has its own subdomain (193), but the marketing site's
+"Sign in" goes to the bare domain, and that address belonged to `DEFAULT_TENANT_SLUG`.
+Locally that was Corepath, so everybody signing in at `localhost:3001` was signing in to
+Corepath: another organisation's administrator, who was only _invited_ at Corepath, was
+refused as a wrong password, under Corepath's name. Sessions belong to one organisation and the
+cookie to its subdomain, so the bare domain cannot simply sign somebody in. The owner
+weighed three options: find by email and show the organisations (which tells anybody who
+works where), find by email and send the links by email (which costs a trip to the inbox
+on every sign-in), or sign in on the bare domain and hand off. They chose the third.
+
+**Decision.** With `DEFAULT_TENANT_SLUG` empty, the bare domain, and any address with no
+organisation, is CoreLearn's front door. The webapp finds out by asking for the tenant
+and getting a 404, rather than keeping a second copy of the API's hostname rules.
+
+- **Signing in.** `POST /front-door/sign-in` sits outside the tenant middleware, as
+  signing up does. A new SECURITY DEFINER function, `app_find_memberships(email)`,
+  returns the id, slug and name of each organisation where the address has an _active_
+  account. It returns nothing about the account itself. The password is then checked
+  inside each organisation in turn, through the same `checkPassword` and the same row
+  level security that signing in at its own address uses. The checks are padded with
+  checks of nothing up to three, so the response time does not reveal whether an address
+  is at none, one or two organisations. A wrong password, an unknown address and an
+  invited-only account all get the same 401 as anywhere else.
+- **More than one organisation.** If one organisation opens, the answer is to go
+  straight on. If several open, the answer is a choice of only those. The choice is
+  sent back with the password, which is checked again, so nothing is remembered between
+  the two requests. An organisation where the same address has a different password is
+  not offered.
+- **The handoff.** Going on means a 256-bit token, created inside the target
+  organisation in a new `sign_in_handoffs` table. The table is under the usual tenant
+  isolation, and the token is stored as a sha256. It lasts 60 seconds and works once:
+  the claim is a conditional update, so two tabs get one session between them. The
+  browser carries the token to `https://{slug}…/login/continue` in the URL **fragment**,
+  so it never reaches a server log or a Referer header. That page removes it from the
+  address bar and trades it at `POST /auth/handoff` for the normal host-only session
+  cookie. It then goes on to `next`, which travels in the fragment too and is checked
+  there by `safeReturnPath`. A handoff presented at another organisation's address finds
+  nothing, because the row is invisible there, and the attempt does not spend it.
+- **Forgotten passwords.** On the bare domain, the request runs each organisation's
+  normal reset flow: its outbox, its branding, a link to its own address. The answer is
+  always the same, so this also tells somebody who has forgotten their organisation's
+  address where it is.
+- **`DEFAULT_TENANT_SLUG`** is now only for single-tenant installations. When it is set,
+  the bare domain _is_ that organisation and there is no front door. `.env.example`
+  leaves it empty. The e2e API run sets it empty and runs its specs at
+  `northwind.localhost`.
+- **SSO** is not built. The Google and Microsoft buttons on the bare domain say they are
+  not switched on yet, without "for this organization". When SSO is built, its callback
+  should live on the bare domain, because Google and Microsoft want one fixed redirect
+  address. The person should be matched by the email the provider has verified, through
+  `app_find_memberships`, and handed off the same way. The M21 allowed domains are not
+  verified and not unique, so they never decide where anybody goes.
+
+**Consequence.** A sign-in from the bare domain is one screen, or two for somebody at
+several organisations, and lands on the page they asked for at their own address.
+Rejected: setting `SESSION_COOKIE_DOMAIN` to the parent domain so that the bare domain's
+cookie works everywhere. It would send every organisation's session token to every
+subdomain, and a browser could be signed in to only one organisation at a time. A
+leftover cookie on the bare domain gets a "Sign in to reach your organisation" screen
+instead of a failed shell. One argon2 check per organisation, at least three, makes each
+bare-domain sign-in cost about three sign-ins of CPU, and it is limited to five a minute
+from any one client, as `/auth/login` is.
+
+---
+
+## 211 — The course builder is two panes: the outline pinned, the lesson beside it
+
+Numbers 206–210 are taken on other branches (Node security and the marketing site), so
+this one starts at 211.
+
+**Context.** The owner compared our builder with TalentLMS's and preferred how theirs
+keeps a course's sections in view. In ours, a lesson opened in a drawer over the outline
+— so the outline went out of reach, moving to the next lesson meant closing one drawer
+and opening another, and the lesson had 36rem to be written in. Each lesson was a card
+of two lines, so a course of any length did not fit on a screen. Outline and Settings
+were tabs, and switching to the outline dropped unsaved settings without a word. And the
+"Add a lesson" menu listed seven kinds in a row and then left the new lesson somewhere in
+the outline to be found.
+
+**Decision.** The builder has two panes on wide screens:
+
+- **On the left, pinned**: back to the courses, the title, its status, Add and Publish (or
+  Archive); then Overview (with how many things block publishing) and Settings; then the
+  outline, one line per lesson, with the open one lit. Drag and every menu stay as they
+  were (decisions 060 and 063). The drag handles are faint until a row is pointed at.
+- **On the right, whatever is open.** The overview is the course's page header, the
+  publish checklist and the course at a glance. Settings is the settings form. A lesson
+  is its editor, inline, with where it sits ("Section 2 · lesson 1 of 3"), previous and
+  next, and Preview. A quiz has two views — Questions, which opens first, and Details.
+  Save bars are pinned to the bottom of the window.
+- **One Add button**, grouped into "something to read or watch" and "something to do",
+  plus Section. A lesson goes into the open lesson's section, or the last one, and the
+  menu says which before you pick; a course with no sections gets "Section 1" first. The
+  new lesson opens. Under the section being worked in, and in an empty one, there is
+  "Add to this section".
+- **The address says what is open**: `?lesson=<id>`, `?view=settings`, and
+  `?lesson=<id>&view=details` for a quiz's details. It is written with `replaceState`,
+  so a refresh or a shared link opens the same lesson, and Back still leaves the builder
+  rather than stepping through every lesson visited. The page reads the query on the
+  server and passes it down, so nothing needs a Suspense boundary for `useSearchParams`.
+- **Leaving unsaved changes asks**, in a `ConfirmDialog` — the click that asked was in
+  the outline, away from the editor (decision 202). It has a third answer now: Save them,
+  Keep editing, Throw them away. Each editor reports when it has something to lose and
+  exposes its save through `useImperativeHandle`, so "Save them" saves and then carries on
+  to where you were going. Settings is covered too.
+- Below `lg` it is one column: the outline, and whatever is opened from it in its place
+  with a way back. The overview keeps its checklist above the outline, as 202 had it.
+
+The lesson editor compares against what it last saved, not the unit the server sends
+back, because the server may tidy the HTML and a lesson that still looked changed after
+saving would ask about it forever.
+
+**Consequence.** This replaces the lesson and quiz sheets (078's bar inside the sheet is
+now the dialog) and the layout in 202. Without the sheet there is no Escape to close a
+lesson; "Discard changes" goes back to the saved copy instead. `SortableGroups` is styled
+for the narrow outline, since the builder is its only user. An in-app link away from a
+dirty editor is still not caught, for the reason 078 gives; the editor says "Unsaved
+changes" beside Save.

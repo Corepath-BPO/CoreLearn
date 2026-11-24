@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { HelpContact } from "@/components/auth/help-contact";
 import { TenantMark } from "@/components/auth/tenant-mark";
 
 /**
@@ -17,9 +18,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
         <div className="mt-8 rounded-hero border border-border bg-card p-6 shadow-raised sm:p-8">
           {children}
         </div>
-        <p className="mt-6 text-center text-xs text-muted-foreground">
-          Having trouble? Ask your organisation&rsquo;s administrator.
-        </p>
+        <HelpContact />
       </div>
     </div>
   );

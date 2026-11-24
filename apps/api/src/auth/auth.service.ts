@@ -22,6 +22,8 @@ import { canViewAsLearner, permissionsFor } from "./permissions.js";
 import { SessionService } from "./session.service.js";
 
 const HOUR_MS = 3_600_000;
+/** How long a handoff from the bare domain lasts. DECISIONS 212. */
+const HANDOFF_MS = 60_000;
 
 /**
  * Sign in, sign out, and the three flows that hand out a password.
@@ -46,11 +48,39 @@ export class AuthService {
     request: Request,
     response: Response,
   ): Promise<Session> {
-    const tenantId = this.context.tenantId();
+    const userId = await this.checkPassword(input);
+    if (!userId) throw signInFailed();
 
+    await this.sessions.issue(response, request, {
+      id: userId,
+      tenantId: this.context.tenantId(),
+    });
+
+    await this.prisma.scoped.user.update({
+      where: { id: userId },
+      data: { lastActiveAt: new Date() },
+    });
+
+    return this.sessionFor(userId);
+  }
+
+  /**
+   * Whether this email and password sign somebody in to this organisation:
+   * their id if so, null for every kind of no.
+   *
+   * Signing in here and signing in on the bare domain both come through this,
+   * the second once for each organisation the address is at — so the timing
+   * and the "say nothing" rules below hold for both.
+   */
+  async checkPassword(input: LoginRequest): Promise<string | null> {
     const user = await this.prisma.scoped.user.findUnique({
-      where: { tenantId_email: { tenantId, email: input.email.toLowerCase() } },
-      select: { ...USER_SELECT, passwordHash: true },
+      where: {
+        tenantId_email: {
+          tenantId: this.context.tenantId(),
+          email: input.email.toLowerCase(),
+        },
+      },
+      select: { id: true, status: true, passwordHash: true },
     });
 
     /*
@@ -63,13 +93,9 @@ export class AuthService {
     const candidate = user?.passwordHash ?? DUMMY_HASH;
     const correct = await verifyPassword(candidate, input.password);
 
-    if (!user?.passwordHash || !correct) {
-      throw signInFailed();
-    }
+    if (!user?.passwordHash || !correct) return null;
 
-    if (user.status !== "ACTIVE") {
-      throw signInFailed();
-    }
+    if (user.status !== "ACTIVE") return null;
 
     // Free upgrade: this is the only moment the plaintext exists, so it is the
     // only moment a hash made with weaker parameters can be replaced.
@@ -81,14 +107,123 @@ export class AuthService {
       });
     }
 
-    await this.sessions.issue(response, request, { id: user.id, tenantId });
+    return user.id;
+  }
 
-    await this.prisma.scoped.user.update({
-      where: { id: user.id },
-      data: { lastActiveAt: new Date() },
+  /**
+   * As long as checking one password takes, and checks nothing.
+   *
+   * For the bare domain, which checks the password once per organisation the
+   * address is at: making up the difference to a fixed number of checks keeps
+   * how many there were — none, one, two — out of the response time.
+   */
+  async checkNothing(password: string): Promise<void> {
+    await verifyPassword(DUMMY_HASH, password);
+  }
+
+  /**
+   * A one-time pass to this organisation's own address, for somebody the bare
+   * domain has just signed in. Inside this organisation's context, like any
+   * sign-in: the handoff belongs to it, and is invisible at any other address.
+   *
+   * A minute is long enough for a browser to follow a redirect, and short
+   * enough that a link left in a history is no use to whoever finds it — which
+   * it would not be anyway once used. See DECISIONS 212.
+   */
+  async handOff(userId: string): Promise<string> {
+    const token = randomBytes(32).toString("base64url");
+
+    await this.prisma.transaction(async (tx) => {
+      // The only housekeeping the table needs: this organisation's handoffs
+      // that ended a day or more ago.
+      await tx.signInHandoff.deleteMany({
+        where: { expiresAt: { lt: new Date(Date.now() - 24 * HOUR_MS) } },
+      });
+
+      await tx.signInHandoff.create({
+        data: {
+          userId,
+          tenantId: this.context.tenantId(),
+          tokenHash: sha256(token),
+          expiresAt: new Date(Date.now() + HANDOFF_MS),
+        },
+      });
     });
 
-    return this.sessionFor(user.id);
+    return token;
+  }
+
+  /**
+   * Trades a handoff from the bare domain for a session here, at the
+   * organisation's own address — the only place its cookie can be set.
+   */
+  async redeemHandoff(
+    token: string,
+    request: Request,
+    response: Response,
+  ): Promise<Session> {
+    const now = new Date();
+
+    const userId = await this.prisma.transaction(async (tx) => {
+      const handoff = await tx.signInHandoff.findUnique({
+        where: { tokenHash: sha256(token) },
+        select: {
+          id: true,
+          userId: true,
+          expiresAt: true,
+          usedAt: true,
+          user: { select: { status: true } },
+        },
+      });
+
+      // Unknown, used and expired are one answer, as with a reset link. So is
+      // somebody deactivated in the minute since they signed in.
+      if (
+        handoff?.usedAt !== null ||
+        handoff.expiresAt <= now ||
+        handoff.user.status !== "ACTIVE"
+      ) {
+        return null;
+      }
+
+      // Once. Conditional on still being unused, so two tabs racing to trade
+      // the same link get one session between them, not two.
+      const { count } = await tx.signInHandoff.updateMany({
+        where: { id: handoff.id, usedAt: null },
+        data: { usedAt: now },
+      });
+
+      return count === 1 ? handoff.userId : null;
+    });
+
+    if (!userId) {
+      throw notAllowed("That sign-in link has expired. Sign in again.");
+    }
+
+    await this.sessions.issue(response, request, {
+      id: userId,
+      tenantId: this.context.tenantId(),
+    });
+
+    await this.prisma.scoped.user.update({
+      where: { id: userId },
+      data: { lastActiveAt: now },
+    });
+
+    return this.sessionFor(userId);
+  }
+
+  /**
+   * Signs somebody in who has just proved who they are another way — by
+   * following the link that created their organisation. Inside that
+   * organisation's context, like every other sign-in.
+   */
+  async signIn(userId: string, request: Request, response: Response): Promise<Session> {
+    await this.sessions.issue(response, request, {
+      id: userId,
+      tenantId: this.context.tenantId(),
+    });
+    return this.sessionFor(userId);
   }
 
   async logout(response: Response): Promise<void> {

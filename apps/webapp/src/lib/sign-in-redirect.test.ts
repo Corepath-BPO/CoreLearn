@@ -1,7 +1,13 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import { isPublicPath, safeReturnPath, signInPathFor } from "./sign-in-redirect";
+import {
+  handoffUrl,
+  isPublicPath,
+  readHandoff,
+  safeReturnPath,
+  signInPathFor,
+} from "./sign-in-redirect";
 
 /**
  * The redirect to sign in, and the redirect back.
@@ -15,6 +21,8 @@ import { isPublicPath, safeReturnPath, signInPathFor } from "./sign-in-redirect"
 describe("which pages need a session", () => {
   it.each([
     "/login",
+    // Where the bare domain hands somebody off to, before they have a session.
+    "/login/continue",
     "/forgot-password",
     "/reset-password",
     "/invite/tok_123",
@@ -69,5 +77,49 @@ describe("sending them back", () => {
     ["the sign-in page itself", "/login?next=/admin"],
   ])("goes home instead of to %s", (_name, next) => {
     expect(safeReturnPath(next)).toBe("/");
+  });
+});
+
+/**
+ * The hop from the bare domain to an organisation's address. The token is a
+ * credential for a minute, so it travels where servers never see it.
+ */
+describe("handing off to an organisation's address", () => {
+  it("goes to the continue page there, with the token in the fragment", () => {
+    const url = new URL(
+      handoffUrl("http://northwind.localhost:3001", "tok-123", "/admin/courses/crs_1"),
+    );
+
+    expect(url.origin).toBe("http://northwind.localhost:3001");
+    expect(url.pathname).toBe("/login/continue");
+    // Nothing a server would log: no query string at all.
+    expect(url.search).toBe("");
+    expect(readHandoff(url.hash)).toEqual({
+      token: "tok-123",
+      next: "/admin/courses/crs_1",
+    });
+  });
+
+  it("carries a destination with its own query string intact", () => {
+    const next = "/admin/users?status=INVITED&page=2";
+    const url = new URL(handoffUrl("https://acme.corelearn.app", "t", next));
+    expect(readHandoff(url.hash).next).toBe(next);
+  });
+
+  it("leaves the destination out when there is none", () => {
+    const url = new URL(handoffUrl("https://acme.corelearn.app", "t", null));
+    expect(readHandoff(url.hash)).toEqual({ token: "t", next: null });
+  });
+
+  it("reads nothing out of a fragment that has nothing", () => {
+    expect(readHandoff("")).toEqual({ token: null, next: null });
+    expect(readHandoff("#token=")).toEqual({ token: null, next: null });
+  });
+
+  it("does not vouch for the destination, which the far end checks", () => {
+    // Whatever arrives here could have been typed by anybody; safeReturnPath
+    // is what makes it a path of ours, on the far side as on this one.
+    const url = new URL(handoffUrl("https://acme.corelearn.app", "t", "//evil.example"));
+    expect(safeReturnPath(readHandoff(url.hash).next)).toBe("/");
   });
 });

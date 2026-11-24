@@ -23,6 +23,7 @@ type Kind =
   | "svg"
   | "mp3"
   | "mp4"
+  | "webm"
   | "ogg"
   | "wav"
   | "zip"
@@ -40,6 +41,9 @@ const EXTENSIONS: Record<string, { kind: Kind; contentType: string }> = {
   ".svg": { kind: "svg", contentType: "image/svg+xml" },
   ".mp3": { kind: "mp3", contentType: "audio/mpeg" },
   ".m4a": { kind: "mp4", contentType: "audio/mp4" },
+  ".mp4": { kind: "mp4", contentType: "video/mp4" },
+  ".m4v": { kind: "mp4", contentType: "video/mp4" },
+  ".webm": { kind: "webm", contentType: "video/webm" },
   ".ogg": { kind: "ogg", contentType: "audio/ogg" },
   ".wav": { kind: "wav", contentType: "audio/wav" },
   ".docx": {
@@ -63,6 +67,8 @@ const EXTENSIONS: Record<string, { kind: Kind; contentType: string }> = {
   ".txt": { kind: "text", contentType: "text/plain; charset=utf-8" },
   ".csv": { kind: "text", contentType: "text/csv; charset=utf-8" },
   ".md": { kind: "text", contentType: "text/markdown; charset=utf-8" },
+  // Captions. The browser will not use a track served as anything else.
+  ".vtt": { kind: "text", contentType: "text/vtt; charset=utf-8" },
 };
 
 /** How much of a file is read before deciding. Enough for every signature, and for an SVG's preamble. */
@@ -85,6 +91,8 @@ export function sniff(head: Buffer): Kind | null {
   if (ascii(head, 0, "RIFF") && ascii(head, 8, "WAVE")) return "wav";
   if (ascii(head, 0, "OggS")) return "ogg";
   if (ascii(head, 4, "ftyp")) return "mp4";
+  // Matroska's EBML header. WebM is Matroska with a narrower list of codecs.
+  if (startsWith(head, [0x1a, 0x45, 0xdf, 0xa3])) return "webm";
   if (ascii(head, 0, "ID3") || isMpegFrame(head)) return "mp3";
   if (
     startsWith(head, [0x50, 0x4b, 0x03, 0x04]) ||

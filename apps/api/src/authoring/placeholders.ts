@@ -1,4 +1,6 @@
 import {
+  COURSE_SUMMARY_PLACEHOLDER,
+  VIDEO_PLACEHOLDER_URL,
   type CompletionCriteria,
   type UnitContent,
   type UnitType,
@@ -19,7 +21,6 @@ import {
  */
 
 const PLACEHOLDER_HTML = "<p>Write this lesson.</p>";
-const PLACEHOLDER_VIDEO_URL = "https://media.corelearn.test/placeholder/index.m3u8";
 const PLACEHOLDER_EMBED_URL = "https://example.com/replace-this";
 const PLACEHOLDER_INSTRUCTIONS =
   "Describe what you want people to hand in, and what a good answer looks like.";
@@ -44,7 +45,7 @@ export function placeholderFor(type: Exclude<UnitType, "QUIZ" | "ASSIGNMENT">): 
         estimatedMinutes: 5,
         content: {
           type: "VIDEO",
-          playbackUrl: PLACEHOLDER_VIDEO_URL,
+          playbackUrl: VIDEO_PLACEHOLDER_URL,
           durationSeconds: 300,
           captionsUrl: null,
           transcript: null,
@@ -129,4 +130,4 @@ export const ASSIGNMENT_UNIT_MINUTES = 15;
  * used the same sentence, so a newly created course reads the way it did when
  * the builder was designed.
  */
-export const PLACEHOLDER_SUMMARY = "Add a summary so people know what this covers.";
+export const PLACEHOLDER_SUMMARY = COURSE_SUMMARY_PLACEHOLDER;

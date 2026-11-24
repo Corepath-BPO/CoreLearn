@@ -4,7 +4,7 @@ import Link from "next/link";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { EnvelopeSimple } from "@phosphor-icons/react/dist/ssr";
-import { useForgotPassword } from "@corelearn/api-client";
+import { useForgotPassword, useFrontDoorForgotPassword } from "@corelearn/api-client";
 import {
   ForgotPasswordRequestSchema,
   type ForgotPasswordRequest,
@@ -24,9 +24,19 @@ import { Input } from "@corelearn/ui/components/input";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 
 import { FormError } from "@/components/auth/form-error";
+import { useAddress } from "@/lib/use-address";
 
 export function ForgotPasswordForm() {
-  const forgotPassword = useForgotPassword();
+  /*
+   * On the bare domain there is no organisation to reset the password at, so
+   * the request goes to every organisation the address is at, and each sends
+   * its own email — which also tells somebody who has forgotten their
+   * organisation's address where it is. DECISIONS 212.
+   */
+  const address = useAddress();
+  const atOrganisation = useForgotPassword();
+  const atFrontDoor = useFrontDoorForgotPassword();
+  const forgotPassword = address === "front-door" ? atFrontDoor : atOrganisation;
 
   const form = useForm<ForgotPasswordRequest>({
     resolver: zodResolver(ForgotPasswordRequestSchema),
@@ -51,8 +61,9 @@ export function ForgotPasswordForm() {
         <div>
           <h2 className="font-display text-xl">Check your email</h2>
           <p className="mt-2 text-sm text-pretty text-muted-foreground">
-            If {form.getValues("email")} has an account here, a link to set a new password
-            is on its way. It expires in an hour.
+            {address === "front-door"
+              ? `If ${form.getValues("email")} has an account, each organisation it is at is sending a link to set a new password there. They expire in an hour.`
+              : `If ${form.getValues("email")} has an account here, a link to set a new password is on its way. It expires in an hour.`}
           </p>
         </div>
         <Button variant="outline" className="w-full" asChild>
@@ -89,7 +100,7 @@ export function ForgotPasswordForm() {
                   <Input
                     type="email"
                     autoComplete="email"
-                    placeholder="you@northwind.example"
+                    placeholder="you@yourcompany.com"
                     {...field}
                   />
                 </FormControl>
@@ -101,7 +112,12 @@ export function ForgotPasswordForm() {
             )}
           />
 
-          <Button type="submit" className="w-full" disabled={forgotPassword.isPending}>
+          <Button
+            type="submit"
+            className="w-full"
+            // Until it is known where to send the request.
+            disabled={forgotPassword.isPending || address === "pending"}
+          >
             {forgotPassword.isPending ? "Sending…" : "Send the link"}
           </Button>
 

@@ -4,6 +4,8 @@ import { useState } from "react";
 import { Warning } from "@phosphor-icons/react/dist/ssr";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 
+import { measureLogo, rememberLogoShape, useLogoShape } from "@/lib/logo-shape";
+
 /**
  * Whether the address actually resolves to a picture.
  *
@@ -32,6 +34,7 @@ export function LogoPreview({
 }) {
   const [broken, setBroken] = useState<string | null>(null);
   const [ratio, setRatio] = useState<number | null>(null);
+  const shape = useLogoShape(url);
 
   if (url === null) return null;
 
@@ -69,12 +72,16 @@ export function LogoPreview({
             if (naturalWidth > 0 && naturalHeight > 0) {
               setRatio(naturalWidth / naturalHeight);
             }
+            // Laid out exactly as the header lays it out, so the header can
+            // take the shape from here and be right on its first paint after
+            // saving.
+            if (!square) rememberLogoShape(url, measureLogo(event.currentTarget));
           }}
           onError={() => {
             setBroken(url);
           }}
         />
-        <span className="text-sm text-muted-foreground">On a card</span>
+        <span className="text-sm text-muted-foreground">On white</span>
       </div>
       <div className="flex items-center gap-4 border-t border-border bg-muted p-4">
         <img
@@ -85,7 +92,7 @@ export function LogoPreview({
             setBroken(url);
           }}
         />
-        <span className="text-sm text-muted-foreground">On a sunken area</span>
+        <span className="text-sm text-muted-foreground">On grey</span>
       </div>
       <div
         data-theme="dark"
@@ -99,7 +106,7 @@ export function LogoPreview({
             setBroken(url);
           }}
         />
-        <span className="text-sm text-muted-foreground">On the dark theme</span>
+        <span className="text-sm text-muted-foreground">In dark mode</span>
       </div>
 
       {lopsided ? (
@@ -112,6 +119,14 @@ export function LogoPreview({
           That picture is {ratio !== null && ratio > 1 ? "wider than" : "taller than"} it
           is {ratio !== null && ratio > 1 ? "tall" : "wide"}. A mark is shown in a square
           slot, so a square one fills it.
+        </p>
+      ) : null}
+
+      {!square && shape !== null ? (
+        <p className="border-t border-border bg-card px-4 py-3 text-sm text-pretty text-muted-foreground">
+          {shape === "wide"
+            ? "It's wide, so the header shows it on its own. It should spell out your name."
+            : "It's close to square, so the header shows your platform name beside it."}
         </p>
       ) : null}
     </div>

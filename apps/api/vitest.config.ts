@@ -39,13 +39,15 @@ export default defineConfig({
     // So is the default organisation. Tests that send no Host header land on
     // it, and they are written against the seed's — a developer pointing
     // their own .env at another organisation should not turn every one of
-    // them into a 404.
+    // them into a 404. Likewise the base domain: the fixtures live at
+    // `*.corelearn.app`, whatever domain .env is set up to serve.
     env: {
       NODE_ENV: "test",
       MAIL_TRANSPORT: "memory",
       STORAGE_DRIVER: "memory",
       JOBS_ENABLED: "false",
       DEFAULT_TENANT_SLUG: "northwind",
+      APP_BASE_DOMAIN: "corelearn.app",
     },
     include: ["src/**/*.test.ts"],
     // The integration tests talk to a real Postgres and share one seeded

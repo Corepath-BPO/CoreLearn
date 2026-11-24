@@ -1,9 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { Check } from "@phosphor-icons/react/dist/ssr";
 import { useSession, useUpdatePreferences } from "@corelearn/api-client";
-import type { NotificationPreferences, UserPreferences } from "@corelearn/contracts";
+import {
+  hasPermission,
+  type NotificationPreferences,
+  type UserPreferences,
+} from "@corelearn/contracts";
 
 import { PageHeader } from "@corelearn/ui/components/page-header";
 import { SettingToggle } from "@corelearn/ui/components/setting-toggle";
@@ -29,8 +34,8 @@ const NOTIFICATION_ROWS: {
     label: "Something is due soon",
     // Certificates ride on this one: renewing is something coming due, and a
     // sixth switch for a once-a-year reminder would be clutter (DECISIONS 185).
-    description:
-      "Three days before a deadline, and before a certificate of yours expires.",
+    // The number of days is the organisation's, so it is filled in below.
+    description: "Before a deadline, and before a certificate of yours expires.",
   },
   {
     key: "overdue",
@@ -74,8 +79,12 @@ function SettingsSkeleton() {
  * Profile fields are read-only in phase 1: names and email come from the
  * identity provider, and an editable field that cannot save is worse than one
  * that says why.
+ *
+ * Rendered in both areas: under learning at /settings, and under
+ * administration at /admin/preferences, so an administrator changing how the
+ * app looks for them is not sent out of the area they were working in.
  */
-export function Settings() {
+export function Settings({ title = "Settings" }: { title?: string } = {}) {
   const session = useSession();
   const updatePreferences = useUpdatePreferences();
   const [justSaved, setJustSaved] = useState(false);
@@ -83,7 +92,7 @@ export function Settings() {
   if (session.isPending) {
     return (
       <>
-        <PageHeader title="Settings" description="How this behaves for you." />
+        <PageHeader title={title} description="How this behaves for you." />
         <SettingsSkeleton />
       </>
     );
@@ -92,7 +101,7 @@ export function Settings() {
   if (session.error || !session.data) {
     return (
       <>
-        <PageHeader title="Settings" />
+        <PageHeader title={title} />
         <HomeError
           error={session.error ?? new Error("You are not signed in.")}
           onRetry={() => void session.refetch()}
@@ -103,6 +112,7 @@ export function Settings() {
   }
 
   const { user, tenant } = session.data;
+  const canEditPeople = hasPermission(session.data, "user:edit");
   const preferences = user.preferences;
 
   function save(next: UserPreferences) {
@@ -119,7 +129,7 @@ export function Settings() {
   return (
     <>
       <PageHeader
-        title="Settings"
+        title={title}
         description="How this behaves for you."
         actions={
           <p
@@ -149,7 +159,20 @@ export function Settings() {
             Your account
           </h2>
           <p className="pb-5 text-sm text-pretty text-muted-foreground">
-            These come from {tenant.name}. Ask an administrator to change them.
+            {canEditPeople ? (
+              <>
+                These come from {tenant.name}. Change them under{" "}
+                <Link
+                  href={`/admin/users/${user.id}`}
+                  className="font-medium text-primary-strong hover:underline"
+                >
+                  your entry in Users
+                </Link>
+                .
+              </>
+            ) : (
+              <>These come from {tenant.name}. Ask an administrator to change them.</>
+            )}
           </p>
 
           <dl className="space-y-3 text-sm">
@@ -244,13 +267,20 @@ export function Settings() {
             In-app notifications always arrive. This is about email.
           </p>
 
-          {NOTIFICATION_ROWS.map((row, index) => (
+          {NOTIFICATION_ROWS.filter(
+            // Switched off for the whole organisation: nothing to opt out of.
+            (row) => row.key !== "weeklySummary" || tenant.settings.weeklySummaryEnabled,
+          ).map((row, index) => (
             <div key={row.key}>
               {index > 0 ? <Separator /> : null}
               <SettingToggle
                 id={`notify-${row.key}`}
                 label={row.label}
-                description={row.description}
+                description={
+                  row.key === "dueSoon"
+                    ? `${String(tenant.settings.dueSoonDays)} ${tenant.settings.dueSoonDays === 1 ? "day" : "days"} before a deadline, and before a certificate of yours expires.`
+                    : row.description
+                }
                 checked={preferences.notifications[row.key]}
                 disabled={updatePreferences.isPending}
                 onChange={(next) => {

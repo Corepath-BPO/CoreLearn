@@ -5,7 +5,6 @@ import { ArrowRight, CheckCircle, Circle } from "@phosphor-icons/react/dist/ssr"
 import { useAdminDashboard } from "@corelearn/api-client";
 import type { CompletionPoint, DashboardAction } from "@corelearn/contracts";
 
-import { Button } from "@corelearn/ui/components/button";
 import { PageHeader } from "@corelearn/ui/components/page-header";
 import { ProgressBar } from "@corelearn/ui/components/progress-bar";
 import { Skeleton } from "@corelearn/ui/components/skeleton";
@@ -206,12 +205,17 @@ export function AdminDashboard() {
         </section>
       ) : null}
 
-      <ul className="grid gap-4 pb-8 sm:grid-cols-2 lg:grid-cols-4">
+      {/* As many across as fit, so five cards make one row on a laptop rather
+          than four and a stray. The whole card is the link, so it never has to
+          squeeze a button into a narrow column. */}
+      <ul className="grid gap-4 pb-8 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]">
         {data.actions.map((action) => (
           <li key={action.kind}>
-            <div
+            <Link
+              href={action.href as never}
               className={cn(
-                "flex h-full flex-col rounded-card border p-5",
+                "group flex h-full flex-col rounded-card border p-5 transition-colors duration-150 hover:border-primary/60",
+                "focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none",
                 TONE_STYLES[action.tone],
               )}
             >
@@ -224,13 +228,15 @@ export function AdminDashboard() {
                 {formatCount(action.count)}
               </p>
               <p className="pt-1 pb-4 text-pretty">{action.label}</p>
-              <Button variant="outline" size="sm" asChild className="mt-auto w-fit">
-                <Link href={action.href as never}>
-                  {action.actionLabel}
-                  <ArrowRight weight={ICON_WEIGHT} aria-hidden />
-                </Link>
-              </Button>
-            </div>
+              <span className="mt-auto inline-flex items-center gap-1 text-sm font-medium text-primary-strong">
+                {action.actionLabel}
+                <ArrowRight
+                  weight={ICON_WEIGHT}
+                  aria-hidden
+                  className="shrink-0 transition-transform duration-150 group-hover:translate-x-0.5"
+                />
+              </span>
+            </Link>
           </li>
         ))}
       </ul>

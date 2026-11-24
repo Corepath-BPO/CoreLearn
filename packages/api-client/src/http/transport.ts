@@ -41,6 +41,17 @@ export class HttpTransport {
     this.#baseUrl = baseUrl.replace(/\/+$/, "");
   }
 
+  /**
+   * A file the API sends as an attachment, with the name it gave it — for an
+   * export, which is not JSON to parse but a document to save.
+   */
+  async download(path: string): Promise<{ fileName: string; data: Blob }> {
+    const response = await this.#fetch(path, {});
+    const disposition = response.headers.get("Content-Disposition") ?? "";
+    const fileName = /filename="([^"]+)"/.exec(disposition)?.[1] ?? "download";
+    return { fileName, data: await response.blob() };
+  }
+
   /** For endpoints that return nothing. */
   async send(path: string, options: RequestOptions = {}): Promise<void> {
     await this.#fetch(path, options);
@@ -52,8 +63,73 @@ export class HttpTransport {
     options: RequestOptions = {},
   ): Promise<T> {
     const response = await this.#fetch(path, options);
-    const text = await response.text();
+    return this.#parse(schema, response.status, await response.text());
+  }
 
+  /**
+   * A multipart upload that reports how far it has got.
+   *
+   * fetch cannot say how much of a request body has been sent, and for a
+   * gigabyte of video "Uploading…" with no end in sight is not good enough —
+   * so this one request goes through XMLHttpRequest, whose upload events can.
+   * Everything after the bytes leave is the same as `request`: the same
+   * errors, the same parse.
+   */
+  upload<T>(
+    schema: ZodType<T>,
+    path: string,
+    options: {
+      form: FormData;
+      query?: RequestOptions["query"];
+      signal?: AbortSignal;
+      /** 0 to 1, as the body is sent. */
+      onProgress: (fraction: number) => void;
+    },
+  ): Promise<T> {
+    const url = this.#url(path, options.query);
+
+    return new Promise<T>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", url);
+      // The session cookie, as `credentials: "include"` sends it for fetch.
+      xhr.withCredentials = true;
+
+      xhr.upload.addEventListener("progress", (event) => {
+        if (event.lengthComputable && event.total > 0) {
+          options.onProgress(event.loaded / event.total);
+        }
+      });
+      xhr.addEventListener("load", () => {
+        try {
+          if (xhr.status >= 200 && xhr.status < 300) {
+            resolve(this.#parse(schema, xhr.status, xhr.responseText));
+          } else {
+            reject(this.#errorFrom(xhr.status, xhr.responseText));
+          }
+        } catch (error) {
+          reject(error instanceof Error ? error : new Error(String(error)));
+        }
+      });
+      xhr.addEventListener("error", () => {
+        reject(networkError());
+      });
+      xhr.addEventListener("abort", () => {
+        reject(new DOMException("The upload was cancelled.", "AbortError"));
+      });
+
+      if (options.signal?.aborted) {
+        reject(new DOMException("The upload was cancelled.", "AbortError"));
+        return;
+      }
+      options.signal?.addEventListener("abort", () => {
+        xhr.abort();
+      });
+
+      xhr.send(options.form);
+    });
+  }
+
+  #parse<T>(schema: ZodType<T>, status: number, text: string): T {
     /*
      * An empty body where one was expected is a bug on the server, and this
      * is where it is caught. `JSON.parse("")` throws a SyntaxError naming a
@@ -65,7 +141,7 @@ export class HttpTransport {
           code: "EMPTY_RESPONSE",
           message: "The server sent an empty response where data was expected.",
         },
-        response.status,
+        status,
       );
     }
 
@@ -78,7 +154,7 @@ export class HttpTransport {
           code: "MALFORMED_RESPONSE",
           message: "The server sent something that was not JSON.",
         },
-        response.status,
+        status,
       );
     }
 
@@ -101,20 +177,28 @@ export class HttpTransport {
           code: "CONTRACT_MISMATCH",
           message: `The server's reply did not match what this version of the app expects (${where}).`,
         },
-        response.status,
+        status,
       );
     }
 
     return result.data;
   }
 
-  async #fetch(path: string, options: RequestOptions): Promise<Response> {
-    const url = new URL(`${this.#baseUrl}${path}`);
+  #url(path: string, query: RequestOptions["query"]): URL {
+    // A base like "/api/v1" is resolved against the page it is called from,
+    // which is what keeps every organisation's requests on its own subdomain.
+    const url = new URL(`${this.#baseUrl}${path}`, globalThis.location?.href);
 
-    for (const [key, value] of Object.entries(options.query ?? {})) {
+    for (const [key, value] of Object.entries(query ?? {})) {
       if (value === undefined || value === null) continue;
       url.searchParams.set(key, String(value));
     }
+
+    return url;
+  }
+
+  async #fetch(path: string, options: RequestOptions): Promise<Response> {
+    const url = this.#url(path, options.query);
 
     let response: Response;
 
@@ -147,24 +231,19 @@ export class HttpTransport {
        * the message above does not, and passing it on would put a browser
        * internals string in front of somebody whose wifi dropped.
        */
-      throw new ApiClientError({
-        code: "NETWORK",
-        message: "Could not reach the server. Check your connection and try again.",
-      });
+      throw networkError();
     }
 
     if (response.ok) return response;
 
-    throw await this.#toError(response);
+    throw this.#errorFrom(response.status, await response.text().catch(() => ""));
   }
 
-  async #toError(response: Response): Promise<ApiClientError> {
-    const text = await response.text().catch(() => "");
-
+  #errorFrom(status: number, text: string): ApiClientError {
     if (text.length > 0) {
       try {
         const parsed = ApiErrorSchema.safeParse(JSON.parse(text));
-        if (parsed.success) return new ApiClientError(parsed.data, response.status);
+        if (parsed.success) return new ApiClientError(parsed.data, status);
       } catch {
         // Not JSON. Falls through to the generic error below, which is the
         // right answer for a proxy's HTML error page.
@@ -177,13 +256,21 @@ export class HttpTransport {
      */
     return new ApiClientError(
       {
-        code: response.status >= 500 ? "SERVER_ERROR" : "UNKNOWN",
+        code: status >= 500 ? "SERVER_ERROR" : "UNKNOWN",
         message:
-          response.status >= 500
+          status >= 500
             ? "Something went wrong on our side. Try again in a moment."
             : "That request could not be completed.",
       },
-      response.status,
+      status,
     );
   }
+}
+
+/** A network failure, a CORS rejection, or the API not running. */
+function networkError(): ApiClientError {
+  return new ApiClientError({
+    code: "NETWORK",
+    message: "Could not reach the server. Check your connection and try again.",
+  });
 }

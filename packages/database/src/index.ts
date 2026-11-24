@@ -8,6 +8,14 @@ export {
 export { ARGON2_OPTIONS, hashPassword, needsRehash, verifyPassword } from "./password";
 
 export {
+  claimSignupRequest,
+  createSignupRequest,
+  type ClaimedSignupRequest,
+  type NewSignupRequest,
+} from "./signup";
+
+export {
+  findMemberships,
   forTenant,
   listTenants,
   resolveTenantBySlug,
