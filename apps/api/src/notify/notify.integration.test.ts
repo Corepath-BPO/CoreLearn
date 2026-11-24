@@ -355,9 +355,12 @@ describe("the daily reminders", () => {
 
   it("chases an overdue course once a week, not once a day", async () => {
     const person = await newLearner();
-    await enrol(person.id, { dueAt: new Date(Date.now() - 2 * DAY_MS) });
-
+    // Due before the Monday the runs pretend it is, not before today: once the
+    // real date passed that Monday, a due date two days before today was still
+    // to come on it, so nothing was overdue and nothing was chased.
     const monday = new Date("2026-11-02T08:00:00Z");
+    await enrol(person.id, { dueAt: new Date(monday.getTime() - 2 * DAY_MS) });
+
     await run(monday);
     await run(new Date(monday.getTime() + DAY_MS));
     await run(new Date(monday.getTime() + 2 * DAY_MS));
