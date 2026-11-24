@@ -1,0 +1,48 @@
+# CoreLearn's sites, for a Caddy that serves other sites too.
+#
+# deploy/deploy.sh copies this into the proxy's config directory as
+# corelearn.caddy, with @DOMAIN@ replaced, on every deploy, and reloads the
+# proxy if it changed. Edit it in the CoreLearn repository, never in place.
+#
+#   @DOMAIN@                  the marketing site
+#   www.@DOMAIN@              sent to the above
+#   app.@DOMAIN@              the front door: sign in, sign up (DECISIONS 212)
+#   <slug>.@DOMAIN@           each organisation
+#
+# The proxy's Caddyfile imports it, and asks the API before issuing any
+# organisation a certificate (docs/DEPLOY.md, DECISIONS 223):
+#
+#   {
+#   	on_demand_tls {
+#   		ask http://corelearn-api:4000/tls/ask
+#   	}
+#   }
+#   import corelearn*.caddy
+
+@DOMAIN@ {
+	reverse_proxy corelearn-web:3000
+}
+
+www.@DOMAIN@ {
+	redir https://@DOMAIN@{uri} permanent
+}
+
+*.@DOMAIN@ {
+	# A certificate for each organisation's address the first time anybody
+	# visits it, once the API says the name is ours. `app` included.
+	tls {
+		on_demand
+	}
+
+	# The API, straight from here: the webapp's own rewrite stops at 10MB of a
+	# request body, and lesson videos are up to 1GB. Caddy sets
+	# X-Forwarded-Host to the organisation's address, which the API trusts from
+	# exactly one proxy: this one. DECISIONS 193 and 201.
+	handle /api/* {
+		reverse_proxy corelearn-api:4000
+	}
+
+	handle {
+		reverse_proxy corelearn-webapp:3001
+	}
+}

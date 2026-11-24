@@ -4,13 +4,16 @@ name: Images
 # them, against a database created from nothing: the init scripts, every
 # migration, then the API connecting as the app role. What CI's other jobs
 # cannot see — a Dockerfile that no longer builds, a standalone server missing
-# a file, a role with the wrong password — fails here instead of on the server.
+# a file, a role with the wrong password, routes the proxy would refuse — fails
+# here instead of on the server.
 #
-# Only when something the images are made from changes, because a cold build
-# of the monorepo inside Docker takes several minutes. See docs/DECISIONS.md 220.
+# On main it then publishes them to GitHub's registry, tagged with the commit:
+# the server never builds, it pulls exactly the commit it deploys (DECISIONS
+# 223). So every commit on main runs this; a pull request runs it only when
+# something the images are made from changes, because a cold build takes
+# several minutes.
 
 on:
-  # The same list twice: what the images are built from.
   pull_request:
     paths:
       - "deploy/**"
@@ -22,26 +25,13 @@ on:
       - "pnpm-workspace.yaml"
       - "apps/*/package.json"
       - "apps/*/next.config.ts"
+      - "apps/api/src/tenancy/**"
       - "packages/*/package.json"
       - "packages/database/prisma/**"
       - "packages/database/docker/**"
       - ".github/workflows/images.yml"
   push:
     branches: [main]
-    paths:
-      - "deploy/**"
-      - ".dockerignore"
-      - ".npmrc"
-      - ".nvmrc"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - "pnpm-workspace.yaml"
-      - "apps/*/package.json"
-      - "apps/*/next.config.ts"
-      - "packages/*/package.json"
-      - "packages/database/prisma/**"
-      - "packages/database/docker/**"
-      - ".github/workflows/images.yml"
   workflow_dispatch:
 
 permissions:
@@ -49,27 +39,32 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Never on main: each commit's images are what a deploy of that commit pulls.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   images:
     name: Build and start the production images
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
+
+    permissions:
+      contents: read
+      # To publish to ghcr.io, on main only (the last step).
+      packages: write
 
     defaults:
       run:
         working-directory: deploy
 
-    # Stand-ins for deploy/.env. Nothing here reaches anything real: no mail is
-    # sent and no file stored, and Caddy is only validated, never started, so
-    # it asks Cloudflare and Let's Encrypt for nothing.
+    # Stand-ins for deploy/.env, except DOMAIN: the browser code has the domain
+    # compiled in, so these are the images production runs. Nothing here
+    # reaches anything real: no mail is sent, no file stored, and the proxy is
+    # only validated, never started.
     env:
-      DOMAIN: corelearn.test
-      ACME_EMAIL: ci@corelearn.test
-      # Shaped like a token, which the Cloudflare module checks before anything
-      # else (35 to 50 of [A-Za-z0-9_-]); never sent anywhere.
-      CF_API_TOKEN: ci-placeholder-not-a-real-cloudflare-token
+      DOMAIN: ${{ vars.CORELEARN_DOMAIN || 'corelearn.academy' }}
+      CORELEARN_TAG: ${{ github.sha }}
+      PROXY_NETWORK: corelearn-ci-proxy
       POSTGRES_PASSWORD: ci0owner0password
       APP_DB_PASSWORD: ci0app0password
       SESSION_SECRET: ci-only-session-secret-that-is-long-enough-0123456789
@@ -88,15 +83,19 @@ jobs:
       - name: Build every image
         run: docker compose build
 
+      # On the server this is the existing proxy's network.
+      - name: Stand in for the proxy's network
+        run: docker network create "$PROXY_NETWORK"
+
       - name: Create the database and run every migration
         run: docker compose run --rm migrate
 
       - name: Start the API and both sites
-        run: docker compose up -d api webapp web
+        run: docker compose up -d corelearn-api corelearn-webapp corelearn-web
 
       - name: Wait for the API
         run: |
-          api=$(docker compose ps -q api)
+          api=$(docker compose ps -q corelearn-api)
           for _ in $(seq 1 60); do
             [ "$(docker inspect --format '{{.State.Health.Status}}' "$api")" = healthy ] && exit 0
             sleep 3
@@ -104,12 +103,12 @@ jobs:
           echo "The API never became healthy." >&2
           exit 1
 
-      # Each from inside its own container, as Caddy would reach it.
+      # Each from inside its own container, as the proxy would reach it.
       - name: Check every service answers
         run: |
           # The API, through Postgres as corelearn_app: an unknown address at
           # the front door is a 401 only after the database has been asked.
-          docker compose exec -T api node -e '
+          docker compose exec -T corelearn-api node -e '
             fetch("http://127.0.0.1:4000/api/v1/front-door/sign-in", {
               method: "POST",
               headers: { "content-type": "application/json" },
@@ -119,27 +118,57 @@ jobs:
               process.exit(r.status === 401 ? 0 : 1);
             }, (e) => { console.error(e); process.exit(1); });'
 
-          # The webapp's sign-up page, which also proves the build argument
-          # reached it: the address suffix is the domain, not a placeholder.
-          docker compose exec -T webapp node -e '
-            fetch("http://127.0.0.1:3001/signup").then(async (r) => {
-              const html = await r.text();
-              console.log("webapp /signup:", r.status, html.includes("corelearn.test") ? "names the domain" : "DOES NOT name the domain");
-              process.exit(r.status === 200 && html.includes("corelearn.test") ? 0 : 1);
+          # The proxy's certificate question: yes for the front door, no for an
+          # organisation nobody has made.
+          docker compose exec -T -e DOMAIN corelearn-api node -e '
+            const ask = (name) => fetch("http://127.0.0.1:4000/tls/ask?domain=" + name).then((r) => r.status);
+            Promise.all([ask("app." + process.env.DOMAIN), ask("nobody-made-this." + process.env.DOMAIN)]).then(([yes, no]) => {
+              console.log("tls ask:", yes, no);
+              process.exit(yes === 200 && no === 404 ? 0 : 1);
             }, (e) => { console.error(e); process.exit(1); });'
 
-          docker compose exec -T web node -e '
+          # The webapp's sign-up page, which also proves the build argument
+          # reached it: the address suffix is the domain, not a placeholder.
+          docker compose exec -T -e DOMAIN corelearn-webapp node -e '
+            fetch("http://127.0.0.1:3001/signup").then(async (r) => {
+              const html = await r.text();
+              const named = html.includes(process.env.DOMAIN);
+              console.log("webapp /signup:", r.status, named ? "names the domain" : "DOES NOT name the domain");
+              process.exit(r.status === 200 && named ? 0 : 1);
+            }, (e) => { console.error(e); process.exit(1); });'
+
+          docker compose exec -T corelearn-web node -e '
             fetch("http://127.0.0.1:3000/").then((r) => {
               console.log("web /:", r.status);
               process.exit(r.status === 200 ? 0 : 1);
             }, (e) => { console.error(e); process.exit(1); });'
 
-      # Valid, and in Caddy's own layout: `caddy fmt` prints the file as Caddy
-      # would write it, and any difference is shown and fails the step.
-      - name: Check the Caddyfile
+      # The routes as deploy.sh installs them, imported by a Caddyfile shaped
+      # like the server's, on the same Caddy version. Valid, and in Caddy's own
+      # layout: any difference from `caddy fmt` is shown and fails the step.
+      - name: Check the Caddy routes
         run: |
-          docker compose run --rm --no-deps --entrypoint caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-          docker compose run --rm --no-deps --entrypoint sh caddy -c 'caddy fmt /etc/caddy/Caddyfile | diff -u /etc/caddy/Caddyfile -'
+          mkdir -p ci-proxy
+          sed "s/@DOMAIN@/$DOMAIN/g" caddy/corelearn.caddy > ci-proxy/corelearn.caddy
+          printf '{\n\ton_demand_tls {\n\t\task http://corelearn-api:4000/tls/ask\n\t}\n}\n\nimport corelearn*.caddy\n' > ci-proxy/Caddyfile
+          docker run --rm --network "$PROXY_NETWORK" -v "$PWD/ci-proxy:/etc/caddy:ro" caddy:2.11.4-alpine \
+            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          docker run --rm -v "$PWD/ci-proxy:/etc/caddy:ro" caddy:2.11.4-alpine \
+            sh -c 'caddy fmt /etc/caddy/corelearn.caddy | diff -u /etc/caddy/corelearn.caddy -'
+
+      - name: Publish to ghcr.io
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          # Tagged with the commit, which is what deploy.sh pulls, and as main.
+          for name in migrate api webapp web backup; do
+            image="ghcr.io/corepath-bpo/corelearn-$name"
+            docker push --quiet "$image:$CORELEARN_TAG"
+            docker tag "$image:$CORELEARN_TAG" "$image:main"
+            docker push --quiet "$image:main"
+          done
 
       - name: Logs
         if: failure()

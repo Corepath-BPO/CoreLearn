@@ -36,6 +36,7 @@ import { NotifyModule } from "./notify/notify.module.js";
 import { PrismaModule } from "./prisma/prisma.module.js";
 import { SurveysModule } from "./surveys/surveys.module.js";
 import { TenantMiddleware } from "./tenancy/tenant.middleware.js";
+import { TlsController } from "./tenancy/tls.controller.js";
 
 @Module({
   imports: [
@@ -120,7 +121,7 @@ import { TenantMiddleware } from "./tenancy/tenant.middleware.js";
     SettingsModule,
   ],
 
-  controllers: [HealthController],
+  controllers: [HealthController, TlsController],
 
   providers: [
     { provide: APP_FILTER, useClass: ApiErrorFilter },
@@ -149,6 +150,8 @@ export class AppModule implements NestModule {
       .apply(TenantMiddleware)
       .exclude(
         { path: "health", method: RequestMethod.ALL },
+        // The proxy asking whether a name may have a certificate. See TlsController.
+        { path: "tls/ask", method: RequestMethod.GET },
         // Signing up happens before the organisation exists. See SignupService.
         { path: "signup", method: RequestMethod.ALL, version: "1" },
         { path: "signup/*path", method: RequestMethod.ALL, version: "1" },

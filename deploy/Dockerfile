@@ -21,6 +21,11 @@
 ARG NODE_VERSION=24.22.1
 
 FROM node:${NODE_VERSION}-trixie-slim AS base
+# The source label links each image to the repository on GitHub's registry, so
+# it inherits the repository's access; deploy.sh prunes by the app label, which
+# leaves other projects' images on a shared server alone.
+LABEL org.opencontainers.image.source="https://github.com/Corepath-BPO/CoreLearn" \
+      com.corepath.app="corelearn"
 ENV PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
     COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
@@ -60,10 +65,10 @@ ENV NEXT_OUTPUT=standalone
 # NEXT_PUBLIC_* are written into the browser bundles at build time, so they are
 # build arguments rather than settings the containers read when they start.
 #
-# NEXT_PUBLIC_API_URL is where the webapp's server hands /api/v1 on to: the api
-# service, on the compose network. The browser only ever uses its path, on the
-# page's own origin, and Caddy sends that path straight to the API.
-ARG NEXT_PUBLIC_API_URL=http://api:4000/api/v1
+# NEXT_PUBLIC_API_URL is where the webapp's server hands /api/v1 on to: the
+# corelearn-api service, on the compose network. The browser only ever uses its
+# path, on the page's own origin, and Caddy sends that path straight to the API.
+ARG NEXT_PUBLIC_API_URL=http://corelearn-api:4000/api/v1
 ARG NEXT_PUBLIC_APP_URL
 ARG NEXT_PUBLIC_SITE_URL
 ARG NEXT_PUBLIC_APP_BASE_DOMAIN
@@ -110,6 +115,8 @@ CMD ["node", "dist/main.js"]
 # under .next at runtime.
 # ---------------------------------------------------------------------------
 FROM node:${NODE_VERSION}-trixie-slim AS webapp
+LABEL org.opencontainers.image.source="https://github.com/Corepath-BPO/CoreLearn" \
+      com.corepath.app="corelearn"
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     PORT=3001 \
@@ -123,6 +130,8 @@ EXPOSE 3001
 CMD ["node", "apps/webapp/server.js"]
 
 FROM node:${NODE_VERSION}-trixie-slim AS web
+LABEL org.opencontainers.image.source="https://github.com/Corepath-BPO/CoreLearn" \
+      com.corepath.app="corelearn"
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     PORT=3000 \

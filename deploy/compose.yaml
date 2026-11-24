@@ -1,21 +1,21 @@
-# CoreLearn in production: one server, every service in Docker.
-#
-#   cd deploy && docker compose up -d --build
+# CoreLearn in production, on a server it shares: deploy/deploy.sh runs it.
 #
 # Settings come from deploy/.env (copy .env.example; docs/DEPLOY.md says what
-# each one is). Only Caddy is reachable from outside, on 80 and 443; Postgres,
-# the API and both Next servers are on the compose network alone.
+# each one is). Nothing here publishes a port. The server's existing Caddy
+# reaches the three services it routes to over its own network (PROXY_NETWORK),
+# and Postgres is on CoreLearn's network alone. See docs/DECISIONS.md 223.
 #
 # Start-up order: Postgres until healthy, then migrate runs the migrations and
-# exits, then the API starts. See docs/DECISIONS.md 218-221.
+# exits, then the API starts.
 
 # Not "corelearn", which is the development compose file's name: on a machine
 # that has both, they would share volumes, and this one's database is real.
 name: corelearn-production
 
-# One build for every app service. The arguments must be the same for all of
-# them, or BuildKit cannot share the build stage between targets and builds the
-# monorepo once per service.
+# The images CI publishes for every commit on main (.github/workflows/images.yml),
+# tagged with the commit. deploy.sh sets CORELEARN_TAG to the commit it has
+# checked out, so the code beside this file and the images always match.
+# `build` is for CI and for building by hand; the server only pulls.
 x-build: &build
   context: ..
   dockerfile: deploy/Dockerfile
@@ -23,6 +23,15 @@ x-build: &build
     NEXT_PUBLIC_APP_URL: https://app.${DOMAIN:?Set DOMAIN in deploy/.env}
     NEXT_PUBLIC_SITE_URL: https://${DOMAIN}
     NEXT_PUBLIC_APP_BASE_DOMAIN: ${DOMAIN}
+
+# The three services the proxy routes to join its network as well as their
+# own. Their names are the ones it uses, and are prefixed because a network
+# shared with other projects resolves a service name to every container that
+# has it: a CoreLearn service called `web` would answer for another site's.
+x-proxied: &proxied
+  networks:
+    - default
+    - proxy
 
 services:
   postgres:
@@ -56,6 +65,7 @@ services:
       start_period: 20s
 
   migrate:
+    image: ${CORELEARN_REGISTRY:-ghcr.io/corepath-bpo}/corelearn-migrate:${CORELEARN_TAG:-main}
     build:
       <<: *build
       target: migrate
@@ -68,7 +78,9 @@ services:
       postgres:
         condition: service_healthy
 
-  api:
+  corelearn-api:
+    <<: *proxied
+    image: ${CORELEARN_REGISTRY:-ghcr.io/corepath-bpo}/corelearn-api:${CORELEARN_TAG:-main}
     build:
       <<: *build
       target: api
@@ -120,45 +132,27 @@ services:
       retries: 6
       start_period: 30s
 
-  webapp:
+  corelearn-webapp:
+    <<: *proxied
+    image: ${CORELEARN_REGISTRY:-ghcr.io/corepath-bpo}/corelearn-webapp:${CORELEARN_TAG:-main}
     build:
       <<: *build
       target: webapp
     restart: unless-stopped
     depends_on:
-      api:
+      corelearn-api:
         condition: service_healthy
 
-  web:
+  corelearn-web:
+    <<: *proxied
+    image: ${CORELEARN_REGISTRY:-ghcr.io/corepath-bpo}/corelearn-web:${CORELEARN_TAG:-main}
     build:
       <<: *build
       target: web
     restart: unless-stopped
 
-  caddy:
-    build: ./caddy
-    restart: unless-stopped
-    depends_on:
-      - web
-      - webapp
-      - api
-    ports:
-      - "80:80"
-      - "443:443"
-      # HTTP/3.
-      - "443:443/udp"
-    environment:
-      DOMAIN: ${DOMAIN}
-      ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL in deploy/.env}
-      CF_API_TOKEN: ${CF_API_TOKEN:?Set CF_API_TOKEN in deploy/.env}
-    volumes:
-      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
-      # Certificates and the ACME account. Keep it: lose it and Caddy asks
-      # Let's Encrypt for everything again, which is rate-limited.
-      - caddy-data:/data
-      - caddy-config:/config
-
   backup:
+    image: ${CORELEARN_REGISTRY:-ghcr.io/corepath-bpo}/corelearn-backup:${CORELEARN_TAG:-main}
     build: ./backup
     restart: unless-stopped
     depends_on:
@@ -179,7 +173,11 @@ services:
     volumes:
       - ./backups:/backups
 
+networks:
+  # The existing proxy's network, made by the project that runs it.
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:?Set PROXY_NETWORK in deploy/.env}
+
 volumes:
   postgres-data:
-  caddy-data:
-  caddy-config:

@@ -4671,3 +4671,57 @@ names would need a way of sending that lets a message choose its display name, s
 transactional email service, which is a decision of its own. A stolen client secret can
 now send only as no-reply@corelearn.academy. The secret still expires, and email stops
 the day it does; DEPLOY.md says where to see when.
+
+---
+
+## 223 — CoreLearn shares the Texas Renters server, behind its Caddy, with certificates on demand
+
+**Context.** 218 assumed a server of CoreLearn's own. The one the owner provided, a
+Hostinger KVM 2 (2 vCPUs, 8GB), already runs Texas Renters (web, backend, Postgres 17,
+Redis) and Crystal Creek Air. Their Caddy holds ports 80 and 443 and reaches its upstreams
+by service name (`web`, `backend`) on the `texasrenters-prod_default` network. Those sites
+use about 0.9GB of memory. Asked, the owner chose to share this server rather than buy a
+second.
+
+**Decision.** This supersedes parts of 218 to 220:
+
+- **No Caddy of CoreLearn's own.** The routes are `deploy/caddy/corelearn.caddy`. `deploy.sh`
+  writes it, with the domain filled in, into the existing Caddy's config directory, and
+  reloads that Caddy only when it changed. It puts the previous file back if Caddy refuses
+  the new one, because a broken file there would stop every site on the server at Caddy's
+  next start. The Caddyfile imports it as `corelearn*.caddy`, a glob, so its absence is
+  never fatal. That, and one global block, is the whole change to the other project's
+  Caddyfile. It is made once, by hand, and backed up first (DEPLOY.md step 6).
+- **Certificates on demand, not a wildcard.** The existing Caddy has no DNS provider
+  module, and swapping its image would change another project's deployment. So
+  `*.corelearn.academy` uses `tls { on_demand }`: each organisation's address gets its own
+  certificate over HTTP on its first visit, once Caddy has asked `GET /tls/ask?domain=…`
+  on the API. The API says yes to the domain, `www.`, `app.`, and the subdomain of an
+  organisation that exists, and no to anything else, so nobody can spend the domain's
+  Let's Encrypt limits on names of their own. The route is outside `/api`, so only the
+  server's Caddy can reach it. Cloudflare's API token, and the custom Caddy build with it,
+  are gone. DNS stays on Cloudflare, DNS-only, as 219 decided.
+- **Names unique on a shared network.** The three services the proxy routes to are
+  `corelearn-api`, `corelearn-webapp` and `corelearn-web`. They join the proxy's network
+  as well as CoreLearn's own. Compose gives every service its name as an alias on each
+  network it joins, so a CoreLearn `web` would have answered for Texas Renters' `web`.
+  Postgres, migrate and backup stay on CoreLearn's network alone. Nothing publishes a port.
+- **Built on GitHub, pulled by the server.** Building the monorepo takes most of the
+  memory that the running sites need. The Images workflow now runs on every commit to
+  `main` and, after its checks, pushes each image to `ghcr.io/corepath-bpo/corelearn-*`,
+  tagged with the commit and `main`. `deploy.sh` sets `CORELEARN_TAG` to the commit it
+  checked out and pulls; it stops if that commit's images are not published yet. The
+  domain is compiled into the browser code, so CI builds for `CORELEARN_DOMAIN`
+  (a repository variable, `corelearn.academy` if unset), which must match `deploy/.env`.
+  The images are labelled, and `deploy.sh` prunes only CoreLearn's.
+- **The checkout** is `/opt/corelearn`, beside the other sites. It is cloned with a
+  read-only deploy key under an SSH host alias of its own, so the key the server already
+  uses for Texas Renters is untouched.
+
+**Consequence.** A CoreLearn deploy reloads the Caddy every site on the server shares.
+The reload is graceful, and the file is rolled back on refusal, but the coupling is real:
+CoreLearn's routes now live in Texas Renters' proxy directory, and a Texas Renters change
+to its Caddyfile must keep the `import` and the `on_demand_tls` block. Memory is shared
+too, with no limits set yet. The first visit to a new organisation's address waits a
+second or two for its certificate. Moving CoreLearn to a server of its own later means
+bringing back a Caddy for it, and nothing else.
