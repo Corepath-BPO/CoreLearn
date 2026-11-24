@@ -139,7 +139,6 @@ export class DeliveryService {
           brandColor: true,
           weeklyGoalMinutes: true,
           timeZone: true,
-          emailFromName: true,
           replyToEmail: true,
           supportEmail: true,
         },
@@ -187,7 +186,9 @@ export class DeliveryService {
 
       const email: OutgoingEmail = {
         to: { address: delivery.user.email, name: null },
-        fromName: settings.emailFromName ?? productName,
+        // Shown by Mailpit only. Graph sends under the mailbox's own display
+        // name whatever a message asks for (DECISIONS 222).
+        fromName: productName,
         // Replies reach a person: the reply-to address, or else whoever the
         // organisation named for help.
         replyTo: settings.replyToEmail ?? settings.supportEmail,

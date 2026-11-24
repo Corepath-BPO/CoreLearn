@@ -4630,3 +4630,44 @@ nothing in Postgres; `docs/DEPLOY.md` has the `ALTER ROLE` that has to go with i
 Restoring is a `pg_restore` into a stopped installation, also in DEPLOY.md, and is worth
 rehearsing once before there is real data to lose. Uploaded files are not in the dump:
 they live in R2, whose durability is Cloudflare's.
+
+---
+
+## 222 — Email comes from no-reply@corelearn.academy as "CoreLearn", from an app allowed only that mailbox
+
+**Context.** Email has gone through Microsoft Graph since M18 (180), from
+no-reply@texasrenters.com, while every link in it points at corelearn.academy. M21 (196)
+let each organisation choose the name its email comes from. But Graph's `sendMail` will
+not let a message choose its sender's display name: Exchange sends under the mailbox's
+own display name, whatever the message asks for. So the setting worked in Mailpit and
+would have done nothing in production. And the app's `Mail.Send` application permission,
+consented in Entra, lets it send as any mailbox in the tenant (180 left that open, to be
+closed before production). The owner chose the corelearn.academy address, the name
+"CoreLearn", and removing the setting.
+
+**Decision.**
+
+- **The address.** corelearn.academy is added to the existing Microsoft 365 tenant, with a
+  shared mailbox (no licence) at no-reply@corelearn.academy whose display name is
+  **CoreLearn**. SPF, DKIM (Microsoft's two selectors) and DMARC (`p=quarantine`, strict
+  alignment) records are published at Cloudflare. `MICROSOFT_MAILBOX` names the mailbox;
+  the code does not change, because the transport has always sent as whatever mailbox it
+  is given.
+- **No sender-name setting.** Removed from the contracts, the API, the mock and the
+  settings page, and the column is dropped (migration
+  `20261125120000_drop_email_from_name`). The help text on the reply-to field says emails
+  arrive from CoreLearn. `OutgoingEmail.fromName` stays, carrying the organisation's
+  product name, because Mailpit shows it; the comment on it says Graph does not.
+- **One mailbox, and no other.** Exchange Online's RBAC for Applications grants the role
+  "Application Mail.Send" to the app's service principal, scoped by a management scope to
+  that one address. The Entra consent for Graph `Mail.Send` is then removed: Exchange adds
+  the two grants together, so the scope means nothing while the tenant-wide one stays.
+  This replaces the application access policy 180 pointed to; Microsoft now recommends
+  RBAC for Applications instead. The commands are in DEPLOY.md, step 2.
+
+**Consequence.** Every organisation's email shows the same sender, CoreLearn. Replies still
+go to each organisation's own reply-to address or help contact. Per-organisation sender
+names would need a way of sending that lets a message choose its display name, such as a
+transactional email service, which is a decision of its own. A stolen client secret can
+now send only as no-reply@corelearn.academy. The secret still expires, and email stops
+the day it does; DEPLOY.md says where to see when.

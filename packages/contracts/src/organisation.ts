@@ -50,8 +50,11 @@ export type OrganisationOwner = z.infer<typeof OrganisationOwnerSchema>;
 export const OrganisationSettingsSchema = z.object({
   /** Invitations may only go to these. Empty: anybody. */
   allowedEmailDomains: z.array(z.string()),
-  /** The name emails come from. Null: the platform's name. */
-  emailFromName: z.string().nullable(),
+  /*
+   * No sender name: every email comes from the installation's one mailbox,
+   * under that mailbox's own display name, which Microsoft Graph will not let
+   * a message change. See docs/DECISIONS.md 222.
+   */
   /** Where replies to its emails go. Null: the help contact, if there is one. */
   replyToEmail: EmailSchema.nullable(),
   /** What a new course awards until somebody chooses otherwise. */
@@ -66,13 +69,6 @@ export const UpdateOrganisationSettingsRequestSchema = z.object({
   allowedEmailDomains: z
     .array(EmailDomainSchema)
     .max(20, "Twenty domains at most")
-    .optional(),
-  emailFromName: z
-    .string()
-    .trim()
-    .min(1)
-    .max(60, "Keep it under 60 characters")
-    .nullable()
     .optional(),
   replyToEmail: EmailSchema.nullable().optional(),
   defaultCertificateTemplateId: IdSchema.nullable().optional(),

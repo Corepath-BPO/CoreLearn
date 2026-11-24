@@ -3212,9 +3212,6 @@ export class MockApiClient implements ApiClient {
         ...(input.allowedEmailDomains === undefined
           ? {}
           : { allowedEmailDomains: [...new Set(input.allowedEmailDomains)].sort() }),
-        ...(input.emailFromName === undefined
-          ? {}
-          : { emailFromName: input.emailFromName }),
         ...(input.replyToEmail === undefined
           ? {}
           : { replyToEmail: input.replyToEmail?.toLowerCase() ?? null }),
@@ -3268,7 +3265,6 @@ export class MockApiClient implements ApiClient {
     const owner = this.#store.users.find((u) => u.id === organisation.ownerId) ?? null;
     return OrganisationSettingsSchema.parse({
       allowedEmailDomains: organisation.allowedEmailDomains,
-      emailFromName: organisation.emailFromName,
       replyToEmail: organisation.replyToEmail,
       defaultCertificateTemplateId: organisation.defaultCertificateTemplateId,
       owner: owner

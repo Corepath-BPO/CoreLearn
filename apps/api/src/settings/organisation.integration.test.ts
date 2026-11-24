@@ -216,14 +216,11 @@ describe("administrators' settings", () => {
       .expect(200);
   });
 
-  it("send email from the chosen name, with replies to the chosen address", async () => {
+  it("send email with replies to the chosen address", async () => {
     await api()
       .patch("/api/v1/settings/organisation")
       .set("Cookie", owner)
-      .send({
-        emailFromName: "Fixture Training",
-        replyToEmail: "training@fixture.example",
-      })
+      .send({ replyToEmail: "training@fixture.example" })
       .expect(200);
 
     await api()
@@ -234,7 +231,6 @@ describe("administrators' settings", () => {
     await inTenant(() => app.get(DeliveryService).deliverQueued());
 
     const [sent] = mail.to("replies@fixture.example");
-    expect(sent?.fromName).toBe("Fixture Training");
     expect(sent?.replyTo).toBe("training@fixture.example");
   });
 

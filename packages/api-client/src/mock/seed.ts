@@ -136,7 +136,6 @@ export type MockStore = {
 
 export type MockOrganisation = {
   allowedEmailDomains: string[];
-  emailFromName: string | null;
   replyToEmail: string | null;
   defaultCertificateTemplateId: string | null;
   ownerId: string;
@@ -199,7 +198,6 @@ export const MockStoreSchema: z.ZodType<MockStore> = z.object({
   }),
   organisation: z.object({
     allowedEmailDomains: z.array(z.string()),
-    emailFromName: z.string().nullable(),
     replyToEmail: z.string().nullable(),
     defaultCertificateTemplateId: z.string().nullable(),
     ownerId: z.string(),
@@ -1435,7 +1433,6 @@ export function buildSeed(): MockStore {
     // The persona administrator owns Northwind, as in the database seed.
     organisation: {
       allowedEmailDomains: [],
-      emailFromName: null,
       replyToEmail: null,
       defaultCertificateTemplateId: certificateTemplates[0]?.id ?? null,
       ownerId: admins[0]!.id,

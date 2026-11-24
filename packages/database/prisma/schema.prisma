@@ -246,8 +246,6 @@ model Tenant {
   timeZone                     String               @default("UTC") @map("time_zone")
   /// Lower-case domains invitations may go to; empty means any.
   allowedEmailDomains          String[]             @default([]) @map("allowed_email_domains")
-  /// The name emails come from; null is the platform's name.
-  emailFromName                String?              @map("email_from_name")
   replyToEmail                 String?              @map("reply_to_email")
   /// How many days before a due date "due soon" reminders start.
   dueSoonDays                  Int                  @default(3) @map("due_soon_days")

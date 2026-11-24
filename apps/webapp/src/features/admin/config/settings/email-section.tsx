@@ -15,8 +15,12 @@ import { SettingToggle } from "@corelearn/ui/components/setting-toggle";
 import { Field, NumberSetting, SettingsSection, numberProblem, same } from "./section";
 
 /**
- * What the platform sends: who it is from, where replies go, and when the
- * reminders go out.
+ * What the platform sends: where replies go, and when the reminders go out.
+ *
+ * Not who it is from. Every organisation's email leaves from the
+ * installation's one mailbox, under that mailbox's name, and Microsoft Graph
+ * will not let a message change it — so a sender-name setting here could only
+ * be a setting that did nothing (DECISIONS 222).
  */
 export function EmailSection({
   tenant,
@@ -27,10 +31,8 @@ export function EmailSection({
 }) {
   const updateTenant = useUpdateTenant();
   const updateOrganisation = useUpdateOrganisationSettings();
-  const platformName = tenant.productName ?? tenant.name;
 
   const initial = {
-    fromName: organisation.emailFromName ?? "",
     replyTo: organisation.replyToEmail ?? "",
     dueSoonDays: String(tenant.settings.dueSoonDays),
     expiryDays: String(tenant.settings.certificateExpiryRemindersDays),
@@ -66,13 +68,8 @@ export function EmailSection({
           setDraft(null);
         },
         onSave: async () => {
-          if (
-            current.fromName !== initial.fromName ||
-            current.replyTo !== initial.replyTo
-          ) {
+          if (current.replyTo !== initial.replyTo) {
             await updateOrganisation.mutateAsync({
-              emailFromName:
-                current.fromName.trim() === "" ? null : current.fromName.trim(),
               replyToEmail: current.replyTo.trim() === "" ? null : current.replyTo.trim(),
             });
           }
@@ -95,29 +92,13 @@ export function EmailSection({
       }}
     >
       <Field
-        id="email-from"
-        label="Sender name"
-        help={`The name emails arrive from. Leave it blank to use "${platformName}".`}
-      >
-        <Input
-          id="email-from"
-          value={current.fromName}
-          placeholder={platformName}
-          className="max-w-96"
-          onChange={(event) => {
-            set({ fromName: event.target.value });
-          }}
-        />
-      </Field>
-
-      <Field
         id="email-reply"
         label="Reply-to address"
         error={replyProblem}
         help={
           tenant.supportEmail
-            ? `When somebody replies to an email, it goes here. Leave it blank to send replies to your help contact, ${tenant.supportEmail}.`
-            : "When somebody replies to an email, it goes here. Leave it blank and replies go nowhere anybody reads."
+            ? `Emails arrive from CoreLearn. When somebody replies to one, the reply comes here. Leave it blank to send replies to your help contact, ${tenant.supportEmail}.`
+            : "Emails arrive from CoreLearn. When somebody replies to one, the reply comes here. Leave it blank and replies go nowhere anybody reads."
         }
       >
         <Input

@@ -22,35 +22,108 @@ a running installation, then covers updates, backups and restores.
   Hostinger.
 - **Two R2 buckets**: the uploads bucket the development `.env` already uses (or a new
   one for production), and a new one for database backups.
-- **The Microsoft 365 app registration** that sends email: the four `MICROSOFT_*` values
-  in the development `.env`.
+- **Microsoft 365 administrator access**, to add corelearn.academy to the tenant and
+  create the mailbox email is sent from, and the Entra app registration that sends it:
+  the `MICROSOFT_*` values in the development `.env`.
+
+Steps 1 to 3 need no server, so email can be ready before there is anywhere to run.
 
 ## 1. Move the domain's DNS to Cloudflare
 
 1. In Cloudflare, **Add a domain**: `corelearn.academy`, the Free plan. Let it import the
    existing records, then **delete every one of them**. They point at Hostinger's parking
    page.
-2. Add three records, each with **Proxy status: DNS only** (the grey cloud). The proxy
-   caps uploads at 100MB, and lesson videos are up to 1GB (DECISIONS 219):
-
-   | Type | Name  | Content           |
-   | ---- | ----- | ----------------- |
-   | A    | `@`   | the server's IPv4 |
-   | A    | `*`   | the server's IPv4 |
-   | A    | `www` | the server's IPv4 |
-
-   Add the same three as AAAA records if the server has an IPv6 address.
-
-3. Cloudflare shows two nameservers. In Hostinger's hPanel, under **Domains →
+2. Cloudflare shows two nameservers. In Hostinger's hPanel, under **Domains →
    corelearn.academy → DNS / Nameservers → Change nameservers**, replace Hostinger's two
    with Cloudflare's. Turn DNSSEC off at Hostinger first if it is on.
-4. Wait for Cloudflare to say the domain is **Active**. That usually takes minutes, and at
+3. Wait for Cloudflare to say the domain is **Active**. That usually takes minutes, and at
    most a day.
+
+The records that point the site at the server come in step 4, once there is a server.
 
 While you are in hPanel, consider turning on **auto-renewal** for the domain. It is off,
 and the registration ends on 12 November 2027.
 
-## 2. Make the API tokens
+## 2. Prepare email: no-reply@corelearn.academy
+
+Every email CoreLearn sends comes from one Microsoft 365 mailbox, through Microsoft Graph,
+and shows that mailbox's display name: **CoreLearn** (DECISIONS 222). Replies go to each
+organisation's own reply-to address or help contact.
+
+**Add the domain to Microsoft 365.** Microsoft 365 admin center → **Settings → Domains →
+Add domain** → `corelearn.academy`. Verify it with the **TXT record** it offers, added at
+Cloudflare. When it asks how to connect the domain, choose to **add the DNS records
+yourself**, and add every record it lists at Cloudflare exactly as shown. That is the MX
+record, the SPF TXT record (`v=spf1 include:spf.protection.outlook.com -all`) and the
+`autodiscover` CNAME. Microsoft generates the MX value for each domain, so copy it rather
+than guessing it. A domain may have only one SPF record.
+
+**Create the mailbox.** Exchange admin center → **Recipients → Mailboxes → Add a shared
+mailbox**. Display name **CoreLearn**, address **no-reply@corelearn.academy**. A shared
+mailbox needs no licence. Its display name is what every recipient sees, so get it right
+here.
+
+**Sign mail with DKIM.** Microsoft Defender portal → **Email & collaboration → Policies &
+rules → Threat policies → Email authentication settings → DKIM** → `corelearn.academy`.
+It shows two CNAME records (`selector1._domainkey` and `selector2._domainkey`). Add both
+at Cloudflare, wait until they resolve, then turn signing on.
+
+**Publish DMARC.** A TXT record at Cloudflare named `_dmarc`:
+
+```text
+v=DMARC1; p=quarantine; adkim=s; aspf=s
+```
+
+Mail that claims to be from corelearn.academy and fails both SPF and DKIM then goes to
+junk instead of the inbox. Start with `p=none` instead if you would rather watch first.
+Either way, the test email below should pass all three.
+
+**Lock the app to that one mailbox.** Granted in Entra, Graph's `Mail.Send` application
+permission lets the app send as _any_ mailbox in the tenant. Exchange Online's RBAC for
+Applications grants the same right for one mailbox only. In PowerShell, as an Exchange
+administrator:
+
+```powershell
+Install-Module ExchangeOnlineManagement -Scope CurrentUser
+Connect-ExchangeOnline
+
+# Entra admin center → Enterprise applications → the app → Overview:
+# its Application ID, and the enterprise application's own Object ID
+# (not the app registration's).
+$appId    = "<Application ID>"
+$objectId = "<Object ID>"
+
+New-ServicePrincipal -AppId $appId -ObjectId $objectId -DisplayName "CoreLearn mail"
+New-ManagementScope -Name "CoreLearn sender" `
+  -RecipientRestrictionFilter "PrimarySmtpAddress -eq 'no-reply@corelearn.academy'"
+New-ManagementRoleAssignment -App $objectId -Role "Application Mail.Send" `
+  -CustomResourceScope "CoreLearn sender"
+
+# InScope should be True for the mailbox, and False for anybody else's.
+Test-ServicePrincipalAuthorization -Identity $objectId -Resource "no-reply@corelearn.academy"
+Test-ServicePrincipalAuthorization -Identity $objectId -Resource "<another mailbox>"
+```
+
+Then, in the Entra admin center → **App registrations → the app → API permissions**,
+remove **Microsoft Graph · Mail.Send (Application)**. Exchange adds the two grants
+together: while the Entra one stays, the app can still send as anybody, whatever the
+scope says. Exchange caches app permissions, so give it a while before testing.
+
+**Check the secret's expiry.** Under the app registration's **Certificates & secrets**,
+note when the client secret expires and put it in a calendar. Email stops the day it does.
+To rotate it, make a new secret, put it in `deploy/.env` as `MICROSOFT_CLIENT_SECRET`, and
+run `docker compose up -d api`.
+
+**Settings.** `MICROSOFT_MAILBOX=no-reply@corelearn.academy` in `deploy/.env`. The other
+three `MICROSOFT_*` values stay as they are.
+
+**Test it** through CoreLearn's own Graph transport, to an address of yours outside the
+tenant. Before the server exists, that is one send from the development machine with
+`MICROSOFT_MAILBOX` set to the new mailbox; afterwards, invite yourself to an organisation.
+Then, in the message's headers (in Gmail, **Show original**), look for `spf=pass`,
+`dkim=pass` and `dmarc=pass`, and check that it arrives from **CoreLearn**.
+
+## 3. Make the API tokens
 
 **Cloudflare, for the certificates.** My Profile → API Tokens → **Create Token** → _Edit
 zone DNS_. Under Permissions keep **Zone · DNS · Edit** and add **Zone · Zone · Read**.
@@ -63,9 +136,22 @@ that bucket only. Copy the access key ID and secret: these are `BACKUP_ACCESS_KE
 `BACKUP_SECRET_ACCESS_KEY`. The endpoint, `BACKUP_ENDPOINT`, is
 `https://<account id>.r2.cloudflarestorage.com`. The account ID is on the R2 overview page.
 
-## 3. Prepare the server
+## 4. Prepare the server
 
-Signed in over SSH as a user with sudo:
+**Point the domain at it.** At Cloudflare, add three records with **Proxy status: DNS
+only** (the grey cloud). The proxy caps uploads at 100MB, and lesson videos are up to 1GB
+(DECISIONS 219):
+
+| Type | Name  | Content           |
+| ---- | ----- | ----------------- |
+| A    | `@`   | the server's IPv4 |
+| A    | `*`   | the server's IPv4 |
+| A    | `www` | the server's IPv4 |
+
+Add the same three as AAAA records if the server has an IPv6 address. The mail records
+from step 2 stay as they are: `*` never answers for a name that has records of its own.
+
+Then, signed in over SSH as a user with sudo:
 
 ```sh
 # Updates, and a firewall that lets in SSH and the web, nothing else.
@@ -109,7 +195,7 @@ CONFIG
 git clone git@github.com:Corepath-BPO/CoreLearn.git ~/corelearn
 ```
 
-## 4. Fill in the settings
+## 5. Fill in the settings
 
 ```sh
 cd ~/corelearn/deploy
@@ -131,7 +217,7 @@ Keep a copy of `.env` somewhere safe off the server, such as a password manager.
 every secret the installation has, and a backup cannot be restored without the
 database passwords.
 
-## 5. Start it
+## 6. Start it
 
 ```sh
 ~/corelearn/deploy/deploy.sh
@@ -217,7 +303,8 @@ docker compose exec -T postgres \
 docker compose up -d
 ```
 
-**Onto a new server:** do steps 1 to 4 with the **same** `.env`. Copy the dump into
+**Onto a new server:** do steps 4 and 5 with the **same** `.env`, pointing the three
+records at the new server's address. Copy the dump into
 `deploy/backups/`, then:
 
 ```sh
