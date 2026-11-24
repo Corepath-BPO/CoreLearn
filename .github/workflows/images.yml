@@ -67,7 +67,9 @@ jobs:
     env:
       DOMAIN: corelearn.test
       ACME_EMAIL: ci@corelearn.test
-      CF_API_TOKEN: ci-not-a-token
+      # Shaped like a token, which the Cloudflare module checks before anything
+      # else (35 to 50 of [A-Za-z0-9_-]); never sent anywhere.
+      CF_API_TOKEN: ci-placeholder-not-a-real-cloudflare-token
       POSTGRES_PASSWORD: ci0owner0password
       APP_DB_PASSWORD: ci0app0password
       SESSION_SECRET: ci-only-session-secret-that-is-long-enough-0123456789
@@ -132,8 +134,12 @@ jobs:
               process.exit(r.status === 200 ? 0 : 1);
             }, (e) => { console.error(e); process.exit(1); });'
 
+      # Valid, and in Caddy's own layout: `caddy fmt` prints the file as Caddy
+      # would write it, and any difference is shown and fails the step.
       - name: Check the Caddyfile
-        run: docker compose run --rm --no-deps --entrypoint caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+        run: |
+          docker compose run --rm --no-deps --entrypoint caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          docker compose run --rm --no-deps --entrypoint sh caddy -c 'caddy fmt /etc/caddy/Caddyfile | diff -u /etc/caddy/Caddyfile -'
 
       - name: Logs
         if: failure()
