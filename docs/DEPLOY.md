@@ -160,21 +160,17 @@ cat ~/.ssh/corelearn_deploy.pub
 ```
 
 Add that public key on GitHub under the CoreLearn repository's **Settings → Deploy keys →
-Add deploy key**, with **Allow write access** left unticked. Then:
+Add deploy key**, with **Allow write access** left unticked. Corepath-BPO has to allow
+deploy keys first: an organisation owner turns on **Settings → Member privileges → Deploy
+keys**. Then:
 
 ```sh
-cat >> ~/.ssh/config <<'CONFIG'
-Host corelearn-github
-  HostName github.com
-  IdentityFile ~/.ssh/corelearn_deploy
-  IdentitiesOnly yes
-CONFIG
-
-git clone git@corelearn-github:Corepath-BPO/CoreLearn.git /opt/corelearn
+git clone -c core.sshCommand="ssh -i /root/.ssh/corelearn_deploy -o IdentitiesOnly=yes" \
+  git@github.com:Corepath-BPO/CoreLearn.git /opt/corelearn
 ```
 
-A host alias of its own, so this key is used for CoreLearn only. The server already pulls
-another repository from GitHub with a key of its own.
+The key is set on this checkout alone, not in `~/.ssh/config`, so nothing else on the
+server picks it up: the other sites pull from GitHub with keys of their own.
 
 **The images.** The server pulls CoreLearn's images from GitHub's registry, where they are
 private like the repository. It is already signed in there for Texas Renters' images.

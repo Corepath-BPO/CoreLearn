@@ -4715,8 +4715,9 @@ second.
   (a repository variable, `corelearn.academy` if unset), which must match `deploy/.env`.
   The images are labelled, and `deploy.sh` prunes only CoreLearn's.
 - **The checkout** is `/opt/corelearn`, beside the other sites. It is cloned with a
-  read-only deploy key under an SSH host alias of its own, so the key the server already
-  uses for Texas Renters is untouched.
+  read-only deploy key set on that checkout alone (`core.sshCommand`), so nothing else on
+  the server uses it and the keys the other sites use are untouched. Corepath-BPO had
+  deploy keys turned off; an organisation owner allows them.
 
 **Consequence.** A CoreLearn deploy reloads the Caddy every site on the server shares.
 The reload is graceful, and the file is rolled back on refusal, but the coupling is real:
