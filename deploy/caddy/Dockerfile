@@ -10,7 +10,15 @@
 # github.com/caddy-dns/cloudflare; bump them together and rebuild.
 
 FROM caddy:2.11.9-builder AS builder
-RUN xcaddy build --with github.com/caddy-dns/cloudflare@v0.2.4
+# Up to three tries. The build fetches its Go modules and checks them against
+# sum.golang.org, and one dropped connection there fails the whole deploy
+# (it did, once, in CI).
+RUN for attempt in 1 2 3; do \
+      xcaddy build --with github.com/caddy-dns/cloudflare@v0.2.4 && exit 0; \
+      echo "xcaddy build failed (attempt $attempt); trying again" >&2; \
+      sleep 15; \
+    done; \
+    exit 1
 
 FROM caddy:2.11.9
 COPY --from=builder /usr/bin/caddy /usr/bin/caddy
