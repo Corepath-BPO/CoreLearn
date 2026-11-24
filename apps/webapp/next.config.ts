@@ -11,7 +11,14 @@ const nextConfig: NextConfig = {
   // Next's dev indicator defaults to bottom-left, which is where DevToolbar
   // lives — it sat on top of the persona switcher and swallowed the clicks.
   devIndicators: { position: "bottom-right" },
-  // Required for `output: "standalone"` in a monorepo (phase 3 Docker images).
+  /*
+   * The production image runs Next's standalone server: a server.js with only
+   * the files it traced, and no node_modules to install. deploy/Dockerfile
+   * sets NEXT_OUTPUT; everywhere else the build stays what `next start` and
+   * the e2e suite expect. Tracing starts at the monorepo root, so the
+   * workspace packages are found. See docs/DECISIONS.md 220.
+   */
+  ...(process.env.NEXT_OUTPUT === "standalone" ? { output: "standalone" as const } : {}),
   outputFileTracingRoot: path.join(import.meta.dirname, "../.."),
   /*
    * `next dev` locks its build directory, so a second server from this folder

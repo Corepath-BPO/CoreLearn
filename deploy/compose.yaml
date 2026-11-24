@@ -1,0 +1,185 @@
+# CoreLearn in production: one server, every service in Docker.
+#
+#   cd deploy && docker compose up -d --build
+#
+# Settings come from deploy/.env (copy .env.example; docs/DEPLOY.md says what
+# each one is). Only Caddy is reachable from outside, on 80 and 443; Postgres,
+# the API and both Next servers are on the compose network alone.
+#
+# Start-up order: Postgres until healthy, then migrate runs the migrations and
+# exits, then the API starts. See docs/DECISIONS.md 218-221.
+
+# Not "corelearn", which is the development compose file's name: on a machine
+# that has both, they would share volumes, and this one's database is real.
+name: corelearn-production
+
+# One build for every app service. The arguments must be the same for all of
+# them, or BuildKit cannot share the build stage between targets and builds the
+# monorepo once per service.
+x-build: &build
+  context: ..
+  dockerfile: deploy/Dockerfile
+  args:
+    NEXT_PUBLIC_APP_URL: https://app.${DOMAIN:?Set DOMAIN in deploy/.env}
+    NEXT_PUBLIC_SITE_URL: https://${DOMAIN}
+    NEXT_PUBLIC_APP_BASE_DOMAIN: ${DOMAIN}
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: corelearn
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/.env}
+      POSTGRES_DB: corelearn
+      # The same collation as development, so names sort the same everywhere.
+      POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=en-GB --encoding=UTF8"
+      # Read once, by 20-app-password.sh, when the data directory is created.
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in deploy/.env}
+    volumes:
+      # /var/lib/postgresql, not .../data: the 18 images keep data in a
+      # version-specific subdirectory, and refuse to start on the old path.
+      - postgres-data:/var/lib/postgresql
+      - ../packages/database/docker/init-roles.sql:/docker-entrypoint-initdb.d/10-init-roles.sql:ro
+      - ./postgres/20-app-password.sh:/docker-entrypoint-initdb.d/20-app-password.sh:ro
+    healthcheck:
+      # The app role existing proves the init scripts finished, which
+      # pg_isready alone does not.
+      test:
+        [
+          "CMD-SHELL",
+          'psql -U corelearn -d corelearn -tAc "SELECT 1 FROM pg_roles WHERE rolname=''corelearn_app''" | grep -q 1',
+        ]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  migrate:
+    build:
+      <<: *build
+      target: migrate
+    restart: "no"
+    environment:
+      # The owner role: migrations create tables and policies, which the app
+      # role is not allowed to.
+      DATABASE_URL: postgresql://corelearn:${POSTGRES_PASSWORD}@postgres:5432/corelearn?schema=public
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build:
+      <<: *build
+      target: api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      NODE_ENV: production
+      API_PORT: "4000"
+      # The app role, never the owner: the API checks, but this is where it
+      # would go wrong.
+      APP_DATABASE_URL: postgresql://corelearn_app:${APP_DB_PASSWORD}@postgres:5432/corelearn?schema=public
+      CORS_ORIGINS: https://${DOMAIN},https://app.${DOMAIN}
+      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in deploy/.env}
+      # Empty: each session's cookie belongs to its own organisation's
+      # subdomain and nowhere else (DECISIONS 212).
+      SESSION_COOKIE_DOMAIN: ""
+      APP_BASE_DOMAIN: ${DOMAIN}
+      # Empty: app.${DOMAIN} is the front door, not anybody's organisation.
+      DEFAULT_TENANT_SLUG: ""
+      WEBAPP_URL: https://{tenant}.${DOMAIN}
+      MAIL_TRANSPORT: graph
+      MICROSOFT_TENANT_ID: ${MICROSOFT_TENANT_ID:?Set MICROSOFT_TENANT_ID in deploy/.env}
+      MICROSOFT_CLIENT_ID: ${MICROSOFT_CLIENT_ID:?Set MICROSOFT_CLIENT_ID in deploy/.env}
+      MICROSOFT_CLIENT_SECRET: ${MICROSOFT_CLIENT_SECRET:?Set MICROSOFT_CLIENT_SECRET in deploy/.env}
+      MICROSOFT_MAILBOX: ${MICROSOFT_MAILBOX:?Set MICROSOFT_MAILBOX in deploy/.env}
+      REMINDERS_CRON: ${REMINDERS_CRON:-0 8 * * *}
+      WEEKLY_SUMMARY_CRON: ${WEEKLY_SUMMARY_CRON:-0 8 * * 1}
+      JOBS_TIMEZONE: ${JOBS_TIMEZONE:-UTC}
+      STORAGE_DRIVER: s3
+      STORAGE_ENDPOINT: ${STORAGE_ENDPOINT:?Set STORAGE_ENDPOINT in deploy/.env}
+      STORAGE_REGION: ${STORAGE_REGION:-auto}
+      STORAGE_BUCKET: ${STORAGE_BUCKET:?Set STORAGE_BUCKET in deploy/.env}
+      STORAGE_ACCESS_KEY_ID: ${STORAGE_ACCESS_KEY_ID:?Set STORAGE_ACCESS_KEY_ID in deploy/.env}
+      STORAGE_SECRET_ACCESS_KEY: ${STORAGE_SECRET_ACCESS_KEY:?Set STORAGE_SECRET_ACCESS_KEY in deploy/.env}
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4000/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+  webapp:
+    build:
+      <<: *build
+      target: webapp
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+
+  web:
+    build:
+      <<: *build
+      target: web
+    restart: unless-stopped
+
+  caddy:
+    build: ./caddy
+    restart: unless-stopped
+    depends_on:
+      - web
+      - webapp
+      - api
+    ports:
+      - "80:80"
+      - "443:443"
+      # HTTP/3.
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL in deploy/.env}
+      CF_API_TOKEN: ${CF_API_TOKEN:?Set CF_API_TOKEN in deploy/.env}
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Certificates and the ACME account. Keep it: lose it and Caddy asks
+      # Let's Encrypt for everything again, which is rate-limited.
+      - caddy-data:/data
+      - caddy-config:/config
+
+  backup:
+    build: ./backup
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: corelearn
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: corelearn
+      BACKUP_AT: ${BACKUP_AT:-03:00}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      BACKUP_BUCKET: ${BACKUP_BUCKET:-}
+      BACKUP_ENDPOINT: ${BACKUP_ENDPOINT:-}
+      BACKUP_REGION: ${BACKUP_REGION:-auto}
+      AWS_ACCESS_KEY_ID: ${BACKUP_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${BACKUP_SECRET_ACCESS_KEY:-}
+    volumes:
+      - ./backups:/backups
+
+volumes:
+  postgres-data:
+  caddy-data:
+  caddy-config:
