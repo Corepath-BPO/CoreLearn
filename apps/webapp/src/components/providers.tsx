@@ -48,7 +48,7 @@ export function Providers({ children }: { children: ReactNode }) {
  * would arrive at no organisation at all, and its session cookie would be
  * shared by all of them. See docs/DECISIONS.md 193.
  */
-function sameOriginApiPath(apiUrl: string): string {
+export function sameOriginApiPath(apiUrl: string): string {
   if (apiUrl.startsWith("/")) return apiUrl;
   return new URL(apiUrl).pathname.replace(/\/+$/, "");
 }

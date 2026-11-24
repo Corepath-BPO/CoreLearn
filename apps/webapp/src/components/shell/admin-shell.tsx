@@ -1,15 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useState, type ReactNode } from "react";
-import {
-  Eye,
-  List,
-  MagnifyingGlass,
-  SidebarSimple,
-  X,
-} from "@phosphor-icons/react/dist/ssr";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useState, type ReactNode } from "react";
+import { List, MagnifyingGlass, SidebarSimple, X } from "@phosphor-icons/react/dist/ssr";
 import type { Session } from "@corelearn/contracts";
 import { useSession } from "@corelearn/api-client";
 
@@ -25,8 +19,17 @@ import { cn } from "@corelearn/ui/lib/utils";
 import { AppCommandMenu } from "@/components/shell/app-command-menu";
 import { AvatarMenu } from "@/components/shell/avatar-menu";
 import { NotificationsPopover } from "@/components/shell/notifications-popover";
+import { RoleSwitcher } from "@/components/shell/role-switcher";
 import { ShellError } from "@/components/shell/shell-error";
-import { canAccessAdmin, isActive, visibleAdminNav } from "@/lib/navigation";
+import { useArea, type Area } from "@/lib/area";
+import {
+  ADMIN_NAV,
+  TEACH_NAV,
+  canAccessAdmin,
+  isActive,
+  viewsFor,
+  visibleAdminNav,
+} from "@/lib/navigation";
 import { useStoredFlag } from "@/lib/use-stored-flag";
 
 const COLLAPSE_KEY = "corelearn.admin.sidebar.collapsed";
@@ -41,10 +44,17 @@ function SidebarNav({
   onNavigate?: () => void;
 }) {
   const pathname = usePathname();
-  const groups = visibleAdminNav(session.permissions);
+  const area = useArea();
+  const groups = visibleAdminNav(
+    session.permissions,
+    area === "teach" ? TEACH_NAV : ADMIN_NAV,
+  );
 
   return (
-    <nav aria-label="Admin" className="flex-1 overflow-y-auto px-3 py-4">
+    <nav
+      aria-label={area === "teach" ? "Teaching" : "Admin"}
+      className="flex-1 overflow-y-auto px-3 py-4"
+    >
       {groups.map((group) => (
         <div key={group.label} className="pb-5 last:pb-0">
           {!collapsed ? (
@@ -88,26 +98,74 @@ function SidebarNav({
   );
 }
 
+/** The instructor area's page for an administration address, if it has one. */
+const TEACH_SECTIONS = [
+  "/courses",
+  "/paths",
+  "/enrollments",
+  "/grading",
+  "/reports",
+  "/preferences",
+];
+
+function teachingEquivalent(pathname: string, search: string): string {
+  const rest = pathname.replace(/^\/admin/, "");
+  const kept = TEACH_SECTIONS.some(
+    (section) => rest === section || rest.startsWith(`${section}/`),
+  );
+  return kept ? `/teach${rest}${search}` : "/teach";
+}
+
 /**
- * The admin shell.
+ * The shell of both working areas: administration, and the instructor's.
  *
  * Denser than the learner side by design: a collapsible sidebar rather than a
  * top bar, because admins move between ten destinations rather than four. The
  * collapsed state persists, since it is a workspace preference rather than a
- * per-page decision.
+ * per-page decision. Which area it is comes from the layout, through
+ * AreaProvider; the instructor area has its own, shorter sidebar.
  */
 export function AdminShell({ children }: { children: ReactNode }) {
   const session = useSession();
+  const area: Area = useArea();
+  const router = useRouter();
+  const pathname = usePathname();
   const [collapsed, setCollapsed] = useStoredFlag(COLLAPSE_KEY);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+
+  /*
+   * An instructor's work is in the instructor area, so administration's
+   * addresses — an old bookmark, a link from an email — take them to the same
+   * page there. DECISIONS 216.
+   */
+  const instructorInAdmin = area === "admin" && session.data?.user.role === "INSTRUCTOR";
+  useEffect(() => {
+    if (instructorInAdmin) {
+      router.replace(teachingEquivalent(pathname, window.location.search) as never);
+    }
+  }, [instructorInAdmin, pathname, router]);
 
   if (session.error) {
     return <ShellError error={session.error} onRetry={() => void session.refetch()} />;
   }
 
+  if (instructorInAdmin) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center" aria-busy>
+        <Skeleton className="h-9 w-48" />
+      </div>
+    );
+  }
+
+  const allowed =
+    session.data === undefined ||
+    (area === "teach"
+      ? viewsFor(session.data.user.role).includes("teach")
+      : canAccessAdmin(session.data.permissions));
+
   // The nav never links here without permission, but the URL is still typeable.
-  if (session.data && !canAccessAdmin(session.data.permissions)) {
+  if (!allowed) {
     return (
       <main className="mx-auto flex min-h-dvh max-w-lg items-center px-4">
         <EmptyState
@@ -146,7 +204,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
             collapsed && "justify-center",
           )}
         >
-          <Link href="/admin" className="flex items-center gap-2 rounded-control">
+          <Link
+            href={`/${area}` as never}
+            className="flex items-center gap-2 rounded-control"
+          >
             <TenantWordmark showName={!collapsed} />
           </Link>
         </div>
@@ -246,15 +307,12 @@ export function AdminShell({ children }: { children: ReactNode }) {
             </Button>
 
             <div className="ml-auto flex items-center gap-2">
-              <Button variant="ghost" size="sm" asChild>
-                <Link href="/">
-                  <Eye weight={ICON_WEIGHT} />
-                  <span className="hidden sm:inline">View as learner</span>
-                </Link>
-              </Button>
+              {session.data ? (
+                <RoleSwitcher session={session.data} current={area} />
+              ) : null}
               <NotificationsPopover />
               {session.data ? (
-                <AvatarMenu session={session.data} area="admin" />
+                <AvatarMenu session={session.data} area={area} />
               ) : (
                 <Skeleton className="size-9 rounded-full" />
               )}

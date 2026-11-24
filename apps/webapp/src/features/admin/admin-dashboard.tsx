@@ -17,6 +17,7 @@ import {
 import { cn } from "@corelearn/ui/lib/utils";
 
 import { HomeError } from "@/features/home/home-error";
+import { useArea, useAreaHref } from "@/lib/area";
 
 const TONE_STYLES: Record<DashboardAction["tone"], string> = {
   urgent: "border-destructive/40 bg-destructive/5",
@@ -117,14 +118,15 @@ function CompletionsChart({ points }: { points: readonly CompletionPoint[] }) {
  */
 export function AdminDashboard() {
   const dashboard = useAdminDashboard();
+  const area = useArea();
+  const href = useAreaHref();
+  // The instructor area's is about the courses they teach. DECISIONS 216.
+  const title = area === "teach" ? "Teaching" : "Dashboard";
 
   if (dashboard.isPending) {
     return (
       <>
-        <PageHeader
-          title="Dashboard"
-          description="What needs you, and how it is going."
-        />
+        <PageHeader title={title} description="What needs you, and how it is going." />
         <DashboardSkeleton />
       </>
     );
@@ -133,7 +135,7 @@ export function AdminDashboard() {
   if (dashboard.error || !dashboard.data) {
     return (
       <>
-        <PageHeader title="Dashboard" />
+        <PageHeader title={title} />
         <HomeError
           error={dashboard.error ?? new Error("Nothing came back.")}
           onRetry={() => void dashboard.refetch()}
@@ -151,7 +153,14 @@ export function AdminDashboard() {
 
   return (
     <>
-      <PageHeader title="Dashboard" description="What needs you, and how it is going." />
+      <PageHeader
+        title={title}
+        description={
+          area === "teach"
+            ? "Your courses, your learners, and what needs marking."
+            : "What needs you, and how it is going."
+        }
+      />
 
       {data.setupChecklist ? (
         <section
@@ -282,7 +291,7 @@ export function AdminDashboard() {
                 <li key={course.courseId}>
                   <div className="flex flex-wrap items-baseline justify-between gap-2 pb-1.5">
                     <Link
-                      href={`/admin/courses/${course.courseId}` as never}
+                      href={href(`/courses/${course.courseId}`)}
                       className="font-medium underline-offset-4 hover:underline"
                     >
                       {course.title}

@@ -4417,3 +4417,52 @@ refusal shows. The builder has Delete under a "…" beside Publish.
 
 **Consequence.** Nothing keeps a deleted course: there is no bin to restore it from. The
 dialog says so, and only administrators see it.
+
+---
+
+## 216 — Three views: Admin, Instructor, Learner
+
+**Context.** The roles existed — administrator, instructor, learner — but an instructor
+worked in administration, on the whole organisation's data: every course in the list (only
+their own editable), every submission in the grading queue, every learner in the reports.
+The owner asked for the three roles as three views, as TalentLMS has them, and chose:
+a switch between them; instructors limited to the courses they teach; instructors who make
+their own learning paths and enrol people on what they teach.
+
+**Decision.**
+
+- **A switch in the header** — Admin, Instructor, Learner — in place of "View as learner"
+  and the avatar menu's "Switch to admin". By role: an administrator has all three, an
+  instructor Instructor and Learner, a learner none, so no switch at all.
+- **The instructor area is `/teach`**, its own sidebar (Dashboard, My courses, Learning
+  paths, Enrollments, Grading, Progress) around the same screens administration uses. An
+  instructor who opens an `/admin` address — a bookmark, a link in an email — is taken to
+  the same page under `/teach`. Links inside the shared screens stay in the area they were
+  opened from.
+- **The API narrows; the screens do not.** `RequestContext.teacherId()` is the instructor
+  whose courses a request is limited to, or null. An instructor's always is, whatever they
+  send. An administrator's is when the request carries `X-CoreLearn-View: teaching`, which
+  the instructor area's client sends — so an administrator who switches sees the courses
+  they teach. It only ever narrows. Limited by it: the admin course list, the grading and
+  marking queues and marking itself, the dashboard, both reports, the enrolment list,
+  enrolling (only on courses they teach and paths they made — refused, not quietly
+  trimmed) and resetting progress.
+- **The paths list is the exception**: learners browse it too, so it is narrowed only by
+  the header, to the paths the viewer made — never by role, or an instructor browsing as a
+  learner would see only their own.
+- **Learning paths have a maker**, `learning_paths.created_by_id` (nullable, set null if
+  the person goes). An instructor manages the paths they made, from courses they teach;
+  existing paths have no maker and stay the administrators'. Instructors gain
+  `path:manage` and `enrollment:manage`, each decided against the row as `course:edit`
+  already was.
+- **The instructor area has its own client and cache.** Its own TanStack Query cache, so a
+  list fetched there is never shown in administration; on the mock, a second client over
+  the same data and settings, so neither saves over the other.
+
+The instructor dashboard keeps the cards about their courses — overdue, to mark, drafts —
+and drops the organisation's: invitations, certificates, the setup checklist. Its feed is
+what happened on their courses.
+
+**Consequence.** Who teaches a course is still whoever created it; there is no way yet for
+an administrator to add an instructor to somebody else's course. An instructor can see a
+course they do not teach by its address, as before, but not change it.

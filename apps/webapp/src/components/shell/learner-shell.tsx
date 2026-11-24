@@ -16,6 +16,7 @@ import { cn } from "@corelearn/ui/lib/utils";
 
 import { AppCommandMenu } from "@/components/shell/app-command-menu";
 import { AvatarMenu } from "@/components/shell/avatar-menu";
+import { RoleSwitcher } from "@/components/shell/role-switcher";
 import { NotificationsPopover } from "@/components/shell/notifications-popover";
 import { ShellError } from "@/components/shell/shell-error";
 import { LEARNER_MOBILE_NAV, LEARNER_NAV, isActive } from "@/lib/navigation";
@@ -109,6 +110,9 @@ export function LearnerShell({ children }: { children: ReactNode }) {
             </Button>
 
             {session.data ? <StreakSlot /> : null}
+            {session.data ? (
+              <RoleSwitcher session={session.data} current="learner" />
+            ) : null}
             <NotificationsPopover />
             {session.data ? (
               <AvatarMenu session={session.data} area="learner" />

@@ -35,10 +35,13 @@ export type RequestOptions = {
 
 export class HttpTransport {
   readonly #baseUrl: string;
+  readonly #headers: Record<string, string>;
 
-  constructor(baseUrl: string) {
+  /** `headers` go with every request: the instructor area's view, say. */
+  constructor(baseUrl: string, headers: Record<string, string> = {}) {
     // Trailing slash removed once here, so every path can start with one.
     this.#baseUrl = baseUrl.replace(/\/+$/, "");
+    this.#headers = headers;
   }
 
   /**
@@ -213,8 +216,8 @@ export class HttpTransport {
         credentials: "include",
         headers:
           options.body === undefined || options.form !== undefined
-            ? {}
-            : { "Content-Type": "application/json" },
+            ? this.#headers
+            : { ...this.#headers, "Content-Type": "application/json" },
         body:
           options.form ??
           (options.body === undefined ? undefined : JSON.stringify(options.body)),

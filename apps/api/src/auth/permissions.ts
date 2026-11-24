@@ -38,12 +38,16 @@ export type AppAction =
 /**
  * The fields a rule can be conditional on, per subject.
  *
- * Only `course` has any, and only because instructors are limited to their
- * own. A subject with no shape is just its name — a rule about it is either
- * granted or not, with nothing to match against.
+ * Only `course` and `path` have any, and only because instructors are limited
+ * to their own. A subject with no shape is just its name — a rule about it is
+ * either granted or not, with nothing to match against.
  */
 export type CourseShape = {
   instructorIds: readonly string[];
+};
+
+export type PathShape = {
+  createdById: string | null;
 };
 
 /**
@@ -68,7 +72,10 @@ export type AppSubjectName =
   | "gamification"
   | "settings";
 
-export type AppSubject = AppSubjectName | (CourseShape & ForcedSubject<"course">);
+export type AppSubject =
+  | AppSubjectName
+  | (CourseShape & ForcedSubject<"course">)
+  | (PathShape & ForcedSubject<"path">);
 
 export type AppAbility = MongoAbility<[AppAction, AppSubject]>;
 
@@ -81,6 +88,10 @@ export type AppAbility = MongoAbility<[AppAction, AppSubject]>;
  */
 export function asCourse(course: CourseShape): CourseShape & ForcedSubject<"course"> {
   return subject("course", course);
+}
+
+export function asPath(path: PathShape): PathShape & ForcedSubject<"path"> {
+  return subject("path", path);
 }
 
 /**
@@ -147,6 +158,15 @@ export function abilityFor(actor: AbilityActor): AppAbility {
        */
       can(["edit", "publish"], "course", { instructorIds: { $in: [actor.id] } });
 
+      /*
+       * Their own learning paths, and enrolling people on what they teach.
+       * Like the course rule, which ones is decided against the row — here by
+       * the services, through `RequestContext.teacherId()`. DECISIONS 216.
+       */
+      can("manage", "path", { createdById: actor.id });
+      can("manage", "enrollment");
+
+      // Marking and reports, on their own courses only. DECISIONS 216.
       can("grade", "submission");
       can("view", "report");
       break;

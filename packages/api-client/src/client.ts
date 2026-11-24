@@ -105,6 +105,12 @@ import type {
  *
  * Methods are grouped by resource, matching the API modules in phase 2.
  */
+/**
+ * Which area a client serves. "teaching" is the instructor area, whose
+ * requests see the courses the viewer teaches; see docs/DECISIONS.md 216.
+ */
+export type ClientView = "teaching";
+
 /** How an upload reports progress, and how it is called off. */
 export type UploadOptions = {
   onProgress?: (fraction: number) => void;

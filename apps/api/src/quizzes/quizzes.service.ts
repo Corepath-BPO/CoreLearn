@@ -13,6 +13,7 @@ import {
   type SaveQuizRequest,
 } from "@corelearn/contracts";
 
+import { taughtBy } from "../auth/teaching.js";
 import { conflict, forbidden, notAllowed, notFound } from "../common/api-error.js";
 import { decodeCursor, paginate } from "../common/pagination.js";
 import { PointsService } from "../gamification/points.service.js";
@@ -23,8 +24,8 @@ import { RequestContext } from "../tenancy/request-context.js";
 import { forLearner, gradeAnswer, scoreAttempt } from "./grading.js";
 import {
   PENDING_ATTEMPT_SELECT,
-  PENDING_ATTEMPT_WHERE,
   pendingAnswers,
+  pendingAttemptsFor,
 } from "./pending-answers.js";
 import {
   ATTEMPT_SELECT,
@@ -396,7 +397,7 @@ export class QuizzesService {
     const page = decodeCursor(params.cursor, params.limit);
 
     const attempts = await this.prisma.scoped.quizAttempt.findMany({
-      where: PENDING_ATTEMPT_WHERE,
+      where: pendingAttemptsFor(this.context.teacherId()),
       select: PENDING_ATTEMPT_SELECT,
       orderBy: { submittedAt: "asc" },
     });
@@ -424,6 +425,18 @@ export class QuizzesService {
       });
 
       if (!attempt) throw notFound("That attempt");
+
+      // An instructor marks their own courses' answers. DECISIONS 216.
+      const teacherId = this.context.teacherId();
+      if (teacherId !== null) {
+        const theirs = await tx.quiz.count({
+          where: {
+            id: attempt.quizId,
+            unit: { section: { course: taughtBy(teacherId) } },
+          },
+        });
+        if (theirs === 0) throw forbidden();
+      }
 
       const quiz = await this.loadQuiz(attempt.quizId, tx);
       const question = quiz.questions.find(

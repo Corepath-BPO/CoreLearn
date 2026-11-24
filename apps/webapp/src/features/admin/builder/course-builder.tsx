@@ -69,6 +69,7 @@ import {
   CourseActionDialog,
   useCourseActionRights,
 } from "@/features/admin/course-actions";
+import { useAreaHref } from "@/lib/area";
 import { QuizEditor } from "@/features/admin/builder/quiz-editor";
 import { UNIT_LABELS } from "@/features/admin/builder/unit-icons";
 import { UnitEditor, type EditorHandle } from "@/features/admin/builder/unit-editor";
@@ -427,6 +428,7 @@ export function CourseBuilder({
 }) {
   const pathname = usePathname();
   const router = useRouter();
+  const href = useAreaHref();
   const rights = useCourseActionRights();
   const [deleting, setDeleting] = useState(false);
   const course = useAdminCourse(courseId);
@@ -593,7 +595,7 @@ export function CourseBuilder({
         >
           <div className="space-y-3 border-b border-border p-3">
             <Button variant="ghost" size="sm" asChild className="-ml-1 h-8 px-2">
-              <Link href="/admin/courses">
+              <Link href={href("/courses")}>
                 <ArrowLeft weight={ICON_WEIGHT} />
                 All courses
               </Link>
@@ -845,7 +847,7 @@ export function CourseBuilder({
           setDeleting(false);
         }}
         onDeleted={() => {
-          router.replace("/admin/courses");
+          router.replace(href("/courses"));
         }}
       />
     </>

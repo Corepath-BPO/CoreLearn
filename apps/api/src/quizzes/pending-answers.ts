@@ -1,6 +1,7 @@
 import { type Prisma } from "@corelearn/database";
 import { PendingAnswerSchema, type PendingAnswer } from "@corelearn/contracts";
 
+import { taughtBy } from "../auth/teaching.js";
 import { iso } from "../common/mappers.js";
 import { storedAnswers, storedResults, toQuestion } from "./quiz.mappers.js";
 
@@ -18,6 +19,18 @@ export const PENDING_ATTEMPT_WHERE = {
   awaitingMarking: true,
   submittedAt: { not: null },
 } satisfies Prisma.QuizAttemptWhereInput;
+
+/** As PENDING_ATTEMPT_WHERE, on the courses an instructor teaches. DECISIONS 216. */
+export function pendingAttemptsFor(
+  teacherId: string | null,
+): Prisma.QuizAttemptWhereInput {
+  return teacherId === null
+    ? PENDING_ATTEMPT_WHERE
+    : {
+        ...PENDING_ATTEMPT_WHERE,
+        quiz: { unit: { section: { course: taughtBy(teacherId) } } },
+      };
+}
 
 export const PENDING_ATTEMPT_SELECT = {
   id: true,

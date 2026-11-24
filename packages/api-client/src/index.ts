@@ -6,7 +6,7 @@
  * the hooks knows the difference, which is what makes the phase 2 swap a
  * provider change rather than a rewrite.
  */
-export type { ApiClient, UploadOptions } from "./client";
+export type { ApiClient, ClientView, UploadOptions } from "./client";
 export * from "./errors";
 export * from "./resources";
 export * from "./query-keys";

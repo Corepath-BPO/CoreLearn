@@ -1,4 +1,5 @@
 import { Injectable } from "@nestjs/common";
+import { type Prisma } from "@corelearn/database";
 import {
   ActivityEventSchema,
   AdminDashboardSchema,
@@ -12,12 +13,13 @@ import {
   type SetupTask,
 } from "@corelearn/contracts";
 
+import { coursesFor, taughtBy } from "../auth/teaching.js";
 import { USER_SUMMARY_SELECT, iso, isoOrNull, toUserSummary } from "../common/mappers.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import {
   PENDING_ATTEMPT_SELECT,
-  PENDING_ATTEMPT_WHERE,
   pendingAnswers,
+  pendingAttemptsFor,
 } from "../quizzes/pending-answers.js";
 import { RequestContext } from "../tenancy/request-context.js";
 
@@ -50,7 +52,29 @@ export class ReportsService {
       },
     });
 
+    /*
+     * An instructor's dashboard is their courses: the people on them, the
+     * marking they bring and the drafts among them. The cards about the
+     * organisation — invitations, certificates, the setup checklist — are
+     * not theirs to act on, so they are not shown. DECISIONS 216.
+     */
+    const teacher = this.context.teacherId();
+    const taught = coursesFor(teacher);
+    const onTaught = teacher === null ? {} : { course: taughtBy(teacher) };
+    const learnersHere = (extra: Prisma.UserWhereInput): Prisma.UserWhereInput => ({
+      role: "LEARNER",
+      ...extra,
+      ...(teacher === null ? {} : { enrollments: { some: onTaught } }),
+    });
+
     const core = await this.prisma.transaction(async (tx) => {
+      const taughtIds =
+        teacher === null
+          ? null
+          : (await tx.course.findMany({ where: taught, select: { id: true } })).map(
+              (course) => course.id,
+            );
+
       const [
         overdue,
         toGrade,
@@ -64,8 +88,10 @@ export class ReportsService {
         groupsWithEnrolments,
         activity,
       ] = await Promise.all([
-        tx.enrollment.count({ where: { status: "OVERDUE" } }),
-        tx.submission.count({ where: { status: "SUBMITTED" } }),
+        tx.enrollment.count({ where: { status: "OVERDUE", ...onTaught } }),
+        tx.submission.count({
+          where: { status: "SUBMITTED", assignment: { unit: { section: onTaught } } },
+        }),
         /*
          * Answers, not attempts — the queue this card links to lists answers,
          * and a quiz with two written questions is two of them. Counted by the
@@ -73,11 +99,15 @@ export class ReportsService {
          * number of rows the marker finds.
          */
         tx.quizAttempt
-          .findMany({ where: PENDING_ATTEMPT_WHERE, select: PENDING_ATTEMPT_SELECT })
+          .findMany({
+            where: pendingAttemptsFor(teacher),
+            select: PENDING_ATTEMPT_SELECT,
+          })
           .then((attempts) => pendingAnswers(attempts).length),
-        tx.course.count({ where: { status: "DRAFT" } }),
+        tx.course.count({ where: { status: "DRAFT", ...taught } }),
         tx.certificate.count({
           where: {
+            ...onTaught,
             revokedAt: null,
             expiresAt: {
               gt: now,
@@ -88,11 +118,11 @@ export class ReportsService {
           },
         }),
         tx.user.count({ where: { status: "INVITED" } }),
-        tx.user.count({ where: { role: "LEARNER" } }),
+        tx.user.count({ where: learnersHere({}) }),
         tx.user.count({
-          where: { role: "LEARNER", lastActiveAt: { gte: thirtyDaysAgo } },
+          where: learnersHere({ lastActiveAt: { gte: thirtyDaysAgo } }),
         }),
-        tx.course.count({ where: { status: "PUBLISHED" } }),
+        tx.course.count({ where: { status: "PUBLISHED", ...taught } }),
         /*
          * "Enrol a group on something" is done either way it can be done:
          * through the wizard, which writes enrolments with source GROUP, or
@@ -106,6 +136,11 @@ export class ReportsService {
           tx.groupAutoEnrollPath.count(),
         ]).then((counts) => counts.reduce((sum, count) => sum + count, 0)),
         tx.activityEvent.findMany({
+          // An instructor's feed is what happened on their courses.
+          where:
+            taughtIds === null
+              ? {}
+              : { targetType: "COURSE", targetId: { in: taughtIds } },
           orderBy: { createdAt: "desc" },
           take: 12,
           select: {
@@ -122,7 +157,7 @@ export class ReportsService {
       ]);
 
       const topCourses = await tx.course.findMany({
-        where: { status: "PUBLISHED" },
+        where: { status: "PUBLISHED", ...taught },
         select: {
           id: true,
           title: true,
@@ -151,15 +186,18 @@ export class ReportsService {
       };
     });
 
-    const completions = await this.completionsByDay(thirtyDaysAgo);
+    const completions = await this.completionsByDay(thirtyDaysAgo, teacher);
 
-    const actions: DashboardAction[] = [
+    // Each card opens the area it was asked from.
+    const area = teacher === null ? "/admin" : "/teach";
+
+    const teaching: DashboardAction[] = [
       {
         kind: "OVERDUE_LEARNERS",
         count: core.overdue,
         label: core.overdue === 1 ? "enrolment overdue" : "enrolments overdue",
         actionLabel: "See who",
-        href: "/admin/enrollments?status=OVERDUE",
+        href: `${area}/enrollments?status=OVERDUE`,
         tone: core.overdue > 0 ? "urgent" : "neutral",
       },
       {
@@ -167,7 +205,7 @@ export class ReportsService {
         count: core.toGrade,
         label: core.toGrade === 1 ? "piece of work to mark" : "pieces of work to mark",
         actionLabel: "Start marking",
-        href: "/admin/grading",
+        href: `${area}/grading`,
         tone: core.toGrade > 0 ? "attention" : "neutral",
       },
       {
@@ -175,9 +213,13 @@ export class ReportsService {
         count: core.drafts,
         label: core.drafts === 1 ? "course still a draft" : "courses still drafts",
         actionLabel: "Open the builder",
-        href: "/admin/courses?status=DRAFT",
+        href: `${area}/courses?status=DRAFT`,
         tone: "neutral",
       },
+    ];
+
+    const actions: DashboardAction[] = [
+      ...teaching,
       {
         kind: "EXPIRING_CERTIFICATES",
         count: core.expiring,
@@ -201,7 +243,7 @@ export class ReportsService {
     ];
 
     return AdminDashboardSchema.parse({
-      actions,
+      actions: teacher === null ? actions : teaching,
       activeLearners30Days: core.activeLearners,
       totalLearners: core.totalLearners,
       completions30Days: completions,
@@ -224,7 +266,7 @@ export class ReportsService {
           createdAt: iso(event.createdAt),
         }),
       ),
-      setupChecklist: this.setupChecklist(core, tenant),
+      setupChecklist: teacher === null ? this.setupChecklist(core, tenant) : null,
     });
   }
 
@@ -288,6 +330,7 @@ export class ReportsService {
    */
   private async completionsByDay(
     since: Date,
+    teacher: string | null,
   ): Promise<{ date: string; completions: number }[]> {
     const rows = await this.prisma.transaction(
       async (tx) =>
@@ -295,6 +338,9 @@ export class ReportsService {
         SELECT date_trunc('day', completed_at) AS day, count(*) AS completions
         FROM enrollments
         WHERE completed_at IS NOT NULL AND completed_at >= ${since}
+          AND (${teacher}::text IS NULL OR course_id IN (
+            SELECT course_id FROM course_instructors WHERE user_id = ${teacher}
+          ))
         GROUP BY 1
         ORDER BY 1
       `,
@@ -328,7 +374,7 @@ export class ReportsService {
     const since = rangeStart(range);
 
     const courses = await this.prisma.scoped.course.findMany({
-      where: { status: { not: "DRAFT" } },
+      where: { status: { not: "DRAFT" }, ...coursesFor(this.context.teacherId()) },
       select: {
         id: true,
         title: true,
@@ -377,15 +423,23 @@ export class ReportsService {
   /** One row per learner, for the export the compliance officer wants. */
   async learnerProgress(range: ReportRange): Promise<LearnerProgressRow[]> {
     const since = rangeStart(range);
+    // An instructor's learners are the people on their courses, counted on
+    // those courses only. DECISIONS 216.
+    const teacher = this.context.teacherId();
+    const onTaught = teacher === null ? {} : { course: taughtBy(teacher) };
 
     const users = await this.prisma.scoped.user.findMany({
-      where: { role: "LEARNER", status: { not: "DEACTIVATED" } },
+      where: {
+        role: "LEARNER",
+        status: { not: "DEACTIVATED" },
+        ...(teacher === null ? {} : { enrollments: { some: onTaught } }),
+      },
       select: {
         ...USER_SUMMARY_SELECT,
         lastActiveAt: true,
         groupMemberships: { select: { group: { select: { name: true } } } },
         enrollments: {
-          where: { enrolledAt: { gte: since } },
+          where: { enrolledAt: { gte: since }, ...onTaught },
           select: {
             status: true,
             minutesRemaining: true,

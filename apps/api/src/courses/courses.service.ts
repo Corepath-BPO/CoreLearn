@@ -13,6 +13,7 @@ import {
 import { notFound } from "../common/api-error.js";
 import { decodeCursor, paginate } from "../common/pagination.js";
 import { COURSE_EDITING } from "../auth/permissions.js";
+import { coursesFor } from "../auth/teaching.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { RequestContext } from "../tenancy/request-context.js";
 import {
@@ -53,6 +54,8 @@ export class CoursesService {
         ? { instructors: { some: { userId: params.instructorId } } }
         : {}),
       ...searchFilter(params.search),
+      // An instructor's list is the courses they teach. DECISIONS 216.
+      AND: [coursesFor(this.context.teacherId())],
     };
 
     const [rows, total] = await Promise.all([

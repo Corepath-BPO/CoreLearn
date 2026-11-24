@@ -89,6 +89,21 @@ logo set without a full one no longer brings back CoreLearn's mark.
 
 ---
 
+### After review: Admin, Instructor and Learner views (DECISIONS 216)
+
+A switch in the header moves between three views, by role. Instructors work in `/teach`
+— dashboard, their courses, their own learning paths, enrolments, grading, progress — and
+the API limits all of it to the courses they teach. An administrator who switches to
+Instructor sees the courses they teach. Learning paths now record who made them
+(migration `20261029140000_path_creators`). Who teaches a course is still whoever created
+it.
+
+### After review: deleting and restoring courses (DECISIONS 215)
+
+Administrators can delete a course nobody has been enrolled on, from a "…" on each row of
+the course list or in the builder; one people have taken is archived instead, and an
+archived course is restored by publishing it again.
+
 ### After review: the interactive blocks (DECISIONS 214)
 
 Pages gain flashcards (all at once or one at a time), tabs or an accordion, a process

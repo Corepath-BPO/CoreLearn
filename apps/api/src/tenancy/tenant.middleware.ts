@@ -1,5 +1,6 @@
 import { Inject, Injectable, type NestMiddleware } from "@nestjs/common";
 import { type NextFunction, type Request, type Response } from "express";
+import { TEACHING_VIEW, VIEW_HEADER } from "@corelearn/contracts";
 
 import { ApiException } from "../common/api-error.js";
 import { ENV } from "../config/config.module.js";
@@ -65,7 +66,8 @@ export class TenantMiddleware implements NestMiddleware {
 
         // Everything downstream runs inside this. `session` is filled in by
         // the guard, which runs within the same context.
-        this.context.run({ tenant, session: null }, () => {
+        const teachingView = request.header(VIEW_HEADER) === TEACHING_VIEW;
+        this.context.run({ tenant, session: null, teachingView }, () => {
           next();
         });
       })

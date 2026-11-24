@@ -48,6 +48,8 @@ export type RequestStore = {
    * opened and a second `run()` would give it a store nothing else can see.
    */
   session: SessionContext | null;
+  /** Sent from the instructor area; see `teacherId`. Absent outside a request. */
+  teachingView?: boolean;
 };
 
 @Injectable()
@@ -106,6 +108,27 @@ export class RequestContext {
     const session = this.session();
     if (!session) throw unauthenticated();
     return session;
+  }
+
+  /** True when the request came from the instructor area. */
+  teachingView(): boolean {
+    return this.storage.getStore()?.teachingView ?? false;
+  }
+
+  /**
+   * Whose teaching an administrative request is limited to, or null when it
+   * sees the whole organisation.
+   *
+   * An instructor's always is: they see the courses they teach, the marking
+   * and the progress on them, and nobody else's. An administrator's is only
+   * when they have switched to the instructor view. It never widens what
+   * anybody may do — the permission guard has already decided that.
+   */
+  teacherId(): string | null {
+    const session = this.session();
+    if (!session) return null;
+    if (session.role === "INSTRUCTOR") return session.userId;
+    return this.teachingView() ? session.userId : null;
   }
 
   setSession(session: SessionContext): void {

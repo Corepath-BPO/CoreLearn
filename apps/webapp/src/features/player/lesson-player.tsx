@@ -20,6 +20,7 @@ import {
   useCourseOutline,
   usePlayerUnit,
   usePrefetchPlayerUnit,
+  useSession,
 } from "@corelearn/api-client";
 import { toId, type CourseCompletion } from "@corelearn/contracts";
 
@@ -43,6 +44,7 @@ import { UnitPage } from "@/features/player/unit-page";
 import { useUnitProgressReporter } from "@/features/player/use-unit-progress";
 import { QuizUnit } from "@/features/quiz/quiz-unit";
 import { usePlayerShortcuts } from "@/features/player/use-player-shortcuts";
+import { workAreaFor } from "@/lib/navigation";
 import { useStoredFlag } from "@/lib/use-stored-flag";
 
 const FOCUS_KEY = "corelearn.player.focus";
@@ -79,6 +81,7 @@ export function LessonPlayer({
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const session = useSession();
   const player = usePlayerUnit(courseSlug, unitId);
   const courseId = player.data?.courseId ?? "";
   const outline = useCourseOutline(courseId);
@@ -212,7 +215,8 @@ export function LessonPlayer({
   // Somebody who builds courses, on one they are not enrolled on: they see
   // what learners get, and nothing they do is recorded. DECISIONS 200.
   const preview = enrollment === null;
-  const builderHref = `/admin/courses/${courseId}`;
+  // An instructor's builder is in the instructor area. DECISIONS 216.
+  const builderHref = `/${workAreaFor(session.data?.user.role ?? "ADMIN")}/courses/${courseId}`;
   const isComplete = progress?.status === "COMPLETED";
   const earnsCompletion =
     unit.completionCriteria.kind === "PASSED_QUIZ" ||

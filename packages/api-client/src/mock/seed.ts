@@ -130,6 +130,8 @@ export type MockOrganisation = {
   replyToEmail: string | null;
   defaultCertificateTemplateId: string | null;
   ownerId: string;
+  /** Who made each path, by path id — the API's `created_by_id`. DECISIONS 216. */
+  pathCreators: Record<string, string>;
 };
 
 /**
@@ -182,6 +184,7 @@ export const MockStoreSchema: z.ZodType<MockStore> = z.object({
     replyToEmail: z.string().nullable(),
     defaultCertificateTemplateId: z.string().nullable(),
     ownerId: z.string(),
+    pathCreators: z.record(z.string(), z.string()),
   }),
 });
 
@@ -1416,6 +1419,8 @@ export function buildSeed(): MockStore {
       replyToEmail: null,
       defaultCertificateTemplateId: certificateTemplates[0]?.id ?? null,
       ownerId: admins[0]!.id,
+      // The seeded paths predate keeping track, as on a migrated database.
+      pathCreators: {},
     },
   };
 }

@@ -31,6 +31,7 @@ import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { formatDuration } from "@corelearn/ui/lib/format";
 
 import { HomeError } from "@/features/home/home-error";
+import { useAreaHref } from "@/lib/area";
 import { useUnsavedChangesWarning } from "@/lib/use-unsaved-changes";
 import { CertificatePicker } from "@/features/admin/delivery/certificate-picker";
 
@@ -55,6 +56,7 @@ function BuilderSkeleton() {
  */
 export function PathBuilder({ pathId }: { pathId: string }) {
   const router = useRouter();
+  const href = useAreaHref();
   const path = useAdminPath(pathId);
   const courses = useAdminCourses({ limit: 100 });
   const savePath = useSavePath();
@@ -128,7 +130,7 @@ export function PathBuilder({ pathId }: { pathId: string }) {
         description={`${String(current.courseIds.length)} courses · ${formatDuration(totalMinutes)}`}
         above={
           <Button variant="ghost" size="sm" asChild className="-ml-3">
-            <Link href="/admin/paths">
+            <Link href={href("/paths")}>
               <ArrowLeft weight={ICON_WEIGHT} />
               All paths
             </Link>
@@ -345,7 +347,7 @@ export function PathBuilder({ pathId }: { pathId: string }) {
                 onClick={() => {
                   removePath.mutate(pathId, {
                     onSuccess: () => {
-                      router.push("/admin/paths");
+                      router.push(href("/paths"));
                     },
                   });
                 }}

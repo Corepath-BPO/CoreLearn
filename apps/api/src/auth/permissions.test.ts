@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { PermissionSchema } from "@corelearn/contracts";
 
-import { abilityFor, asCourse, canViewAsLearner, permissionsFor } from "./permissions.js";
+import {
+  abilityFor,
+  asCourse,
+  asPath,
+  canViewAsLearner,
+  permissionsFor,
+} from "./permissions.js";
 
 /**
  * The permission matrix, and the one rule that is not flat.
@@ -42,16 +48,25 @@ describe("what each role may do", () => {
     expect(permissionsFor(learner)).toEqual([]);
   });
 
-  it("gives an instructor their courses, their marking and their reports", () => {
+  it("gives an instructor their courses, paths, enrolments, marking and reports", () => {
     expect(permissionsFor(instructor).sort()).toEqual(
       [
         "course:create",
         "course:edit",
         "course:publish",
+        "enrollment:manage",
+        "path:manage",
         "report:view",
         "submission:grade",
       ].sort(),
     );
+  });
+
+  it("lets an instructor manage the paths they made and no others", () => {
+    const ability = abilityFor(instructor);
+    expect(ability.can("manage", asPath({ createdById: instructor.id }))).toBe(true);
+    expect(ability.can("manage", asPath({ createdById: "usr_other" }))).toBe(false);
+    expect(ability.can("manage", asPath({ createdById: null }))).toBe(false);
   });
 
   it("does not let an instructor manage people or settings", () => {
