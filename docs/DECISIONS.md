@@ -4502,3 +4502,131 @@ at a time, and there was no way to ask learners what they thought.
 reading oddly: a question removed takes its answers out of the totals, and one added has
 none. Bulk actions are one request per row, which is fine for tens of rows and slow for
 thousands.
+
+---
+
+## 218 — Production is one server running Docker Compose, at corelearn.academy
+
+**Context.** Nothing had been deployed. CoreLearn needs Postgres, the API with its job
+queue, the app and the marketing site, with every organisation on a subdomain of its own
+(193). The owner registered corelearn.academy at Hostinger and chose from the options put
+to them: one virtual server running Docker rather than a managed platform, DNS moved to
+Cloudflare, and one environment for now rather than staging and production.
+
+**Decision.** Everything runs on one Linux server from `deploy/compose.yaml`:
+Postgres, a one-shot `migrate`, the API, the webapp, the marketing site, Caddy and a
+backup job. Only Caddy listens outside the compose network, on 80 and 443. The hosts are:
+
+- `corelearn.academy`: the marketing site; `www.` redirects there.
+- `app.corelearn.academy`: the front door, where people sign in and sign up (212). `app`
+  is already a reserved subdomain, so the API resolves it to no organisation, exactly as
+  the front door needs. It reaches the webapp through the wildcard rather than needing a
+  line of its own.
+- `{slug}.corelearn.academy`: each organisation.
+
+`/api/*` on any subdomain goes from Caddy straight to the API. The webapp's rewrite does
+the same in development, but it forwards at most 10MB of a body (201) and is a hop for
+nothing in front of a proxy that can route by path. Caddy sets X-Forwarded-Host and
+X-Forwarded-For, and the API already trusts exactly one proxy (193), which is now Caddy.
+
+This single environment is staging until real customers are on it. The marketing site's
+"Sign in" and "Start free" go to the front door, and email links go to each organisation's
+own address (`WEBAPP_URL=https://{tenant}.corelearn.academy`).
+
+**Consequence.** One machine is one point of failure: if it goes down, so does
+everything, until it is back or rebuilt from a backup (221). A second environment, or a
+managed database, is an addition to this layout rather than a redesign. Hostinger stays
+the registrar; only the nameservers moved.
+
+---
+
+## 219 — Certificates by the DNS challenge through Cloudflare, with the records DNS-only
+
+**Context.** A wildcard certificate (`*.corelearn.academy`) can only be issued by the
+ACME DNS challenge, which means the server must be able to write a TXT record at the DNS
+provider on its own every sixty-odd days. Cloudflare's API does that and is free, and the
+owner already has a Cloudflare account for R2. Cloudflare can also proxy the traffic (the
+orange cloud), which would hide the server and add caching. But on the free plan a
+proxied request body is capped at 100MB, and a lesson video is up to 1GB (199).
+
+**Decision.** Caddy, rebuilt with the `caddy-dns/cloudflare` module (`deploy/caddy`),
+gets every certificate by the DNS challenge: the wildcard, the apex and `www`. It uses
+one API token limited to Zone Read and DNS Edit on this zone. The DNS records (`@`, `*`
+and `www`, all to the server) are **DNS only**, so traffic goes straight to Caddy. Port 80
+is used only to send people to https.
+
+**Consequence.** The server's address is public, and there is no CDN in front of the
+static files; Caddy and Next serve them. Turning the proxy on later means a paid plan,
+or uploads that go around it (straight to R2 with a presigned URL), first. Caddy keeps
+its certificates and ACME account in the `caddy-data` volume. Losing it means asking
+Let's Encrypt for everything again, which is rate-limited.
+
+---
+
+## 220 — The images: one Dockerfile, built on the server, checked in CI
+
+**Context.** Three apps and five packages in one pnpm workspace, with Prisma's engines,
+argon2 and sharp as native binaries. The images could be built in CI and pulled from a
+registry, or built on the server from the repository. A registry means a token on the
+server and somewhere to keep images. Building on the server needs only a read-only deploy
+key, and it is one machine either way.
+
+**Decision.** `deploy/Dockerfile` installs and builds the monorepo once, in a `build`
+stage on Debian (`node:24.22.1-trixie-slim`, glibc, for the native binaries), and gives
+four targets:
+
+- `migrate` and `api` are the build stage plus a command, so they share every layer.
+- `webapp` and `web` copy out only Next's standalone server (`.next/standalone`, with
+  `static` and `public` beside it).
+
+`output: "standalone"` is set only when `NEXT_OUTPUT=standalone`, which the Dockerfile
+sets. Everywhere else `next build` makes what `next start` and the e2e suite expect,
+without copying a traced node_modules on every build. The build runs through pnpm, not
+Turbo, because Turbo hands a task only the environment variables it was told about.
+
+`NEXT_PUBLIC_*` values are compiled into the browser bundles, so they are build
+arguments rather than settings the containers read when they start. The webapp's
+`NEXT_PUBLIC_API_URL` is `http://api:4000/api/v1`. The browser only uses its path, and
+the webapp's server uses it whole. The sign-up form's first paint now takes the domain
+from `NEXT_PUBLIC_APP_BASE_DOMAIN` instead of always saying `corelearn.app`.
+
+`deploy/deploy.sh` fast-forwards the checkout, builds while the old containers serve,
+runs `migrate` on its own, and only then swaps the containers. A failed migration stops
+the deploy with the old API still up. The **Images** workflow builds every image, creates
+a database from nothing, runs every migration, starts the API and both sites, checks that
+each answers and validates the Caddyfile. It runs on pull requests that touch what the
+images are made from.
+
+**Consequence.** The server builds its own images, which takes a few minutes and briefly
+uses most of its memory, so it needs 8GB rather than 4GB. The api image carries the
+build's development dependencies too; it is larger than it needs to be, in exchange for
+sharing its layers with `migrate`. Moving to a registry later changes `build:` to
+`image:` in compose and adds a publish job; nothing else.
+
+---
+
+## 221 — Postgres beside the apps, with the development roles and a nightly backup off the server
+
+**Context.** The two-role design (the owner migrates and bypasses row-level security;
+`corelearn_app` cannot) is the tenancy guarantee, and `init-roles.sql` creates it with
+a password written in the repository. A database on the same server as the apps also
+needs backups that do not live only on that server.
+
+**Decision.** Postgres 18 runs in the compose file with the same image, collation and
+init script as development, so the roles and grants come from one file. A second init
+script (`deploy/postgres/20-app-password.sh`) then sets `corelearn_app`'s password from
+`APP_DB_PASSWORD`, before the server accepts a network connection. Both passwords are hex
+(`openssl rand -hex 32`), because they go into connection URLs unescaped.
+
+The `backup` service runs `pg_dump` in the custom format every night at `BACKUP_AT` UTC,
+as the owner. pg_dump turns row-level security off and fails rather than dump a filtered
+table, so only the owner can dump every organisation's rows. Each dump is kept
+`BACKUP_KEEP_DAYS` days in `deploy/backups` and copied to `BACKUP_BUCKET`: a bucket of its
+own, with its own token, so a key that can delete lesson files cannot also delete the
+backups. `docker compose exec backup backup now` takes one on demand.
+
+**Consequence.** Changing a password in `deploy/.env` after the database exists changes
+nothing in Postgres; `docs/DEPLOY.md` has the `ALTER ROLE` that has to go with it.
+Restoring is a `pg_restore` into a stopped installation, also in DEPLOY.md, and is worth
+rehearsing once before there is real data to lose. Uploaded files are not in the dump:
+they live in R2, whose durability is Cloudflare's.

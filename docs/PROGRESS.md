@@ -20,13 +20,64 @@ Updated at the end of every milestone.
 | M13 | Authoring and admin        | ✅ Complete                   |
 | M14 | The rest of the endpoints  | ✅ Complete                   |
 | M15 | The client swap            | ✅ Complete                   |
-| M16 | Continuous integration     | ✅ Complete — awaiting review |
-| M17 | Hardening                  | ✅ Complete — awaiting review |
-| —   | Cleanup after M17          | ✅ Complete — awaiting review |
-| M18 | Email and reminders        | ✅ Complete — awaiting review |
-| M19 | File storage               | ✅ Complete — awaiting review |
-| M20 | Owner sign-up              | ✅ Complete — awaiting review |
-| M21 | Organisation settings      | ✅ Complete — awaiting review |
+| M16 | Continuous integration     | ✅ Complete                   |
+| M17 | Hardening                  | ✅ Complete                   |
+| —   | Cleanup after M17          | ✅ Complete                   |
+| M18 | Email and reminders        | ✅ Complete                   |
+| M19 | File storage               | ✅ Complete                   |
+| M20 | Owner sign-up              | ✅ Complete                   |
+| M21 | Organisation settings      | ✅ Complete                   |
+| M22 | The marketing story        | ✅ Complete                   |
+| —   | The front door             | ✅ Complete                   |
+| M23 | Two-pane course builder    | ✅ Complete                   |
+| M24 | Lessons as pages of blocks | ✅ Complete                   |
+| M25 | Three views                | ✅ Complete                   |
+| M26 | Quick wins                 | ✅ Complete                   |
+| M27 | Deployment                 | ✅ Complete — awaiting review |
+
+M22 to M26 and the front door were reported in their pull requests (#10 to #18) rather than
+here; their decisions are DECISIONS 207–217.
+
+---
+
+## M27 — Deployment ✅
+
+Nothing had been deployed. The owner registered corelearn.academy and chose one server
+running Docker, DNS on Cloudflare, and one environment for now (DECISIONS 218).
+
+### Exit criteria
+
+| Criterion                                      | Result                                                                        |
+| ---------------------------------------------- | ----------------------------------------------------------------------------- |
+| Every service has a production image           | ✅ one Dockerfile: migrate, api, webapp, web; Caddy and backup                |
+| A new database comes up with tenancy intact    | ✅ the development roles, with the server's own app password                  |
+| Migrations run before the new API, and gate it | ✅ `deploy.sh` runs migrate on its own before swapping anything               |
+| Every organisation's subdomain gets HTTPS      | ✅ a wildcard certificate by the DNS challenge, through Cloudflare            |
+| Uploads up to 1GB still work                   | ✅ DNS-only records, and `/api/*` straight from Caddy to the API              |
+| Secrets stay out of git and images             | ✅ `deploy/.env`, ignored by both                                             |
+| Nightly backups, off the server                | ✅ `pg_dump` as the owner, copied to a bucket of its own                      |
+| Proven before the server exists                | ✅ the Images workflow builds, migrates a new database and calls each service |
+
+### What changed
+
+**`deploy/`** (DECISIONS 218–221): the Dockerfile, the compose file, Caddy with the
+Cloudflare DNS module, the Postgres init script for the app role's password, the backup
+job and `deploy.sh`. **`docs/DEPLOY.md`** goes from nothing to a running installation:
+Cloudflare, tokens, the server, the settings, the first start, updates, backups and
+restores.
+
+**In the apps:** Next's standalone output, only when the Dockerfile asks for it; and the
+sign-up form's first paint names the real domain rather than `corelearn.app`.
+
+### Known gaps
+
+- **Not yet running anywhere.** It needs the server, Cloudflare and the tokens in
+  DEPLOY.md, which only the owner can set up.
+- **One server** is one point of failure. Restoring onto a new one is documented, and
+  worth rehearsing once.
+- **The images are built on the server**, which needs 8GB of memory while it builds.
+- **Node 24.22.3** is out; `.nvmrc` and the Dockerfile are on 24.22.1 and should move
+  together.
 
 ---
 
