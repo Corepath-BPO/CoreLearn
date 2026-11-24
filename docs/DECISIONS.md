@@ -4733,3 +4733,44 @@ to its Caddyfile must keep the `import` and the `on_demand_tls` block. Memory is
 too, with no limits set yet. The first visit to a new organisation's address waits a
 second or two for its certificate. Moving CoreLearn to a server of its own later means
 bringing back a Caddy for it, and nothing else.
+
+---
+
+## 224 — Production's files and backups in two new R2 buckets by the server, the backups kept 90 days and locked for 30
+
+**Context.** Development's `.env` names the R2 bucket `corelearn`, in the Texas Renters
+Cloudflare account, through a token with Admin Read & Write on every bucket in that
+account. 221 gave the backups a bucket and token of their own, but left the uploads
+bucket open (DEPLOY.md offered development's), and the backup bucket kept everything
+until someone set a rule. R2 places a new bucket near whoever creates it unless given a
+location hint, and the dashboard offered Asia-Pacific; the server is in the eastern
+United States, its nearest Cloudflare location Newark. The owner chose new buckets for
+both, and backups kept 90 days with the first 30 locked.
+
+**Decision.**
+
+- **Two new buckets**, `corelearn-uploads` (`STORAGE_BUCKET`) and `corelearn-backups`
+  (`BACKUP_BUCKET`), in the same account. Development keeps `corelearn`, so test files
+  never mix with real ones, and development's all-buckets token never goes on the server.
+- **Both by the server:** location hint Eastern North America (ENAM), Standard storage
+  class. Both private: the API streams every file itself (188), so neither has a public
+  URL, a custom domain or a CORS policy.
+- **One account token per bucket**, not a user token, so it outlives whoever made it:
+  Object Read & Write on that bucket alone, no expiry. Checked from the server: each
+  writes, reads back and deletes in its own bucket, and gets 403 from the other, from
+  `corelearn` and from `inspection-media`.
+- **Backups kept 90 days, the first 30 locked.** A lifecycle rule deletes `postgres/`
+  objects after 90 days. A bucket lock rule on `postgres/` refuses to delete or overwrite
+  one for its first 30. R2 has no write-only permission, so the key that copies a backup
+  there can also delete it; the lock is what stops a compromised server from taking the
+  last month of backups with it. The lock must be shorter than the lifecycle rule, or
+  the rule could never delete anything, and R2's form starts at an indefinite lock.
+
+**Consequence.** A restore can reach back 90 days from the bucket and
+`BACKUP_KEEP_DAYS` (14) on the server. Nothing written under `postgres/` can be removed
+for 30 days, a test file included, so checks write elsewhere (these used
+`healthcheck/`, and deleted their files). Lifting a lock early takes an account
+administrator removing the rule in the dashboard, which the server's keys cannot do.
+Development's token can still reach every bucket in the account, these two included;
+narrowing it to `corelearn` is the account owner's to do, and nothing in production
+depends on it.
