@@ -1,6 +1,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, Check, Minus } from "@phosphor-icons/react/dist/ssr";
+import {
+  ArrowRight,
+  Certificate,
+  ChartBar,
+  ClipboardText,
+  DeviceMobile,
+  DownloadSimple,
+  Infinity as Unlimited,
+  Prohibit,
+  Question,
+  Receipt,
+} from "@phosphor-icons/react/dist/ssr";
 
 import {
   Accordion,
@@ -8,12 +19,15 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@corelearn/ui/components/accordion";
-import { Badge } from "@corelearn/ui/components/badge";
-import { Button } from "@corelearn/ui/components/button";
-import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
-import { cn } from "@corelearn/ui/lib/utils";
+import { ICON_WEIGHT, type PhosphorIcon } from "@corelearn/ui/lib/icon";
 
-import { Section, SectionHeading } from "@/components/marketing";
+import { Reveal, Stagger, StaggerItem } from "@/components/motion/reveal";
+import { ScrollProgress } from "@/components/motion/scroll-progress";
+import { PlanCard, type Plan } from "@/components/pricing/plan-card";
+import { PriceCalculator } from "@/components/pricing/price-calculator";
+import { Marquee } from "@/components/site/marquee";
+import { NightHero } from "@/components/site/night-hero";
+import type { Tone } from "@/lib/tone";
 import { SALES_EMAIL, signUpUrl } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -29,23 +43,13 @@ export const metadata: Metadata = {
   alternates: { canonical: "/pricing" },
 };
 
-type Plan = {
-  name: string;
-  price: string;
-  cadence?: string;
-  summary: string;
-  cta: { label: string; href: string };
-  featured?: boolean;
-  includes: string[];
-  excludes?: string[];
-};
-
 const PLANS: Plan[] = [
   {
     name: "Free",
     price: "£0",
     summary: "For a small team, or for finding out whether this suits you.",
     cta: { label: "Start free", href: signUpUrl },
+    tone: "teal",
     includes: [
       "Up to 10 people",
       "Unlimited courses and lessons",
@@ -63,6 +67,7 @@ const PLANS: Plan[] = [
       "For an organisation running compliance training that somebody has to sign off.",
     cta: { label: "Start free", href: signUpUrl },
     featured: true,
+    tone: "leaf",
     includes: [
       "Everything in Free",
       "Unlimited people",
@@ -78,6 +83,7 @@ const PLANS: Plan[] = [
     price: "Let’s talk",
     summary: "For when procurement, your identity provider or your auditor has opinions.",
     cta: { label: "Email sales", href: `mailto:${SALES_EMAIL}` },
+    tone: "violet",
     includes: [
       "Everything in Team",
       "Single sign-on with your identity provider",
@@ -88,11 +94,24 @@ const PLANS: Plan[] = [
   },
 ];
 
+/** On every plan, the free one included. */
+const ALWAYS: { icon: PhosphorIcon; label: string; tone: Tone }[] = [
+  { icon: Unlimited, label: "Unlimited courses and lessons", tone: "leaf" },
+  { icon: Question, label: "Quizzes and assignments", tone: "violet" },
+  { icon: Certificate, label: "Certificates that verify", tone: "gold" },
+  { icon: ChartBar, label: "Completion reporting", tone: "sky" },
+  { icon: DownloadSimple, label: "CSV export", tone: "teal" },
+  { icon: DeviceMobile, label: "A player built for phones", tone: "leaf" },
+  { icon: Prohibit, label: "No setup fee", tone: "sky" },
+  { icon: Receipt, label: "No minimum term", tone: "violet" },
+  { icon: ClipboardText, label: "Reporting is not an add-on", tone: "teal" },
+];
+
 const FAQS = [
   {
     question: "Who counts as a person I pay for?",
     answer:
-      "Anyone with an active account in the month. Deactivate somebody when they leave and they stop counting from the next bill — you are never charged for a seat nobody is sitting in.",
+      "Anyone with an active account in the month. Deactivate somebody when they leave and they stop counting from the next bill. You are never charged for a seat nobody is sitting in.",
   },
   {
     question: "Is reporting an extra?",
@@ -121,131 +140,124 @@ const FAQS = [
   },
 ];
 
-function PlanCard({ plan }: { plan: Plan }) {
-  return (
-    <div
-      className={cn(
-        "flex h-full flex-col rounded-card border bg-card p-6",
-        plan.featured ? "border-primary shadow-raised" : "border-border",
-      )}
-    >
-      <div className="flex items-center gap-3">
-        <h3 className="font-display text-xl">{plan.name}</h3>
-        {plan.featured ? <Badge>Most chosen</Badge> : null}
-      </div>
-
-      <p className="pt-4">
-        <span className="font-display text-4xl">{plan.price}</span>
-        {plan.cadence ? (
-          <span className="block pt-1 text-sm text-muted-foreground">{plan.cadence}</span>
-        ) : null}
-      </p>
-
-      <p className="pt-4 text-pretty text-muted-foreground">{plan.summary}</p>
-
-      <div className="pt-6">
-        <Button
-          asChild
-          className="w-full"
-          variant={plan.featured ? "default" : "outline"}
-        >
-          <a href={plan.cta.href}>{plan.cta.label}</a>
-        </Button>
-      </div>
-
-      <ul className="space-y-2.5 pt-6 text-sm">
-        {plan.includes.map((item) => (
-          <li key={item} className="flex items-start gap-2.5">
-            <Check
-              size={16}
-              weight={ICON_WEIGHT}
-              aria-hidden
-              className="mt-0.5 shrink-0 text-primary-strong"
-            />
-            <span className="text-pretty">{item}</span>
-          </li>
-        ))}
-        {(plan.excludes ?? []).map((item) => (
-          <li key={item} className="flex items-start gap-2.5 text-muted-foreground">
-            <Minus
-              size={16}
-              weight={ICON_WEIGHT}
-              aria-hidden
-              className="mt-0.5 shrink-0"
-            />
-            <span className="text-pretty">
-              {item}
-              <span className="sr-only"> — not included</span>
-            </span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
+/**
+ * Pricing: a night opening where you can work out your own bill, the three
+ * plans rising out of the dawn, everything every plan includes sliding past,
+ * and the questions people ask.
+ */
 export default function PricingPage() {
   return (
-    <>
-      <Section className="pb-10">
-        <div className="max-w-3xl">
-          <p className="pb-4 text-sm font-medium text-primary-strong">Pricing</p>
-          <h1 className="font-display text-4xl text-balance sm:text-5xl">
-            Per person, per month, and free until you have ten
-          </h1>
-          <p className="max-w-reading pt-5 text-lg text-pretty text-muted-foreground">
-            No setup fee, no minimum term, and the reporting is not a separate line.
-            Prices exclude VAT.
-          </p>
-        </div>
-      </Section>
+    <div className="overflow-x-clip">
+      <ScrollProgress />
+      <NightHero
+        id="pricing-heading"
+        eyebrow="Pricing"
+        lines={["Per person, per month,", "and free until you have ten"]}
+        accentLine={1}
+        title="long"
+        body="No setup fee, no minimum term, and the reporting is not a separate line. Prices exclude VAT."
+        visual={<PriceCalculator />}
+      />
 
-      <Section className="pt-0 pb-16">
-        <ul className="grid gap-6 lg:grid-cols-3">
+      <section
+        aria-labelledby="plans-heading"
+        className="relative px-4 pb-20 sm:px-6 sm:pb-28"
+      >
+        <h2 id="plans-heading" className="sr-only">
+          Plans
+        </h2>
+        <Stagger
+          as="ul"
+          className="mx-auto grid max-w-7xl gap-5 lg:grid-cols-3 lg:items-stretch"
+        >
           {PLANS.map((plan) => (
-            <li key={plan.name}>
-              <PlanCard plan={plan} />
-            </li>
+            <PlanCard key={plan.name} plan={plan} />
           ))}
-        </ul>
-      </Section>
+        </Stagger>
+      </section>
 
-      <Section tone="muted" labelledBy="faq-heading">
-        <SectionHeading
-          id="faq-heading"
-          eyebrow="Questions"
-          title="The ones people actually ask"
-        />
-
-        <Accordion type="single" collapsible className="max-w-3xl">
-          {FAQS.map((faq) => (
-            <AccordionItem key={faq.question} value={faq.question}>
-              <AccordionTrigger className="text-left text-base">
-                {faq.question}
-              </AccordionTrigger>
-              <AccordionContent className="max-w-reading text-pretty text-muted-foreground">
-                {faq.answer}
-              </AccordionContent>
-            </AccordionItem>
-          ))}
-        </Accordion>
-
-        <p className="pt-8 text-muted-foreground">
-          Something else?{" "}
-          <Link
-            href="/contact"
-            className="font-medium text-primary-strong underline-offset-4 hover:underline"
+      <section aria-labelledby="always-heading" className="pb-20 sm:pb-28">
+        <Reveal className="mx-auto max-w-7xl px-4 pb-8 sm:px-6">
+          <h2
+            id="always-heading"
+            className="font-display text-3xl text-balance sm:text-4xl"
           >
-            Ask us
-            <ArrowRight
-              size={14}
-              weight={ICON_WEIGHT}
-              aria-hidden
-              className="ml-1 inline align-[-1px]"
-            />
-          </Link>
-        </p>
-      </Section>
-    </>
+            On every plan, the free one included
+          </h2>
+        </Reveal>
+        <Marquee
+          label="Included on every plan"
+          items={ALWAYS.map((item) => {
+            const Icon = item.icon;
+            return {
+              key: item.label,
+              content: (
+                <span
+                  data-tone={item.tone}
+                  className="inline-flex items-center gap-3 rounded-full border border-border bg-card py-2 pr-5 pl-2 text-sm font-medium whitespace-nowrap"
+                >
+                  <span className="tone-chip flex size-8 items-center justify-center rounded-full">
+                    <Icon size={16} weight={ICON_WEIGHT} aria-hidden />
+                  </span>
+                  {item.label}
+                </span>
+              ),
+            };
+          })}
+        />
+      </section>
+
+      <section
+        data-tone="sky"
+        aria-labelledby="faq-heading"
+        className="relative px-4 pb-24 sm:px-6 sm:pb-32"
+      >
+        <div className="mx-auto grid max-w-7xl gap-12 lg:grid-cols-[minmax(0,4fr)_minmax(0,7fr)] lg:gap-16">
+          <Reveal className="lg:sticky lg:top-24 lg:self-start">
+            <h2
+              id="faq-heading"
+              className="font-display text-4xl text-balance sm:text-5xl"
+            >
+              The questions people actually ask
+            </h2>
+            <p className="max-w-reading pt-5 text-lg text-pretty text-muted-foreground">
+              Something else?{" "}
+              <Link
+                href="/contact"
+                className="tone-text group inline-flex items-center gap-1 font-medium underline-offset-4 hover:underline"
+              >
+                Ask us
+                <ArrowRight
+                  size={16}
+                  weight={ICON_WEIGHT}
+                  aria-hidden
+                  className="transition-transform duration-200 group-hover:translate-x-1"
+                />
+              </Link>
+            </p>
+          </Reveal>
+
+          <Accordion type="single" collapsible>
+            <Stagger className="grid gap-3">
+              {FAQS.map((faq) => (
+                <StaggerItem key={faq.question}>
+                  <AccordionItem
+                    value={faq.question}
+                    className="rounded-card border border-border bg-card px-5 transition-colors duration-300 data-[state=open]:border-(--tone) data-[state=open]:bg-card"
+                  >
+                    <AccordionTrigger className="text-left font-display text-lg">
+                      {faq.question}
+                    </AccordionTrigger>
+                    <AccordionContent className="max-w-reading text-pretty text-muted-foreground">
+                      {faq.answer}
+                    </AccordionContent>
+                  </AccordionItem>
+                </StaggerItem>
+              ))}
+            </Stagger>
+          </Accordion>
+        </div>
+      </section>
+    </div>
   );
 }

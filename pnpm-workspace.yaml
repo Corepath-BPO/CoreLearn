@@ -42,6 +42,14 @@ catalog:
   canvas-confetti: 1.9.4
   "@types/canvas-confetti": 1.9.0
 
+  # --- 3d ---
+  # The marketing site's hero only, loaded client-side after first paint. No
+  # drei: its one job here would be environment lighting, and three's own
+  # RoomEnvironment does that without the extra dependency tree.
+  three: 0.186.1
+  "@types/three": 0.186.0
+  "@react-three/fiber": 9.8.2
+
   # --- media ---
   # Media Chrome over Vidstack: Vidstack's `latest` tag is 0.6.15 with 1.x
   # only on `next`, and a core product surface should not sit on a

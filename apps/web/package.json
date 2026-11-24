@@ -15,9 +15,12 @@
   "dependencies": {
     "@corelearn/ui": "workspace:*",
     "@phosphor-icons/react": "catalog:",
+    "@react-three/fiber": "catalog:",
+    "motion": "catalog:",
     "next": "catalog:",
     "react": "catalog:",
-    "react-dom": "catalog:"
+    "react-dom": "catalog:",
+    "three": "catalog:"
   },
   "devDependencies": {
     "@corelearn/config": "workspace:*",
@@ -25,6 +28,7 @@
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
+    "@types/three": "catalog:",
     "eslint": "catalog:",
     "postcss": "catalog:",
     "tailwindcss": "catalog:",
