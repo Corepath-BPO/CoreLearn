@@ -23,16 +23,18 @@
 	reverse_proxy corelearn-web:3000
 }
 
-www.@DOMAIN@ {
-	redir https://@DOMAIN@{uri} permanent
-}
-
 *.@DOMAIN@ {
 	# A certificate for each organisation's address the first time anybody
-	# visits it, once the API says the name is ours. `app` included.
+	# visits it, once the API says the name is ours. `app` and `www` included.
 	tls {
 		on_demand
 	}
+
+	# www here rather than in a block of its own. A name the wildcard covers
+	# is not given a certificate of its own at start, and a block without
+	# on_demand never asks for one either, so www would have none at all.
+	@www host www.@DOMAIN@
+	redir @www https://@DOMAIN@{uri} permanent
 
 	# The API, straight from here: the webapp's own rewrite stops at 10MB of a
 	# request body, and lesson videos are up to 1GB. Caddy sets
