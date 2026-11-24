@@ -8,6 +8,16 @@
 @source "../../../../packages/ui/src";
 
 /*
+ * `dark:` follows the theme the page is in — `data-theme="dark"`, which the
+ * person's Light / Dark / System preference sets on <html> — rather than
+ * Tailwind's default, the operating system's setting. Without this, anyone
+ * who picks Light on a dark OS gets the components' dark styles (grey-filled
+ * inputs, selects and checkboxes) on a light page, and Dark on a light OS
+ * loses them. The tokens already follow `data-theme`; now the variant does too.
+ */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/*
  * Printing.
  *
  * Only the certificate screen is meant to come out of a printer, and what

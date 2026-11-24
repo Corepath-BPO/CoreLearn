@@ -17,6 +17,17 @@ export const SALES_EMAIL = "sales@corelearn.example";
 export const signInUrl = `${APP_URL}/login`;
 export const signUpUrl = `${APP_URL}/login`;
 
+/**
+ * Pages that open at night: a dark section edge to edge at the top. On these
+ * the header floats over the page instead of taking a strip above it.
+ */
+export const NIGHT_PAGES: ReadonlySet<string> = new Set([
+  "/",
+  "/features",
+  "/pricing",
+  "/contact",
+]);
+
 /** Marketing nav. Kept here so the header and the footer cannot disagree. */
 export const NAV_LINKS = [
   { href: "/features", label: "Features" },

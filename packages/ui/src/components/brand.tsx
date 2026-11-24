@@ -26,6 +26,13 @@ const MARK: readonly Dot[] = [
   { cx: 73.17, cy: 27.69, r: 11.5, fill: GOLD },
 ];
 
+/**
+ * The full mark's dots, for drawings of the mark that are not this SVG — the
+ * marketing site builds its 3D hero from them. Sharing the numbers is what
+ * keeps that drawing the logo rather than something near it.
+ */
+export const BRAND_MARK_DOTS = MARK;
+
 /** Below 40px six dots muddy together, so the brand kit drops to four larger ones. */
 const MARK_SMALL: readonly Dot[] = [
   { cx: 69.0, cy: 81.46, r: 8.0, fill: LEAF },

@@ -3482,6 +3482,171 @@ refused; there is none. Every machine needs Node 24.22.1 installed by hand.
 
 ---
 
+## 207 — The landing page is a scroll story with a 3D mark, and Remotion stays out
+
+**Context.** The landing page was a column of static sections. A motion kit
+(`corelearn-motion.zip`, a standalone Next.js app) proposed a scroll story: a 3D hero in
+React Three Fiber, a pinned section where scrolling plays a phone demo frame by frame,
+a line that draws through "How it works", cards that tilt toward the cursor, and a
+pricing card that grows into place. Its effects were sound; much of the rest did not fit
+the repo. Its colours were near-misses of the brand's (gold #E8B53A for #F2B33D, ink,
+paper and border all slightly off); its logo was nine dots on a 270° arc where the mark is
+six on 260°; it used lucide icons, which lint bans; a system font rather than Figtree and
+Bricolage; `#` for every link; a 70px headline where the type scale stops at 60; gold for
+the first _paid_ seat, where gold means "you earned something"; and inactive story cards
+dimmed to 45% opacity, which fails contrast. And the phone demo ran in Remotion's Player.
+
+**Decision.** The kit's motion design is ported into `apps/web` and everything else is the
+repo's: theme tokens (colour-mixed in CSS where a value animates), Phosphor icons, the
+display face, `Button`, real routes and `signUpUrl`, and the existing header and footer.
+The 3D hero is built from `BRAND_MARK_DOTS`, now exported by `@corelearn/ui`'s brand
+component, so it is the logo rather than something near it. Its lighting is three's own
+RoomEnvironment rather than drei, which would have been a large dependency for one job.
+The header gains the kit's scroll behaviour on every page: clear at the top, frosted once
+the page moves, tucked away while scrolling down past the first screen, back on the
+slightest scroll up and whenever focus enters it. The story's quiet cards step back by
+losing their icon's colour, not their text's contrast, and the eleventh seat is an outline.
+
+Remotion is not a dependency. Its licence is free only for companies of up to three
+people; beyond that a company licence is needed, and embedding its Player in a product is
+billed by usage. That is a paid service, not this change's call to take on. The phone demo
+was already a pure function of its frame number, so it now runs on a few dozen lines of
+timeline helpers (`components/landing/phone/timeline.ts`) that keep Remotion's
+conventions — 30fps and the same spring physics — and the scrollbar drives the frame.
+
+three.js and React Three Fiber are in the catalog at 0.186.1 and 9.8.2 (R3F's peer range
+covers React 19.3); `motion` uses the catalog's 13.4.0, not the kit's 14. three.js loads
+client-side only, after first paint, with the flat mark in its place until it is ready
+and for good where WebGL is missing; the canvas stops drawing once the hero is off screen.
+The headline animates in CSS so it is not waiting on hydration. Reduced motion holds the
+3D still, snaps the phone to each beat's finished frame and draws the lines in place.
+
+**Consequence.** The page moves, and stays on-brand and accessible: the site's e2e suite,
+axe on every page included, passes unchanged. The phone demo cannot be rendered to an MP4
+as things stand. If CoreLearn wants that for ads or sales emails, it is the moment to
+license Remotion: the screen moves into a composition with its imports changed and
+nothing else. React Three Fiber 9.8.2 still creates a `THREE.Clock`, which three 0.186
+deprecates, so the console shows that warning until R3F moves to `THREE.Timer`.
+
+---
+
+## 208 — The landing page tells its story at night, with one particle scene behind it
+
+**Context.** Reviewing 207, the user found it too simple and the hero not to their taste.
+They asked for a story that makes visitors want the product: 3D sections, animated cards,
+animation everywhere, and the colour changed a bit.
+
+**Decision.** The landing page is one story told on a dark page, with a single WebGL
+particle scene fixed behind all of it (`components/story/`). About 9,000 points (4,200 on
+a narrow screen) take a new shape for each chapter, and scrolling pours them from one to
+the next: the CoreLearn mark (from `BRAND_MARK_DOTS`), twelve dim progress rings each
+abandoned partway round, one path gathering them that ends in gold, three rings for the
+three steps, a field with waves rolling across it, a gold seal, and the mark again. Each
+`[data-stage]` section says where its shape holds; `stage.ts` turns the scroll position
+into a continuous stage number from those positions, so the scene needs no knowledge of
+the sections. On load every point flies in from far off; points part around the cursor;
+the field sways with it. The shapes are built once from a seeded generator, so the page
+looks the same on every visit.
+
+The chapters, in order: the hero (headline left, mark right, a magnetic "Start free");
+"forgotten", a passage that lights word by word as you scroll while abandoned course
+cards drift past at different depths; the pinned phone demo from 207; how it works as
+three cards that pan sideways and turn in 3D as they pass the middle; the features as a
+six-tile grid whose tiles light under the cursor; a certificate that rises out of the
+dark and leans toward the cursor; and a closing line under the mark. Then the page dawns:
+a band fades night into the light page, and the price closes the story in daylight
+above the site's usual footer. The other pages stay light.
+
+The night is the theme's own dark tokens (`data-theme="dark"`), so every colour still
+comes from `theme.css` and keeps its tested contrast; the brand green and gold now glow
+against it. The header goes dark while it sits over the night and floats over the page
+on `/` rather than taking a strip, so the story runs edge to edge. The tiles and step
+cards show the product working, built from the app's own components (unit icons, avatar
+group, progress ring and bar, due badge), not drawings of it. The hero headline is the
+one size above the 60px scale, at up to 96px. Visible copy has no em dashes.
+
+Reduced motion keeps every chapter and drops the movement: the scene draws once per
+scroll with no drift, no intro and shapes that switch rather than pour; the passage is
+lit from the start; nothing pins or pans, and the cards stack. Pinning and its tall
+sections are CSS (`motion-safe:`), not JavaScript, so there is no layout jump on hydration.
+
+**Consequence.** The site's e2e suite, axe on every page included, passes unchanged, and
+the page builds static. The first visit downloads three.js after first paint, as in 207.
+The story is long (about thirteen screens on a desktop) and the GPU is busy while the
+night is on screen; the canvas stops drawing once the page has dawned. A device without
+WebGL keeps the flat mark in the hero and reads the story without the particles.
+
+---
+
+## 209 — Every marketing page opens at night, and sections carry accent tones
+
+**Context.** After 208 the user asked for the same treatment on Features, Pricing and
+Contact: animated cards and sections, and other accent colours beside the brand green.
+
+**Decision.** Each page now opens the way the landing page does: a dark `NightHero`
+(`components/site/`) with drifting aurora light, slow falling stars and the headline
+rising word by word, then a band dawning into the light page beneath. The header floats
+over and goes dark on any page in `NIGHT_PAGES` (`lib/site.ts`), not just `/`.
+
+The accents are tones, set with `data-tone` on any section, card or plan: leaf (the brand
+green), sky, violet and teal (the theme's chart blue, violet and teal), and gold (reward,
+still kept for things earned). Each sets `--tone` for fills and glows and `--tone-text`,
+the hue mixed toward the text colour until it reads as text on either theme, so no new
+colour needs its own contrast pairing. Small utilities (`tone-chip`, `tone-glow`,
+`tone-wash`) use them, and the spotlight cards light in their card's tone.
+
+- **Features**: the product's features orbit the mark in a CSS-3D ring that turns with
+  time and scroll and tips toward the cursor; then one chapter per audience in its own
+  tone and layout (learners leaf, beside a sticky phone; authors sky, around a working
+  outline and publish checklist; administrators violet, a dashboard tile with a grading
+  queue). Cards tip up into place, lean toward the cursor and light under it.
+- **Pricing**: a calculator in the hero (slide to a team size and the month's bill counts
+  to it, a dot per person; free to ten, then everyone at £4 on Team, as the plans say);
+  plans in teal, leaf and violet, the recommended one with light running round its
+  border; a marquee of what every plan includes; the FAQ as cards, the open one in sky.
+- **Contact**: the ways to reach us fanned like a hand of cards that spreads on hover or
+  focus, then the form in a card rising out of the dawn. The form itself is unchanged.
+
+Visible copy on these pages lost its em dashes, wording otherwise kept. `marketing.tsx`
+(Section, SectionHeading, FeatureCard) had no users left and is gone.
+
+Two fixes came with it. Tailwind's `dark:` variant followed the operating system while
+the theme follows `data-theme`, so a visitor with a dark OS got dark-styled inputs on the
+light contact page; the marketing site now points `dark:` at `data-theme`. And the
+landing page's close claimed you pay "only from the eleventh"; the pricing is £4 for
+everyone on Team, so it now says that.
+
+**Consequence.** The site's e2e suite, axe on all four pages included, passes unchanged
+and every page still builds static. No WebGL beyond the landing page: the orbit, fans and
+tilts are CSS 3D and Motion. The web app (apps/webapp) has the same `dark:` mismatch and
+was left alone here.
+
+---
+
+## 210 — In the app, `dark:` follows the theme the person chose
+
+**Context.** The components in `@corelearn/ui` carry `dark:` classes: input, textarea,
+select and checkbox fill themselves with `dark:bg-input/30`, and tabs, badges and the
+dropdown have dark-only states. Tailwind's default `dark:` is the operating system's
+`prefers-color-scheme`, but the app's palette follows `data-theme` on `<html>`, which the
+person's Light / Dark / System preference sets. The two disagreed whenever the preference
+and the OS did: with Light chosen on a dark OS, the sign-in page's inputs came out
+grey-filled on a light page (checked in the running app); with Dark chosen on a light
+OS, the dark styles went missing. 209 found the same thing on the marketing site.
+
+**Decision.** `apps/webapp/src/app/globals.css` declares
+`@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *))`, the same
+line the marketing site has, so `dark:` and the tokens answer to one switch. It lives
+in each app's stylesheet rather than in `theme.css` because Tailwind variants are
+declared where Tailwind is imported. `:where` keeps the variant's specificity at zero,
+so it overrides nothing it did not override before.
+
+**Consequence.** "System" behaves as before, because it resolves to `data-theme` from the
+same media query. Light and Dark now style every component to match the page, whatever
+the OS says. A third app built on `@corelearn/ui` would need the same line.
+
+---
+
 ## 188 — Files go to an S3-compatible bucket: Cloudflare R2 in production, S3Mock locally
 
 **Context.** M19 adds uploads for four things that had none: assignment files (the API
