@@ -7,11 +7,11 @@ name: Images
 # a file, a role with the wrong password, routes the proxy would refuse — fails
 # here instead of on the server.
 #
-# On main it then publishes them to GitHub's registry, tagged with the commit:
-# the server never builds, it pulls exactly the commit it deploys (DECISIONS
-# 223). So every commit on main runs this; a pull request runs it only when
-# something the images are made from changes, because a cold build takes
-# several minutes.
+# On main it then publishes them to GitHub's registry, tagged with the commit;
+# for a published release, with its version as well. The server never builds:
+# it deploys releases, pulling exactly the images this checked (DECISIONS 223,
+# 226). A pull request runs it only when something the images are made from
+# changes, because a cold build takes several minutes.
 
 on:
   pull_request:
@@ -32,6 +32,10 @@ on:
       - ".github/workflows/images.yml"
   push:
     branches: [main]
+  # A published release: the same build and checks, then the images are
+  # tagged with its version, which is what the server deploys (DECISIONS 226).
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -39,8 +43,8 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  # Never on main: each commit's images are what a deploy of that commit pulls.
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  # Never on main or for a release: those images are what the server pulls.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'release' }}
 
 jobs:
   images:
@@ -50,7 +54,7 @@ jobs:
 
     permissions:
       contents: read
-      # To publish to ghcr.io, on main only (the last step).
+      # To publish to ghcr.io, on main and for releases (the last step).
       packages: write
 
     defaults:
@@ -157,18 +161,42 @@ jobs:
             sh -c 'caddy fmt /etc/caddy/sites/corelearn.caddy | diff -u /etc/caddy/sites/corelearn.caddy -'
 
       - name: Publish to ghcr.io
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        if: >-
+          (github.ref == 'refs/heads/main' && github.event_name != 'pull_request')
+          || github.event_name == 'release'
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
         run: |
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          # Tagged with the commit, which is what deploy.sh pulls, and as main.
+
+          # A release's version, without the v: what the server deploys
+          # (DECISIONS 226). Only a plain vX.Y.Z that is not a pre-release; any
+          # other release is built and checked, and tagged with its commit only.
+          version=""
+          if [ "$GITHUB_EVENT_NAME" = release ]; then
+            candidate="${GITHUB_REF_NAME#v}"
+            if [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && [ "$PRERELEASE" != true ]; then
+              version="$candidate"
+            else
+              echo "::notice::$GITHUB_REF_NAME is not a plain vX.Y.Z release; the server will not deploy it."
+            fi
+          fi
+
+          # Always the commit; main's commits as main too; a release as its version.
           for name in migrate api webapp web backup; do
             image="ghcr.io/corepath-bpo/corelearn-$name"
             docker push --quiet "$image:$CORELEARN_TAG"
-            docker tag "$image:$CORELEARN_TAG" "$image:main"
-            docker push --quiet "$image:main"
+            if [ "$GITHUB_REF" = refs/heads/main ]; then
+              docker tag "$image:$CORELEARN_TAG" "$image:main"
+              docker push --quiet "$image:main"
+            fi
+            if [ -n "$version" ]; then
+              docker tag "$image:$CORELEARN_TAG" "$image:$version"
+              docker push --quiet "$image:$version"
+            fi
           done
+          if [ -n "$version" ]; then echo "Published $version."; fi
 
       - name: Logs
         if: failure()

@@ -279,16 +279,20 @@ that has none, make one before deploying: `/opt/edge/compose.yaml` runs
 volumes for `/data` and `/config`, and a network named `edge`. The three `PROXY_*` values
 in `deploy/.env` name its network, its `sites/` directory and its container.
 
-**Then deploy:**
+**Publish the first release** (see [Releasing](#releasing)), wait for its **Images**
+workflow to finish, then deploy it and turn on the updates:
 
 ```sh
 /opt/corelearn/deploy/deploy.sh
+install -m 0644 /opt/corelearn/deploy/systemd/corelearn-update.* /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now corelearn-update.timer
 ```
 
 The first run pulls every image, creates the database and runs every migration, starts
 everything, then installs CoreLearn's routes and reloads the edge. The other sites keep
 serving throughout: a reload swaps the configuration in place, and Caddy keeps the old
-one if the new one is refused.
+one if the new one is refused. From then on the timer deploys each new release by
+itself.
 
 The first visit to each address gets its certificate, which takes a second or two. Watch:
 
@@ -317,21 +321,61 @@ docker compose run --rm \
 The API itself never gets the owner's connection string; this one command does, for as
 long as it runs.
 
-## Updating
+## Releasing
 
-Merge to `main`, wait for that commit's **Images** workflow to finish (it publishes the
-images), then:
+The server runs releases, not `main` (DECISIONS 226). To ship what is on `main`, publish
+a GitHub release whose tag is the next version, `vMAJOR.MINOR.PATCH`:
 
 ```sh
-/opt/corelearn/deploy/deploy.sh
+gh release create v1.4.0 --target main --generate-notes
 ```
 
-This fast-forwards the checkout to `main` and pulls the images built for exactly that
-commit. If they are not published yet, it stops there. It then runs the migrations on
-their own, and only after that swaps the containers. If a migration fails, the deploy
-stops with the old API still running. Last, it updates CoreLearn's routes in the shared
-Caddy, if they changed, and puts the previous ones back if Caddy refuses the new ones. It
-refuses to run if the server's checkout has changes of its own.
+or **Releases → Draft a new release** on GitHub, with a new tag on `main`. The release's
+**Images** workflow builds and checks its images, as for every commit, and publishes them
+tagged `1.4.0`. A pre-release, or a tag that is not a plain `vX.Y.Z`, is built but never
+deployed.
+
+## Updating
+
+Nothing to do: within five minutes of a release's images being published, the server
+deploys it. `corelearn-update.timer` runs `deploy/deploy.sh`, which:
+
+1. Finds the newest `vX.Y.Z` tag, through the checkout's read-only deploy key. If it is
+   the release already running, or one that already failed here, it stops.
+2. Checks out the release's code and pulls its images, with nothing running touched. If
+   the images are not published yet, it tries again at the next run.
+3. Runs the migrations on their own. If one fails, it stops, with the old release still
+   serving.
+4. Swaps the containers, then waits up to two minutes for the release to answer through
+   the edge's network: the API's `/health/ready` (it reaches its database), the site and
+   the app.
+5. Installs its routes in the edge, if they changed.
+
+If 4 or 5 fails, it puts the previous release back: its code, its images and its routes.
+**Not the database:** migrations only go forward, so the log says loudly when a rollback
+crossed one, and the old release then runs against the newer schema. Keep migrations
+backward compatible: add columns and tables, and drop or rename only in a later release,
+once nothing uses the old shape. A release that was rolled back is not tried again until
+a newer one is published, or it is deployed by hand.
+
+By hand:
+
+```sh
+/opt/corelearn/deploy/deploy.sh --check     # what runs, and what is published
+/opt/corelearn/deploy/deploy.sh             # the newest release, now
+/opt/corelearn/deploy/deploy.sh v1.3.2      # that release: a rollback, or a retry
+journalctl -u corelearn-update --since today   # what the timer did
+```
+
+It refuses to deploy if the server's checkout has changes of its own. Changes to the two
+files in `deploy/systemd/` take effect only once they are installed again (step 6).
+
+To rehearse a rollback, make the new release's readiness check fail; the one put back is
+checked as usual:
+
+```sh
+CORELEARN_READY_URL=http://corelearn-api:1/ /opt/corelearn/deploy/deploy.sh v1.4.0
+```
 
 Useful while it runs, and after:
 

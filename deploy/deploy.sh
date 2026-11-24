@@ -1,67 +1,302 @@
 #!/usr/bin/env bash
-# Brings the server up to date with main, from the checkout on the server:
+# Deploys CoreLearn's newest release, and puts the previous one back if the
+# new one does not come up healthy (DECISIONS 226):
 #
-#   /opt/corelearn/deploy/deploy.sh
+#   /opt/corelearn/deploy/deploy.sh            # the newest release, if newer than what runs
+#   /opt/corelearn/deploy/deploy.sh --check    # say what runs and what is published; change nothing
+#   /opt/corelearn/deploy/deploy.sh v1.4.0     # that release, newer or older: a rollback by hand
 #
-# Pulls the images CI published for the commit it checks out (nothing is built
-# here: the server runs other sites, and a build would take their memory),
-# runs the migrations, and only then swaps the containers. A migration that
-# fails stops here, with the old API still running against the database it
-# understands. Last, it installs CoreLearn's routes into the server's edge
-# proxy and reloads it, only if they changed. See docs/DEPLOY.md and
-# DECISIONS 223, 225.
+# A release is a GitHub release whose tag is a plain vX.Y.Z. The Images
+# workflow builds and checks its images and publishes them tagged X.Y.Z; this
+# finds the newest such tag through the checkout's read-only deploy key, so the
+# server holds no other GitHub credential. The corelearn-update timer runs it
+# every five minutes, and it is safe to run by hand: a second run while one is
+# going exits.
+#
+# In order: the release's code is checked out and its images pulled, with
+# nothing running touched (a release whose images are still being built waits
+# for the next run); the migrations run on their own, so one that fails stops
+# here with the old release still serving; the containers are swapped; the
+# release must then answer, through the edge proxy's network, with the API
+# ready (it reaches its database), the site and the app; only then are its
+# routes installed in the edge. If any of that fails, the previous release's
+# code, images and routes are put back.
+#
+# Not the database. Migrations only go forward, and restoring a dump would lose
+# everything written since, so a rollback that crossed a migration says so and
+# leaves the schema ahead. Keep migrations backward compatible: add columns,
+# and drop or rename them only in a later release, once nothing uses them.
+#
+# To rehearse a rollback, make the new release's readiness check fail; the one
+# put back is checked as usual:
+#
+#   CORELEARN_READY_URL=http://corelearn-api:1/ deploy/deploy.sh v1.4.0
+#
+# Everything is inside main(), which bash reads whole before running: checking
+# out a release replaces this file while it runs.
 set -euo pipefail
 
-cd "$(dirname "$0")"
+main() {
+  cd "$(dirname "$0")"
+  [ -f .env ] || die "deploy/.env is missing: copy .env.example and fill it in first (docs/DEPLOY.md)."
 
-if [ ! -f .env ]; then
-  echo "deploy/.env is missing: copy .env.example and fill it in first (docs/DEPLOY.md)." >&2
-  exit 1
-fi
+  STATE_DIR="${STATE_DIR:-/var/lib/corelearn}"
+  STATE_FILE="$STATE_DIR/release"
+  LOCK_FILE="${LOCK_FILE:-/run/lock/corelearn-deploy.lock}"
+  # A release's images take a few minutes to build after it is published.
+  IMAGE_WAIT_SECONDS="${IMAGE_WAIT_SECONDS:-2700}"
+  # Two minutes for a release to answer.
+  HEALTH_ATTEMPTS="${HEALTH_ATTEMPTS:-24}"
+  HEALTH_INTERVAL="${HEALTH_INTERVAL:-5}"
+
+  check_only=0
+  wanted=""
+  case "${1:-}" in
+    "") ;;
+    --check) check_only=1 ;;
+    v[0-9]*) wanted="$1" ;;
+    *) die "Unknown argument: $1 (expected --check or a release such as v1.4.0)" ;;
+  esac
+
+  exec 9>"$LOCK_FILE"
+  flock -n 9 || { log "Another deploy is already running; exiting."; exit 0; }
+  mkdir -p "$STATE_DIR"
+
+  proxy_container=$(setting PROXY_CADDY_CONTAINER)
+  : "${proxy_container:?Set PROXY_CADDY_CONTAINER in deploy/.env}"
+
+  # ---------------------------------------------------------------------------
+  # What runs, and what is published
+  # ---------------------------------------------------------------------------
+  read_running
+  tags=$(git -C .. ls-remote --tags --refs origin 'v*') \
+    || die "Could not list the repository's releases. ${running_ref:-Nothing} keeps running."
+  newest=$(printf '%s\n' "$tags" | sed 's|.*refs/tags/||' \
+    | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -n 1)
+  log "running=${running_ref:-none} newest=${newest:-none}"
+
+  if [ "$check_only" -eq 1 ]; then
+    if [ -z "$newest" ]; then log "No release published yet."
+    elif [ "$newest" = "$running_ref" ]; then log "Up to date."
+    else log "Update available: ${running_ref:-none} -> $newest"; fi
+    exit 0
+  fi
+
+  if [ -n "$wanted" ]; then
+    target="$wanted"
+  else
+    [ -n "$newest" ] || { log "No release published yet; nothing to do."; exit 0; }
+    if [ "$newest" = "$running_ref" ]; then log "Already on $newest; nothing to do."; exit 0; fi
+    # Never a step back on its own: a release deleted from GitHub stays running
+    # until a newer one is published or one is chosen by hand.
+    if is_release "$running_ref" && [ "$(printf '%s\n' "$newest" "$running_ref" | sort -V | tail -n 1)" = "$running_ref" ]; then
+      log "The newest release, $newest, is older than $running_ref; leaving $running_ref."
+      exit 0
+    fi
+    # A release that already failed here is not tried again every five
+    # minutes, swapping the containers and back each time. Deploying it by
+    # hand (or publishing a newer one) tries again.
+    if [ -f "$STATE_DIR/failed-$newest" ]; then
+      log "$newest failed here at $(cat "$STATE_DIR/failed-$newest") and was rolled back; deploy it by hand to try again. ${running_ref:-Nothing else} keeps running."
+      exit 0
+    fi
+    target="$newest"
+  fi
+  target_image="${target#v}"
+
+  # ---------------------------------------------------------------------------
+  # The release's code and images, with nothing running touched
+  # ---------------------------------------------------------------------------
+  [ -z "$(git -C .. status --porcelain --untracked-files=no)" ] \
+    || die "The server's checkout has changes of its own; deploy nothing until they are gone."
+  git -C .. fetch --quiet --force origin "refs/tags/$target:refs/tags/$target" \
+    || die "There is no release $target."
+  git -C .. checkout --quiet --detach "refs/tags/$target"
+
+  export CORELEARN_TAG="$target_image"
+  if ! pull_output=$(docker compose pull --quiet 2>&1); then
+    restore_code
+    case "$pull_output" in
+      *"manifest unknown"* | *"not found"*)
+        if [ "$(seconds_since_first_seen "$target")" -lt "$IMAGE_WAIT_SECONDS" ]; then
+          log "$target's images are not published yet (the Images workflow takes a few minutes). ${running_ref:-Nothing else} keeps running."
+          exit 0
+        fi
+        ;;
+    esac
+    die "Could not pull $target's images: $(printf '%s' "$pull_output" | tail -n 3 | tr '\n' ' ')Nothing was changed; ${running_ref:-nothing else} keeps running."
+  fi
+
+  # ---------------------------------------------------------------------------
+  # Deploy
+  # ---------------------------------------------------------------------------
+  log "Deploying $target ($(git -C .. log -1 --format='%h %s' | cut -c1-80))"
+
+  # On its own first, so a failure stops here before anything is replaced.
+  # Starts Postgres if it is not running.
+  if ! migrate_output=$(docker compose run --rm migrate 2>&1); then
+    printf '%s\n' "$migrate_output" | tail -n 20
+    restore_code
+    if crossed_migration; then
+      log "WARNING: part of $target's migrations may have been applied before one failed; the old release runs against that schema."
+    fi
+    die "$target's migrations failed. Nothing was replaced; ${running_ref:-nothing else} keeps running."
+  fi
+  printf '%s\n' "$migrate_output" | tail -n 3
+
+  if docker compose up -d --remove-orphans && healthy "$target" && install_routes; then
+    write_state "$target" "$target_image"
+    rm -f "$STATE_DIR"/first-seen-* "$STATE_DIR/failed-$target"
+    log "Deployed $target."
+    # Only once the new release is serving. Every pull is tagged, so the old
+    # images are not dangling and need -a; the label leaves other projects'
+    # images on this server alone. A rollback by hand pulls them again.
+    docker image prune -af --filter "label=com.corepath.app=corelearn" >/dev/null || true
+    docker compose ps
+    exit 0
+  fi
+
+  # ---------------------------------------------------------------------------
+  # Rollback
+  # ---------------------------------------------------------------------------
+  log "ERROR: $target did not come up healthy."
+  date -u +%Y-%m-%dT%H:%M:%SZ > "$STATE_DIR/failed-$target"
+  [ -n "$running_ref" ] || die "There is no earlier release to put back. CoreLearn needs a human."
+  log "Putting $running_ref back."
+  if crossed_migration; then
+    log "WARNING: $target applied database migrations, which are NOT rolled back: $running_ref"
+    log "WARNING: now runs against the newer schema. If it cannot, CoreLearn needs a human."
+  fi
+  restore_code
+  export CORELEARN_TAG="$running_image"
+  unset CORELEARN_READY_URL
+  docker compose up -d --remove-orphans || die "$running_ref did not start again. CoreLearn is down and needs a human."
+  if healthy "$running_ref" && install_routes; then
+    log "Rolled back to $running_ref; it is healthy again."
+    exit 1
+  fi
+  die "Rolled back to $running_ref, but it is still not healthy. CoreLearn needs a human."
+}
+
+log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
+die() { log "FATAL: $*" >&2; exit 1; }
 
 # One value from deploy/.env. Not by sourcing it: compose reads values with
 # spaces in them (the cron schedules) that a shell would try to run.
 setting() { grep -E "^$1=" .env | tail -n 1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//'; }
 
-# Fast-forward only. A server with commits or edits of its own has drifted
-# from the repository, and that should stop the deploy rather than be merged.
-git -C .. fetch --quiet origin main
-git -C .. merge --ff-only origin/main
-CORELEARN_TAG=$(git -C .. rev-parse HEAD)
-export CORELEARN_TAG
-echo "Deploying $(git -C .. log -1 --format='%h %s')"
+is_release() { [[ "${1:-}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; }
 
-# Fails if CI has not published this commit yet: wait for the Images workflow
-# on main to finish, then run this again.
-docker compose pull --quiet
-
-# On its own first, so a failure stops the script before `up` replaces
-# anything. Starts Postgres if it is not running. `up` runs migrate again,
-# which finds nothing left to do.
-docker compose run --rm migrate
-
-docker compose up -d --remove-orphans
-
-# ---------------------------------------------------------------------------
-# The routes, in the edge proxy every site on this server shares.
-# ---------------------------------------------------------------------------
-proxy_dir=$(setting PROXY_CADDY_DIR)
-proxy_container=$(setting PROXY_CADDY_CONTAINER)
-domain=$(setting DOMAIN)
-routes="${proxy_dir:?Set PROXY_CADDY_DIR in deploy/.env}/corelearn.caddy"
-
-reload_proxy() {
-  docker exec "${proxy_container:?Set PROXY_CADDY_CONTAINER in deploy/.env}" \
-    caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+# What runs now: the last release this deployed, or, before the first, the
+# image the API container runs (a commit, from before releases).
+read_running() {
+  running_ref=""
+  running_image=""
+  if [ -f "$STATE_FILE" ]; then
+    running_ref=$(sed -n 's/^current=//p' "$STATE_FILE")
+    running_image=$(sed -n 's/^current_image=//p' "$STATE_FILE")
+  fi
+  if [ -z "$running_ref" ]; then
+    local image
+    image=$(docker inspect --format '{{.Config.Image}}' \
+      "$(docker compose ps -q corelearn-api 2>/dev/null | head -n 1)" 2>/dev/null || true)
+    running_image="${image##*:}"
+    if [[ "$running_image" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+      running_ref="v$running_image"
+    elif [[ "$running_image" =~ ^[0-9a-f]{40}$ ]]; then
+      running_ref="$running_image"
+    else
+      running_image=""
+    fi
+  fi
 }
 
-new_routes=$(mktemp)
-sed "s/@DOMAIN@/${domain:?Set DOMAIN in deploy/.env}/g" caddy/corelearn.caddy > "$new_routes"
+write_state() {
+  local tmp="$STATE_FILE.tmp"
+  {
+    printf 'current=%s\ncurrent_image=%s\n' "$1" "$2"
+    printf 'previous=%s\nprevious_image=%s\n' "$running_ref" "$running_image"
+    printf 'at=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  } > "$tmp"
+  mv "$tmp" "$STATE_FILE"
+}
 
-if cmp -s "$new_routes" "$routes"; then
-  echo "Caddy routes unchanged."
-  rm -f "$new_routes"
-else
+# The code that runs now, back in the checkout.
+restore_code() {
+  if [ -n "$running_ref" ]; then
+    if is_release "$running_ref"; then
+      git -C .. checkout --quiet --detach "refs/tags/$running_ref"
+    else
+      git -C .. checkout --quiet --detach "$running_ref"
+    fi
+  fi
+}
+
+# Whether the migrate run applied anything. Prisma says "No pending migrations"
+# when there was nothing to do.
+crossed_migration() {
+  case "${migrate_output:-}" in
+    *"No pending migrations"*) return 1 ;;
+    *"migration"*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Seconds since this run first saw a release, which stands in for when it was
+# published: the deploy key can list tags, not read releases.
+seconds_since_first_seen() {
+  local mark="$STATE_DIR/first-seen-$1"
+  [ -f "$mark" ] || date -u +%s > "$mark"
+  echo $(( $(date -u +%s) - $(cat "$mark") ))
+}
+
+# One request from inside the edge proxy, on the network it reaches CoreLearn
+# by. Prints the body; fails on anything but a 2xx.
+from_edge() { docker exec "$proxy_container" wget -q -T 10 -O - "$1" 2>&1; }
+
+# The API ready (its database answers), the site and the app answering, for
+# the release named. Every release has /health/ready; a commit from before
+# releases had only liveness, which putting one of those back accepts.
+healthy() {
+  local attempt=1 body=""
+  while [ "$attempt" -le "$HEALTH_ATTEMPTS" ]; do
+    body=$(from_edge "${CORELEARN_READY_URL:-http://corelearn-api:4000/health/ready}" || true)
+    if ! is_release "$1"; then
+      case "$body" in
+        *'"status":"ready"'*) ;;
+        *"404"*) body=$(from_edge http://corelearn-api:4000/health || true) ;;
+      esac
+    fi
+    case "$body" in
+      *'"status":"ready"'* | *'"status":"ok"'*)
+        if from_edge http://corelearn-web:3000/ >/dev/null \
+          && from_edge http://corelearn-webapp:3001/signup >/dev/null; then
+          log "Healthy after $attempt attempt(s)."
+          return 0
+        fi
+        ;;
+    esac
+    sleep "$HEALTH_INTERVAL"
+    attempt=$((attempt + 1))
+  done
+  log "Not healthy after $HEALTH_ATTEMPTS attempts. Last answer from the API: $(printf '%s' "$body" | tail -c 200)"
+  return 1
+}
+
+# CoreLearn's routes, from the checked-out release, in the edge proxy every
+# site on this server shares. Reloaded only when they changed.
+install_routes() {
+  local proxy_dir domain routes new_routes
+  proxy_dir=$(setting PROXY_CADDY_DIR)
+  domain=$(setting DOMAIN)
+  routes="${proxy_dir:?Set PROXY_CADDY_DIR in deploy/.env}/corelearn.caddy"
+  new_routes=$(mktemp)
+  sed "s/@DOMAIN@/${domain:?Set DOMAIN in deploy/.env}/g" caddy/corelearn.caddy > "$new_routes"
+
+  if cmp -s "$new_routes" "$routes"; then
+    rm -f "$new_routes"
+    return 0
+  fi
   # The old file is kept beside it under a name the edge's `import
   # sites/*.caddy` does not match, and put back if the new one is refused:
   # a broken file left in place would stop that Caddy at its next restart,
@@ -70,18 +305,18 @@ else
   install -m 0644 "$new_routes" "$routes"
   rm -f "$new_routes"
   if reload_proxy; then
-    echo "Caddy routes updated and reloaded."
-  else
-    echo "Caddy refused the new routes; putting the previous ones back." >&2
-    if [ -f "$routes.previous" ]; then mv "$routes.previous" "$routes"; else rm -f "$routes"; fi
-    reload_proxy || true
-    exit 1
+    log "Routes updated in the edge proxy."
+    return 0
   fi
-fi
+  log "The edge proxy refused the new routes; putting the previous ones back."
+  if [ -f "$routes.previous" ]; then mv "$routes.previous" "$routes"; else rm -f "$routes"; fi
+  reload_proxy || true
+  return 1
+}
 
-# CoreLearn's earlier images, which no container uses any more. Every pull is
-# tagged with its commit, so they are not dangling and need -a; the label
-# leaves other projects' images on this server alone.
-docker image prune -af --filter "label=com.corepath.app=corelearn" >/dev/null
+reload_proxy() {
+  docker exec "$proxy_container" caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+}
 
-docker compose ps
+main "$@"
+exit

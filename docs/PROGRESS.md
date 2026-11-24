@@ -52,10 +52,11 @@ the one that runs Texas Renters and Crystal Creek Air, and the owner chose to sh
 | Criterion                                      | Result                                                                            |
 | ---------------------------------------------- | --------------------------------------------------------------------------------- |
 | Every service has a production image           | ✅ one Dockerfile: migrate, api, webapp, web; and backup                          |
-| Built off the server, pulled by commit         | ✅ the Images workflow publishes to ghcr.io on every commit to main               |
+| Built off the server, deployed by release      | ✅ a release's images go to ghcr.io, and the server deploys it by itself (226)    |
 | Nothing disturbs the other sites               | ✅ its own routes file in the shared edge proxy, no ports, its own Postgres (225) |
 | A new database comes up with tenancy intact    | ✅ the development roles, with the server's own app password                      |
 | Migrations run before the new API, and gate it | ✅ `deploy.sh` runs migrate on its own before swapping anything                   |
+| A release that is not healthy is undone        | ✅ code, images and routes put back unless `/health/ready` answers (226)          |
 | Every organisation's subdomain gets HTTPS      | ✅ on demand in the edge proxy, once the API says the name is ours                |
 | Uploads up to 1GB still work                   | ✅ DNS-only records, and `/api/*` straight from Caddy to the API                  |
 | Email from corelearn.academy, locked down      | ✅ one mailbox, "CoreLearn"; the app may send as it and no other (222)            |
@@ -65,13 +66,15 @@ the one that runs Texas Renters and Crystal Creek Air, and the owner chose to sh
 
 ### What changed
 
-**`deploy/`** (DECISIONS 218–225): the Dockerfile, the compose file, CoreLearn's routes
+**`deploy/`** (DECISIONS 218–226): the Dockerfile, the compose file, CoreLearn's routes
 for the server's edge proxy, the Postgres init script for the app role's password, the backup
-job and `deploy.sh`. **`docs/DEPLOY.md`** goes from nothing to a running installation:
-the DNS, email, the buckets (224), the server, the settings, the edge proxy, the first
-start, updates, backups and restores.
+job, and `deploy.sh` with the timer that runs it for each release. **`docs/DEPLOY.md`**
+goes from nothing to a running installation: the DNS, email, the buckets (224), the
+server, the settings, the edge proxy, the first release, releasing, updates and
+rollbacks, backups and restores.
 
-**In the apps:** `GET /tls/ask`, which the edge proxy asks before issuing a certificate;
+**In the apps:** `GET /health/ready`, which a deploy waits for (226); `GET /tls/ask`,
+which the edge proxy asks before issuing a certificate;
 Next's standalone output, only when the Dockerfile asks for it; the sign-up form's first
 paint names the real domain; and the sender-name setting is gone (222).
 
@@ -80,8 +83,10 @@ paint names the real domain; and the sender-name setting is gone (222).
 - **Running, but not public yet.** Everything up to the domain is done: the mail records,
   email signed with DKIM and passing SPF and DMARC, the two buckets, the server's checkout
   and settings, and the edge proxy (225). CoreLearn runs there, checked through the edge's
-  network, and its first backup is in `corelearn-backups`. Left: pointing the domain's
-  records at the server, then `deploy.sh` to install its routes.
+  network, and its first backup is in `corelearn-backups`. Left: the first release,
+  `v1.0.0`, deployed by `deploy.sh` with the update timer turned on (226), and the
+  domain's records pointed at the server. Until a release is published the server runs
+  commit `519a2f1`, deployed by hand.
 - **Email still uses development's app registration.** The server's `MICROSOFT_*` values
   are the app development uses, chosen for now by the owner, so the key there can still
   send as any mailbox in the tenant. Moving to **CoreLearn mail** and its one-mailbox

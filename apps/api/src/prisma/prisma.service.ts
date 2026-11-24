@@ -130,6 +130,14 @@ export class PrismaService implements OnModuleInit, OnApplicationShutdown {
     return withTenantTransaction(this.client, tenantId, work, { timeoutMs: 30_000 });
   }
 
+  /**
+   * Whether the database answers, for the readiness check. It reads no row of
+   * any organisation's, so it needs no tenant.
+   */
+  async ping(): Promise<void> {
+    await this.client.$queryRaw`SELECT 1`;
+  }
+
   /** Every organisation, for the scheduled jobs. See `listTenants`. */
   listTenants(): Promise<{ id: string; slug: string; name: string }[]> {
     return listTenants(this.client);

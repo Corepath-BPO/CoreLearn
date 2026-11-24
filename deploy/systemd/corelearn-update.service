@@ -1,0 +1,29 @@
+# Deploys CoreLearn's newest release, putting the previous one back if it is
+# not healthy: deploy/deploy.sh (DECISIONS 226). Started by
+# corelearn-update.timer; `systemctl start corelearn-update` runs it now.
+#
+# Installed with the timer (docs/DEPLOY.md, step 6):
+#
+#   install -m 0644 /opt/corelearn/deploy/systemd/corelearn-update.* /etc/systemd/system/
+#   systemctl daemon-reload && systemctl enable --now corelearn-update.timer
+#
+# Read what it did with `journalctl -u corelearn-update`. A run that rolled back
+# exits 1, so `systemctl status` shows it as failed: worth seeing.
+
+[Unit]
+Description=Deploy CoreLearn's newest release, rolling back if it is not healthy
+Documentation=file:///opt/corelearn/docs/DEPLOY.md
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Git, the deploy key's ssh and docker's registry login are all root's.
+Environment=HOME=/root
+ExecStart=/opt/corelearn/deploy/deploy.sh
+# A pull, the migrations and two minutes of health checks, then perhaps a
+# rollback with its own: well inside this, and never killed half way.
+TimeoutStartSec=900
+StandardOutput=journal
+StandardError=journal
