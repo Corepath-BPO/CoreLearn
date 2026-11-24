@@ -68,7 +68,7 @@ the one that runs Texas Renters and Crystal Creek Air, and the owner chose to sh
 **`deploy/`** (DECISIONS 218–223): the Dockerfile, the compose file, CoreLearn's routes
 for the shared Caddy, the Postgres init script for the app role's password, the backup
 job and `deploy.sh`. **`docs/DEPLOY.md`** goes from nothing to a running installation:
-Cloudflare, email, the backup bucket, the server, the settings, the one change to the
+the DNS, email, the buckets (224), the server, the settings, the one change to the
 shared Caddy, the first start, updates, backups and restores.
 
 **In the apps:** `GET /tls/ask`, which the shared Caddy asks before issuing a certificate;
@@ -77,8 +77,16 @@ paint names the real domain; and the sender-name setting is gone (222).
 
 ### Known gaps
 
-- **Not yet running.** It needs the steps in DEPLOY.md, most of which only the owner can
-  do: Cloudflare, Microsoft 365, the bucket, the deploy key.
+- **Not yet running.** DEPLOY.md's steps 1 to 3 are done: the mail records at Hostinger;
+  email from no-reply@corelearn.academy, which arrives signed with DKIM and passes SPF and
+  DMARC; and the two buckets, each key checked from the server (224). What is left waits
+  on a Corepath-BPO owner allowing deploy keys, then the server's checkout, the one
+  change to the shared Caddy, and pointing the domain at the server.
+- **Email still uses development's app registration.** The server's `MICROSOFT_*` values
+  are the app development uses, chosen for now by the owner, so the key there can still
+  send as any mailbox in the tenant. Moving to **CoreLearn mail** and its one-mailbox
+  scope (222) is DEPLOY.md step 2's Exchange commands, a new secret, and two values in
+  `deploy/.env`.
 - **Shared server.** A CoreLearn deploy reloads the Caddy every site there uses, and no
   memory limits are set. One server is one point of failure for all of them; restoring is
   documented, and worth rehearsing once.

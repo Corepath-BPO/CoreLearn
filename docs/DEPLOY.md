@@ -2,7 +2,7 @@
 
 CoreLearn runs with Docker Compose on a server it shares with Texas Renters and Crystal
 Creek Air, behind the Caddy that server already runs, at corelearn.academy (DECISIONS
-218–223):
+218–224):
 
 | Address                    | What it is                                  |
 | -------------------------- | ------------------------------------------- |
@@ -22,8 +22,9 @@ a running installation, then covers updates, backups and restores.
   so nothing is ever built on the server.
 - **The domain's DNS at Hostinger**, where corelearn.academy is registered, in hPanel
   under **Domains → corelearn.academy → DNS / Nameservers**.
-- **Two R2 buckets**: the uploads bucket the development `.env` already uses (or a new
-  one for production), and a new one for database backups.
+- **Two R2 buckets of production's own**, made in step 3 in the Texas Renters Cloudflare
+  account: `corelearn-uploads` for uploaded files and `corelearn-backups` for database
+  backups. Development keeps its own `corelearn` bucket.
 - **Microsoft 365 administrator access**, to add corelearn.academy to the tenant and
   create the mailbox email is sent from, and the Entra app registration that sends it:
   the `MICROSOFT_*` values in the development `.env`.
@@ -130,13 +131,45 @@ tenant. Before the server exists, that is one send from the development machine 
 Then, in the message's headers (in Gmail, **Show original**), look for `spf=pass`,
 `dkim=pass` and `dmarc=pass`, and check that it arrives from **CoreLearn**.
 
-## 3. Make the backup bucket
+## 3. Make the buckets
 
-R2 → **Create bucket**, named for example `corelearn-backups`. Then R2 → **Manage API
-tokens** → **Create API token**, with **Object Read & Write** applied to that bucket only.
-Copy the access key ID and secret: these are `BACKUP_ACCESS_KEY_ID` and
-`BACKUP_SECRET_ACCESS_KEY`. The endpoint, `BACKUP_ENDPOINT`, is
-`https://<account id>.r2.cloudflarestorage.com`. The account ID is on the R2 overview page.
+Both go in the Texas Renters Cloudflare account, beside the `corelearn` bucket that
+development uses (DECISIONS 224). In the dashboard, **R2 Object Storage → Create bucket**,
+twice:
+
+| Bucket              | Holds                        | Its setting      |
+| ------------------- | ---------------------------- | ---------------- |
+| `corelearn-uploads` | Uploaded files               | `STORAGE_BUCKET` |
+| `corelearn-backups` | The nightly database backups | `BACKUP_BUCKET`  |
+
+For each, open **Provide a location hint** and choose **Eastern North America (ENAM)**,
+where the server is. Without the hint, R2 puts the bucket near the browser that creates
+it. Keep the **Standard** storage class, and keep the bucket private: the API streams
+every file itself, so neither bucket needs a public URL, a custom domain or CORS.
+
+Then, in `corelearn-backups` → **Settings**:
+
+- **Object Lifecycle Rules → Add**: prefix `postgres/`, delete uploaded objects after
+  **90 days**.
+- **Bucket Lock Rules → Add**: prefix `postgres/`, retention period **Days**, **30**.
+  Not **Indefinite**, the form's default: that would keep every backup forever, whatever
+  the lifecycle rule says.
+
+**A token for each bucket.** R2 → **Manage API Tokens** → **Create Account API token**:
+an account token keeps working if the person who made it leaves the account. Make two,
+each with **Object Read & Write**, **Apply to specific buckets only** with its one
+bucket, and TTL **Forever**:
+
+| Token name                              | Bucket              | Access Key ID           | Secret Access Key           |
+| --------------------------------------- | ------------------- | ----------------------- | --------------------------- |
+| `corelearn-uploads (production server)` | `corelearn-uploads` | `STORAGE_ACCESS_KEY_ID` | `STORAGE_SECRET_ACCESS_KEY` |
+| `corelearn-backups (production server)` | `corelearn-backups` | `BACKUP_ACCESS_KEY_ID`  | `BACKUP_SECRET_ACCESS_KEY`  |
+
+Cloudflare shows each secret once, so save both values (32 and 64 characters) where the
+copy of `.env` will live (step 5) before leaving the page. The **Token value** above
+them is not needed: the S3 API uses the other two. `STORAGE_ENDPOINT` and
+`BACKUP_ENDPOINT` are the same address, `https://<account id>.r2.cloudflarestorage.com`,
+shown as **S3 API** on the R2 overview page.
 
 ## 4. Prepare the server
 
@@ -317,7 +350,10 @@ docker compose logs --since 1h          # everything, recently
 
 Every night at `BACKUP_AT` (UTC), the `backup` service writes a `pg_dump` to
 `deploy/backups/` and copies it to `BACKUP_BUCKET`. It keeps `BACKUP_KEEP_DAYS` days on
-the server; the bucket keeps everything until you set a lifecycle rule on it in R2.
+the server. The bucket keeps each backup 90 days, and nothing can delete or overwrite one
+there in its first 30, not even the server's own key (step 3). Anything else written
+under `postgres/`, a test file included, stays those 30 days too, so test elsewhere in
+the bucket.
 
 ```sh
 cd /opt/corelearn/deploy
