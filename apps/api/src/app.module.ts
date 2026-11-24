@@ -150,6 +150,8 @@ export class AppModule implements NestModule {
         // Signing up happens before the organisation exists. See SignupService.
         { path: "signup", method: RequestMethod.ALL, version: "1" },
         { path: "signup/*path", method: RequestMethod.ALL, version: "1" },
+        // The bare domain's sign-in, which belongs to none. See FrontDoorService.
+        { path: "front-door/*path", method: RequestMethod.ALL, version: "1" },
       )
       .forRoutes({ path: "*path", method: RequestMethod.ALL });
   }

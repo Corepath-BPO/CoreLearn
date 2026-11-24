@@ -15,6 +15,7 @@ export {
 } from "./signup";
 
 export {
+  findMemberships,
   forTenant,
   listTenants,
   resolveTenantBySlug,

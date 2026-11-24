@@ -5,10 +5,11 @@ import { RESERVED_SUBDOMAINS } from "@corelearn/contracts";
  *
  * `acme.corelearn.app` is the tenant with slug `acme`. Anything without a
  * usable subdomain — `localhost:4000`, the apex, `www` — falls back to the
- * configured default, which is what makes development work and what makes a
- * single-tenant installation a legitimate deployment rather than a special
- * case. The names nobody may have are in RESERVED_SUBDOMAINS, shared with the
- * sign-up form.
+ * configured default, which is what makes a single-tenant installation a
+ * legitimate deployment rather than a special case. With no default it is no
+ * organisation at all: the bare domain's front door, which signs people in
+ * outside the tenant middleware (DECISIONS 212). The names nobody may have are
+ * in RESERVED_SUBDOMAINS, shared with the sign-up form.
  *
  * The returned value is only ever used as a parameter to a lookup, never
  * interpolated into anything. A Host header is whatever the client sent.
