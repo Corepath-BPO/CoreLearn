@@ -1,9 +1,9 @@
 # CoreLearn in production, on a server it shares: deploy/deploy.sh runs it.
 #
 # Settings come from deploy/.env (copy .env.example; docs/DEPLOY.md says what
-# each one is). Nothing here publishes a port. The server's existing Caddy
-# reaches the three services it routes to over its own network (PROXY_NETWORK),
-# and Postgres is on CoreLearn's network alone. See docs/DECISIONS.md 223.
+# each one is). Nothing here publishes a port. The server's edge proxy reaches
+# the three services it routes to over its network (PROXY_NETWORK), and
+# Postgres is on CoreLearn's network alone. See docs/DECISIONS.md 223 and 225.
 #
 # Start-up order: Postgres until healthy, then migrate runs the migrations and
 # exits, then the API starts.
@@ -174,7 +174,7 @@ services:
       - ./backups:/backups
 
 networks:
-  # The existing proxy's network, made by the project that runs it.
+  # The edge proxy's network, made by the edge's own compose project.
   proxy:
     external: true
     name: ${PROXY_NETWORK:?Set PROXY_NETWORK in deploy/.env}

@@ -148,13 +148,13 @@ jobs:
       # layout: any difference from `caddy fmt` is shown and fails the step.
       - name: Check the Caddy routes
         run: |
-          mkdir -p ci-proxy
-          sed "s/@DOMAIN@/$DOMAIN/g" caddy/corelearn.caddy > ci-proxy/corelearn.caddy
-          printf '{\n\ton_demand_tls {\n\t\task http://corelearn-api:4000/tls/ask\n\t}\n}\n\nimport corelearn*.caddy\n' > ci-proxy/Caddyfile
+          mkdir -p ci-proxy/sites
+          sed "s/@DOMAIN@/$DOMAIN/g" caddy/corelearn.caddy > ci-proxy/sites/corelearn.caddy
+          printf '{\n\ton_demand_tls {\n\t\task http://corelearn-api:4000/tls/ask\n\t}\n}\n\nimport sites/*.caddy\n' > ci-proxy/Caddyfile
           docker run --rm --network "$PROXY_NETWORK" -v "$PWD/ci-proxy:/etc/caddy:ro" caddy:2.11.4-alpine \
             caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
           docker run --rm -v "$PWD/ci-proxy:/etc/caddy:ro" caddy:2.11.4-alpine \
-            sh -c 'caddy fmt /etc/caddy/corelearn.caddy | diff -u /etc/caddy/corelearn.caddy -'
+            sh -c 'caddy fmt /etc/caddy/sites/corelearn.caddy | diff -u /etc/caddy/sites/corelearn.caddy -'
 
       - name: Publish to ghcr.io
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

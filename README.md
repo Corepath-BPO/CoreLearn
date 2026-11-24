@@ -180,7 +180,7 @@ WEB_PORT=3100 WEBAPP_PORT=3101 pnpm e2e
 ## Deploying
 
 Production runs with Docker Compose at corelearn.academy, on a server it shares with
-other sites, behind that server's Caddy: the marketing site on the domain itself, the
+other sites, behind the edge proxy they all share: the marketing site on the domain itself, the
 front door at `app.`, each organisation at its own subdomain. Everything it runs is in
 `deploy/`, and [docs/DEPLOY.md](docs/DEPLOY.md) goes from nothing to a running
 installation, then covers updates, backups and restores.

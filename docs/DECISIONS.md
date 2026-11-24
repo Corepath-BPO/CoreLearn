@@ -4774,3 +4774,45 @@ administrator removing the rule in the dashboard, which the server's keys cannot
 Development's token can still reach every bucket in the account, these two included;
 narrowing it to `corelearn` is the account owner's to do, and nothing in production
 depends on it.
+
+---
+
+## 225 — One edge proxy for every site on the server, each with its routes in a file of its own
+
+**Context.** 223 put CoreLearn's routes into Texas Renters' Caddy: a file in that
+project's checkout, two edits to its Caddyfile, and a reload of its container on every
+CoreLearn deploy. On 24 November an hPanel Docker Manager "down" action deleted
+`/opt/texasrenters`, Caddyfile included. It was restored from the running containers, but
+the running Caddy kept serving from memory, with the deleted folder still mounted. The
+owner wants CoreLearn and Texas Renters kept apart, because CoreLearn will pull and
+deploy on its own as Texas Renters does. One IPv4 address means one program on ports 80
+and 443. The owner chose a neutral proxy on the same server over a second server.
+
+**Decision.**
+
+- **`/opt/edge`**, a compose project of its own (`edge`), runs `caddy:2.11.4-alpine` and
+  alone publishes 80, 443 and 443/udp. It belongs to the server, not to any one site; its
+  files have their own git history there, and its README is the reference.
+- **Each site's routes are a file of their own** in `/opt/edge/caddy/sites/`:
+  `texasrenters.caddy` (Texas Renters' `docker/proxy/sites.caddy`, unchanged, plus its two
+  site blocks), `crystalcreekair.caddy`, and `corelearn.caddy`, which `deploy.sh` writes.
+  The Caddyfile holds only the ACME email and the `on_demand_tls` question 223 added, and
+  imports `sites/*.caddy`.
+- **Networks.** The edge creates `edge`, which CoreLearn's three routed services join
+  (`PROXY_NETWORK=edge`). It also joins `texasrenters-prod_default`, exactly as Texas
+  Renters' Caddy did, so `web`, `backend` and `crystalcreekair-web-1` resolve as before.
+- **The switch.** The edge's compiled configuration was identical to the old Caddy's live
+  one but for the `on_demand_tls` question, and the certificates were copied, so none was
+  issued again. Moving the ports took about two seconds, with every site checked before
+  and after and a rollback ready. Texas Renters' `caddy` service is now under a `proxy`
+  profile, locally and in its repository's pull request, and its example environment sets
+  `COMPOSE_PROFILES=proxy`, so a server of its own still starts it.
+
+**Consequence.** A CoreLearn deploy touches one file, `corelearn.caddy`, and reloads the
+edge, which refuses a bad file without changing what it serves. A Texas Renters deploy no
+longer touches the proxy at all. The edge's own Caddyfile changes rarely and by hand. The
+cost is a copy: when Texas Renters changes `sites.caddy`, the change has to be copied into
+the edge too, and its pull request says so. The `on_demand_tls` question names
+CoreLearn's API in a shared file; if CoreLearn is down, only new organisation addresses
+wait for a certificate. Supersedes 223's "No Caddy of CoreLearn's own" and its one-time
+Caddyfile change; the on-demand certificates, unique names and images stand.

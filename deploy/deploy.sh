@@ -7,8 +7,9 @@
 # here: the server runs other sites, and a build would take their memory),
 # runs the migrations, and only then swaps the containers. A migration that
 # fails stops here, with the old API still running against the database it
-# understands. Last, it installs CoreLearn's routes into the shared Caddy and
-# reloads it, only if they changed. See docs/DEPLOY.md and DECISIONS 223.
+# understands. Last, it installs CoreLearn's routes into the server's edge
+# proxy and reloads it, only if they changed. See docs/DEPLOY.md and
+# DECISIONS 223, 225.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -42,7 +43,7 @@ docker compose run --rm migrate
 docker compose up -d --remove-orphans
 
 # ---------------------------------------------------------------------------
-# The routes, in the Caddy this server already runs for its other sites.
+# The routes, in the edge proxy every site on this server shares.
 # ---------------------------------------------------------------------------
 proxy_dir=$(setting PROXY_CADDY_DIR)
 proxy_container=$(setting PROXY_CADDY_CONTAINER)
@@ -61,8 +62,8 @@ if cmp -s "$new_routes" "$routes"; then
   echo "Caddy routes unchanged."
   rm -f "$new_routes"
 else
-  # The old file is kept beside it under a name the proxy's `import
-  # corelearn*.caddy` does not match, and put back if the new one is refused:
+  # The old file is kept beside it under a name the edge's `import
+  # sites/*.caddy` does not match, and put back if the new one is refused:
   # a broken file left in place would stop that Caddy at its next restart,
   # and every site on the server with it.
   [ -f "$routes" ] && cp "$routes" "$routes.previous"

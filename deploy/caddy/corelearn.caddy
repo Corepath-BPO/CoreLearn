@@ -1,23 +1,23 @@
-# CoreLearn's sites, for a Caddy that serves other sites too.
+# CoreLearn's sites, for the edge proxy every site on the server shares.
 #
-# deploy/deploy.sh copies this into the proxy's config directory as
+# deploy/deploy.sh copies this into the edge's sites/ directory as
 # corelearn.caddy, with @DOMAIN@ replaced, on every deploy, and reloads the
-# proxy if it changed. Edit it in the CoreLearn repository, never in place.
+# edge if it changed. Edit it in the CoreLearn repository, never in place.
 #
 #   @DOMAIN@                  the marketing site
 #   www.@DOMAIN@              sent to the above
 #   app.@DOMAIN@              the front door: sign in, sign up (DECISIONS 212)
 #   <slug>.@DOMAIN@           each organisation
 #
-# The proxy's Caddyfile imports it, and asks the API before issuing any
-# organisation a certificate (docs/DEPLOY.md, DECISIONS 223):
+# The edge's Caddyfile imports every file there, and asks the API before
+# issuing any organisation a certificate (docs/DEPLOY.md, DECISIONS 223, 225):
 #
 #   {
 #   	on_demand_tls {
 #   		ask http://corelearn-api:4000/tls/ask
 #   	}
 #   }
-#   import corelearn*.caddy
+#   import sites/*.caddy
 
 @DOMAIN@ {
 	reverse_proxy corelearn-web:3000
