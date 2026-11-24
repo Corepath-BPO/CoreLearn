@@ -10,17 +10,25 @@ import { expect } from "@playwright/test";
 
 const MAILPIT_URL = process.env.MAILPIT_URL ?? "http://localhost:8025";
 
-type Summary = { ID: string; Subject: string; To: { Address: string }[] };
+type Summary = {
+  ID: string;
+  Subject: string;
+  To: { Address: string }[];
+  Created: string;
+};
 
 /**
  * The newest message to `address`, waiting for it to arrive.
  *
  * Waiting, because sending is a job: the request queues it, pg-boss picks it
  * up on its next poll, and only then does it reach Mailpit.
+ *
+ * `since` is for a seeded address, whose inbox still holds what earlier runs
+ * sent it: only a message that arrived after then counts.
  */
 export async function emailTo(
   address: string,
-  options: { timeoutMs?: number } = {},
+  options: { timeoutMs?: number; since?: Date } = {},
 ): Promise<{ subject: string; text: string; html: string }> {
   let found: Summary | undefined;
 
@@ -32,7 +40,10 @@ export async function emailTo(
         );
         if (!response.ok) return null;
         const body = (await response.json()) as { messages: Summary[] };
-        found = body.messages[0];
+        // Newest first, so the first that is new enough is the newest.
+        found = body.messages.find(
+          (message) => !options.since || new Date(message.Created) >= options.since,
+        );
         return found?.ID ?? null;
       },
       {

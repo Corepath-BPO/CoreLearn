@@ -12,9 +12,14 @@ import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
  * Both say what they are and then say they are not ready, rather than
  * pretending to work. SSO is on the roadmap but not in the MVP, and a button
  * that silently does nothing is worse than one that tells you why.
+ *
+ * On the bare domain there is no organisation to have switched it on. When SSO
+ * comes, its callback lives there — Google and Microsoft want one fixed
+ * address — and hands off as signing in with a password does (DECISIONS 212).
  */
-export function SsoButtons() {
+export function SsoButtons({ frontDoor = false }: { frontDoor?: boolean }) {
   const [notice, setNotice] = useState<string | null>(null);
+  const here = frontDoor ? "" : " for this organization";
 
   return (
     <div className="space-y-3">
@@ -23,7 +28,7 @@ export function SsoButtons() {
           type="button"
           variant="outline"
           onClick={() => {
-            setNotice("Google sign-in is not switched on for this organization yet.");
+            setNotice(`Google sign-in is not switched on${here} yet.`);
           }}
         >
           <GoogleLogo weight={ICON_WEIGHT} />
@@ -33,7 +38,7 @@ export function SsoButtons() {
           type="button"
           variant="outline"
           onClick={() => {
-            setNotice("Microsoft sign-in is not switched on for this organization yet.");
+            setNotice(`Microsoft sign-in is not switched on${here} yet.`);
           }}
         >
           <MicrosoftOutlookLogo weight={ICON_WEIGHT} />

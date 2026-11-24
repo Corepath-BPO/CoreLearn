@@ -13,6 +13,7 @@ import {
   EnrolPreviewSchema,
   EnrolledCourseSchema,
   EnrollmentSchema,
+  FrontDoorSignInSchema,
   GamificationSummarySchema,
   GroupSchema,
   InvitePreviewSchema,
@@ -99,6 +100,9 @@ import { loadStore, saveStore, type MockStore } from "./store";
 const PLACEHOLDER_HTML = "<p>Write this lesson.</p>";
 const PLACEHOLDER_EMBED_URL = "https://example.com/replace-this";
 const PLACEHOLDER_INSTRUCTIONS = "Describe what you want handed in.";
+
+/** A handoff from the bare domain, in the mock: this, then who signed in. */
+const MOCK_HANDOFF = "mock-handoff:";
 
 /**
  * MockApiClient — the phase 1 implementation of ApiClient.
@@ -691,13 +695,7 @@ export class MockApiClient implements ApiClient {
         );
       }
       // Any password works in the mock; the persona switcher is the real control.
-      const persona: Persona =
-        user.role === "ADMIN"
-          ? "ADMIN"
-          : user.role === "INSTRUCTOR"
-            ? "INSTRUCTOR"
-            : "LEARNER";
-      this.#config.set({ persona });
+      this.#config.set({ persona: personaFor(user.role) });
       return this.auth.me();
     },
 
@@ -738,6 +736,58 @@ export class MockApiClient implements ApiClient {
       await this.#settle();
       this.#config.set({ persona: "NEW_LEARNER" });
       return this.auth.me();
+    },
+
+    redeemHandoff: async (input) => {
+      await this.#settle();
+      const userId = input.token.startsWith(MOCK_HANDOFF)
+        ? input.token.slice(MOCK_HANDOFF.length)
+        : "";
+      const user = this.#store.users.find((u) => u.id === userId);
+      if (!user) {
+        throw notAllowedError("That sign-in link has expired. Sign in again.");
+      }
+      this.#config.set({ persona: personaFor(user.role) });
+      return this.auth.me();
+    },
+  };
+
+  /*
+   * The mock is one organisation, so the bare domain's answer is always to go
+   * straight on — to this same app, with a token naming who signed in. Any
+   * password works, as it does for signing in.
+   */
+  readonly frontDoor: ApiClient["frontDoor"] = {
+    signIn: async (input) => {
+      await this.#settle();
+      const user = this.#store.users.find(
+        (u) => u.email.toLowerCase() === input.email.toLowerCase(),
+      );
+      if (!user) {
+        throw new ApiClientError(
+          {
+            code: "INVALID_CREDENTIALS",
+            message: "That email and password do not match an account.",
+          },
+          401,
+        );
+      }
+      return this.#respond(FrontDoorSignInSchema, {
+        kind: "continue",
+        organisation: {
+          slug: this.#store.tenant.slug,
+          name: this.#store.tenant.name,
+          url:
+            typeof window === "undefined"
+              ? "http://localhost:3001"
+              : window.location.origin,
+        },
+        token: `${MOCK_HANDOFF}${user.id}`,
+      });
+    },
+
+    forgotPassword: async () => {
+      await this.#settle();
     },
   };
 
@@ -3020,6 +3070,11 @@ async function standIn(purpose: FilePurpose, file: File): Promise<string> {
     case "SUBMISSION":
       return "/media/sample-guide.pdf";
   }
+}
+
+/** Who an account signs in as, in the mock. Any password works; the role decides. */
+function personaFor(role: User["role"]): Persona {
+  return role === "ADMIN" ? "ADMIN" : role === "INSTRUCTOR" ? "INSTRUCTOR" : "LEARNER";
 }
 
 /** A request that is fine on its face but cannot be done, as the API words it. */

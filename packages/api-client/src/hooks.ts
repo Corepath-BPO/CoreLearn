@@ -34,6 +34,8 @@ import type {
   EnrolPreview,
   EnrolRequest,
   ForgotPasswordRequest,
+  FrontDoorSignIn,
+  FrontDoorSignInRequest,
   GamificationSummary,
   GradeSubmissionRequest,
   Group,
@@ -62,6 +64,7 @@ import type {
   QuizAttempt,
   QuizForLearner,
   RecordProgressRequest,
+  RedeemHandoffRequest,
   ReportRange,
   ResetPasswordRequest,
   SaveBadgeRequest,
@@ -202,6 +205,47 @@ export function useConfirmSignup(): UseMutationResult<
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: ConfirmSignupRequest) => api.signup.confirm(input),
+    onSuccess: (session) => {
+      queryClient.clear();
+      queryClient.setQueryData(queryKeys.auth.session(), session);
+    },
+  });
+}
+
+/**
+ * Signing in on the bare domain. Nothing to cache: no session is made here,
+ * only an answer — go on to one organisation, or choose between several.
+ */
+export function useFrontDoorSignIn(): UseMutationResult<
+  FrontDoorSignIn,
+  Error,
+  FrontDoorSignInRequest
+> {
+  const api = useApiClient();
+  return useMutation({
+    mutationFn: (input: FrontDoorSignInRequest) => api.frontDoor.signIn(input),
+  });
+}
+
+export function useFrontDoorForgotPassword(): UseMutationResult<
+  void,
+  Error,
+  ForgotPasswordRequest
+> {
+  const api = useApiClient();
+  return useMutation({ mutationFn: (input) => api.frontDoor.forgotPassword(input) });
+}
+
+/** The far end of the bare domain's sign-in: a session, as signing in makes one. */
+export function useRedeemHandoff(): UseMutationResult<
+  Session,
+  Error,
+  RedeemHandoffRequest
+> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: RedeemHandoffRequest) => api.auth.redeemHandoff(input),
     onSuccess: (session) => {
       queryClient.clear();
       queryClient.setQueryData(queryKeys.auth.session(), session);

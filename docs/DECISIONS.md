@@ -3974,6 +3974,73 @@ background shows that background, faintly; a transparent PNG or SVG shows the ma
 
 ---
 
+## 212 — The bare domain is a front door: sign in there, and be handed off to your own organisation
+
+**Context.** Every organisation has its own subdomain (193), but the marketing site's
+"Sign in" goes to the bare domain, and that address belonged to `DEFAULT_TENANT_SLUG`.
+Locally that was Corepath, so everybody signing in at `localhost:3001` was signing in to
+Corepath: another organisation's administrator, who was only _invited_ at Corepath, was
+refused as a wrong password, under Corepath's name. Sessions belong to one organisation and the
+cookie to its subdomain, so the bare domain cannot simply sign somebody in. The owner
+weighed three options: find by email and show the organisations (which tells anybody who
+works where), find by email and send the links by email (which costs a trip to the inbox
+on every sign-in), or sign in on the bare domain and hand off. They chose the third.
+
+**Decision.** With `DEFAULT_TENANT_SLUG` empty, the bare domain, and any address with no
+organisation, is CoreLearn's front door. The webapp finds out by asking for the tenant
+and getting a 404, rather than keeping a second copy of the API's hostname rules.
+
+- **Signing in.** `POST /front-door/sign-in` sits outside the tenant middleware, as
+  signing up does. A new SECURITY DEFINER function, `app_find_memberships(email)`,
+  returns the id, slug and name of each organisation where the address has an _active_
+  account. It returns nothing about the account itself. The password is then checked
+  inside each organisation in turn, through the same `checkPassword` and the same row
+  level security that signing in at its own address uses. The checks are padded with
+  checks of nothing up to three, so the response time does not reveal whether an address
+  is at none, one or two organisations. A wrong password, an unknown address and an
+  invited-only account all get the same 401 as anywhere else.
+- **More than one organisation.** If one organisation opens, the answer is to go
+  straight on. If several open, the answer is a choice of only those. The choice is
+  sent back with the password, which is checked again, so nothing is remembered between
+  the two requests. An organisation where the same address has a different password is
+  not offered.
+- **The handoff.** Going on means a 256-bit token, created inside the target
+  organisation in a new `sign_in_handoffs` table. The table is under the usual tenant
+  isolation, and the token is stored as a sha256. It lasts 60 seconds and works once:
+  the claim is a conditional update, so two tabs get one session between them. The
+  browser carries the token to `https://{slug}…/login/continue` in the URL **fragment**,
+  so it never reaches a server log or a Referer header. That page removes it from the
+  address bar and trades it at `POST /auth/handoff` for the normal host-only session
+  cookie. It then goes on to `next`, which travels in the fragment too and is checked
+  there by `safeReturnPath`. A handoff presented at another organisation's address finds
+  nothing, because the row is invisible there, and the attempt does not spend it.
+- **Forgotten passwords.** On the bare domain, the request runs each organisation's
+  normal reset flow: its outbox, its branding, a link to its own address. The answer is
+  always the same, so this also tells somebody who has forgotten their organisation's
+  address where it is.
+- **`DEFAULT_TENANT_SLUG`** is now only for single-tenant installations. When it is set,
+  the bare domain _is_ that organisation and there is no front door. `.env.example`
+  leaves it empty. The e2e API run sets it empty and runs its specs at
+  `northwind.localhost`.
+- **SSO** is not built. The Google and Microsoft buttons on the bare domain say they are
+  not switched on yet, without "for this organization". When SSO is built, its callback
+  should live on the bare domain, because Google and Microsoft want one fixed redirect
+  address. The person should be matched by the email the provider has verified, through
+  `app_find_memberships`, and handed off the same way. The M21 allowed domains are not
+  verified and not unique, so they never decide where anybody goes.
+
+**Consequence.** A sign-in from the bare domain is one screen, or two for somebody at
+several organisations, and lands on the page they asked for at their own address.
+Rejected: setting `SESSION_COOKIE_DOMAIN` to the parent domain so that the bare domain's
+cookie works everywhere. It would send every organisation's session token to every
+subdomain, and a browser could be signed in to only one organisation at a time. A
+leftover cookie on the bare domain gets a "Sign in to reach your organisation" screen
+instead of a failed shell. One argon2 check per organisation, at least three, makes each
+bare-domain sign-in cost about three sign-ins of CPU, and it is limited to five a minute
+from any one client, as `/auth/login` is.
+
+---
+
 ## 211 — The course builder is two panes: the outline pinned, the lesson beside it
 
 Numbers 206–210 are taken on other branches (Node security and the marketing site), so

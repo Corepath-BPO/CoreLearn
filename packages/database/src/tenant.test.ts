@@ -2,8 +2,13 @@ import { config } from "dotenv";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { assertNotPrivileged, createAppClient, createOwnerClient } from "./client";
-import { forTenant, resolveTenantBySlug, withTenantTransaction } from "./tenant";
-import type { PrismaClient } from "./generated/prisma/client";
+import {
+  findMemberships,
+  forTenant,
+  resolveTenantBySlug,
+  withTenantTransaction,
+} from "./tenant";
+import type { PrismaClient, UserStatus } from "./generated/prisma/client";
 
 config({ path: "../../.env" });
 
@@ -304,6 +309,88 @@ describe("the public certificate lookup", () => {
 
   it("returns nothing for a slug that does not exist", async () => {
     await expect(resolveTenantBySlug(app, "not-a-real-organisation")).resolves.toBeNull();
+  });
+});
+
+/**
+ * Signing in on the bare domain, which belongs to no organisation, starts by
+ * asking which ones an address has an account at. See DECISIONS 212.
+ */
+describe("the memberships lookup", () => {
+  /** A person at the fixture organisation, with only what the lookup reads varied. */
+  const person = (tenantId: string, email: string, status: UserStatus) =>
+    owner.user.create({
+      data: {
+        tenantId,
+        email,
+        firstName: "Sam",
+        lastName: "Fixture",
+        avatarUrl: null,
+        passwordHash: null,
+        role: "LEARNER",
+        status,
+        department: null,
+        location: null,
+        hireDate: null,
+        reduceMotion: false,
+        theme: "system",
+        leaderboardOptIn: true,
+        notifyCourseAssigned: true,
+        notifyDueSoon: true,
+        notifyOverdue: true,
+        notifySubmissionGraded: true,
+        notifyCertificateEarned: true,
+        notifyWeeklySummary: false,
+        lastActiveAt: null,
+      },
+      select: { id: true },
+    });
+
+  it("names the organisation and nothing about the account", async () => {
+    // The columns are the security model: no user id, no hash, no role.
+    await expect(findMemberships(app, "lee@southwind.example")).resolves.toEqual([
+      { id: OTHER_TENANT_ID, slug: "southwind-rls-fixture", name: "Southwind Partners" },
+    ]);
+  });
+
+  it("reads the address case-insensitively, as signing in does", async () => {
+    const found = await findMemberships(app, "Lee@SouthWind.example");
+    expect(found.map((tenant) => tenant.slug)).toEqual(["southwind-rls-fixture"]);
+  });
+
+  it("finds every organisation an address is at", async () => {
+    const northwind = await resolveTenantBySlug(app, "northwind");
+    const second = await person(northwind!.id, "lee@southwind.example", "ACTIVE");
+
+    try {
+      const found = await findMemberships(app, "lee@southwind.example");
+      // By name: Northwind before Southwind.
+      expect(found.map((tenant) => tenant.slug)).toEqual([
+        "northwind",
+        "southwind-rls-fixture",
+      ]);
+    } finally {
+      await owner.user.delete({ where: { id: second.id } });
+    }
+  });
+
+  it("leaves out accounts that are only invited, or deactivated", async () => {
+    // Removed again afterwards: other tests count the fixture's one person.
+    const invited = await person(OTHER_TENANT_ID, "invited@southwind.example", "INVITED");
+    const gone = await person(OTHER_TENANT_ID, "gone@southwind.example", "DEACTIVATED");
+
+    try {
+      await expect(findMemberships(app, "invited@southwind.example")).resolves.toEqual(
+        [],
+      );
+      await expect(findMemberships(app, "gone@southwind.example")).resolves.toEqual([]);
+    } finally {
+      await owner.user.deleteMany({ where: { id: { in: [invited.id, gone.id] } } });
+    }
+  });
+
+  it("finds nothing for an address nobody has", async () => {
+    await expect(findMemberships(app, "nobody@nowhere.example")).resolves.toEqual([]);
   });
 });
 
