@@ -9,7 +9,11 @@
 
 export type OutgoingEmail = {
   to: { address: string; name: string | null };
-  /** Who it is from, as a person reads it: the organisation's product name. */
+  /**
+   * Who it is from, as a person reads it: the organisation's product name.
+   * Mailpit shows it. Graph cannot: Exchange sends under the mailbox's own
+   * display name, CoreLearn, whatever a message asks for (DECISIONS 222).
+   */
   fromName: string;
   /** Where replies go. Null: back to the sending mailbox, which nobody reads. */
   replyTo: string | null;

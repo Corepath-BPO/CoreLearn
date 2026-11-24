@@ -4502,3 +4502,234 @@ at a time, and there was no way to ask learners what they thought.
 reading oddly: a question removed takes its answers out of the totals, and one added has
 none. Bulk actions are one request per row, which is fine for tens of rows and slow for
 thousands.
+
+---
+
+## 218 — Production is one server running Docker Compose, at corelearn.academy
+
+**Context.** Nothing had been deployed. CoreLearn needs Postgres, the API with its job
+queue, the app and the marketing site, with every organisation on a subdomain of its own
+(193). The owner registered corelearn.academy at Hostinger and chose from the options put
+to them: one virtual server running Docker rather than a managed platform, DNS moved to
+Cloudflare, and one environment for now rather than staging and production.
+
+**Decision.** Everything runs on one Linux server from `deploy/compose.yaml`:
+Postgres, a one-shot `migrate`, the API, the webapp, the marketing site, Caddy and a
+backup job. Only Caddy listens outside the compose network, on 80 and 443. The hosts are:
+
+- `corelearn.academy`: the marketing site; `www.` redirects there.
+- `app.corelearn.academy`: the front door, where people sign in and sign up (212). `app`
+  is already a reserved subdomain, so the API resolves it to no organisation, exactly as
+  the front door needs. It reaches the webapp through the wildcard rather than needing a
+  line of its own.
+- `{slug}.corelearn.academy`: each organisation.
+
+`/api/*` on any subdomain goes from Caddy straight to the API. The webapp's rewrite does
+the same in development, but it forwards at most 10MB of a body (201) and is a hop for
+nothing in front of a proxy that can route by path. Caddy sets X-Forwarded-Host and
+X-Forwarded-For, and the API already trusts exactly one proxy (193), which is now Caddy.
+
+This single environment is staging until real customers are on it. The marketing site's
+"Sign in" and "Start free" go to the front door, and email links go to each organisation's
+own address (`WEBAPP_URL=https://{tenant}.corelearn.academy`).
+
+**Consequence.** One machine is one point of failure: if it goes down, so does
+everything, until it is back or rebuilt from a backup (221). A second environment, or a
+managed database, is an addition to this layout rather than a redesign. Hostinger stays
+the registrar; only the nameservers moved.
+
+---
+
+## 219 — Certificates by the DNS challenge through Cloudflare, with the records DNS-only
+
+**Context.** A wildcard certificate (`*.corelearn.academy`) can only be issued by the
+ACME DNS challenge, which means the server must be able to write a TXT record at the DNS
+provider on its own every sixty-odd days. Cloudflare's API does that and is free, and the
+owner already has a Cloudflare account for R2. Cloudflare can also proxy the traffic (the
+orange cloud), which would hide the server and add caching. But on the free plan a
+proxied request body is capped at 100MB, and a lesson video is up to 1GB (199).
+
+**Decision.** Caddy, rebuilt with the `caddy-dns/cloudflare` module (`deploy/caddy`),
+gets every certificate by the DNS challenge: the wildcard, the apex and `www`. It uses
+one API token limited to Zone Read and DNS Edit on this zone. The DNS records (`@`, `*`
+and `www`, all to the server) are **DNS only**, so traffic goes straight to Caddy. Port 80
+is used only to send people to https.
+
+**Consequence.** The server's address is public, and there is no CDN in front of the
+static files; Caddy and Next serve them. Turning the proxy on later means a paid plan,
+or uploads that go around it (straight to R2 with a presigned URL), first. Caddy keeps
+its certificates and ACME account in the `caddy-data` volume. Losing it means asking
+Let's Encrypt for everything again, which is rate-limited.
+
+---
+
+## 220 — The images: one Dockerfile, built on the server, checked in CI
+
+**Context.** Three apps and five packages in one pnpm workspace, with Prisma's engines,
+argon2 and sharp as native binaries. The images could be built in CI and pulled from a
+registry, or built on the server from the repository. A registry means a token on the
+server and somewhere to keep images. Building on the server needs only a read-only deploy
+key, and it is one machine either way.
+
+**Decision.** `deploy/Dockerfile` installs and builds the monorepo once, in a `build`
+stage on Debian (`node:24.22.1-trixie-slim`, glibc, for the native binaries), and gives
+four targets:
+
+- `migrate` and `api` are the build stage plus a command, so they share every layer.
+- `webapp` and `web` copy out only Next's standalone server (`.next/standalone`, with
+  `static` and `public` beside it).
+
+`output: "standalone"` is set only when `NEXT_OUTPUT=standalone`, which the Dockerfile
+sets. Everywhere else `next build` makes what `next start` and the e2e suite expect,
+without copying a traced node_modules on every build. The build runs through pnpm, not
+Turbo, because Turbo hands a task only the environment variables it was told about.
+
+`NEXT_PUBLIC_*` values are compiled into the browser bundles, so they are build
+arguments rather than settings the containers read when they start. The webapp's
+`NEXT_PUBLIC_API_URL` is `http://api:4000/api/v1`. The browser only uses its path, and
+the webapp's server uses it whole. The sign-up form's first paint now takes the domain
+from `NEXT_PUBLIC_APP_BASE_DOMAIN` instead of always saying `corelearn.app`.
+
+`deploy/deploy.sh` fast-forwards the checkout, builds while the old containers serve,
+runs `migrate` on its own, and only then swaps the containers. A failed migration stops
+the deploy with the old API still up. The **Images** workflow builds every image, creates
+a database from nothing, runs every migration, starts the API and both sites, checks that
+each answers and validates the Caddyfile. It runs on pull requests that touch what the
+images are made from.
+
+**Consequence.** The server builds its own images, which takes a few minutes and briefly
+uses most of its memory, so it needs 8GB rather than 4GB. The api image carries the
+build's development dependencies too; it is larger than it needs to be, in exchange for
+sharing its layers with `migrate`. Moving to a registry later changes `build:` to
+`image:` in compose and adds a publish job; nothing else.
+
+---
+
+## 221 — Postgres beside the apps, with the development roles and a nightly backup off the server
+
+**Context.** The two-role design (the owner migrates and bypasses row-level security;
+`corelearn_app` cannot) is the tenancy guarantee, and `init-roles.sql` creates it with
+a password written in the repository. A database on the same server as the apps also
+needs backups that do not live only on that server.
+
+**Decision.** Postgres 18 runs in the compose file with the same image, collation and
+init script as development, so the roles and grants come from one file. A second init
+script (`deploy/postgres/20-app-password.sh`) then sets `corelearn_app`'s password from
+`APP_DB_PASSWORD`, before the server accepts a network connection. Both passwords are hex
+(`openssl rand -hex 32`), because they go into connection URLs unescaped.
+
+The `backup` service runs `pg_dump` in the custom format every night at `BACKUP_AT` UTC,
+as the owner. pg_dump turns row-level security off and fails rather than dump a filtered
+table, so only the owner can dump every organisation's rows. Each dump is kept
+`BACKUP_KEEP_DAYS` days in `deploy/backups` and copied to `BACKUP_BUCKET`: a bucket of its
+own, with its own token, so a key that can delete lesson files cannot also delete the
+backups. `docker compose exec backup backup now` takes one on demand.
+
+**Consequence.** Changing a password in `deploy/.env` after the database exists changes
+nothing in Postgres; `docs/DEPLOY.md` has the `ALTER ROLE` that has to go with it.
+Restoring is a `pg_restore` into a stopped installation, also in DEPLOY.md, and is worth
+rehearsing once before there is real data to lose. Uploaded files are not in the dump:
+they live in R2, whose durability is Cloudflare's.
+
+---
+
+## 222 — Email comes from no-reply@corelearn.academy as "CoreLearn", from an app allowed only that mailbox
+
+**Context.** Email has gone through Microsoft Graph since M18 (180), from
+no-reply@texasrenters.com, while every link in it points at corelearn.academy. M21 (196)
+let each organisation choose the name its email comes from. But Graph's `sendMail` will
+not let a message choose its sender's display name: Exchange sends under the mailbox's
+own display name, whatever the message asks for. So the setting worked in Mailpit and
+would have done nothing in production. And the app's `Mail.Send` application permission,
+consented in Entra, lets it send as any mailbox in the tenant (180 left that open, to be
+closed before production). The owner chose the corelearn.academy address, the name
+"CoreLearn", and removing the setting.
+
+**Decision.**
+
+- **The address.** corelearn.academy is added to the existing Microsoft 365 tenant, with a
+  shared mailbox (no licence) at no-reply@corelearn.academy whose display name is
+  **CoreLearn**. SPF, DKIM (Microsoft's two selectors) and DMARC (`p=quarantine`, strict
+  alignment) records are published in the domain's DNS at Hostinger (223).
+  `MICROSOFT_MAILBOX` names the mailbox;
+  the code does not change, because the transport has always sent as whatever mailbox it
+  is given.
+- **No sender-name setting.** Removed from the contracts, the API, the mock and the
+  settings page, and the column is dropped (migration
+  `20261125120000_drop_email_from_name`). The help text on the reply-to field says emails
+  arrive from CoreLearn. `OutgoingEmail.fromName` stays, carrying the organisation's
+  product name, because Mailpit shows it; the comment on it says Graph does not.
+- **One mailbox, and no other.** Production gets an app registration of its own,
+  **CoreLearn mail**, with no Graph permission in Entra at all. The one development has
+  used may serve other things on the same tenant, and taking its tenant-wide `Mail.Send`
+  away could stop their email. Exchange Online's RBAC for Applications grants the role
+  "Application Mail.Send" to the new app's service principal, scoped by a management scope
+  to that one address. Its Entra permissions stay empty for good: Exchange adds the two
+  grants together, so a tenant-wide one would make the scope mean nothing. This replaces
+  the application access policy 180 pointed to; Microsoft now recommends RBAC for
+  Applications instead. The steps are in DEPLOY.md, step 2.
+
+**Consequence.** Every organisation's email shows the same sender, CoreLearn. Replies still
+go to each organisation's own reply-to address or help contact. Per-organisation sender
+names would need a way of sending that lets a message choose its display name, such as a
+transactional email service, which is a decision of its own. A stolen client secret can
+now send only as no-reply@corelearn.academy. The secret still expires, and email stops
+the day it does; DEPLOY.md says where to see when.
+
+---
+
+## 223 — CoreLearn shares the Texas Renters server, behind its Caddy, with certificates on demand
+
+**Context.** 218 assumed a server of CoreLearn's own. The one the owner provided, a
+Hostinger KVM 2 (2 vCPUs, 8GB), already runs Texas Renters (web, backend, Postgres 17,
+Redis) and Crystal Creek Air. Their Caddy holds ports 80 and 443 and reaches its upstreams
+by service name (`web`, `backend`) on the `texasrenters-prod_default` network. Those sites
+use about 0.9GB of memory. Asked, the owner chose to share this server rather than buy a
+second.
+
+**Decision.** This supersedes parts of 218 to 220:
+
+- **No Caddy of CoreLearn's own.** The routes are `deploy/caddy/corelearn.caddy`. `deploy.sh`
+  writes it, with the domain filled in, into the existing Caddy's config directory, and
+  reloads that Caddy only when it changed. It puts the previous file back if Caddy refuses
+  the new one, because a broken file there would stop every site on the server at Caddy's
+  next start. The Caddyfile imports it as `corelearn*.caddy`, a glob, so its absence is
+  never fatal. That, and one global block, is the whole change to the other project's
+  Caddyfile. It is made once, by hand, and backed up first (DEPLOY.md step 6).
+- **Certificates on demand, not a wildcard.** The existing Caddy has no DNS provider
+  module, and swapping its image would change another project's deployment. So
+  `*.corelearn.academy` uses `tls { on_demand }`: each organisation's address gets its own
+  certificate over HTTP on its first visit, once Caddy has asked `GET /tls/ask?domain=…`
+  on the API. The API says yes to the domain, `www.`, `app.`, and the subdomain of an
+  organisation that exists, and no to anything else, so nobody can spend the domain's
+  Let's Encrypt limits on names of their own. The route is outside `/api`, so only the
+  server's Caddy can reach it. Cloudflare's API token, and the custom Caddy build with it,
+  are gone. And with them the reason for moving the DNS: asked again, the owner kept it at
+  Hostinger, where the domain is registered and its Microsoft 365 records already were.
+  Nothing proxies the site's names, so certificate checks reach the server and 1GB
+  uploads arrive whole, as 219 required.
+- **Names unique on a shared network.** The three services the proxy routes to are
+  `corelearn-api`, `corelearn-webapp` and `corelearn-web`. They join the proxy's network
+  as well as CoreLearn's own. Compose gives every service its name as an alias on each
+  network it joins, so a CoreLearn `web` would have answered for Texas Renters' `web`.
+  Postgres, migrate and backup stay on CoreLearn's network alone. Nothing publishes a port.
+- **Built on GitHub, pulled by the server.** Building the monorepo takes most of the
+  memory that the running sites need. The Images workflow now runs on every commit to
+  `main` and, after its checks, pushes each image to `ghcr.io/corepath-bpo/corelearn-*`,
+  tagged with the commit and `main`. `deploy.sh` sets `CORELEARN_TAG` to the commit it
+  checked out and pulls; it stops if that commit's images are not published yet. The
+  domain is compiled into the browser code, so CI builds for `CORELEARN_DOMAIN`
+  (a repository variable, `corelearn.academy` if unset), which must match `deploy/.env`.
+  The images are labelled, and `deploy.sh` prunes only CoreLearn's.
+- **The checkout** is `/opt/corelearn`, beside the other sites. It is cloned with a
+  read-only deploy key set on that checkout alone (`core.sshCommand`), so nothing else on
+  the server uses it and the keys the other sites use are untouched. Corepath-BPO had
+  deploy keys turned off; an organisation owner allows them.
+
+**Consequence.** A CoreLearn deploy reloads the Caddy every site on the server shares.
+The reload is graceful, and the file is rolled back on refusal, but the coupling is real:
+CoreLearn's routes now live in Texas Renters' proxy directory, and a Texas Renters change
+to its Caddyfile must keep the `import` and the `on_demand_tls` block. Memory is shared
+too, with no limits set yet. The first visit to a new organisation's address waits a
+second or two for its certificate. Moving CoreLearn to a server of its own later means
+bringing back a Caddy for it, and nothing else.

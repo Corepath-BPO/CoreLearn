@@ -283,3 +283,23 @@ describe("signing in at the wrong organisation", () => {
     expect(response.body.code).toBe("UNAUTHENTICATED");
   });
 });
+
+describe("the proxy asking whether a name may have a certificate", () => {
+  const ask = (domain: string) =>
+    api().get(`/tls/ask?domain=${encodeURIComponent(domain)}`);
+
+  it("says yes to an organisation that exists, and to the site's own names", async () => {
+    await ask("northwind.corelearn.app").expect(200);
+    await ask(OTHER_HOST).expect(200);
+    await ask("corelearn.app").expect(200);
+    await ask("www.corelearn.app").expect(200);
+    await ask("app.corelearn.app").expect(200);
+  });
+
+  it("says no to an organisation that does not exist, a reserved name, or a stranger", async () => {
+    await ask("nobody-has-this-address.corelearn.app").expect(404);
+    await ask("admin.corelearn.app").expect(404);
+    await ask("corelearn.app.evil.example").expect(404);
+    await api().get("/tls/ask").expect(404);
+  });
+});

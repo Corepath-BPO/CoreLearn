@@ -94,7 +94,6 @@ export class SettingsService {
 
     return OrganisationSettingsSchema.parse({
       allowedEmailDomains: row.allowedEmailDomains,
-      emailFromName: row.emailFromName,
       replyToEmail: row.replyToEmail,
       defaultCertificateTemplateId: row.defaultCertificateTemplateId,
       owner: row.owner,
@@ -114,9 +113,6 @@ export class SettingsService {
           ...(input.allowedEmailDomains === undefined
             ? {}
             : { allowedEmailDomains: [...new Set(input.allowedEmailDomains)].sort() }),
-          ...(input.emailFromName === undefined
-            ? {}
-            : { emailFromName: input.emailFromName }),
           ...(input.replyToEmail === undefined
             ? {}
             : { replyToEmail: input.replyToEmail?.toLowerCase() ?? null }),
@@ -374,7 +370,6 @@ export class SettingsService {
 
 const ORGANISATION_SELECT = {
   allowedEmailDomains: true,
-  emailFromName: true,
   replyToEmail: true,
   defaultCertificateTemplateId: true,
   ownerId: true,

@@ -44,6 +44,9 @@ blob-report/
 .env.*
 !.env.example
 
+# The server's nightly database dumps (deploy/backup). Everybody's data.
+deploy/backups/
+
 # editors / os
 .DS_Store
 Thumbs.db

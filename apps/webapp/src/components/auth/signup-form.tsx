@@ -309,11 +309,15 @@ function Status({ tone, children }: { tone: "good" | "bad"; children: React.Reac
  * What follows the address: `corelearn.app` from `app.corelearn.app`, and
  * `localhost:3001` locally. The server renders the production domain, since
  * it cannot know which host the page will be opened on; the browser reads
- * its own location as it hydrates.
+ * its own location as it hydrates. The production image is built with
+ * NEXT_PUBLIC_APP_BASE_DOMAIN, so the first paint names the real domain
+ * rather than a placeholder that changes under the reader's eyes.
  */
 function useAddressSuffix(): string {
-  return useSyncExternalStore(neverChanges, addressSuffix, () => "corelearn.app");
+  return useSyncExternalStore(neverChanges, addressSuffix, () => SERVER_ADDRESS_SUFFIX);
 }
+
+const SERVER_ADDRESS_SUFFIX = process.env.NEXT_PUBLIC_APP_BASE_DOMAIN ?? "corelearn.app";
 
 const neverChanges = () => () => undefined;
 

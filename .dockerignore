@@ -1,0 +1,30 @@
+# What `docker build` leaves out of deploy/Dockerfile's context (the repo root).
+#
+# Dependencies and build output are made inside the image, for its platform:
+# a node_modules from Windows or macOS carries the wrong native binaries
+# (argon2, sharp, Prisma's engines), and a stale .next or dist would be built
+# over anyway. Secrets never go in: the server's settings live in deploy/.env
+# and reach the containers as environment variables, not files in an image.
+
+**/node_modules
+**/.next
+**/.next-mock
+**/dist
+**/.turbo
+**/*.tsbuildinfo
+packages/database/src/generated
+
+.git
+.github
+.claude
+graphify-out
+brand
+
+**/.env
+**/.env.*
+!**/.env.example
+deploy/backups
+
+e2e/test-results
+e2e/playwright-report
+**/coverage

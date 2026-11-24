@@ -20,13 +20,70 @@ Updated at the end of every milestone.
 | M13 | Authoring and admin        | ✅ Complete                   |
 | M14 | The rest of the endpoints  | ✅ Complete                   |
 | M15 | The client swap            | ✅ Complete                   |
-| M16 | Continuous integration     | ✅ Complete — awaiting review |
-| M17 | Hardening                  | ✅ Complete — awaiting review |
-| —   | Cleanup after M17          | ✅ Complete — awaiting review |
-| M18 | Email and reminders        | ✅ Complete — awaiting review |
-| M19 | File storage               | ✅ Complete — awaiting review |
-| M20 | Owner sign-up              | ✅ Complete — awaiting review |
-| M21 | Organisation settings      | ✅ Complete — awaiting review |
+| M16 | Continuous integration     | ✅ Complete                   |
+| M17 | Hardening                  | ✅ Complete                   |
+| —   | Cleanup after M17          | ✅ Complete                   |
+| M18 | Email and reminders        | ✅ Complete                   |
+| M19 | File storage               | ✅ Complete                   |
+| M20 | Owner sign-up              | ✅ Complete                   |
+| M21 | Organisation settings      | ✅ Complete                   |
+| M22 | The marketing story        | ✅ Complete                   |
+| —   | The front door             | ✅ Complete                   |
+| M23 | Two-pane course builder    | ✅ Complete                   |
+| M24 | Lessons as pages of blocks | ✅ Complete                   |
+| M25 | Three views                | ✅ Complete                   |
+| M26 | Quick wins                 | ✅ Complete                   |
+| M27 | Deployment                 | ✅ Complete — awaiting review |
+
+M22 to M26 and the front door were reported in their pull requests (#10 to #18) rather than
+here; their decisions are DECISIONS 207–217.
+
+---
+
+## M27 — Deployment ✅
+
+Nothing had been deployed. The owner registered corelearn.academy and chose Docker, DNS
+on Cloudflare and one environment for now (DECISIONS 218). The server turned out to be
+the one that runs Texas Renters and Crystal Creek Air, and the owner chose to share it
+(223).
+
+### Exit criteria
+
+| Criterion                                      | Result                                                                          |
+| ---------------------------------------------- | ------------------------------------------------------------------------------- |
+| Every service has a production image           | ✅ one Dockerfile: migrate, api, webapp, web; and backup                        |
+| Built off the server, pulled by commit         | ✅ the Images workflow publishes to ghcr.io on every commit to main             |
+| Nothing disturbs the other sites               | ✅ unique service names, no ports, its own Postgres; prunes only its own images |
+| A new database comes up with tenancy intact    | ✅ the development roles, with the server's own app password                    |
+| Migrations run before the new API, and gate it | ✅ `deploy.sh` runs migrate on its own before swapping anything                 |
+| Every organisation's subdomain gets HTTPS      | ✅ on demand in the shared Caddy, once the API says the name is ours            |
+| Uploads up to 1GB still work                   | ✅ DNS-only records, and `/api/*` straight from Caddy to the API                |
+| Email from corelearn.academy, locked down      | ✅ one mailbox, "CoreLearn"; the app may send as it and no other (222)          |
+| Secrets stay out of git and images             | ✅ `deploy/.env`, ignored by both                                               |
+| Nightly backups, off the server                | ✅ `pg_dump` as the owner, copied to a bucket of its own                        |
+| Proven before it runs                          | ✅ the Images workflow builds, migrates, calls each service, checks the routes  |
+
+### What changed
+
+**`deploy/`** (DECISIONS 218–223): the Dockerfile, the compose file, CoreLearn's routes
+for the shared Caddy, the Postgres init script for the app role's password, the backup
+job and `deploy.sh`. **`docs/DEPLOY.md`** goes from nothing to a running installation:
+Cloudflare, email, the backup bucket, the server, the settings, the one change to the
+shared Caddy, the first start, updates, backups and restores.
+
+**In the apps:** `GET /tls/ask`, which the shared Caddy asks before issuing a certificate;
+Next's standalone output, only when the Dockerfile asks for it; the sign-up form's first
+paint names the real domain; and the sender-name setting is gone (222).
+
+### Known gaps
+
+- **Not yet running.** It needs the steps in DEPLOY.md, most of which only the owner can
+  do: Cloudflare, Microsoft 365, the bucket, the deploy key.
+- **Shared server.** A CoreLearn deploy reloads the Caddy every site there uses, and no
+  memory limits are set. One server is one point of failure for all of them; restoring is
+  documented, and worth rehearsing once.
+- **Node 24.22.3** is out; `.nvmrc` and the Dockerfile are on 24.22.1 and should move
+  together.
 
 ---
 

@@ -56,9 +56,10 @@ export async function configureApp(
    *
    * Health is excluded from both. Excluding it from the prefix alone is not
    * enough — versioning would still put it at /v1/health, and the probe asks
-   * for /health.
+   * for /health. So is the proxy's certificate question, /tls/ask, which is
+   * for the server's own Caddy and not routed from outside (DECISIONS 223).
    */
-  app.setGlobalPrefix("api", { exclude: ["health"] });
+  app.setGlobalPrefix("api", { exclude: ["health", "tls/ask"] });
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: "1" });
 
   // Trust the proxy in front of us, so req.ip is the client rather than the

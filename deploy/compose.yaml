@@ -1,0 +1,183 @@
+# CoreLearn in production, on a server it shares: deploy/deploy.sh runs it.
+#
+# Settings come from deploy/.env (copy .env.example; docs/DEPLOY.md says what
+# each one is). Nothing here publishes a port. The server's existing Caddy
+# reaches the three services it routes to over its own network (PROXY_NETWORK),
+# and Postgres is on CoreLearn's network alone. See docs/DECISIONS.md 223.
+#
+# Start-up order: Postgres until healthy, then migrate runs the migrations and
+# exits, then the API starts.
+
+# Not "corelearn", which is the development compose file's name: on a machine
+# that has both, they would share volumes, and this one's database is real.
+name: corelearn-production
+
+# The images CI publishes for every commit on main (.github/workflows/images.yml),
+# tagged with the commit. deploy.sh sets CORELEARN_TAG to the commit it has
+# checked out, so the code beside this file and the images always match.
+# `build` is for CI and for building by hand; the server only pulls.
+x-build: &build
+  context: ..
+  dockerfile: deploy/Dockerfile
+  args:
+    NEXT_PUBLIC_APP_URL: https://app.${DOMAIN:?Set DOMAIN in deploy/.env}
+    NEXT_PUBLIC_SITE_URL: https://${DOMAIN}
+    NEXT_PUBLIC_APP_BASE_DOMAIN: ${DOMAIN}
+
+# The three services the proxy routes to join its network as well as their
+# own. Their names are the ones it uses, and are prefixed because a network
+# shared with other projects resolves a service name to every container that
+# has it: a CoreLearn service called `web` would answer for another site's.
+x-proxied: &proxied
+  networks:
+    - default
+    - proxy
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: corelearn
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/.env}
+      POSTGRES_DB: corelearn
+      # The same collation as development, so names sort the same everywhere.
+      POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=en-GB --encoding=UTF8"
+      # Read once, by 20-app-password.sh, when the data directory is created.
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in deploy/.env}
+    volumes:
+      # /var/lib/postgresql, not .../data: the 18 images keep data in a
+      # version-specific subdirectory, and refuse to start on the old path.
+      - postgres-data:/var/lib/postgresql
+      - ../packages/database/docker/init-roles.sql:/docker-entrypoint-initdb.d/10-init-roles.sql:ro
+      - ./postgres/20-app-password.sh:/docker-entrypoint-initdb.d/20-app-password.sh:ro
+    healthcheck:
+      # The app role existing proves the init scripts finished, which
+      # pg_isready alone does not.
+      test:
+        [
+          "CMD-SHELL",
+          'psql -U corelearn -d corelearn -tAc "SELECT 1 FROM pg_roles WHERE rolname=''corelearn_app''" | grep -q 1',
+        ]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  migrate:
+    image: ${CORELEARN_REGISTRY:-ghcr.io/corepath-bpo}/corelearn-migrate:${CORELEARN_TAG:-main}
+    build:
+      <<: *build
+      target: migrate
+    restart: "no"
+    environment:
+      # The owner role: migrations create tables and policies, which the app
+      # role is not allowed to.
+      DATABASE_URL: postgresql://corelearn:${POSTGRES_PASSWORD}@postgres:5432/corelearn?schema=public
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  corelearn-api:
+    <<: *proxied
+    image: ${CORELEARN_REGISTRY:-ghcr.io/corepath-bpo}/corelearn-api:${CORELEARN_TAG:-main}
+    build:
+      <<: *build
+      target: api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      NODE_ENV: production
+      API_PORT: "4000"
+      # The app role, never the owner: the API checks, but this is where it
+      # would go wrong.
+      APP_DATABASE_URL: postgresql://corelearn_app:${APP_DB_PASSWORD}@postgres:5432/corelearn?schema=public
+      CORS_ORIGINS: https://${DOMAIN},https://app.${DOMAIN}
+      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in deploy/.env}
+      # Empty: each session's cookie belongs to its own organisation's
+      # subdomain and nowhere else (DECISIONS 212).
+      SESSION_COOKIE_DOMAIN: ""
+      APP_BASE_DOMAIN: ${DOMAIN}
+      # Empty: app.${DOMAIN} is the front door, not anybody's organisation.
+      DEFAULT_TENANT_SLUG: ""
+      WEBAPP_URL: https://{tenant}.${DOMAIN}
+      MAIL_TRANSPORT: graph
+      MICROSOFT_TENANT_ID: ${MICROSOFT_TENANT_ID:?Set MICROSOFT_TENANT_ID in deploy/.env}
+      MICROSOFT_CLIENT_ID: ${MICROSOFT_CLIENT_ID:?Set MICROSOFT_CLIENT_ID in deploy/.env}
+      MICROSOFT_CLIENT_SECRET: ${MICROSOFT_CLIENT_SECRET:?Set MICROSOFT_CLIENT_SECRET in deploy/.env}
+      MICROSOFT_MAILBOX: ${MICROSOFT_MAILBOX:?Set MICROSOFT_MAILBOX in deploy/.env}
+      REMINDERS_CRON: ${REMINDERS_CRON:-0 8 * * *}
+      WEEKLY_SUMMARY_CRON: ${WEEKLY_SUMMARY_CRON:-0 8 * * 1}
+      JOBS_TIMEZONE: ${JOBS_TIMEZONE:-UTC}
+      STORAGE_DRIVER: s3
+      STORAGE_ENDPOINT: ${STORAGE_ENDPOINT:?Set STORAGE_ENDPOINT in deploy/.env}
+      STORAGE_REGION: ${STORAGE_REGION:-auto}
+      STORAGE_BUCKET: ${STORAGE_BUCKET:?Set STORAGE_BUCKET in deploy/.env}
+      STORAGE_ACCESS_KEY_ID: ${STORAGE_ACCESS_KEY_ID:?Set STORAGE_ACCESS_KEY_ID in deploy/.env}
+      STORAGE_SECRET_ACCESS_KEY: ${STORAGE_SECRET_ACCESS_KEY:?Set STORAGE_SECRET_ACCESS_KEY in deploy/.env}
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4000/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+  corelearn-webapp:
+    <<: *proxied
+    image: ${CORELEARN_REGISTRY:-ghcr.io/corepath-bpo}/corelearn-webapp:${CORELEARN_TAG:-main}
+    build:
+      <<: *build
+      target: webapp
+    restart: unless-stopped
+    depends_on:
+      corelearn-api:
+        condition: service_healthy
+
+  corelearn-web:
+    <<: *proxied
+    image: ${CORELEARN_REGISTRY:-ghcr.io/corepath-bpo}/corelearn-web:${CORELEARN_TAG:-main}
+    build:
+      <<: *build
+      target: web
+    restart: unless-stopped
+
+  backup:
+    image: ${CORELEARN_REGISTRY:-ghcr.io/corepath-bpo}/corelearn-backup:${CORELEARN_TAG:-main}
+    build: ./backup
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: corelearn
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: corelearn
+      BACKUP_AT: ${BACKUP_AT:-03:00}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      BACKUP_BUCKET: ${BACKUP_BUCKET:-}
+      BACKUP_ENDPOINT: ${BACKUP_ENDPOINT:-}
+      BACKUP_REGION: ${BACKUP_REGION:-auto}
+      AWS_ACCESS_KEY_ID: ${BACKUP_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${BACKUP_SECRET_ACCESS_KEY:-}
+    volumes:
+      - ./backups:/backups
+
+networks:
+  # The existing proxy's network, made by the project that runs it.
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:?Set PROXY_NETWORK in deploy/.env}
+
+volumes:
+  postgres-data:

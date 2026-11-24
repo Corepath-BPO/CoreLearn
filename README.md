@@ -177,11 +177,25 @@ If something else on your machine holds 3000 or 3001, move them:
 WEB_PORT=3100 WEBAPP_PORT=3101 pnpm e2e
 ```
 
+## Deploying
+
+Production runs with Docker Compose at corelearn.academy, on a server it shares with
+other sites, behind that server's Caddy: the marketing site on the domain itself, the
+front door at `app.`, each organisation at its own subdomain. Everything it runs is in
+`deploy/`, and [docs/DEPLOY.md](docs/DEPLOY.md) goes from nothing to a running
+installation, then covers updates, backups and restores.
+
 ## CI
 
 `.github/workflows/ci.yml` runs on every pull request and on pushes to `main`, as three
 jobs: formatting / lint / types / tests / build, the mock end-to-end suite, and the same
 end-to-end suite against a real API and Postgres.
+
+`.github/workflows/images.yml` builds the production images, creates a database from
+nothing, runs every migration, checks each service answers and validates the Caddy
+routes. On every commit to `main` it then publishes the images to GitHub's registry,
+tagged with the commit, for the server to pull. On a pull request it runs only when
+something the images are built from changes.
 
 The database comes from this repo's own `docker-compose.yml` rather than a GitHub
 `services:` block, because the two roles that make row-level security mean anything are
