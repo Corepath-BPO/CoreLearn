@@ -77,16 +77,25 @@ Mail that claims to be from corelearn.academy and fails both SPF and DKIM then g
 junk instead of the inbox. Start with `p=none` instead if you would rather watch first.
 Either way, the test email below should pass all three.
 
-**Lock the app to that one mailbox.** Granted in Entra, Graph's `Mail.Send` application
-permission lets the app send as _any_ mailbox in the tenant. Exchange Online's RBAC for
-Applications grants the same right for one mailbox only. In PowerShell, as an Exchange
+**Give CoreLearn an app of its own.** Granted in Entra, Graph's `Mail.Send` application
+permission lets an app send as _any_ mailbox in the tenant. The registration development
+has used may serve other things too, so it is left as it is, and production gets one that
+never has that permission. Entra admin center → **App registrations → New
+registration**: name it **CoreLearn mail**, accounts in this organisational directory
+only, no redirect URI. Note its **Application (client) ID** and **Directory (tenant) ID**.
+Under **Certificates & secrets → New client secret**, make one (the longest expiry offered)
+and copy its **Value** at once: it is shown only once. Under **API permissions**, give it
+nothing; remove any permission Entra added by default.
+
+**Let it send as that one mailbox, and no other.** Exchange Online's RBAC for
+Applications grants `Mail.Send` for one mailbox only. In PowerShell, as an Exchange
 administrator:
 
 ```powershell
 Install-Module ExchangeOnlineManagement -Scope CurrentUser
 Connect-ExchangeOnline
 
-# Entra admin center → Enterprise applications → the app → Overview:
+# Entra admin center → Enterprise applications → CoreLearn mail → Overview:
 # its Application ID, and the enterprise application's own Object ID
 # (not the app registration's).
 $appId    = "<Application ID>"
@@ -103,18 +112,17 @@ Test-ServicePrincipalAuthorization -Identity $objectId -Resource "no-reply@corel
 Test-ServicePrincipalAuthorization -Identity $objectId -Resource "<another mailbox>"
 ```
 
-Then, in the Entra admin center → **App registrations → the app → API permissions**,
-remove **Microsoft Graph · Mail.Send (Application)**. Exchange adds the two grants
-together: while the Entra one stays, the app can still send as anybody, whatever the
-scope says. Exchange caches app permissions, so give it a while before testing.
+Keep **API permissions** empty for good. Exchange adds an Entra grant and its own
+together, so a `Mail.Send` granted there later would let the app send as anybody, whatever
+the scope says. Exchange caches app permissions, so give it a while before testing.
 
-**Check the secret's expiry.** Under the app registration's **Certificates & secrets**,
-note when the client secret expires and put it in a calendar. Email stops the day it does.
-To rotate it, make a new secret, put it in `deploy/.env` as `MICROSOFT_CLIENT_SECRET`, and
-run `docker compose up -d api`.
+**Check the secret's expiry** and put it in a calendar. Email stops the day it does. To
+rotate it, make a new secret, put it in `deploy/.env` as `MICROSOFT_CLIENT_SECRET`, and run
+`docker compose up -d corelearn-api`.
 
-**Settings.** `MICROSOFT_MAILBOX=no-reply@corelearn.academy` in `deploy/.env`. The other
-three `MICROSOFT_*` values stay as they are.
+**Settings.** In `deploy/.env`: `MICROSOFT_TENANT_ID`, `MICROSOFT_CLIENT_ID` and
+`MICROSOFT_CLIENT_SECRET` from **CoreLearn mail**, and
+`MICROSOFT_MAILBOX=no-reply@corelearn.academy` (already filled in).
 
 **Test it** through CoreLearn's own Graph transport, to an address of yours outside the
 tenant. Before the server exists, that is one send from the development machine with

@@ -4659,12 +4659,15 @@ closed before production). The owner chose the corelearn.academy address, the na
   `20261125120000_drop_email_from_name`). The help text on the reply-to field says emails
   arrive from CoreLearn. `OutgoingEmail.fromName` stays, carrying the organisation's
   product name, because Mailpit shows it; the comment on it says Graph does not.
-- **One mailbox, and no other.** Exchange Online's RBAC for Applications grants the role
-  "Application Mail.Send" to the app's service principal, scoped by a management scope to
-  that one address. The Entra consent for Graph `Mail.Send` is then removed: Exchange adds
-  the two grants together, so the scope means nothing while the tenant-wide one stays.
-  This replaces the application access policy 180 pointed to; Microsoft now recommends
-  RBAC for Applications instead. The commands are in DEPLOY.md, step 2.
+- **One mailbox, and no other.** Production gets an app registration of its own,
+  **CoreLearn mail**, with no Graph permission in Entra at all. The one development has
+  used may serve other things on the same tenant, and taking its tenant-wide `Mail.Send`
+  away could stop their email. Exchange Online's RBAC for Applications grants the role
+  "Application Mail.Send" to the new app's service principal, scoped by a management scope
+  to that one address. Its Entra permissions stay empty for good: Exchange adds the two
+  grants together, so a tenant-wide one would make the scope mean nothing. This replaces
+  the application access policy 180 pointed to; Microsoft now recommends RBAC for
+  Applications instead. The steps are in DEPLOY.md, step 2.
 
 **Consequence.** Every organisation's email shows the same sender, CoreLearn. Replies still
 go to each organisation's own reply-to address or help contact. Per-organisation sender
