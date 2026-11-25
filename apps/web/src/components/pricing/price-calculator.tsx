@@ -6,9 +6,14 @@ import { useEffect, useId, useState } from "react";
 import { useReducedMotion } from "@corelearn/ui/hooks/use-reduced-motion";
 import { cn } from "@corelearn/ui/lib/utils";
 
-/** The Team plan's price, per person per month, before VAT. Mirrors PLANS on the pricing page. */
+/** The Team plan's price in US dollars, per person per month, before sales tax. Mirrors PLANS on the pricing page. */
 const PER_PERSON = 4;
 const FREE_UP_TO = 10;
+const dollars = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  maximumFractionDigits: 0,
+});
 /** Dots drawn before the rest collapse into a count. */
 const DOTS = 60;
 const PRESETS = [8, 40, 150] as const;
@@ -30,10 +35,7 @@ export function PriceCalculator() {
     if (reduce) bill.jump(monthly);
     else bill.set(monthly);
   }, [bill, monthly, reduce]);
-  const shown = useTransform(
-    bill,
-    (value) => `£${Math.round(value).toLocaleString("en-GB")}`,
-  );
+  const shown = useTransform(bill, (value) => dollars.format(Math.round(value)));
 
   return (
     <div
@@ -113,14 +115,16 @@ export function PriceCalculator() {
               {shown}
             </motion.p>
             <output htmlFor={id} aria-live="polite" className="sr-only">
-              {`£${monthly.toLocaleString("en-GB")} a month on the ${free ? "Free" : "Team"} plan`}
+              {`${dollars.format(monthly)} a month on the ${free ? "Free" : "Team"} plan`}
             </output>
-            <p className="pt-1 text-sm text-muted-foreground">a month, before VAT</p>
+            <p className="pt-1 text-sm text-muted-foreground">
+              a month, before sales tax
+            </p>
           </div>
           <p className="max-w-[15rem] text-sm text-pretty text-muted-foreground">
             {free
               ? "Up to ten people is free, for as long as you like."
-              : `${String(people)} people at £${String(PER_PERSON)} each. Stop at the end of any month.`}
+              : `${String(people)} people at ${dollars.format(PER_PERSON)} each. Stop at the end of any month.`}
           </p>
         </div>
       </div>

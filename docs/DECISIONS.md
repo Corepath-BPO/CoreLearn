@@ -5411,3 +5411,17 @@ variable font, are served from plain `/s/….woff2` addresses. Whether Google an
 **Consequence.** If Google starts serving other fixed-weight families this way, the same
 failure will name them; the same change applies, or the font can be self-hosted with
 `next/font/local`.
+
+## 257 — Prices are in US dollars
+
+**Context.** The marketing site priced the Team plan at £4 per person a month and said
+prices excluded VAT. CoreLearn is sold in US dollars.
+
+**Decision.** The same figure, in dollars: Free is $0, Team is $4 per person per month, and
+the pricing page says prices are in US dollars and exclude sales tax. The calculator formats
+amounts with `Intl.NumberFormat("en-US", { style: "currency", currency: "USD" })`, so a
+large team reads "$1,200". The home page's close says $4 too. The site's `lang="en-GB"`
+and British spelling are unchanged; only the money changed.
+
+**Consequence.** No price appears in pounds anywhere on the site. The figures are still
+hard-coded in the pricing page, the calculator and the home page's close.
