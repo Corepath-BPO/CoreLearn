@@ -43,7 +43,8 @@ here; their decisions are DECISIONS 207–217.
 ## M27 — Deployment ✅
 
 Nothing had been deployed. The owner registered corelearn.academy and chose Docker, DNS
-on Cloudflare and one environment for now (DECISIONS 218). The server turned out to be
+on Cloudflare (in the end kept at Hostinger, 223) and one environment for now (DECISIONS
+218). The server turned out to be
 the one that runs Texas Renters and Crystal Creek Air, and the owner chose to share it
 (223).
 
@@ -59,14 +60,27 @@ the one that runs Texas Renters and Crystal Creek Air, and the owner chose to sh
 | A release that is not healthy is undone        | ✅ code, images and routes put back unless `/health/ready` answers (226)          |
 | Every organisation's subdomain gets HTTPS      | ✅ on demand in the edge proxy, once the API says the name is ours                |
 | Uploads up to 1GB still work                   | ✅ DNS-only records, and `/api/*` straight from Caddy to the API                  |
-| Email from corelearn.academy, locked down      | ✅ one mailbox, "CoreLearn"; the app may send as it and no other (222)            |
+| Email from corelearn.academy, signed           | ✅ one mailbox, "CoreLearn", with SPF, DKIM and DMARC passing (222); see gaps     |
 | Secrets stay out of git and images             | ✅ `deploy/.env`, ignored by both                                                 |
 | Nightly backups, off the server                | ✅ `pg_dump` as the owner, copied to a bucket of its own                          |
 | Proven before it runs                          | ✅ the Images workflow builds, migrates, calls each service, checks the routes    |
 
+### Live
+
+Since 25 November 2026: corelearn.academy (`www.` sends there), the front door at `app.`,
+and the first organisation, **Virgo**, made through sign-up and its emailed link. The
+server deployed `v1.0.0` from `deploy.sh`, and `v1.0.1` by itself: it waited while the
+release's images were built, then deployed it, healthy on the second check. A rollback
+was rehearsed on `v1.0.0` before anything was public.
+
+The first real use found two things, both fixed in `v1.0.1`. `www.` had no certificate:
+as a block of its own, inside the on-demand wildcard, Caddy never issued it. And the
+sign-up link went to an address that cannot have a certificate until its organisation
+exists, so it now opens on the front door and hands the new administrator on (227).
+
 ### What changed
 
-**`deploy/`** (DECISIONS 218–226): the Dockerfile, the compose file, CoreLearn's routes
+**`deploy/`** (DECISIONS 218–227): the Dockerfile, the compose file, CoreLearn's routes
 for the server's edge proxy, the Postgres init script for the app role's password, the backup
 job, and `deploy.sh` with the timer that runs it for each release. **`docs/DEPLOY.md`**
 goes from nothing to a running installation: the DNS, email, the buckets (224), the
@@ -80,13 +94,6 @@ paint names the real domain; and the sender-name setting is gone (222).
 
 ### Known gaps
 
-- **Running, but not public yet.** Everything up to the domain is done: the mail records,
-  email signed with DKIM and passing SPF and DMARC, the two buckets, the server's checkout
-  and settings, and the edge proxy (225). CoreLearn runs there, checked through the edge's
-  network, and its first backup is in `corelearn-backups`. Left: the first release,
-  `v1.0.0`, deployed by `deploy.sh` with the update timer turned on (226), and the
-  domain's records pointed at the server. Until a release is published the server runs
-  commit `519a2f1`, deployed by hand.
 - **Email still uses development's app registration.** The server's `MICROSOFT_*` values
   are the app development uses, chosen for now by the owner, so the key there can still
   send as any mailbox in the tenant. Moving to **CoreLearn mail** and its one-mailbox
@@ -94,8 +101,12 @@ paint names the real domain; and the sender-name setting is gone (222).
   `deploy/.env`.
 - **Shared server.** A CoreLearn deploy reloads the edge proxy every site there uses (a
   bad file is refused, not served), and no memory limits are set. Texas Renters' route
-  changes have to be copied into the edge by hand (225). One server is one point of failure for all of them; restoring is
-  documented, and worth rehearsing once.
+  changes have to be copied into the edge by hand (225). One server is one point of
+  failure for all of them; restoring is documented, and worth rehearsing once.
+- **Texas Renters' old Caddy** is stopped and kept, with its volumes, as a way back from
+  the edge. It can go once the edge has run a while (225).
+- **Development's R2 token** can reach every bucket in the account, production's two
+  included. Narrowing it to `corelearn` is the account owner's to do (224).
 - **Node 24.22.3** is out; `.nvmrc` and the Dockerfile are on 24.22.1 and should move
   together.
 
