@@ -7,6 +7,7 @@ import { ENV } from "../config/config.module.js";
 import { type Env } from "../config/env.js";
 import { isConsoleHost } from "./console-host.js";
 import {
+  ALLOWS_PENDING_STAFF,
   IS_STAFF_PUBLIC,
   REQUIRED_STAFF_PERMISSIONS,
   type ConsoleRequest,
@@ -17,10 +18,12 @@ import { StaffSessionService } from "./staff-session.service.js";
  * Who may reach a console route. The staff half of SessionGuard, which calls
  * this for every route marked as the console's.
  *
- * Three questions, in order: is this the console's address, is a member of
- * staff signed in, and does their role allow this. A route answers without
- * the second only if it says `@StaffPublic()` — signing in, and the links
- * that set a password — and nothing gets past the first.
+ * Four questions, in order: is this the console's address, is a member of
+ * staff signed in, have they proved their second factor, and does their role
+ * allow this. A route answers without the second only if it says
+ * `@StaffPublic()` — signing in, and the links that set a password — and
+ * without the third only if it says `@AllowPendingStaff()`, which is the
+ * two-factor step itself. Nothing gets past the first.
  */
 @Injectable()
 export class ConsoleAccess {
@@ -44,12 +47,21 @@ export class ConsoleAccess {
 
     const targets = [execution.getHandler(), execution.getClass()];
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_STAFF_PUBLIC, targets);
+    const allowsPending = this.reflector.getAllAndOverride<boolean>(
+      ALLOWS_PENDING_STAFF,
+      targets,
+    );
 
     const staff = await this.sessions.resolve(request);
     if (staff) request.staff = staff;
 
     if (isPublic) return true;
     if (!staff) throw unauthenticated();
+
+    if (allowsPending) return true;
+    // A password alone is not a sign-in. The same answer as no session, so
+    // nothing about the account is learned from the difference.
+    if (staff.pending) throw unauthenticated();
 
     const required = this.reflector.getAllAndOverride<StaffPermission[]>(
       REQUIRED_STAFF_PERMISSIONS,

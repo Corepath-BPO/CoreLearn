@@ -33,6 +33,14 @@ export function ConsoleController(path: string): ClassDecorator {
 export const IS_STAFF_PUBLIC = "corelearn:isStaffPublic";
 export const StaffPublic = () => SetMetadata(IS_STAFF_PUBLIC, true);
 
+/**
+ * A console route for somebody whose password was right and who has not yet
+ * proved a second factor: the two-factor step itself, and nothing else. Every
+ * other route treats such a session as no session at all (DECISIONS 260).
+ */
+export const ALLOWS_PENDING_STAFF = "corelearn:allowsPendingStaff";
+export const AllowPendingStaff = () => SetMetadata(ALLOWS_PENDING_STAFF, true);
+
 /** Requires one of these staff permissions. Any, not all — as with RequirePermission. */
 export const REQUIRED_STAFF_PERMISSIONS = "corelearn:staffPermissions";
 export const RequireStaffPermission = (...permissions: StaffPermission[]) =>
@@ -45,7 +53,14 @@ export type StaffContext = {
   email: string;
   name: string;
   role: StaffRole;
+  /** The role as a person reads it, for the record of what they did. */
+  roleName: string;
   permissions: readonly StaffPermission[];
+  /** True until the second factor is proved; such a session has no permissions. */
+  pending: boolean;
+  /** Where the request came from, for the same record. */
+  ip: string | null;
+  userAgent: string | null;
 };
 
 export type ConsoleRequest = Request & { staff?: StaffContext };
@@ -63,4 +78,10 @@ export const CurrentStaff = createParamDecorator(
     if (!staff) throw unauthenticated();
     return staff;
   },
+);
+
+/** The same, or null: for the public routes that answer differently when somebody is part-way in. */
+export const OptionalStaff = createParamDecorator(
+  (_data: unknown, context: ExecutionContext): StaffContext | null =>
+    context.switchToHttp().getRequest<ConsoleRequest>().staff ?? null,
 );

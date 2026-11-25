@@ -35,10 +35,92 @@ Updated at the end of every milestone.
 | M26 | Quick wins                 | ✅ Complete                   |
 | M27 | Deployment                 | ✅ Complete                   |
 | M28 | The console                | ✅ Complete                   |
-| M29 | Website pricing            | ✅ Complete — awaiting review |
+| M29 | Website pricing            | ✅ Complete                   |
+| M30 | Console control foundation | ✅ Complete — awaiting review |
 
 M22 to M26 and the front door were reported in their pull requests (#10 to #18) rather than
 here; their decisions are DECISIONS 207–217.
+
+---
+
+## M30 — The console's control foundation ✅
+
+The owner audited the console as "very basic" and asked for one that gives full control.
+The plan that followed is six milestones — control foundation, organisation management,
+support tools, plans and billing, CRM, insight and operations — and this is the first:
+everything later hands staff more power, so who they are and what they did comes first.
+The five screens were approved on the console's design canvas before they were built
+(DECISIONS 259–261).
+
+### Exit criteria
+
+| Criterion                                           | Result                                                                      |
+| --------------------------------------------------- | --------------------------------------------------------------------------- |
+| A password alone opens nothing                      | ✅ a pending session reaches only the two-factor step (260)                 |
+| Every member of staff has a second factor           | ✅ authenticator codes, set up at the first sign-in; no switch to skip it   |
+| A lost phone has a way back that is not a back door | ✅ recovery codes; a super admin's reset; a server command for the last one |
+| Staff see and end their own sessions                | ✅ Your security: sessions, sign-ins, password, two-factor                  |
+| Roles can be made and adjusted                      | ✅ custom roles from the contract's permissions, applied at once (259)      |
+| No custom role can grant itself more                | ✅ managing staff and roles stay with super admins, refused by the schema   |
+| Everything staff do can be found again              | ✅ Audit log: search, who, what, when, sort, paging, CSV export (261)       |
+| Sign-ins are on record, failed ones too             | ✅ `auth.` events, with the address and browser                             |
+| A super admin can look after one member of staff    | ✅ their page: role, sign-in, sessions, reset two-factor, password link     |
+| Long lists are paged and sorted by the server       | ✅ the audit log and organisations; both export                             |
+
+### What was built
+
+- **Database** (`20261126200000_console_control`): `staff_roles`, `staff_recovery_codes`;
+  two-factor and role columns on `staff`; `verified_at` on `staff_sessions`; role, address
+  and browser on `staff_audit_events`. Both new tables are the console role's alone.
+- **API**: the two-step sign-in (`auth/state`, `auth/two-factor/*`), `account/*` for a
+  person's own security, `roles`, a filtered and paged `audit` with `audit/export`,
+  `staff/:id` and its actions, and a paged `organisations` with `organisations/export`.
+  `totp.ts` and `staff-crypto.ts` are new and dependency-free. 35 new tests: 15 on the
+  codes against the RFC's vectors, 20 against the database.
+- **Console**: sign-in carries on through a code or the set-up with its QR code and
+  recovery codes; Your security; Roles; Audit log; a page for each member of staff. The
+  side menu gains Roles and Audit log, and your name opens Your security.
+- **Command**: `staff:create --reset-two-factor`, for when nobody is left who can reset
+  it from the console.
+- **End-to-end**: the suite's member of staff now sets two-factor up in the browser, as a
+  new one does, before the specs that use the console go on.
+
+### How to run it
+
+```bash
+pnpm db:setup        # applies the migration
+pnpm --filter @corelearn/api build
+pnpm --filter @corelearn/api staff:create -- --email you@example.com --first Ada --last Lovelace
+pnpm dev
+```
+
+Follow the link in Mailpit (<http://localhost:8025>), choose a password, and scan the QR
+code with an authenticator app. Somebody already on the staff is asked to set two-factor
+up the next time they sign in.
+
+### Routes to review
+
+At `console.localhost:3001`: `/login` (the password, then the code or the set-up),
+`/security`, `/roles`, `/audit`, `/staff` and `/staff/<id>`, `/organisations` (sorting,
+paging, Export CSV).
+
+### On deploying
+
+Every member of staff is signed out and sets two-factor up at their next sign-in.
+`SESSION_SECRET` must not change afterwards without resetting everybody's two-factor
+(DEPLOY.md).
+
+### Known gaps
+
+- Authenticator apps only: no passkeys or security keys, and no codes by email or SMS.
+- The sign-up requests list and the staff list are not paged.
+- The audit log cannot filter by exact dates, only by the periods offered.
+- Locally every address reads `::1`; in production it is the visitor's, from the proxy.
+
+### Proposed next
+
+M31 — organisation management: edit an organisation, transfer ownership, limits and
+feature switches, notes and tags, and a people directory across organisations.
 
 ---
 

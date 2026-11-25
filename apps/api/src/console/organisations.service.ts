@@ -2,15 +2,16 @@ import { createHash, randomBytes } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
 import {
   ConsoleOrganisationDetailSchema,
+  ConsoleOrganisationPageSchema,
   ConsoleOrganisationSchema,
   ConsoleOverviewSchema,
   slugProblem,
   type ConsoleOrganisation,
   type ConsoleOrganisationDetail,
   type ConsoleOrganisationListParams,
+  type ConsoleOrganisationPage,
   type ConsoleOverview,
   type CreateOrganisationRequest,
-  type StaffAuditEvent,
 } from "@corelearn/contracts";
 import { leaveConsoleForTenant, Prisma } from "@corelearn/database";
 
@@ -27,11 +28,12 @@ import {
   ORGANISATION_DEFAULTS,
 } from "../tenancy/organisation-defaults.js";
 import { RequestContext } from "../tenancy/request-context.js";
+import { csvCell } from "./audit.service.js";
 import { AUDIT_SELECT, recordAudit, toAuditEvent } from "./console-support.js";
 import { type StaffContext } from "./console.decorators.js";
 
-/** More than this and the list needs paging; until then one request is the whole of it. */
-const LIST_LIMIT = 500;
+/** More than this is a job for a database export, not a button. */
+const EXPORT_LIMIT = 10_000;
 const INVITE_VALID_DAYS = 14;
 const DAY_MS = 86_400_000;
 
@@ -74,29 +76,80 @@ export class OrganisationsService {
     @Inject(ENV) private readonly env: Env,
   ) {}
 
-  async list(params: ConsoleOrganisationListParams): Promise<ConsoleOrganisation[]> {
-    const search = params.search?.trim() ?? "";
+  async list(params: ConsoleOrganisationListParams): Promise<ConsoleOrganisationPage> {
+    const where = whereFor(params);
 
     return this.prisma.console(async (tx) => {
-      const rows = await tx.tenant.findMany({
-        where: {
-          ...(params.status ? { status: params.status } : {}),
-          ...(search.length > 0
-            ? {
-                OR: [
-                  { name: { contains: search, mode: "insensitive" } },
-                  { slug: { contains: search.toLowerCase() } },
-                ],
-              }
-            : {}),
-        },
-        select: TENANT_SELECT,
-        orderBy: { createdAt: "desc" },
-        take: LIST_LIMIT,
-      });
+      const [rows, total] = await Promise.all([
+        tx.tenant.findMany({
+          where,
+          select: TENANT_SELECT,
+          orderBy: orderFor(params),
+          skip: (params.page - 1) * params.pageSize,
+          take: params.pageSize,
+        }),
+        tx.tenant.count({ where }),
+      ]);
 
-      return this.summarise(tx, rows);
+      return ConsoleOrganisationPageSchema.parse({
+        items: await this.summarise(tx, rows),
+        total,
+        page: params.page,
+        pageSize: params.pageSize,
+      });
     });
+  }
+
+  /** Every organisation the filters match, as a CSV file. Taking the copy is recorded. */
+  async export(
+    params: ConsoleOrganisationListParams,
+    actor: StaffContext,
+  ): Promise<{ fileName: string; csv: string }> {
+    const rows = await this.prisma.console(async (tx) => {
+      const found = await tx.tenant.findMany({
+        where: whereFor(params),
+        select: TENANT_SELECT,
+        orderBy: orderFor(params),
+        take: EXPORT_LIMIT,
+      });
+      await recordAudit(tx, actor, {
+        action: "organisation.export",
+        targetType: "organisation",
+        targetId: null,
+        summary: `Exported the list of ${String(found.length)} ${found.length === 1 ? "organisation" : "organisations"}`,
+      });
+      return this.summarise(tx, found);
+    });
+
+    const lines = [
+      [
+        "Organisation",
+        "Address",
+        "Status",
+        "Owner",
+        "Owner email",
+        "Active people",
+        "Courses",
+        "Last active (UTC)",
+        "Created (UTC)",
+      ],
+      ...rows.map((row) => [
+        row.name,
+        row.url,
+        row.status === "ACTIVE" ? "Active" : "Suspended",
+        row.owner?.name ?? "",
+        row.owner?.email ?? "",
+        String(row.activeUsers),
+        String(row.courses),
+        row.lastActiveAt ?? "",
+        row.createdAt,
+      ]),
+    ];
+
+    return {
+      fileName: `corelearn-organisations-${new Date().toISOString().slice(0, 10)}.csv`,
+      csv: lines.map((line) => line.map(csvCell).join(",")).join("\r\n") + "\r\n",
+    };
   }
 
   async detail(id: string): Promise<ConsoleOrganisationDetail> {
@@ -353,17 +406,6 @@ export class OrganisationsService {
     });
   }
 
-  async audit(): Promise<StaffAuditEvent[]> {
-    const rows = await this.prisma.console((tx) =>
-      tx.staffAuditEvent.findMany({
-        select: AUDIT_SELECT,
-        orderBy: { createdAt: "desc" },
-        take: 200,
-      }),
-    );
-    return rows.map(toAuditEvent);
-  }
-
   /** The list rows for these organisations, with their counts: two grouped queries, not two per row. */
   private async summarise(
     tx: Prisma.TransactionClient,
@@ -422,6 +464,28 @@ export class OrganisationsService {
     const existing = await this.prisma.resolveTenant(slug);
     return existing ? "That address is taken. Try another." : null;
   }
+}
+
+function whereFor(params: ConsoleOrganisationListParams): Prisma.TenantWhereInput {
+  const search = params.search?.trim() ?? "";
+  return {
+    ...(params.status ? { status: params.status } : {}),
+    ...(search.length > 0
+      ? {
+          OR: [
+            { name: { contains: search, mode: "insensitive" } },
+            { slug: { contains: search.toLowerCase() } },
+          ],
+        }
+      : {}),
+  };
+}
+
+/** By the chosen column, then by id so that pages never share or skip a row. */
+function orderFor(
+  params: ConsoleOrganisationListParams,
+): Prisma.TenantOrderByWithRelationInput[] {
+  return [{ [params.sort]: params.dir }, { id: "asc" }];
 }
 
 /** Somebody invited and not yet named reads as their address. */

@@ -31,6 +31,21 @@ export function dateFormatFor(timeZone: string): (date: Date) => string {
   return (date) => format.format(date);
 }
 
+/** "24 October 2026, 14:05", in the installation's time zone. */
+export function dateTimeFormatFor(timeZone: string): (date: Date) => string {
+  const format = new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    timeZone,
+    timeZoneName: "short",
+  });
+  return (date) => format.format(date);
+}
+
 /**
  * ISO week, as `2026-W43`.
  *

@@ -1,5 +1,6 @@
 import {
   Body,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -14,6 +15,9 @@ import {
 import { Throttle } from "@nestjs/throttler";
 import { type Request, type Response } from "express";
 import {
+  AuditListParamsSchema,
+  ChangeOwnPasswordRequestSchema,
+  ConfirmIdentityRequestSchema,
   ConsoleForgotPasswordRequestSchema,
   ConsoleOrganisationListParamsSchema,
   ConsoleSignInRequestSchema,
@@ -21,59 +25,89 @@ import {
   CreateOrganisationRequestSchema,
   InviteStaffRequestSchema,
   RejectSignupRequestSchema,
+  SaveRoleRequestSchema,
   StaffSetPasswordRequestSchema,
   SuspendOrganisationRequestSchema,
+  TwoFactorCodeRequestSchema,
   UpdateStaffRequestSchema,
   UpdateWebsitePricingRequestSchema,
+  type AuditListParams,
+  type AuditPage,
+  type ChangeOwnPasswordRequest,
+  type ConfirmIdentityRequest,
+  type ConsoleAuthStep,
   type ConsoleForgotPasswordRequest,
-  type ConsoleOrganisation,
   type ConsoleOrganisationDetail,
   type ConsoleOrganisationListParams,
+  type ConsoleOrganisationPage,
   type ConsoleOverview,
   type ConsolePricing,
+  type ConsoleRole,
   type ConsoleSession,
   type ConsoleSignInRequest,
   type ConsoleSignup,
   type ConsoleSignupListParams,
   type CreateOrganisationRequest,
   type InviteStaffRequest,
+  type RecoveryCodes,
   type RejectSignupRequest,
+  type SaveRoleRequest,
   type SignupDecisionResult,
-  type StaffAuditEvent,
+  type StaffDetail,
   type StaffInviteResult,
   type StaffMember,
+  type StaffSecurity,
   type StaffSetPasswordRequest,
   type StaffTokenPreview,
   type SuspendOrganisationRequest,
+  type TwoFactorCodeRequest,
+  type TwoFactorSetup,
   type UpdateStaffRequest,
   type UpdateWebsitePricingRequest,
 } from "@corelearn/contracts";
 
 import { zodBody, zodQuery } from "../common/zod.pipe.js";
+import { AuditService } from "./audit.service.js";
 import {
+  AllowPendingStaff,
   ConsoleController,
   CurrentStaff,
+  OptionalStaff,
   RequireStaffPermission,
   StaffPublic,
   type StaffContext,
 } from "./console.decorators.js";
 import { OrganisationsService } from "./organisations.service.js";
 import { WebsitePricingService } from "./pricing.service.js";
+import { RolesService } from "./roles.service.js";
 import { SignupsService } from "./signups.service.js";
-import { StaffSessionService } from "./staff-session.service.js";
+import { StaffSecurityService } from "./staff-security.service.js";
 import { StaffService } from "./staff.service.js";
 
 /*
  * Every route the console has. All of them are under /api/v1/console, all
  * answer only at the console's own address, and all but the few marked
- * @StaffPublic() need a member of staff signed in. See ConsoleAccess.
+ * @StaffPublic() need a member of staff signed in — with their second factor
+ * proved, unless the route is the step that proves it. See ConsoleAccess.
  */
+
+/**
+ * Sent rather than returned: a returned string goes through the interceptor
+ * that makes every body JSON, and a CSV file in quotes is no CSV file.
+ */
+function sendCsv(response: Response, file: { fileName: string; csv: string }): void {
+  response.setHeader("Content-Type", "text/csv; charset=utf-8");
+  response.setHeader("Content-Disposition", `attachment; filename="${file.fileName}"`);
+  response.setHeader("Cache-Control", "no-store");
+  // A byte order mark, so Excel reads the file as UTF-8 rather than guessing.
+  response.send(`\uFEFF${file.csv}`);
+}
 
 @ConsoleController("auth")
 export class ConsoleAuthController {
   constructor(
     private readonly staff: StaffService,
-    private readonly sessions: StaffSessionService,
+    private readonly security: StaffSecurityService,
   ) {}
 
   /** As tight as any sign-in here, and worth more: this one opens every organisation. */
@@ -85,17 +119,25 @@ export class ConsoleAuthController {
     @Body(zodBody(ConsoleSignInRequestSchema)) body: ConsoleSignInRequest,
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
-  ): Promise<ConsoleSession> {
+  ): Promise<ConsoleAuthStep> {
     return this.staff.signIn(body, request, response);
   }
 
+  /** How far this browser has got: signed out, part-way, or in. */
+  @StaffPublic()
+  @Get("state")
+  async state(@OptionalStaff() staff: StaffContext | null): Promise<ConsoleAuthStep> {
+    return { state: await this.security.state(staff) };
+  }
+
+  @AllowPendingStaff()
   @Post("sign-out")
   @HttpCode(HttpStatus.NO_CONTENT)
   signOut(
     @CurrentStaff() staff: StaffContext,
     @Res({ passthrough: true }) response: Response,
   ): Promise<void> {
-    return this.sessions.revoke(staff.sessionId, response);
+    return this.security.signOut(staff, response);
   }
 
   @Get("me")
@@ -128,8 +170,94 @@ export class ConsoleAuthController {
     @Body(zodBody(StaffSetPasswordRequestSchema)) body: StaffSetPasswordRequest,
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
-  ): Promise<ConsoleSession> {
+  ): Promise<ConsoleAuthStep> {
     return this.staff.setPassword(body, request, response);
+  }
+
+  /** The secret for an authenticator app, for somebody setting two-factor up. */
+  @AllowPendingStaff()
+  @Get("two-factor/setup")
+  setup(@CurrentStaff() staff: StaffContext): Promise<TwoFactorSetup> {
+    return this.security.setup(staff);
+  }
+
+  @AllowPendingStaff()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post("two-factor/enable")
+  @HttpCode(HttpStatus.OK)
+  enable(
+    @Body(zodBody(TwoFactorCodeRequestSchema)) body: TwoFactorCodeRequest,
+    @CurrentStaff() staff: StaffContext,
+  ): Promise<RecoveryCodes> {
+    return this.security.enable(staff, body.code);
+  }
+
+  /** The second step of signing in. Tight, and the account itself locks after five wrong codes. */
+  @AllowPendingStaff()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post("two-factor/verify")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  verify(
+    @Body(zodBody(TwoFactorCodeRequestSchema)) body: TwoFactorCodeRequest,
+    @CurrentStaff() staff: StaffContext,
+  ): Promise<void> {
+    return this.security.verifyCode(staff, body.code);
+  }
+}
+
+/** A member of staff's own security: needs no permission, only being signed in. */
+@ConsoleController("account")
+export class ConsoleAccountController {
+  constructor(private readonly security: StaffSecurityService) {}
+
+  @Get("security")
+  security_(@CurrentStaff() staff: StaffContext): Promise<StaffSecurity> {
+    return this.security.mine(staff);
+  }
+
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post("password")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  changePassword(
+    @Body(zodBody(ChangeOwnPasswordRequestSchema)) body: ChangeOwnPasswordRequest,
+    @CurrentStaff() staff: StaffContext,
+  ): Promise<void> {
+    return this.security.changePassword(staff, body);
+  }
+
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post("two-factor/recovery-codes")
+  @HttpCode(HttpStatus.OK)
+  recoveryCodes(
+    @Body(zodBody(ConfirmIdentityRequestSchema)) body: ConfirmIdentityRequest,
+    @CurrentStaff() staff: StaffContext,
+  ): Promise<RecoveryCodes> {
+    return this.security.newRecoveryCodes(staff, body);
+  }
+
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post("two-factor/restart")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  restart(
+    @Body(zodBody(ConfirmIdentityRequestSchema)) body: ConfirmIdentityRequest,
+    @CurrentStaff() staff: StaffContext,
+  ): Promise<void> {
+    return this.security.restart(staff, body);
+  }
+
+  @Post("sessions/sign-out-others")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  signOutOthers(@CurrentStaff() staff: StaffContext): Promise<void> {
+    return this.security.signOutOthers(staff);
+  }
+
+  @Delete("sessions/:id")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  revokeSession(
+    @Param("id") id: string,
+    @CurrentStaff() staff: StaffContext,
+  ): Promise<void> {
+    return this.security.revokeOwnSession(staff, id);
   }
 }
 
@@ -146,12 +274,24 @@ export class ConsoleOverviewController {
 
 @ConsoleController("audit")
 export class ConsoleAuditController {
-  constructor(private readonly organisations: OrganisationsService) {}
+  constructor(private readonly audit: AuditService) {}
 
   @RequireStaffPermission("audit:view")
   @Get()
-  list(): Promise<StaffAuditEvent[]> {
-    return this.organisations.audit();
+  list(
+    @Query(zodQuery(AuditListParamsSchema)) params: AuditListParams,
+  ): Promise<AuditPage> {
+    return this.audit.list(params);
+  }
+
+  @RequireStaffPermission("audit:export")
+  @Get("export")
+  async export(
+    @Query(zodQuery(AuditListParamsSchema)) params: AuditListParams,
+    @CurrentStaff() staff: StaffContext,
+    @Res() response: Response,
+  ): Promise<void> {
+    sendCsv(response, await this.audit.export(params, staff));
   }
 }
 
@@ -164,8 +304,20 @@ export class ConsoleOrganisationsController {
   list(
     @Query(zodQuery(ConsoleOrganisationListParamsSchema))
     params: ConsoleOrganisationListParams,
-  ): Promise<ConsoleOrganisation[]> {
+  ): Promise<ConsoleOrganisationPage> {
     return this.organisations.list(params);
+  }
+
+  /** Before `:id`, or "export" would be read as an organisation's id. */
+  @RequireStaffPermission("organisation:view")
+  @Get("export")
+  async export(
+    @Query(zodQuery(ConsoleOrganisationListParamsSchema))
+    params: ConsoleOrganisationListParams,
+    @CurrentStaff() staff: StaffContext,
+    @Res() response: Response,
+  ): Promise<void> {
+    sendCsv(response, await this.organisations.export(params, staff));
   }
 
   @RequireStaffPermission("organisation:create")
@@ -260,6 +412,47 @@ export class ConsolePricingController {
   }
 }
 
+/**
+ * The roles staff can hold. Anybody who can see the staff can see the roles;
+ * only a super admin makes or changes one.
+ */
+@ConsoleController("roles")
+export class ConsoleRolesController {
+  constructor(private readonly roles: RolesService) {}
+
+  @RequireStaffPermission("staff:view", "role:manage")
+  @Get()
+  list(): Promise<ConsoleRole[]> {
+    return this.roles.list();
+  }
+
+  @RequireStaffPermission("role:manage")
+  @Post()
+  create(
+    @Body(zodBody(SaveRoleRequestSchema)) body: SaveRoleRequest,
+    @CurrentStaff() staff: StaffContext,
+  ): Promise<ConsoleRole> {
+    return this.roles.create(body, staff);
+  }
+
+  @RequireStaffPermission("role:manage")
+  @Put(":id")
+  update(
+    @Param("id") id: string,
+    @Body(zodBody(SaveRoleRequestSchema)) body: SaveRoleRequest,
+    @CurrentStaff() staff: StaffContext,
+  ): Promise<ConsoleRole> {
+    return this.roles.update(id, body, staff);
+  }
+
+  @RequireStaffPermission("role:manage")
+  @Delete(":id")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  remove(@Param("id") id: string, @CurrentStaff() staff: StaffContext): Promise<void> {
+    return this.roles.remove(id, staff);
+  }
+}
+
 @ConsoleController("staff")
 export class ConsoleStaffController {
   constructor(private readonly staff: StaffService) {}
@@ -277,6 +470,16 @@ export class ConsoleStaffController {
     @CurrentStaff() actor: StaffContext,
   ): Promise<StaffInviteResult> {
     return this.staff.invite(body, actor);
+  }
+
+  /** Sessions and sign-in history are a person's own business, or a super admin's. */
+  @RequireStaffPermission("staff:manage")
+  @Get(":id")
+  detail(
+    @Param("id") id: string,
+    @CurrentStaff() actor: StaffContext,
+  ): Promise<StaffDetail> {
+    return this.staff.detail(id, actor);
   }
 
   @RequireStaffPermission("staff:manage")
@@ -297,5 +500,46 @@ export class ConsoleStaffController {
     @CurrentStaff() actor: StaffContext,
   ): Promise<{ emailed: boolean }> {
     return this.staff.resend(id, actor);
+  }
+
+  @RequireStaffPermission("staff:manage")
+  @Post(":id/two-factor/reset")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  resetTwoFactor(
+    @Param("id") id: string,
+    @CurrentStaff() actor: StaffContext,
+  ): Promise<void> {
+    return this.staff.resetTwoFactor(id, actor);
+  }
+
+  @RequireStaffPermission("staff:manage")
+  @Post(":id/password-link")
+  @HttpCode(HttpStatus.OK)
+  passwordLink(
+    @Param("id") id: string,
+    @CurrentStaff() actor: StaffContext,
+  ): Promise<{ emailed: boolean }> {
+    return this.staff.sendPasswordLink(id, actor);
+  }
+
+  @RequireStaffPermission("staff:manage")
+  @Post(":id/sign-out")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  signOutEverywhere(
+    @Param("id") id: string,
+    @CurrentStaff() actor: StaffContext,
+  ): Promise<void> {
+    return this.staff.signOut(id, null, actor);
+  }
+
+  @RequireStaffPermission("staff:manage")
+  @Delete(":id/sessions/:sessionId")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  signOutSession(
+    @Param("id") id: string,
+    @Param("sessionId") sessionId: string,
+    @CurrentStaff() actor: StaffContext,
+  ): Promise<void> {
+    return this.staff.signOut(id, sessionId, actor);
   }
 }

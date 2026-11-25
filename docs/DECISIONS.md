@@ -5465,3 +5465,104 @@ people. Money is whole US cents. It starts at what the site said: $4, free to te
 page as it was built, with the default prices, while the page regenerates; everyone after
 sees the stored ones. The plans' names and what each includes are still in code. Adding
 another number for staff to set is another column and another field, not another table.
+
+---
+
+## 259 — Staff make roles of their own, from the contract's list of permissions
+
+**Context.** The console had three roles, written into the code. The owner asked for a
+console that gives "full control", with roles that can be assigned and adjusted, and
+approved the Roles screen on the design canvas before it was built.
+
+**Decision.** The three built-in roles stay and cannot be edited. Beside them a super
+admin makes custom roles: a name, a description and a list of permissions, stored in
+`staff_roles`. A member of staff's `role` is one of the three or `CUSTOM`, and
+`custom_role_id` says which; a CHECK constraint holds the two together. What a custom
+role may grant is the contract's permission list minus two — managing staff
+(`staff:manage`) and managing roles (`role:manage`) — because whoever holds either can
+give themselves the rest. The contract's schema refuses both before the API is reached.
+Permissions are read from the role on every request, so changing a role, or moving
+somebody to another, changes what their open session may do at once. A role with people
+in it cannot be deleted (the foreign key is RESTRICT, and the API says so in words).
+Every change to a role is recorded with what was added and removed.
+
+Two permissions are new: `audit:export`, and `role:manage` for the Roles page. Managers
+read the audit log and do not export it.
+
+**Consequence.** A permission added to the contract is on offer to custom roles as soon
+as it is added to `STAFF_PERMISSION_GROUPS`, with no migration. One retired from the
+contract stops counting wherever a row still lists it, because the list is filtered
+through the contract when it is read. The Staff page lost its table of what each role
+may do: that is the Roles page now, which anybody who can see the staff can read.
+
+---
+
+## 260 — Every member of staff signs in with a second factor
+
+**Context.** A staff account opens every organisation, and was protected by a password
+alone. The owner approved a design in which two-factor is required of everybody; the
+alternative, required for super admins only, was offered and not taken.
+
+**Decision.** Time-based one-time codes (RFC 6238: SHA-1, six digits, thirty seconds),
+from any authenticator app. The arithmetic is forty lines over `node:crypto` in
+`totp.ts`, checked against the RFC's vectors, rather than a dependency on the path that
+guards everything. A right password earns a _pending_ session: a row with no
+`verified_at`, which the guard lets through to the two-factor routes and treats as no
+session anywhere else. A code, or the first time setting the authenticator up, is what
+stamps it. There is no switch to turn two-factor off, for an account or for the
+installation.
+
+- A code is accepted for its step and one either side, and never twice: the last
+  accepted step is kept on the account.
+- Five wrong codes lock the second step for fifteen minutes. The count is on the
+  account, so signing in again does not reset it.
+- Eight recovery codes, shown once, stored hashed, each good for one sign-in.
+- The secret is stored encrypted (AES-256-GCM) under a key derived from
+  `SESSION_SECRET`, so a copy of the database is not a copy of anybody's second factor.
+- A password-reset link proves the email and no more; it leads to the code step.
+- Moving to a new phone, and making new recovery codes, ask for the password and a
+  current code first.
+- A lost phone and lost codes: a super admin resets that person's two-factor from their
+  page. When nobody can — the only super admin is the one locked out —
+  `staff:create --email … --reset-two-factor` does it from the server.
+- A sign-in from a browser the account has not used before emails the account.
+
+The QR code is drawn in the browser (`qrcode`, a new dependency of the webapp), so the
+secret is sent to nobody to be drawn.
+
+**Consequence.** Every existing staff session ends when this is deployed, since none has
+a `verified_at`; each person signs in once more and sets two-factor up as they do.
+Changing `SESSION_SECRET` makes every stored secret unreadable: sign-in then fails at
+the code step for everybody until their two-factor is reset, which DEPLOY.md now says
+beside the setting. Somebody with the server's environment and its database could work
+out codes; somebody with either alone cannot. Staff sessions are unchanged otherwise: a
+week at most, a day idle, and now fifteen minutes to finish the second step.
+
+---
+
+## 261 — The audit log is one table, with who, as what and from where
+
+**Context.** `staff_audit_events` recorded what staff changed, and the console showed the
+last 200 with no way to search them. Sign-ins were recorded nowhere.
+
+**Decision.** Sign-ins and security changes are audit events like any other: actions
+under `auth.` (signed in, wrong password, wrong code, locked, recovery code) and
+`security.` (two-factor set up or reset, password set or changed, sessions ended). One
+table, so "everything this person did" and "every attempt on this account" are the same
+query with a different filter. Each entry now keeps the role its author held, as its
+name read then, and the address and browser the request came from. The Audit log page
+searches the summary and the email, filters by person, by area and by period, sorts
+either way, and pages on the server; the organisations list pages and sorts the same
+way. Both export to CSV — every row the filters match, to 10,000 — and exporting is
+itself recorded. A cell that a spreadsheet would run as a formula is defused with a
+leading apostrophe, because a summary carries text somebody outside typed.
+
+A wrong password is recorded for an account that exists and not for an address nobody
+has: the first is something its owner should see, the second would fill the log with
+whatever a scanner typed.
+
+**Consequence.** Entries from before this have no role, address or browser, and show
+blank. The console's database role can still add rows to the table and never change or
+remove one, so the log cannot be tidied from the console; trimming it, if it is ever
+wanted, is a migration. The sign-up requests list and the staff list are not paged: one
+is a queue that should stay short and the other is a team.

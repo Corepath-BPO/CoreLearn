@@ -1,7 +1,7 @@
 import {
   createStaff,
   deleteStaff,
-  E2E_STAFF,
+  signInToConsole,
   setWebsitePricing,
   target,
 } from "../backend";
@@ -34,9 +34,7 @@ test("a manager changes the website's prices in the console", async ({ page }) =
 
   await page.goto(pricingPage.toString());
   // Nobody is signed in to the console yet, so that was its sign-in page.
-  await page.getByLabel("Email").fill(E2E_STAFF.email);
-  await page.getByLabel("Password").fill(E2E_STAFF.password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await signInToConsole(page);
 
   await expect(page.getByRole("heading", { level: 1, name: "Pricing" })).toBeVisible();
   const price = page.getByLabel("Price per person, per month");

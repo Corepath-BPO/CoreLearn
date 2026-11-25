@@ -1,7 +1,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 import {
   ConsoleSignupSchema,
-  staffPermissionsFor,
+  resolveStaffPermissions,
   type ConsoleSignup,
   type ConsoleSignupListParams,
   type SignupDecisionResult,
@@ -250,7 +250,13 @@ export class SignupsService {
     const staff = await this.prisma.console((tx) =>
       tx.staff.findMany({
         where: { status: "ACTIVE" },
-        select: { email: true, firstName: true, lastName: true, role: true },
+        select: {
+          email: true,
+          firstName: true,
+          lastName: true,
+          role: true,
+          customRole: { select: { permissions: true } },
+        },
       }),
     );
 
@@ -263,7 +269,11 @@ export class SignupsService {
 
     await Promise.all(
       staff
-        .filter((person) => staffPermissionsFor(person.role).includes("signup:review"))
+        .filter((person) =>
+          resolveStaffPermissions(person.role, person.customRole?.permissions).includes(
+            "signup:review",
+          ),
+        )
         .map((person) =>
           this.mailer.send(
             {

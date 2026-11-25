@@ -2,8 +2,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import request from "supertest";
 import { type INestApplication } from "@nestjs/common";
 import {
+  ConsoleAuthStepSchema,
   ConsoleOrganisationDetailSchema,
-  ConsoleOrganisationSchema,
+  ConsoleOrganisationPageSchema,
   ConsoleOverviewSchema,
   ConsolePricingSchema,
   ConsoleSessionSchema,
@@ -12,12 +13,11 @@ import {
   StaffInviteResultSchema,
   StaffMemberSchema,
   WebsitePricingSchema,
-  type StaffRole,
+  type BuiltInStaffRole,
 } from "@corelearn/contracts";
 import {
   createAppClient,
   createOwnerClient,
-  hashPassword,
   type PrismaClient,
 } from "@corelearn/database";
 
@@ -29,6 +29,12 @@ import {
   PEOPLE,
   sessionCookie,
 } from "../test/app-fixture.js";
+import {
+  createTestStaff,
+  signInStaff,
+  staffCookie,
+  STAFF_PASSWORD,
+} from "../test/staff-fixture.js";
 
 /**
  * The console, end to end against the real database.
@@ -44,7 +50,7 @@ const CONSOLE = "console.localhost:3001";
 const FRONT_DOOR = "app.localhost:3001";
 
 const PREFIX = "console-test-";
-const PASSWORD = "a long enough password";
+const PASSWORD = STAFF_PASSWORD;
 
 let app: INestApplication;
 let mail: MemoryTransport;
@@ -63,22 +69,11 @@ const api = (host = CONSOLE) => {
   };
 };
 
-function staffCookie(setCookie: string[] | string | undefined): string {
-  const headers = Array.isArray(setCookie) ? setCookie : setCookie ? [setCookie] : [];
-  const found = headers.find((header) => header.startsWith("corelearn.staff="));
-  if (!found) throw new Error(`No staff cookie in: ${JSON.stringify(headers)}`);
-  return found.split(";")[0] ?? "";
-}
+const emailOf = (role: BuiltInStaffRole) => `${PREFIX}${role.toLowerCase()}@example.test`;
 
-const emailOf = (role: StaffRole) => `${PREFIX}${role.toLowerCase()}@example.test`;
-
-/** Signs a seeded member of staff in and returns their cookie. */
-async function signInAs(role: StaffRole): Promise<string> {
-  const response = await api()
-    .post("/api/v1/console/auth/sign-in")
-    .send({ email: emailOf(role), password: PASSWORD })
-    .expect(200);
-  return staffCookie(response.headers["set-cookie"]);
+/** Signs a seeded member of staff in, both steps, and returns their cookie. */
+function signInAs(role: BuiltInStaffRole): Promise<string> {
+  return signInStaff(app, owner, emailOf(role));
 }
 
 /** Signs somebody up, confirms their email, and returns the request's id. */
@@ -122,6 +117,7 @@ async function cleanUp(): Promise<void> {
     where: { staffEmail: { startsWith: PREFIX } },
   });
   await owner.staff.deleteMany({ where: { email: { startsWith: PREFIX } } });
+  await owner.staffCustomRole.deleteMany({ where: { name: { startsWith: PREFIX } } });
 }
 
 beforeAll(async () => {
@@ -132,18 +128,8 @@ beforeAll(async () => {
   owner = createOwnerClient({ connectionString: url });
   await cleanUp();
 
-  const passwordHash = await hashPassword(PASSWORD);
   for (const role of ["SUPER_ADMIN", "MANAGER", "VIEWER"] as const) {
-    await owner.staff.create({
-      data: {
-        email: emailOf(role),
-        firstName: "Test",
-        lastName: role,
-        passwordHash,
-        role,
-        status: "ACTIVE",
-      },
-    });
+    await createTestStaff(app, owner, { email: emailOf(role), role });
   }
 });
 
@@ -220,10 +206,10 @@ describe("signing in", () => {
       .send({ email: emailOf("MANAGER"), password: PASSWORD })
       .expect(200);
 
-    const session = ConsoleSessionSchema.parse(response.body);
-    expect(session.staff).toMatchObject({ email: emailOf("MANAGER"), role: "MANAGER" });
-    expect(session.permissions).toContain("signup:review");
-    expect(session.permissions).not.toContain("staff:manage");
+    // The password is half of it: what comes back is where they have got to.
+    expect(ConsoleAuthStepSchema.parse(response.body)).toEqual({
+      state: "CODE_REQUIRED",
+    });
 
     const setCookie = String(response.headers["set-cookie"]);
     expect(setCookie).toContain("corelearn.staff=");
@@ -231,8 +217,20 @@ describe("signing in", () => {
     // The console host's alone: no Domain attribute to widen it.
     expect(setCookie).not.toMatch(/Domain=/i);
 
-    const cookie = staffCookie(response.headers["set-cookie"]);
-    await api().get("/api/v1/console/auth/me").set("Cookie", cookie).expect(200);
+    const cookie = await signInAs("MANAGER");
+    const me = await api()
+      .get("/api/v1/console/auth/me")
+      .set("Cookie", cookie)
+      .expect(200);
+    const session = ConsoleSessionSchema.parse(me.body);
+    expect(session.staff).toMatchObject({
+      email: emailOf("MANAGER"),
+      role: "MANAGER",
+      roleName: "Manager",
+      twoFactor: true,
+    });
+    expect(session.permissions).toContain("signup:review");
+    expect(session.permissions).not.toContain("staff:manage");
   });
 
   it("keeps the two kinds of session apart, in both directions", async () => {
@@ -307,7 +305,7 @@ describe("organisations", () => {
       .get("/api/v1/console/organisations")
       .set("Cookie", cookie)
       .expect(200);
-    const rows = ConsoleOrganisationSchema.array().parse(all.body);
+    const rows = ConsoleOrganisationPageSchema.parse(all.body).items;
     const northwind = rows.find((row) => row.slug === "northwind");
     expect(northwind).toMatchObject({
       status: "ACTIVE",
@@ -321,9 +319,7 @@ describe("organisations", () => {
       .set("Cookie", cookie)
       .expect(200);
     expect(
-      ConsoleOrganisationSchema.array()
-        .parse(found.body)
-        .map((row) => row.slug),
+      ConsoleOrganisationPageSchema.parse(found.body).items.map((row) => row.slug),
     ).toEqual(["northwind"]);
 
     const overview = await api()
@@ -611,15 +607,21 @@ describe("staff", () => {
       invitation: true,
     });
 
+    // The link sets the password and no more: two-factor comes next, and
+    // until it is set up the session opens nothing.
     const set = await api()
       .post("/api/v1/console/auth/set-password")
       .send({ token, password: PASSWORD, confirmPassword: PASSWORD })
       .expect(200);
-    expect(ConsoleSessionSchema.parse(set.body).staff).toMatchObject({
-      status: "ACTIVE",
-      role: "VIEWER",
-    });
-    staffCookie(set.headers["set-cookie"]);
+    expect(ConsoleAuthStepSchema.parse(set.body)).toEqual({ state: "SETUP_REQUIRED" });
+    const cookie = staffCookie(set.headers["set-cookie"]);
+    await api().get("/api/v1/console/auth/me").set("Cookie", cookie).expect(401);
+    expect(
+      await owner.staff.findUniqueOrThrow({
+        where: { email },
+        select: { status: true, role: true },
+      }),
+    ).toEqual({ status: "ACTIVE", role: "VIEWER" });
 
     await api()
       .post("/api/v1/console/auth/set-password")

@@ -1,4 +1,5 @@
 import { exec } from "node:child_process";
+import { createHmac } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -193,8 +194,63 @@ export async function createStaff(): Promise<void> {
   await sql(
     `INSERT INTO public.staff (id, email, first_name, last_name, password_hash, role, status, updated_at)\n` +
       `VALUES ('e2e-staff', '${E2E_STAFF.email}', 'E2E', 'Staff', '${E2E_STAFF_HASH}', 'MANAGER', 'ACTIVE', now())\n` +
-      `ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, role = 'MANAGER', status = 'ACTIVE';\n`,
+      // Back to somebody who has never set two-factor up, whatever a run left.
+      `ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, role = 'MANAGER', status = 'ACTIVE',\n` +
+      `  custom_role_id = NULL, totp_secret = NULL, totp_pending_secret = NULL, totp_enabled_at = NULL,\n` +
+      `  totp_last_step = NULL, totp_failed_count = 0, totp_locked_until = NULL;\n`,
   );
+}
+
+/**
+ * The code an authenticator app would show for a secret, now: RFC 6238,
+ * HMAC-SHA1, six digits, thirty seconds. The suite plays the app, because
+ * signing in to the console needs one (DECISIONS 260); the API's own copy of
+ * this arithmetic is checked against the RFC's vectors in its tests.
+ */
+function authenticatorCode(base32Secret: string): string {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = 0;
+  let value = 0;
+  const bytes: number[] = [];
+  for (const char of base32Secret.toUpperCase().replace(/\s/g, "")) {
+    value = (value << 5) | alphabet.indexOf(char);
+    bits += 5;
+    if (bits >= 8) {
+      bytes.push((value >>> (bits - 8)) & 255);
+      bits -= 8;
+    }
+  }
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));
+  const digest = createHmac("sha1", Buffer.from(bytes)).update(counter).digest();
+  const offset = (digest.at(-1) ?? 0) & 0x0f;
+  return String((digest.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+}
+
+/**
+ * Signs the suite's member of staff in to the console, from its sign-in page.
+ *
+ * Both steps, and the first-time one at that: `createStaff` makes somebody
+ * with a password and no authenticator, so every run sets two-factor up as a
+ * new member of staff does — reads the key the page shows, answers with the
+ * code for it, and saves the recovery codes.
+ */
+export async function signInToConsole(page: Page): Promise<void> {
+  await page.getByLabel("Email").fill(E2E_STAFF.email);
+  await page.getByLabel("Password").fill(E2E_STAFF.password);
+  await page.getByRole("button", { name: "Continue" }).click();
+
+  await page
+    .getByRole("heading", { name: "Set up two-factor sign-in" })
+    .waitFor({ state: "visible" });
+  const secret = await page.locator("code").innerText();
+  await page
+    .getByLabel("2. Type the code your app shows")
+    .fill(authenticatorCode(secret));
+  await page.getByRole("button", { name: "Turn on two-factor" }).click();
+
+  await page.getByLabel("I have saved these codes").check();
+  await page.getByRole("button", { name: "Continue to the console" }).click();
 }
 
 /** Removes the suite's member of staff, and the sign-up requests a run left. */
@@ -244,9 +300,7 @@ export async function approveSignup(
 
   await page.goto(consoleUrl("/signups"));
   // Nobody is signed in to the console yet, so that was its sign-in page.
-  await page.getByLabel("Email").fill(E2E_STAFF.email);
-  await page.getByLabel("Password").fill(E2E_STAFF.password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await signInToConsole(page);
 
   const request = page.getByRole("listitem").filter({ hasText: organisationName });
   await request.getByRole("button", { name: "Approve" }).click();

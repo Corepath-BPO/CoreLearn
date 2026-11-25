@@ -12,7 +12,6 @@ import {
 } from "@corelearn/api-client";
 import {
   hasStaffPermission,
-  STAFF_ROLE_LABEL,
   type ConsoleSession,
   type StaffPermission,
 } from "@corelearn/contracts";
@@ -68,6 +67,8 @@ const NAV: readonly NavItem[] = [
   { href: "/organisations", label: "Organisations", requires: "organisation:view" },
   { href: "/pricing", label: "Pricing", requires: "pricing:view" },
   { href: "/staff", label: "Staff", requires: "staff:view" },
+  { href: "/roles", label: "Roles", requires: "staff:view" },
+  { href: "/audit", label: "Audit log", requires: "audit:view" },
 ];
 
 export function ConsoleShell({ children }: { children: ReactNode }) {
@@ -169,13 +170,22 @@ function ConsoleNav({
       </ul>
 
       <div className="mt-auto flex flex-col gap-0.5 border-t border-[#2e3427] px-2 pt-4">
-        <div className="font-semibold">
-          {`${session.staff.firstName} ${session.staff.lastName}`.trim() ||
-            session.staff.email}
-        </div>
-        <div className="text-[13px] text-[#a3ac99]">
-          {STAFF_ROLE_LABEL[session.staff.role]}
-        </div>
+        <Link
+          href={consoleHref("/security")}
+          aria-current={pathname === "/security" ? "page" : undefined}
+          className={cn(
+            "-mx-2 flex min-h-11 flex-col justify-center rounded-lg px-2 outline-none focus-visible:ring-2 focus-visible:ring-[#7bc043]",
+            pathname === "/security" ? "bg-[#2c3622]" : "hover:bg-[#232b1b]",
+          )}
+        >
+          <span className="font-semibold text-white">
+            {`${session.staff.firstName} ${session.staff.lastName}`.trim() ||
+              session.staff.email}
+          </span>
+          <span className="text-[13px] text-[#a3ac99]">
+            {session.staff.roleName} · Your security
+          </span>
+        </Link>
         <button
           type="button"
           className="mt-1 flex min-h-11 items-center self-start text-[13px] text-[#9fd66f] underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-[#7bc043] disabled:opacity-60"

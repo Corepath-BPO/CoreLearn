@@ -2,29 +2,52 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useId, useState, type FormEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
+import QRCode from "qrcode";
 import {
   ApiClientError,
+  useConsoleAuthState,
   useConsoleForgotPassword,
   useConsoleSignIn,
+  useConsoleSignOut,
+  useEnableTwoFactor,
   useStaffSetPassword,
   useStaffTokenPreview,
+  useTwoFactorSetup,
+  useVerifyCode,
 } from "@corelearn/api-client";
-import { StaffSetPasswordRequestSchema } from "@corelearn/contracts";
+import {
+  StaffSetPasswordRequestSchema,
+  type ConsoleAuthState,
+} from "@corelearn/contracts";
 
 import { Button } from "@corelearn/ui/components/button";
 import { Input } from "@corelearn/ui/components/input";
 import { Label } from "@corelearn/ui/components/label";
 import { Skeleton } from "@corelearn/ui/components/skeleton";
 
+import { saveFile } from "@/features/console/console-lists";
 import { consoleDestination, consoleHref } from "@/lib/console";
 
 /**
- * Signing in to the console, and the two pages that hand out a password.
+ * Signing in to the console, and the pages that hand out a password.
  *
  * On the console's dark ground rather than an organisation's sign-in page:
  * somebody who lands here by mistake should see at once that it is not
  * theirs, and the first line under the heading says where theirs is.
+ *
+ * Signing in is two steps. The password earns a session that can only take
+ * the second: a code from an authenticator app, or — the first time — setting
+ * that app up. Which step somebody is on is the API's to say, so reloading
+ * the page, or coming back to it, carries on from where they were (DECISIONS
+ * 260).
  */
 
 export function ConsoleAuthFrame({ children }: { children: ReactNode }) {
@@ -71,7 +94,7 @@ function Field({
       <Label htmlFor={id}>{label}</Label>
       {children({ id, "aria-describedby": describedBy, "aria-invalid": Boolean(error) })}
       {error ? (
-        <p id={`${id}-error`} className="text-sm text-destructive">
+        <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
           {error}
         </p>
       ) : hint ? (
@@ -83,23 +106,82 @@ function Field({
   );
 }
 
+const LINK_CLASS =
+  "flex min-h-11 items-center self-center text-sm font-semibold text-primary-strong underline-offset-4 hover:underline";
+
+/** What a refused request says: against its field if it names one, else as it reads. */
+function problemOf(error: Error | null, field: string): string | undefined {
+  if (!error) return undefined;
+  if (error instanceof ApiClientError) {
+    return error.fieldErrors?.[field]?.[0] ?? error.message;
+  }
+  return error.message;
+}
+
+/**
+ * The sign-in page: whichever step this browser is on.
+ *
+ * A whole page load at the end rather than a client navigation, so the proxy
+ * and every query start again from the session that now exists.
+ */
 export function ConsoleSignIn() {
-  const signIn = useConsoleSignIn();
   const params = useSearchParams();
+  const remote = useConsoleAuthState();
+  // What the last request said, which is newer than what the page loaded with.
+  const [local, setLocal] = useState<ConsoleAuthState | null>(null);
+  const state = local ?? remote.data ?? null;
+
+  const enter = () => {
+    window.location.assign(consoleDestination(params.get("next")));
+  };
+
+  useEffect(() => {
+    if (state === "SIGNED_IN") enter();
+    // `enter` reads the address bar; the state is what this waits on.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state]);
+
+  if (state === null || state === "SIGNED_IN") {
+    return (
+      <div className="space-y-5" aria-busy>
+        <Skeleton className="h-7 w-40" />
+        <Skeleton className="h-11 w-full" />
+        <Skeleton className="h-11 w-full" />
+      </div>
+    );
+  }
+
+  if (state === "CODE_REQUIRED") {
+    return (
+      <CodeStep
+        onDone={enter}
+        onStartAgain={() => {
+          setLocal("SIGNED_OUT");
+        }}
+      />
+    );
+  }
+  if (state === "SETUP_REQUIRED") {
+    return (
+      <SetupStep
+        onDone={enter}
+        onStartAgain={() => {
+          setLocal("SIGNED_OUT");
+        }}
+      />
+    );
+  }
+  return <PasswordStep onStep={setLocal} />;
+}
+
+function PasswordStep({ onStep }: { onStep: (state: ConsoleAuthState) => void }) {
+  const signIn = useConsoleSignIn();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    signIn.mutate(
-      { email: email.trim(), password },
-      {
-        onSuccess: () => {
-          // A whole page load: the proxy sees the new cookie on the way in.
-          window.location.assign(consoleDestination(params.get("next")));
-        },
-      },
-    );
+    signIn.mutate({ email: email.trim(), password }, { onSuccess: onStep });
   }
 
   const failed =
@@ -152,16 +234,322 @@ export function ConsoleSignIn() {
         </p>
       ) : null}
 
-      <Button type="submit" disabled={signIn.isPending || signIn.isSuccess}>
-        {signIn.isPending || signIn.isSuccess ? "Signing in…" : "Sign in"}
+      <Button type="submit" disabled={signIn.isPending}>
+        {signIn.isPending ? "Checking…" : "Continue"}
       </Button>
-      <Link
-        href={consoleHref("/forgot-password")}
-        className="flex min-h-11 items-center self-center text-sm font-semibold text-primary-strong underline-offset-4 hover:underline"
-      >
+      <Link href={consoleHref("/forgot-password")} className={LINK_CLASS}>
         Forgot your password?
       </Link>
     </form>
+  );
+}
+
+/** Abandons a half-finished sign-in, so somebody else can start one on this browser. */
+function StartAgain({ onStartAgain }: { onStartAgain: () => void }) {
+  const signOut = useConsoleSignOut();
+  return (
+    <button
+      type="button"
+      className={LINK_CLASS}
+      disabled={signOut.isPending}
+      onClick={() => {
+        signOut.mutate(undefined, { onSettled: onStartAgain });
+      }}
+    >
+      Sign in as somebody else
+    </button>
+  );
+}
+
+function CodeStep({
+  onDone,
+  onStartAgain,
+}: {
+  onDone: () => void;
+  onStartAgain: () => void;
+}) {
+  const verify = useVerifyCode();
+  const [code, setCode] = useState("");
+  const [recovery, setRecovery] = useState(false);
+  const codeRef = useRef<HTMLInputElement>(null);
+
+  // Focus follows what the person just did, rather than `autoFocus`: onto the
+  // field once their password is accepted, and back to it when they switch
+  // between a code and a recovery code.
+  useEffect(() => {
+    codeRef.current?.focus();
+  }, [recovery]);
+
+  return (
+    <form
+      className="flex flex-col gap-5"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        verify.mutate(code.trim(), { onSuccess: onDone });
+      }}
+    >
+      <div>
+        <h1 className="font-display text-2xl font-bold">
+          {recovery ? "Enter a recovery code" : "Enter your code"}
+        </h1>
+        <p className="mt-1.5 text-sm text-pretty text-muted-foreground">
+          {recovery
+            ? "One of the eight codes you saved when you set up two-factor. Each works once."
+            : "Open your authenticator app and type the 6-digit code for CoreLearn Console."}
+        </p>
+      </div>
+
+      <Field
+        label={recovery ? "Recovery code" : "6-digit code"}
+        error={problemOf(verify.error, "code")}
+      >
+        {(field) => (
+          <Input
+            {...field}
+            // Remounted when the kind of code changes, so the keyboard does too.
+            key={recovery ? "recovery" : "code"}
+            ref={codeRef}
+            inputMode={recovery ? "text" : "numeric"}
+            autoComplete="one-time-code"
+            autoCapitalize="characters"
+            spellCheck={false}
+            className="h-13 text-center text-xl font-semibold tracking-[0.2em]"
+            value={code}
+            onChange={(event) => {
+              setCode(event.target.value);
+            }}
+          />
+        )}
+      </Field>
+
+      <Button
+        type="submit"
+        disabled={verify.isPending || verify.isSuccess || code.trim().length < 6}
+      >
+        {verify.isPending || verify.isSuccess ? "Signing in…" : "Verify and sign in"}
+      </Button>
+      <button
+        type="button"
+        className={LINK_CLASS}
+        onClick={() => {
+          setRecovery(!recovery);
+          setCode("");
+          verify.reset();
+        }}
+      >
+        {recovery ? "Use a code from your app instead" : "Use a recovery code instead"}
+      </button>
+      <p className="text-center text-[13px] text-pretty text-muted-foreground">
+        Five wrong codes lock sign-in for 15 minutes. Lost your phone and your codes? A
+        super admin can reset your two-factor from the Staff page.
+      </p>
+      <StartAgain onStartAgain={onStartAgain} />
+    </form>
+  );
+}
+
+function SetupStep({
+  onDone,
+  onStartAgain,
+}: {
+  onDone: () => void;
+  onStartAgain: () => void;
+}) {
+  const setup = useTwoFactorSetup(true);
+  const enable = useEnableTwoFactor();
+  const [code, setCode] = useState("");
+  const [qr, setQr] = useState<string | null>(null);
+  const uri = setup.data?.otpauthUri ?? null;
+
+  useEffect(() => {
+    if (!uri) return;
+    let current = true;
+    // Drawn in the browser: the secret never goes to anybody to be drawn.
+    QRCode.toDataURL(uri, { margin: 1, width: 264 }).then(
+      (url) => {
+        if (current) setQr(url);
+      },
+      () => {
+        if (current) setQr(null);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [uri]);
+
+  if (enable.data) return <RecoveryCodes codes={enable.data} onDone={onDone} />;
+
+  if (setup.error) {
+    return (
+      <div className="flex flex-col gap-4">
+        <h1 className="font-display text-2xl font-bold">Set-up could not start</h1>
+        <p className="text-sm text-pretty text-muted-foreground" role="alert">
+          {setup.error.message}
+        </p>
+        <Button variant="outline" onClick={() => void setup.refetch()}>
+          Try again
+        </Button>
+        <StartAgain onStartAgain={onStartAgain} />
+      </div>
+    );
+  }
+
+  return (
+    <form
+      className="flex flex-col gap-5"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        enable.mutate(code.trim());
+      }}
+    >
+      <div>
+        <h1 className="font-display text-2xl font-bold">Set up two-factor sign-in</h1>
+        <p className="mt-1.5 text-sm text-pretty text-muted-foreground">
+          Staff accounts open every organisation, so a password alone is not enough. You
+          need an authenticator app such as Google Authenticator, Microsoft Authenticator
+          or 1Password.
+        </p>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-4">
+        {qr ? (
+          // A data URL made a moment ago; next/image has nothing to optimise.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={qr}
+            alt="QR code to scan with your authenticator app"
+            width={132}
+            height={132}
+            className="size-[132px] shrink-0 rounded-lg border border-border bg-white"
+          />
+        ) : (
+          <Skeleton className="size-[132px] shrink-0 rounded-lg" />
+        )}
+        <div className="flex min-w-0 flex-[1_1_180px] flex-col gap-1.5 text-sm">
+          <p>
+            <strong className="font-semibold">1.</strong> Scan this with your app.
+          </p>
+          <p className="text-muted-foreground">Cannot scan? Type this key instead:</p>
+          {setup.data ? (
+            <code className="rounded-md bg-muted px-2 py-1.5 text-[13px] break-all">
+              {setup.data.secret}
+            </code>
+          ) : (
+            <Skeleton className="h-8 w-full" />
+          )}
+        </div>
+      </div>
+
+      <Field
+        label="2. Type the code your app shows"
+        error={problemOf(enable.error, "code")}
+      >
+        {(field) => (
+          <Input
+            {...field}
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            value={code}
+            onChange={(event) => {
+              setCode(event.target.value);
+            }}
+          />
+        )}
+      </Field>
+
+      <Button
+        type="submit"
+        disabled={enable.isPending || !setup.data || code.trim().length < 6}
+      >
+        {enable.isPending ? "Checking…" : "Turn on two-factor"}
+      </Button>
+      <StartAgain onStartAgain={onStartAgain} />
+    </form>
+  );
+}
+
+/**
+ * The recovery codes, shown once: here after setting up, and on Your security
+ * after asking for new ones. Nothing moves on until the box is ticked,
+ * because there is no second look at them.
+ */
+export function RecoveryCodes({
+  codes,
+  onDone,
+  doneLabel = "Continue to the console",
+}: {
+  codes: readonly string[];
+  onDone: () => void;
+  doneLabel?: string;
+}) {
+  const [saved, setSaved] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const savedId = useId();
+  const text = codes.join("\n");
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div>
+        <h2 className="font-display text-2xl font-bold">Save your recovery codes</h2>
+        <p className="mt-1.5 text-sm text-pretty text-muted-foreground">
+          Each works once, if you lose your phone. They are shown only now. Keep them
+          somewhere safe, not in your email.
+        </p>
+      </div>
+      <ul className="grid grid-cols-2 gap-2 rounded-lg bg-muted p-3.5 font-mono text-sm">
+        {codes.map((code) => (
+          <li key={code}>{code}</li>
+        ))}
+      </ul>
+      <div className="flex gap-2.5">
+        <Button
+          type="button"
+          variant="outline"
+          className="flex-1"
+          onClick={() => {
+            saveFile({
+              fileName: "corelearn-console-recovery-codes.txt",
+              data: new Blob(
+                [`CoreLearn Console recovery codes. Each works once.\n\n${text}\n`],
+                { type: "text/plain" },
+              ),
+            });
+          }}
+        >
+          Download
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          className="flex-1"
+          onClick={() => {
+            void navigator.clipboard.writeText(text).then(() => {
+              setCopied(true);
+            });
+          }}
+        >
+          {copied ? "Copied" : "Copy"}
+        </Button>
+      </div>
+      <label htmlFor={savedId} className="flex min-h-11 items-start gap-2.5 text-sm">
+        <input
+          id={savedId}
+          type="checkbox"
+          className="mt-0.5 size-5 shrink-0"
+          checked={saved}
+          onChange={(event) => {
+            setSaved(event.target.checked);
+          }}
+        />
+        I have saved these codes
+      </label>
+      <Button type="button" disabled={!saved} onClick={onDone}>
+        {doneLabel}
+      </Button>
+    </div>
   );
 }
 
@@ -175,7 +563,8 @@ export function ConsoleForgotPassword() {
         <h1 className="font-display text-2xl font-bold">Check your email</h1>
         <p className="text-sm text-pretty text-muted-foreground" role="status">
           If {email.trim()} is a staff account, a link to choose a new password is on its
-          way. It works for one hour.
+          way. It works for one hour. You will still need your authenticator app to sign
+          in.
         </p>
         <Button variant="outline" asChild>
           <Link href={consoleHref("/login")}>Back to sign-in</Link>
@@ -216,10 +605,7 @@ export function ConsoleForgotPassword() {
       <Button type="submit" disabled={forgot.isPending || email.trim().length === 0}>
         {forgot.isPending ? "Sending…" : "Send the link"}
       </Button>
-      <Link
-        href={consoleHref("/login")}
-        className="flex min-h-11 items-center self-center text-sm font-semibold text-primary-strong underline-offset-4 hover:underline"
-      >
+      <Link href={consoleHref("/login")} className={LINK_CLASS}>
         Back to sign-in
       </Link>
     </form>
@@ -276,9 +662,11 @@ export function ConsoleSetPassword({ token }: { token: string }) {
     setErrors({});
     setPassword.mutate(parsed.data, {
       onSuccess: () => {
-        // A whole page load on purpose, so the proxy sees the new cookie.
+        // On to the second step, which the sign-in page shows: setting
+        // two-factor up for a new account, a code for one that has it. A
+        // whole page load on purpose, so the proxy sees the new cookie.
         // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-        window.location.assign("/");
+        window.location.assign("/login");
       },
     });
   }
@@ -291,8 +679,8 @@ export function ConsoleSetPassword({ token }: { token: string }) {
         </h1>
         <p className="mt-1.5 text-sm text-pretty text-muted-foreground">
           {preview.data.invitation
-            ? "This finishes setting up your CoreLearn staff account and signs you in."
-            : "Your other console sessions are signed out when you save it."}
+            ? "The first of two steps. Next you set up two-factor sign-in with an authenticator app."
+            : "Your other console sessions are signed out when you save it. You will be asked for a code from your authenticator app next."}
         </p>
       </div>
       <p className="rounded-lg bg-muted px-3.5 py-2.5 text-sm">
@@ -330,7 +718,7 @@ export function ConsoleSetPassword({ token }: { token: string }) {
         </p>
       ) : null}
       <Button type="submit" disabled={setPassword.isPending || setPassword.isSuccess}>
-        {setPassword.isPending || setPassword.isSuccess ? "Saving…" : "Save and sign in"}
+        {setPassword.isPending || setPassword.isSuccess ? "Saving…" : "Save and continue"}
       </Button>
     </form>
   );

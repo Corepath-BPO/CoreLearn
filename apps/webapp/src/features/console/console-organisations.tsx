@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useDeferredValue, useId, useState, type FormEvent } from "react";
 import {
   ApiClientError,
+  useConsoleClient,
   useConsoleOrganisation,
   useConsoleOrganisations,
   useConsoleSession,
@@ -16,7 +17,10 @@ import {
   CreateOrganisationRequestSchema,
   hasStaffPermission,
   suggestSlug,
+  type ConsoleOrganisationListQuery,
+  type OrganisationSort,
   type OrganisationStatus,
+  type SortDirection,
 } from "@corelearn/contracts";
 
 import { Button } from "@corelearn/ui/components/button";
@@ -37,10 +41,14 @@ import {
   Panel,
   Pill,
 } from "@/features/console/console-shell";
+import {
+  ExportButton,
+  Pager,
+  SELECT_CLASS,
+  SortHeading,
+  type PageSize,
+} from "@/features/console/console-lists";
 import { consoleHref } from "@/lib/console";
-
-const SELECT_CLASS =
-  "h-11 rounded-md border border-input bg-card px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 /** Every organisation: found by name or address, and opened from here. */
 export function ConsoleOrganisations() {
@@ -52,13 +60,33 @@ export function ConsoleOrganisations() {
   const searchId = useId();
   const statusId = useId();
 
-  const organisations = useConsoleOrganisations({
+  const [sort, setSort] = useState<OrganisationSort>("createdAt");
+  const [dir, setDir] = useState<SortDirection>("desc");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSize>(25);
+  const client = useConsoleClient();
+
+  const filters: ConsoleOrganisationListQuery = {
     ...(deferredSearch.length > 0 ? { search: deferredSearch } : {}),
     ...(status ? { status } : {}),
-  });
+    sort,
+    dir,
+  };
+  const organisations = useConsoleOrganisations({ ...filters, page, pageSize });
   const canCreate = hasStaffPermission(session.data, "organisation:create");
-  const rows = organisations.data ?? [];
+  const rows = organisations.data?.items ?? [];
+  const total = organisations.data?.total ?? 0;
   const filtered = deferredSearch.length > 0 || status !== "";
+
+  /** A column sorts by itself; pressed again, the other way. New order, first page. */
+  const sortBy = (column: OrganisationSort) => {
+    if (column === sort) setDir(dir === "asc" ? "desc" : "asc");
+    else {
+      setSort(column);
+      setDir(column === "createdAt" ? "desc" : "asc");
+    }
+    setPage(1);
+  };
 
   return (
     <>
@@ -66,19 +94,22 @@ export function ConsoleOrganisations() {
         title="Organisations"
         description={
           organisations.data
-            ? `${formatCount(rows.length)} ${rows.length === 1 ? "organisation" : "organisations"}${filtered ? " match" : ""}`
+            ? `${formatCount(total)} ${total === 1 ? "organisation" : "organisations"}${filtered ? (total === 1 ? " matches" : " match") : ""}`
             : "Everybody who uses CoreLearn."
         }
         actions={
-          canCreate && !creating ? (
-            <Button
-              onClick={() => {
-                setCreating(true);
-              }}
-            >
-              New organisation
-            </Button>
-          ) : null
+          <div className="flex flex-wrap items-start gap-2.5">
+            <ExportButton fetchFile={() => client.organisations.export(filters)} />
+            {canCreate && !creating ? (
+              <Button
+                onClick={() => {
+                  setCreating(true);
+                }}
+              >
+                New organisation
+              </Button>
+            ) : null}
+          </div>
         }
       />
 
@@ -100,6 +131,7 @@ export function ConsoleOrganisations() {
             value={search}
             onChange={(event) => {
               setSearch(event.target.value);
+              setPage(1);
             }}
           />
         </div>
@@ -111,6 +143,7 @@ export function ConsoleOrganisations() {
             value={status}
             onChange={(event) => {
               setStatus(event.target.value as OrganisationStatus | "");
+              setPage(1);
             }}
           >
             <option value="">All</option>
@@ -144,12 +177,23 @@ export function ConsoleOrganisations() {
             <table className="w-full min-w-[820px] border-collapse text-sm">
               <thead>
                 <tr className="bg-muted text-left text-muted-foreground">
-                  <th scope="col" className="px-5 py-3 font-semibold">
-                    Organisation
-                  </th>
-                  <th scope="col" className="px-3 py-3 font-semibold">
-                    Status
-                  </th>
+                  <SortHeading
+                    label="Organisation"
+                    active={sort === "name"}
+                    dir={dir}
+                    className="pl-5"
+                    onSort={() => {
+                      sortBy("name");
+                    }}
+                  />
+                  <SortHeading
+                    label="Status"
+                    active={sort === "status"}
+                    dir={dir}
+                    onSort={() => {
+                      sortBy("status");
+                    }}
+                  />
                   <th scope="col" className="px-3 py-3 font-semibold">
                     Owner
                   </th>
@@ -162,9 +206,15 @@ export function ConsoleOrganisations() {
                   <th scope="col" className="px-3 py-3 font-semibold">
                     Last active
                   </th>
-                  <th scope="col" className="px-5 py-3 font-semibold">
-                    Created
-                  </th>
+                  <SortHeading
+                    label="Created"
+                    active={sort === "createdAt"}
+                    dir={dir}
+                    className="pr-5"
+                    onSort={() => {
+                      sortBy("createdAt");
+                    }}
+                  />
                 </tr>
               </thead>
               <tbody>
@@ -217,6 +267,17 @@ export function ConsoleOrganisations() {
               </tbody>
             </table>
           </div>
+          <Pager
+            page={page}
+            pageSize={pageSize}
+            total={total}
+            noun={["organisation", "organisations"]}
+            onPage={setPage}
+            onPageSize={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+          />
         </Panel>
       )}
     </>

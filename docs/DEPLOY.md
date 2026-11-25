@@ -324,6 +324,24 @@ It emails that address a link to choose a password; nobody else ever sees it. Ad
 who should not be a super admin. It needs no owner connection: the API's own role can
 do this and nothing wider.
 
+After choosing a password they set up two-factor sign-in with an authenticator app,
+which every member of staff must have (DECISIONS 260). Somebody who has lost their
+phone and their recovery codes has it reset by a super admin, from their page in the
+console. If nobody is left who can — the only super admin is the one locked out —
+reset it from the server; their password still stands between that and their account:
+
+```sh
+cd /opt/corelearn/deploy
+docker compose exec corelearn-api node dist/cli/create-staff.js \
+  --email you@example.com --reset-two-factor
+```
+
+**Do not change `SESSION_SECRET` once staff have set two-factor up.** Each
+authenticator's secret is stored encrypted under a key derived from it, so a new value
+makes them all unreadable: nobody on the staff could get past the code step until
+their two-factor was reset with the command above, one account at a time. Changing it
+also signs everybody out of every organisation, as it always has.
+
 To create an organisation without sign-up (and invite its administrator), run the
 command as the owner role:
 

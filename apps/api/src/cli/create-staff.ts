@@ -25,6 +25,11 @@ import { InviteStaffRequestSchema, STAFF_ROLE_LABEL } from "@corelearn/contracts
  * password is chosen by the person following the link; this command never
  * sees one. Run it again with --resend for somebody who has not yet set theirs
  * and has lost the email.
+ *
+ * And with --reset-two-factor for somebody who has lost their phone and their
+ * recovery codes when no super admin is left to reset it from the console:
+ * it forgets their authenticator, so they set one up at their next sign-in.
+ * Their password still stands between this and their account.
  */
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -49,19 +54,24 @@ async function main(): Promise<void> {
       last: { type: "string" },
       role: { type: "string" },
       resend: { type: "boolean" },
+      "reset-two-factor": { type: "boolean" },
     },
   });
 
+  // Somebody who is already on the staff is found by their address alone.
+  const existingOnly = Boolean(values.resend) || Boolean(values["reset-two-factor"]);
   const input = InviteStaffRequestSchema.safeParse({
     email: values.email?.trim().toLowerCase(),
-    firstName: values.first ?? "",
-    lastName: values.last ?? "",
+    firstName: values.first ?? (existingOnly ? "-" : ""),
+    lastName: values.last ?? (existingOnly ? "-" : ""),
     role: (values.role ?? "SUPER_ADMIN").trim().toUpperCase(),
   });
   if (!input.success) {
     fail(
       [
-        "Usage: staff:create --email you@example.com --first Ada --last Lovelace [--role SUPER_ADMIN|MANAGER|VIEWER] [--resend]",
+        "Usage: staff:create --email you@example.com --first Ada --last Lovelace [--role SUPER_ADMIN|MANAGER|VIEWER]",
+        "       staff:create --email you@example.com --resend",
+        "       staff:create --email you@example.com --reset-two-factor",
         ...input.error.issues.map(
           (issue) => `  --${String(issue.path[0] ?? "")}: ${issue.message}`,
         ),
@@ -89,6 +99,15 @@ async function main(): Promise<void> {
         select: { id: true, status: true },
       }),
     );
+
+    if (values["reset-two-factor"]) {
+      if (!existing) fail(`${input.data.email} is not on the staff.`);
+      await staff.resetTwoFactor(existing.id, null);
+      console.log(
+        `Reset two-factor sign-in for ${input.data.email}. They are signed out, and set it up again the next time they sign in.`,
+      );
+      return;
+    }
 
     let emailed: boolean;
     if (existing) {

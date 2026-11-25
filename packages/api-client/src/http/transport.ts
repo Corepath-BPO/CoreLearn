@@ -48,8 +48,11 @@ export class HttpTransport {
    * A file the API sends as an attachment, with the name it gave it — for an
    * export, which is not JSON to parse but a document to save.
    */
-  async download(path: string): Promise<{ fileName: string; data: Blob }> {
-    const response = await this.#fetch(path, {});
+  async download(
+    path: string,
+    options: Pick<RequestOptions, "query"> = {},
+  ): Promise<{ fileName: string; data: Blob }> {
+    const response = await this.#fetch(path, options);
     const disposition = response.headers.get("Content-Disposition") ?? "";
     const fileName = /filename="([^"]+)"/.exec(disposition)?.[1] ?? "download";
     return { fileName, data: await response.blob() };

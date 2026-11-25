@@ -4,23 +4,33 @@ import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import {
+  AuditPageSchema,
+  ConsoleAuthStepSchema,
   ConsoleOrganisationDetailSchema,
-  ConsoleOrganisationSchema,
+  ConsoleOrganisationPageSchema,
   ConsoleOverviewSchema,
   ConsolePricingSchema,
+  ConsoleRoleSchema,
   ConsoleSessionSchema,
   ConsoleSignupSchema,
+  RecoveryCodesSchema,
   SignupDecisionResultSchema,
-  StaffAuditEventSchema,
+  StaffDetailSchema,
   StaffInviteResultSchema,
   StaffMemberSchema,
+  StaffSecuritySchema,
   StaffTokenPreviewSchema,
-  type ConsoleOrganisationListParams,
+  TwoFactorSetupSchema,
+  type AuditListQuery,
+  type ChangeOwnPasswordRequest,
+  type ConfirmIdentityRequest,
+  type ConsoleOrganisationListQuery,
   type ConsoleSession,
   type ConsoleSignInRequest,
   type ConsoleSignupListParams,
   type CreateOrganisationRequest,
   type InviteStaffRequest,
+  type SaveRoleRequest,
   type StaffSetPasswordRequest,
   type UpdateStaffRequest,
   type UpdateWebsitePricingRequest,
@@ -49,8 +59,10 @@ export class ConsoleClient {
 
   readonly auth = {
     me: () => this.#http.request(ConsoleSessionSchema, "/auth/me"),
+    /** How far this browser has got with signing in. */
+    state: () => this.#http.request(ConsoleAuthStepSchema, "/auth/state"),
     signIn: (input: ConsoleSignInRequest) =>
-      this.#http.request(ConsoleSessionSchema, "/auth/sign-in", {
+      this.#http.request(ConsoleAuthStepSchema, "/auth/sign-in", {
         method: "POST",
         body: input,
       }),
@@ -63,21 +75,57 @@ export class ConsoleClient {
         `/auth/set-password/${encodeURIComponent(token)}`,
       ),
     setPassword: (input: StaffSetPasswordRequest) =>
-      this.#http.request(ConsoleSessionSchema, "/auth/set-password", {
+      this.#http.request(ConsoleAuthStepSchema, "/auth/set-password", {
         method: "POST",
         body: input,
+      }),
+    twoFactorSetup: () =>
+      this.#http.request(TwoFactorSetupSchema, "/auth/two-factor/setup"),
+    enableTwoFactor: (code: string) =>
+      this.#http.request(RecoveryCodesSchema, "/auth/two-factor/enable", {
+        method: "POST",
+        body: { code },
+      }),
+    verifyCode: (code: string) =>
+      this.#http.send("/auth/two-factor/verify", { method: "POST", body: { code } }),
+  };
+
+  /** Your own security: needs no permission, only being signed in. */
+  readonly account = {
+    security: () => this.#http.request(StaffSecuritySchema, "/account/security"),
+    changePassword: (input: ChangeOwnPasswordRequest) =>
+      this.#http.send("/account/password", { method: "POST", body: input }),
+    newRecoveryCodes: (input: ConfirmIdentityRequest) =>
+      this.#http.request(RecoveryCodesSchema, "/account/two-factor/recovery-codes", {
+        method: "POST",
+        body: input,
+      }),
+    restartTwoFactor: (input: ConfirmIdentityRequest) =>
+      this.#http.send("/account/two-factor/restart", { method: "POST", body: input }),
+    signOutOthers: () =>
+      this.#http.send("/account/sessions/sign-out-others", { method: "POST" }),
+    revokeSession: (id: string) =>
+      this.#http.send(`/account/sessions/${encodeURIComponent(id)}`, {
+        method: "DELETE",
       }),
   };
 
   readonly overview = () => this.#http.request(ConsoleOverviewSchema, "/overview");
 
-  readonly audit = () => this.#http.request(z.array(StaffAuditEventSchema), "/audit");
+  readonly audit = {
+    list: (params: AuditListQuery = {}) =>
+      this.#http.request(AuditPageSchema, "/audit", { query: params }),
+    export: (params: AuditListQuery = {}) =>
+      this.#http.download("/audit/export", { query: params }),
+  };
 
   readonly organisations = {
-    list: (params: ConsoleOrganisationListParams = {}) =>
-      this.#http.request(z.array(ConsoleOrganisationSchema), "/organisations", {
+    list: (params: ConsoleOrganisationListQuery = {}) =>
+      this.#http.request(ConsoleOrganisationPageSchema, "/organisations", {
         query: params,
       }),
+    export: (params: ConsoleOrganisationListQuery = {}) =>
+      this.#http.download("/organisations/export", { query: params }),
     get: (id: string) =>
       this.#http.request(
         ConsoleOrganisationDetailSchema,
@@ -128,8 +176,23 @@ export class ConsoleClient {
       }),
   };
 
+  readonly roles = {
+    list: () => this.#http.request(z.array(ConsoleRoleSchema), "/roles"),
+    create: (input: SaveRoleRequest) =>
+      this.#http.request(ConsoleRoleSchema, "/roles", { method: "POST", body: input }),
+    update: (id: string, input: SaveRoleRequest) =>
+      this.#http.request(ConsoleRoleSchema, `/roles/${encodeURIComponent(id)}`, {
+        method: "PUT",
+        body: input,
+      }),
+    remove: (id: string) =>
+      this.#http.send(`/roles/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  };
+
   readonly staff = {
     list: () => this.#http.request(z.array(StaffMemberSchema), "/staff"),
+    get: (id: string) =>
+      this.#http.request(StaffDetailSchema, `/staff/${encodeURIComponent(id)}`),
     invite: (input: InviteStaffRequest) =>
       this.#http.request(StaffInviteResultSchema, "/staff", {
         method: "POST",
@@ -146,6 +209,26 @@ export class ConsoleClient {
         `/staff/${encodeURIComponent(id)}/resend`,
         { method: "POST" },
       ),
+    resetTwoFactor: (id: string) =>
+      this.#http.send(`/staff/${encodeURIComponent(id)}/two-factor/reset`, {
+        method: "POST",
+      }),
+    passwordLink: (id: string) =>
+      this.#http.request(
+        z.object({ emailed: z.boolean() }),
+        `/staff/${encodeURIComponent(id)}/password-link`,
+        { method: "POST" },
+      ),
+    /** One session, or with no `sessionId` all of them. */
+    signOut: (id: string, sessionId?: string) =>
+      sessionId
+        ? this.#http.send(
+            `/staff/${encodeURIComponent(id)}/sessions/${encodeURIComponent(sessionId)}`,
+            { method: "DELETE" },
+          )
+        : this.#http.send(`/staff/${encodeURIComponent(id)}/sign-out`, {
+            method: "POST",
+          }),
   };
 }
 
@@ -175,7 +258,8 @@ export function useConsoleClientOrNull(): ConsoleClient | null {
   return useContext(ConsoleClientContext);
 }
 
-function useConsoleClient(): ConsoleClient {
+/** The client itself, for the one-off calls that are not a query: an export to save. */
+export function useConsoleClient(): ConsoleClient {
   const client = useContext(ConsoleClientContext);
   if (!client) {
     throw new Error("The console needs the real API: set NEXT_PUBLIC_API_URL.");
@@ -186,15 +270,21 @@ function useConsoleClient(): ConsoleClient {
 export const consoleKeys = {
   all: ["console"] as const,
   session: ["console", "session"] as const,
+  authState: ["console", "auth-state"] as const,
+  twoFactorSetup: ["console", "two-factor-setup"] as const,
+  security: ["console", "security"] as const,
   overview: ["console", "overview"] as const,
   audit: ["console", "audit"] as const,
-  organisations: (params: ConsoleOrganisationListParams = {}) =>
+  auditPage: (params: AuditListQuery = {}) => ["console", "audit", params] as const,
+  organisations: (params: ConsoleOrganisationListQuery = {}) =>
     ["console", "organisations", "list", params] as const,
   organisation: (id: string) => ["console", "organisations", "detail", id] as const,
   signups: (params: ConsoleSignupListParams = {}) =>
     ["console", "signups", params] as const,
-  staff: ["console", "staff"] as const,
   pricing: ["console", "pricing"] as const,
+  roles: ["console", "roles"] as const,
+  staff: ["console", "staff"] as const,
+  staffMember: (id: string) => ["console", "staff", "detail", id] as const,
   token: (token: string) => ["console", "token", token] as const,
 };
 
@@ -202,7 +292,8 @@ export const consoleKeys = {
  * Who is signed in to the console, or null when nobody is.
  *
  * A 401 is an answer here, not a failure: it is how the shell learns to send
- * somebody to sign in.
+ * somebody to sign in — including somebody whose password was right and who
+ * has not yet given a code.
  */
 export function useConsoleSession() {
   const client = useConsoleClient();
@@ -220,27 +311,42 @@ export function useConsoleSession() {
   });
 }
 
+/** How far this browser has got: signed out, waiting for a code, setting up, or in. */
+export function useConsoleAuthState() {
+  const client = useConsoleClient();
+  return useQuery({
+    queryKey: consoleKeys.authState,
+    queryFn: async () => (await client.auth.state()).state,
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
+
+/** Signing in, or setting a password, changes who everything on screen is for. */
+function useStartOver() {
+  const queryClient = useQueryClient();
+  return () => {
+    queryClient.removeQueries({ queryKey: consoleKeys.all });
+  };
+}
+
 export function useConsoleSignIn() {
   const client = useConsoleClient();
-  const queryClient = useQueryClient();
+  const startOver = useStartOver();
   return useMutation({
-    mutationFn: (input: ConsoleSignInRequest) => client.auth.signIn(input),
-    onSuccess: (session) => {
-      queryClient.removeQueries({ queryKey: consoleKeys.all });
-      queryClient.setQueryData(consoleKeys.session, session);
-    },
+    mutationFn: async (input: ConsoleSignInRequest) =>
+      (await client.auth.signIn(input)).state,
+    onSuccess: startOver,
   });
 }
 
 export function useConsoleSignOut() {
   const client = useConsoleClient();
-  const queryClient = useQueryClient();
+  const startOver = useStartOver();
   return useMutation({
     mutationFn: () => client.auth.signOut(),
-    onSettled: () => {
-      // Whatever was on screen belonged to somebody who has now left.
-      queryClient.removeQueries({ queryKey: consoleKeys.all });
-    },
+    // Whatever was on screen belonged to somebody who has now left.
+    onSettled: startOver,
   });
 }
 
@@ -263,13 +369,100 @@ export function useStaffTokenPreview(token: string) {
 
 export function useStaffSetPassword() {
   const client = useConsoleClient();
-  const queryClient = useQueryClient();
+  const startOver = useStartOver();
   return useMutation({
-    mutationFn: (input: StaffSetPasswordRequest) => client.auth.setPassword(input),
-    onSuccess: (session) => {
-      queryClient.removeQueries({ queryKey: consoleKeys.all });
-      queryClient.setQueryData(consoleKeys.session, session);
-    },
+    mutationFn: async (input: StaffSetPasswordRequest) =>
+      (await client.auth.setPassword(input)).state,
+    onSuccess: startOver,
+  });
+}
+
+/** The secret for an authenticator app. Asked once: asking again returns the same one. */
+export function useTwoFactorSetup(enabled: boolean) {
+  const client = useConsoleClient();
+  return useQuery({
+    queryKey: consoleKeys.twoFactorSetup,
+    queryFn: () => client.auth.twoFactorSetup(),
+    enabled,
+    retry: false,
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+}
+
+export function useEnableTwoFactor() {
+  const client = useConsoleClient();
+  return useMutation({
+    mutationFn: async (code: string) =>
+      (await client.auth.enableTwoFactor(code)).recoveryCodes,
+  });
+}
+
+export function useVerifyCode() {
+  const client = useConsoleClient();
+  return useMutation({ mutationFn: (code: string) => client.auth.verifyCode(code) });
+}
+
+export function useConsoleSecurity() {
+  const client = useConsoleClient();
+  return useQuery({
+    queryKey: consoleKeys.security,
+    queryFn: () => client.account.security(),
+  });
+}
+
+function useRefreshSecurity() {
+  const queryClient = useQueryClient();
+  return () => {
+    void queryClient.invalidateQueries({ queryKey: consoleKeys.security });
+    void queryClient.invalidateQueries({ queryKey: consoleKeys.audit });
+  };
+}
+
+export function useChangeOwnPassword() {
+  const client = useConsoleClient();
+  const refresh = useRefreshSecurity();
+  return useMutation({
+    mutationFn: (input: ChangeOwnPasswordRequest) => client.account.changePassword(input),
+    onSuccess: refresh,
+  });
+}
+
+export function useNewRecoveryCodes() {
+  const client = useConsoleClient();
+  const refresh = useRefreshSecurity();
+  return useMutation({
+    mutationFn: async (input: ConfirmIdentityRequest) =>
+      (await client.account.newRecoveryCodes(input)).recoveryCodes,
+    onSuccess: refresh,
+  });
+}
+
+/** Moving to a new phone. Afterwards this browser is back at the set-up step. */
+export function useRestartTwoFactor() {
+  const client = useConsoleClient();
+  const startOver = useStartOver();
+  return useMutation({
+    mutationFn: (input: ConfirmIdentityRequest) => client.account.restartTwoFactor(input),
+    onSuccess: startOver,
+  });
+}
+
+export function useRevokeOwnSession() {
+  const client = useConsoleClient();
+  const refresh = useRefreshSecurity();
+  return useMutation({
+    mutationFn: (id: string) => client.account.revokeSession(id),
+    onSettled: refresh,
+  });
+}
+
+export function useSignOutOthers() {
+  const client = useConsoleClient();
+  const refresh = useRefreshSecurity();
+  return useMutation({
+    mutationFn: () => client.account.signOutOthers(),
+    onSettled: refresh,
   });
 }
 
@@ -278,16 +471,18 @@ export function useConsoleOverview() {
   return useQuery({ queryKey: consoleKeys.overview, queryFn: () => client.overview() });
 }
 
-export function useConsoleAudit(enabled = true) {
+/** One page of the audit log. The page before stays on screen while the next loads. */
+export function useConsoleAudit(params: AuditListQuery = {}, enabled = true) {
   const client = useConsoleClient();
   return useQuery({
-    queryKey: consoleKeys.audit,
-    queryFn: () => client.audit(),
+    queryKey: consoleKeys.auditPage(params),
+    queryFn: () => client.audit.list(params),
     enabled,
+    placeholderData: (previous) => previous,
   });
 }
 
-export function useConsoleOrganisations(params: ConsoleOrganisationListParams = {}) {
+export function useConsoleOrganisations(params: ConsoleOrganisationListQuery = {}) {
   const client = useConsoleClient();
   return useQuery({
     queryKey: consoleKeys.organisations(params),
@@ -395,15 +590,72 @@ export function useUpdatePricing() {
   });
 }
 
-export function useConsoleStaff() {
+export function useConsoleRoles(enabled = true) {
   const client = useConsoleClient();
-  return useQuery({ queryKey: consoleKeys.staff, queryFn: () => client.staff.list() });
+  return useQuery({
+    queryKey: consoleKeys.roles,
+    queryFn: () => client.roles.list(),
+    enabled,
+  });
+}
+
+/**
+ * A role changing changes what the people in it may do, and what their rows
+ * say — and, if it is the viewer's own role, what the viewer may do.
+ */
+function useRefreshRoles() {
+  const queryClient = useQueryClient();
+  return () => {
+    void queryClient.invalidateQueries({ queryKey: consoleKeys.roles });
+    void queryClient.invalidateQueries({ queryKey: consoleKeys.staff });
+    void queryClient.invalidateQueries({ queryKey: consoleKeys.session });
+    void queryClient.invalidateQueries({ queryKey: consoleKeys.audit });
+  };
+}
+
+export function useSaveRole() {
+  const client = useConsoleClient();
+  const refresh = useRefreshRoles();
+  return useMutation({
+    mutationFn: (input: { id: string | null; role: SaveRoleRequest }) =>
+      input.id === null
+        ? client.roles.create(input.role)
+        : client.roles.update(input.id, input.role),
+    onSuccess: refresh,
+  });
+}
+
+export function useDeleteRole() {
+  const client = useConsoleClient();
+  const refresh = useRefreshRoles();
+  return useMutation({
+    mutationFn: (id: string) => client.roles.remove(id),
+    onSuccess: refresh,
+  });
+}
+
+export function useConsoleStaff(enabled = true) {
+  const client = useConsoleClient();
+  return useQuery({
+    queryKey: consoleKeys.staff,
+    queryFn: () => client.staff.list(),
+    enabled,
+  });
+}
+
+export function useConsoleStaffMember(id: string) {
+  const client = useConsoleClient();
+  return useQuery({
+    queryKey: consoleKeys.staffMember(id),
+    queryFn: () => client.staff.get(id),
+  });
 }
 
 function useRefreshStaff() {
   const queryClient = useQueryClient();
   return () => {
     void queryClient.invalidateQueries({ queryKey: consoleKeys.staff });
+    void queryClient.invalidateQueries({ queryKey: consoleKeys.roles });
     void queryClient.invalidateQueries({ queryKey: consoleKeys.audit });
   };
 }
@@ -433,5 +685,33 @@ export function useResendStaffInvitation() {
   return useMutation({
     mutationFn: (id: string) => client.staff.resend(id),
     onSuccess: refresh,
+  });
+}
+
+export function useResetStaffTwoFactor() {
+  const client = useConsoleClient();
+  const refresh = useRefreshStaff();
+  return useMutation({
+    mutationFn: (id: string) => client.staff.resetTwoFactor(id),
+    onSettled: refresh,
+  });
+}
+
+export function useSendStaffPasswordLink() {
+  const client = useConsoleClient();
+  const refresh = useRefreshStaff();
+  return useMutation({
+    mutationFn: (id: string) => client.staff.passwordLink(id),
+    onSettled: refresh,
+  });
+}
+
+export function useSignOutStaff() {
+  const client = useConsoleClient();
+  const refresh = useRefreshStaff();
+  return useMutation({
+    mutationFn: (input: { id: string; sessionId?: string }) =>
+      client.staff.signOut(input.id, input.sessionId),
+    onSettled: refresh,
   });
 }

@@ -27,8 +27,16 @@ export const STAFF_SESSION_COOKIE = "corelearn.staff";
  */
 export const ORGANISATION_SUSPENDED = "ORGANISATION_SUSPENDED";
 
-export const StaffRoleSchema = z.enum(["SUPER_ADMIN", "MANAGER", "VIEWER"]);
+/**
+ * The three roles that are built in, and CUSTOM: a role staff have made for
+ * themselves, which the member of staff's `customRoleId` then names. See
+ * docs/DECISIONS.md 259.
+ */
+export const StaffRoleSchema = z.enum(["SUPER_ADMIN", "MANAGER", "VIEWER", "CUSTOM"]);
 export type StaffRole = z.infer<typeof StaffRoleSchema>;
+
+export const BuiltInStaffRoleSchema = StaffRoleSchema.exclude(["CUSTOM"]);
+export type BuiltInStaffRole = z.infer<typeof BuiltInStaffRoleSchema>;
 
 export const StaffStatusSchema = z.enum(["ACTIVE", "INVITED", "DEACTIVATED"]);
 export type StaffStatus = z.infer<typeof StaffStatusSchema>;
@@ -37,9 +45,10 @@ export const STAFF_ROLE_LABEL: Record<StaffRole, string> = {
   SUPER_ADMIN: "Super admin",
   MANAGER: "Manager",
   VIEWER: "Viewer",
+  CUSTOM: "Custom role",
 };
 
-export const STAFF_ROLE_DESCRIPTION: Record<StaffRole, string> = {
+export const STAFF_ROLE_DESCRIPTION: Record<BuiltInStaffRole, string> = {
   SUPER_ADMIN: "Everything, including who else is on the staff.",
   MANAGER:
     "Approves sign-ups, creates, suspends and reactivates organisations, and sets the website's prices.",
@@ -55,6 +64,8 @@ export const StaffPermissionSchema = z.enum([
   "staff:view",
   "staff:manage",
   "audit:view",
+  "audit:export",
+  "role:manage",
   "pricing:view",
   "pricing:edit",
 ]);
@@ -67,7 +78,7 @@ export type StaffPermission = z.infer<typeof StaffPermissionSchema>;
  * it on every console route, and the console draws only the controls it
  * allows. The API's answer is the one that counts.
  */
-const STAFF_PERMISSIONS: Record<StaffRole, readonly StaffPermission[]> = {
+const STAFF_PERMISSIONS: Record<BuiltInStaffRole, readonly StaffPermission[]> = {
   SUPER_ADMIN: StaffPermissionSchema.options,
   MANAGER: [
     "organisation:view",
@@ -82,9 +93,82 @@ const STAFF_PERMISSIONS: Record<StaffRole, readonly StaffPermission[]> = {
   VIEWER: ["organisation:view", "signup:view", "pricing:view"],
 };
 
-export function staffPermissionsFor(role: StaffRole): StaffPermission[] {
+export function staffPermissionsFor(role: BuiltInStaffRole): StaffPermission[] {
   return [...STAFF_PERMISSIONS[role]];
 }
+
+/**
+ * The two things no role of staff's own making can grant. Whoever can change
+ * roles or the people in them can give themselves anything, so both stay with
+ * super admins.
+ */
+export const SUPER_ADMIN_ONLY_PERMISSIONS: readonly StaffPermission[] = [
+  "staff:manage",
+  "role:manage",
+];
+
+export const GrantableStaffPermissionSchema = StaffPermissionSchema.exclude([
+  "staff:manage",
+  "role:manage",
+]);
+export type GrantableStaffPermission = z.infer<typeof GrantableStaffPermissionSchema>;
+
+/**
+ * What a member of staff may do: their built-in role's list, or the list of
+ * the role made for them — read from the database, and filtered here, so a
+ * permission retired from the contract or reserved since cannot linger in a
+ * row.
+ */
+export function resolveStaffPermissions(
+  role: StaffRole,
+  customPermissions: readonly string[] | null | undefined,
+): StaffPermission[] {
+  if (role !== "CUSTOM") return staffPermissionsFor(role);
+  const grantable: readonly string[] = GrantableStaffPermissionSchema.options;
+  return StaffPermissionSchema.options.filter(
+    (permission) =>
+      grantable.includes(permission) && (customPermissions ?? []).includes(permission),
+  );
+}
+
+/** Every permission, grouped and worded as the role editor shows it. */
+export const STAFF_PERMISSION_GROUPS: readonly {
+  label: string;
+  permissions: readonly { key: StaffPermission; label: string }[];
+}[] = [
+  {
+    label: "Organisations",
+    permissions: [
+      { key: "organisation:view", label: "See organisations and their numbers" },
+      { key: "organisation:create", label: "Create an organisation" },
+      { key: "organisation:suspend", label: "Suspend and reactivate" },
+    ],
+  },
+  {
+    label: "Sign-up requests",
+    permissions: [
+      { key: "signup:view", label: "See sign-up requests" },
+      { key: "signup:review", label: "Approve and reject" },
+    ],
+  },
+  {
+    label: "Pricing",
+    permissions: [
+      { key: "pricing:view", label: "See the website's prices" },
+      { key: "pricing:edit", label: "Change the website's prices" },
+    ],
+  },
+  {
+    label: "Staff and records",
+    permissions: [
+      { key: "staff:view", label: "See who is on the staff" },
+      { key: "audit:view", label: "See the audit log" },
+      { key: "audit:export", label: "Export the audit log" },
+      { key: "staff:manage", label: "Invite staff, change roles, reset two-factor" },
+      { key: "role:manage", label: "Make and edit roles" },
+    ],
+  },
+];
 
 export const StaffMemberSchema = z.object({
   id: IdSchema,
@@ -92,7 +176,12 @@ export const StaffMemberSchema = z.object({
   firstName: z.string(),
   lastName: z.string(),
   role: StaffRoleSchema,
+  /** The role's name as a person reads it: "Manager", or the custom role's own. */
+  roleName: z.string(),
+  customRoleId: IdSchema.nullable(),
   status: StaffStatusSchema,
+  /** Whether they have set up two-factor sign-in. */
+  twoFactor: z.boolean(),
   lastActiveAt: IsoDateTimeSchema.nullable(),
   createdAt: IsoDateTimeSchema,
 });
@@ -104,6 +193,78 @@ export const ConsoleSessionSchema = z.object({
   permissions: z.array(StaffPermissionSchema),
 });
 export type ConsoleSession = z.infer<typeof ConsoleSessionSchema>;
+
+/**
+ * How far somebody has got with signing in.
+ *
+ * A password alone opens nothing: it earns a session that can only take the
+ * second step. CODE_REQUIRED asks for the authenticator's code; SETUP_REQUIRED
+ * is the first time, when there is no authenticator yet. See DECISIONS 260.
+ */
+export const ConsoleAuthStateSchema = z.enum([
+  "SIGNED_OUT",
+  "CODE_REQUIRED",
+  "SETUP_REQUIRED",
+  "SIGNED_IN",
+]);
+export type ConsoleAuthState = z.infer<typeof ConsoleAuthStateSchema>;
+
+export const ConsoleAuthStepSchema = z.object({ state: ConsoleAuthStateSchema });
+export type ConsoleAuthStep = z.infer<typeof ConsoleAuthStepSchema>;
+
+/** What the authenticator app is given: as a QR code, or typed in. */
+export const TwoFactorSetupSchema = z.object({
+  /** Base32, in groups of four for reading aloud. */
+  secret: z.string(),
+  /** The `otpauth://` address the QR code holds. */
+  otpauthUri: z.string(),
+});
+export type TwoFactorSetup = z.infer<typeof TwoFactorSetupSchema>;
+
+/** A 6-digit code from the app, or one of the recovery codes. */
+export const TwoFactorCodeRequestSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .min(6, "Enter the 6-digit code from your app")
+    .max(20, "That is too long to be a code"),
+});
+export type TwoFactorCodeRequest = z.infer<typeof TwoFactorCodeRequestSchema>;
+
+/** The recovery codes, shown once. */
+export const RecoveryCodesSchema = z.object({ recoveryCodes: z.array(z.string()) });
+export type RecoveryCodes = z.infer<typeof RecoveryCodesSchema>;
+
+/** Proving it is still you, before something that changes how you sign in. */
+export const ConfirmIdentityRequestSchema = z.object({
+  password: z.string().min(1, "Enter your password"),
+  code: z.string().trim().min(6, "Enter the 6-digit code from your app").max(20),
+});
+export type ConfirmIdentityRequest = z.infer<typeof ConfirmIdentityRequestSchema>;
+
+export const ChangeOwnPasswordRequestSchema = z
+  .object({
+    currentPassword: z.string().min(1, "Enter your current password"),
+    password: z.string().min(12, "Use at least 12 characters"),
+    confirmPassword: z.string().min(1, "Type the password again to confirm it"),
+  })
+  .refine((value) => value.password === value.confirmPassword, {
+    message: "Those passwords do not match",
+    path: ["confirmPassword"],
+  });
+export type ChangeOwnPasswordRequest = z.infer<typeof ChangeOwnPasswordRequestSchema>;
+
+/** One browser a member of staff is signed in on. */
+export const StaffSessionInfoSchema = z.object({
+  id: IdSchema,
+  /** True for the session the request itself came on. */
+  current: z.boolean(),
+  userAgent: z.string().nullable(),
+  ip: z.string().nullable(),
+  createdAt: IsoDateTimeSchema,
+  lastSeenAt: IsoDateTimeSchema,
+});
+export type StaffSessionInfo = z.infer<typeof StaffSessionInfoSchema>;
 
 export const ConsoleSignInRequestSchema = z.object({
   email: EmailSchema,
@@ -138,12 +299,19 @@ export const StaffSetPasswordRequestSchema = z
   });
 export type StaffSetPasswordRequest = z.infer<typeof StaffSetPasswordRequestSchema>;
 
-export const InviteStaffRequestSchema = z.object({
-  email: EmailSchema,
-  firstName: z.string().trim().min(1, "Enter their first name").max(80),
-  lastName: z.string().trim().min(1, "Enter their last name").max(80),
-  role: StaffRoleSchema,
-});
+/** A built-in role, or CUSTOM and which one. Never one without the other. */
+const roleChoiceIsWhole = (value: { role?: StaffRole; customRoleId?: string | null }) =>
+  value.role === undefined || (value.role === "CUSTOM") === Boolean(value.customRoleId);
+
+export const InviteStaffRequestSchema = z
+  .object({
+    email: EmailSchema,
+    firstName: z.string().trim().min(1, "Enter their first name").max(80),
+    lastName: z.string().trim().min(1, "Enter their last name").max(80),
+    role: StaffRoleSchema,
+    customRoleId: z.string().min(1).nullable().optional(),
+  })
+  .refine(roleChoiceIsWhole, { message: "Choose a role", path: ["role"] });
 export type InviteStaffRequest = z.infer<typeof InviteStaffRequestSchema>;
 
 /** A new member of staff, and whether their invitation email went. */
@@ -156,9 +324,11 @@ export type StaffInviteResult = z.infer<typeof StaffInviteResultSchema>;
 export const UpdateStaffRequestSchema = z
   .object({
     role: StaffRoleSchema.optional(),
+    customRoleId: z.string().min(1).nullable().optional(),
     /** Deactivate, or bring back. Being invited is not something to set. */
     status: z.enum(["ACTIVE", "DEACTIVATED"]).optional(),
   })
+  .refine(roleChoiceIsWhole, { message: "Choose a role", path: ["role"] })
   .refine((value) => value.role !== undefined || value.status !== undefined, {
     message: "Nothing to change.",
   });
@@ -172,9 +342,142 @@ export const StaffAuditEventSchema = z.object({
   targetType: z.string(),
   targetId: z.string().nullable(),
   summary: z.string(),
+  /** Their role's name when they did it; null for the command line and old entries. */
+  staffRole: z.string().nullable(),
+  ip: z.string().nullable(),
+  userAgent: z.string().nullable(),
   createdAt: IsoDateTimeSchema,
 });
 export type StaffAuditEvent = z.infer<typeof StaffAuditEventSchema>;
+
+/** Which part of the console an entry is about; the audit log's "What" filter. */
+export const AuditCategorySchema = z.enum([
+  "organisations",
+  "signups",
+  "pricing",
+  "staff",
+  "security",
+]);
+export type AuditCategory = z.infer<typeof AuditCategorySchema>;
+
+export const AUDIT_CATEGORY_LABEL: Record<AuditCategory, string> = {
+  organisations: "Organisations",
+  signups: "Sign-up requests",
+  pricing: "Pricing",
+  staff: "Staff and roles",
+  security: "Sign-ins and security",
+};
+
+/** The action prefixes each category covers. An action is `prefix.verb`. */
+export const AUDIT_CATEGORY_PREFIXES: Record<AuditCategory, readonly string[]> = {
+  organisations: ["organisation."],
+  signups: ["signup."],
+  pricing: ["pricing."],
+  staff: ["staff.", "role."],
+  security: ["auth.", "security.", "audit."],
+};
+
+export const AuditPeriodSchema = z.enum(["today", "7d", "30d", "12m", "all"]);
+export type AuditPeriod = z.infer<typeof AuditPeriodSchema>;
+
+export const AUDIT_PERIOD_LABEL: Record<AuditPeriod, string> = {
+  today: "Today",
+  "7d": "Last 7 days",
+  "30d": "Last 30 days",
+  "12m": "Last 12 months",
+  all: "All time",
+};
+
+export const PageSizeSchema = z.coerce
+  .number()
+  .int()
+  .refine((value) => [25, 50, 100].includes(value), "Choose 25, 50 or 100 rows")
+  .default(25);
+
+const PageNumberSchema = z.coerce.number().int().min(1).default(1);
+
+export const SortDirectionSchema = z.enum(["asc", "desc"]);
+export type SortDirection = z.infer<typeof SortDirectionSchema>;
+
+export const AuditListParamsSchema = z.object({
+  search: z.string().trim().max(120).optional(),
+  staffId: z.string().min(1).optional(),
+  category: AuditCategorySchema.optional(),
+  period: AuditPeriodSchema.default("30d"),
+  dir: SortDirectionSchema.default("desc"),
+  page: PageNumberSchema,
+  pageSize: PageSizeSchema,
+});
+export type AuditListParams = z.infer<typeof AuditListParamsSchema>;
+/** The same, as a screen asks for it: everything optional, the defaults the API's. */
+export type AuditListQuery = Partial<AuditListParams>;
+
+/** One page of a list, and how many rows there are in all. */
+function paged<TItem extends z.ZodTypeAny>(item: TItem) {
+  return z.object({
+    items: z.array(item),
+    total: z.number().int().nonnegative(),
+    page: z.number().int().positive(),
+    pageSize: z.number().int().positive(),
+  });
+}
+
+export const AuditPageSchema = paged(StaffAuditEventSchema);
+export type AuditPage = z.infer<typeof AuditPageSchema>;
+
+// ---------------------------------------------------------------------------
+// Roles
+// ---------------------------------------------------------------------------
+
+/** A role as the Roles page lists it: the three built in, then staff's own. */
+export const ConsoleRoleSchema = z.object({
+  /** Null for a built-in role, which is named by `role` alone. */
+  id: IdSchema.nullable(),
+  role: StaffRoleSchema,
+  name: z.string(),
+  description: z.string(),
+  permissions: z.array(StaffPermissionSchema),
+  /** How many members of staff hold it, deactivated ones included. */
+  members: z.number().int().nonnegative(),
+});
+export type ConsoleRole = z.infer<typeof ConsoleRoleSchema>;
+
+export const SaveRoleRequestSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, "Give the role a name")
+    .max(40, "Keep it to 40 characters or fewer"),
+  description: z.string().trim().max(160, "Keep it under 160 characters"),
+  permissions: z
+    .array(GrantableStaffPermissionSchema)
+    .min(1, "Choose at least one thing this role may do"),
+});
+export type SaveRoleRequest = z.infer<typeof SaveRoleRequestSchema>;
+
+// ---------------------------------------------------------------------------
+// Security: your own account, and one member of staff's
+// ---------------------------------------------------------------------------
+
+export const StaffSecuritySchema = z.object({
+  twoFactor: z.object({
+    enabledAt: IsoDateTimeSchema.nullable(),
+    recoveryCodesLeft: z.number().int().nonnegative(),
+  }),
+  passwordChangedAt: IsoDateTimeSchema.nullable(),
+  sessions: z.array(StaffSessionInfoSchema),
+  /** Recent sign-ins and failed attempts: audit entries whose action is `auth.…`. */
+  signIns: z.array(StaffAuditEventSchema),
+});
+export type StaffSecurity = z.infer<typeof StaffSecuritySchema>;
+
+export const StaffDetailSchema = z.object({
+  staff: StaffMemberSchema,
+  security: StaffSecuritySchema,
+  /** What they have done lately, sign-ins aside. */
+  activity: z.array(StaffAuditEventSchema),
+});
+export type StaffDetail = z.infer<typeof StaffDetailSchema>;
 
 // ---------------------------------------------------------------------------
 // Organisations
@@ -223,13 +526,24 @@ export const ConsoleOrganisationDetailSchema = ConsoleOrganisationSchema.extend(
 });
 export type ConsoleOrganisationDetail = z.infer<typeof ConsoleOrganisationDetailSchema>;
 
+export const OrganisationSortSchema = z.enum(["createdAt", "name", "status"]);
+export type OrganisationSort = z.infer<typeof OrganisationSortSchema>;
+
 export const ConsoleOrganisationListParamsSchema = z.object({
   search: z.string().optional(),
   status: OrganisationStatusSchema.optional(),
+  sort: OrganisationSortSchema.default("createdAt"),
+  dir: SortDirectionSchema.default("desc"),
+  page: PageNumberSchema,
+  pageSize: PageSizeSchema,
 });
 export type ConsoleOrganisationListParams = z.infer<
   typeof ConsoleOrganisationListParamsSchema
 >;
+export type ConsoleOrganisationListQuery = Partial<ConsoleOrganisationListParams>;
+
+export const ConsoleOrganisationPageSchema = paged(ConsoleOrganisationSchema);
+export type ConsoleOrganisationPage = z.infer<typeof ConsoleOrganisationPageSchema>;
 
 export const SuspendOrganisationRequestSchema = z.object({
   reason: z
