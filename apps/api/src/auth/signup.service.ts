@@ -8,40 +8,36 @@ import {
   type SignupStarted,
   type SlugAvailability,
 } from "@corelearn/contracts";
-import { claimSignupRequest, hashPassword, Prisma } from "@corelearn/database";
+import { hashPassword } from "@corelearn/database";
 
-import { ApiException, conflict, validationFailed } from "../common/api-error.js";
+import { ApiException, validationFailed } from "../common/api-error.js";
 import { ENV } from "../config/config.module.js";
 import { type Env } from "../config/env.js";
-import { uuidv7 } from "../files/files.service.js";
+import { SignupsService } from "../console/signups.service.js";
 import { signupConfirmation } from "../mail/messages.js";
 import { renderEmail } from "../mail/render.js";
 import { MAIL_TRANSPORT, type MailTransport } from "../mail/transport.js";
 import { appUrlFor, dateFormatFor } from "../notify/links.js";
 import { PrismaService } from "../prisma/prisma.service.js";
-import {
-  DEFAULT_CERTIFICATE_TEMPLATE,
-  ORGANISATION_DEFAULTS,
-} from "../tenancy/organisation-defaults.js";
-import { RequestContext } from "../tenancy/request-context.js";
-import { AuthService } from "./auth.service.js";
+import { ORGANISATION_DEFAULTS } from "../tenancy/organisation-defaults.js";
 
 const LINK_VALID_HOURS = 24;
 
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 
 /**
- * Creating an organisation, by its first administrator.
+ * Asking for an organisation, by the person who will run it.
  *
- * Two steps, because the address is the account: the form records a request
- * and emails a link, and following the link creates the organisation, makes
- * the person its administrator and hands them on to its own subdomain, signed
- * in. An organisation therefore never exists under an address nobody has
- * proved they read. See docs/DECISIONS.md 194.
+ * Two steps here and a third elsewhere. The form records a request and emails
+ * a link; following the link proves the address is theirs. The request then
+ * waits for CoreLearn's staff, who approve it in the console — which is what
+ * creates the organisation and makes the person its administrator. An
+ * organisation therefore never exists under an address nobody has proved
+ * they read, nor before CoreLearn has agreed to it. See docs/DECISIONS.md 194
+ * and 230.
  *
- * The link is on the front door, not the new subdomain: in production a
- * subdomain gets its certificate only once the API says its organisation
- * exists, and before the link is followed it does not (DECISIONS 227).
+ * The link is on the front door, which has a certificate already: the
+ * organisation's own address has none until it exists (DECISIONS 227).
  *
  * None of this runs inside an organisation — there is none yet — so these
  * routes are outside the tenant middleware, and the request reaches the
@@ -53,8 +49,7 @@ export class SignupService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly context: RequestContext,
-    private readonly auth: AuthService,
+    private readonly review: SignupsService,
     @Inject(ENV) private readonly env: Env,
     @Inject(MAIL_TRANSPORT) private readonly transport: MailTransport,
   ) {}
@@ -133,100 +128,27 @@ export class SignupService {
   }
 
   /**
-   * Creates the organisation the link is for, and hands its administrator on
-   * to its own address.
+   * Marks the email confirmed, and leaves the request for CoreLearn's staff.
    *
-   * The session has to be set at that address, which only it can do; so this
-   * answers with a handoff, as signing in on the front door does, and the
-   * address trades it for one (DECISIONS 212, 227). Wherever the link is
-   * opened, then: the token is what proves the email was read.
+   * Nothing is created here any more: an organisation exists once somebody
+   * approves the request in the console, and the person is emailed when they
+   * do (DECISIONS 230). Wherever the link is opened, the token is what proves
+   * the email was read.
    */
   async confirm(token: string): Promise<SignupConfirmed> {
-    const tenantId = uuidv7();
+    const confirmed = await this.prisma.confirmSignupRequest(sha256(token));
+    if (!confirmed) throw linkGone();
 
-    const created = await this.prisma
-      .createOrganisation(tenantId, async (tx) => {
-        const claimed = await claimSignupRequest(tx, sha256(token));
-        if (!claimed) throw linkGone();
-
-        const tenant = await tx.tenant.create({
-          data: {
-            id: tenantId,
-            name: claimed.organisationName,
-            slug: claimed.slug,
-            ...ORGANISATION_DEFAULTS,
-          },
-          select: { id: true, slug: true, name: true },
-        });
-
-        const template = await tx.certificateTemplate.create({
-          data: { tenantId, ...DEFAULT_CERTIFICATE_TEMPLATE },
-          select: { id: true },
-        });
-
-        const user = await tx.user.create({
-          data: {
-            tenantId,
-            email: claimed.email,
-            firstName: claimed.firstName,
-            lastName: claimed.lastName,
-            avatarUrl: null,
-            passwordHash: claimed.passwordHash,
-            role: "ADMIN",
-            status: "ACTIVE",
-            department: null,
-            location: null,
-            hireDate: null,
-            reduceMotion: false,
-            theme: "system",
-            leaderboardOptIn: true,
-            notifyCourseAssigned: true,
-            notifyDueSoon: true,
-            notifyOverdue: true,
-            notifySubmissionGraded: true,
-            notifyCertificateEarned: true,
-            notifyWeeklySummary: true,
-            lastActiveAt: new Date(),
-          },
-          select: { id: true },
-        });
-
-        // The person who made it owns it, and new courses award its certificate.
-        await tx.tenant.update({
-          where: { id: tenantId },
-          data: { ownerId: user.id, defaultCertificateTemplateId: template.id },
-        });
-
-        return { tenant, userId: user.id };
-      })
-      .catch((error: unknown) => {
-        // The address was free when they asked and taken since. The claim
-        // rolled back with the rest, but the link is no use to them now.
-        if (
-          error instanceof Prisma.PrismaClientKnownRequestError &&
-          error.code === "P2002"
-        ) {
-          throw conflict(
-            "Somebody took that address while you were confirming. Sign up again with another.",
-          );
-        }
-        throw error;
-      });
-
-    // Made inside the new organisation, like any handoff: its address alone
-    // can see it, and trade it.
-    const handoff = await this.context.run(
-      { tenant: created.tenant, session: null },
-      () => this.auth.handOff(created.userId),
-    );
+    // Best effort: the request is in the console's queue whether or not
+    // anybody was emailed about it, so a failure here is logged and no more.
+    await this.review.announce(confirmed).catch((error: unknown) => {
+      this.logger.error(`Could not tell staff about a sign-up: ${String(error)}`);
+    });
 
     return {
-      organisation: {
-        slug: created.tenant.slug,
-        name: created.tenant.name,
-        url: appUrlFor(this.env, created.tenant.slug),
-      },
-      token: handoff,
+      email: confirmed.email,
+      organisationName: confirmed.organisationName,
+      address: new URL(appUrlFor(this.env, confirmed.slug)).host,
     };
   }
 

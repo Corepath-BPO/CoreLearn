@@ -1,21 +1,25 @@
 import { z } from "zod";
 
-import { FrontDoorOrganisationSchema } from "./front-door";
 import { EmailSchema, SlugSchema } from "./primitives";
 
 /**
  * Creating an organisation.
  *
- * Somebody fills in the form, gets an email, and following its link creates
- * the organisation with them as its first administrator. The link is on the
- * front door, because the organisation's own address has no certificate
- * until the organisation exists; from there a handoff takes them to that
- * address, signed in. Everybody after them is invited. See docs/DECISIONS.md
- * 194 and 227.
+ * Somebody fills in the form, gets an email, and following its link proves
+ * the address is theirs. The request then waits for CoreLearn's staff, who
+ * approve it in the console; approving creates the organisation with that
+ * person as its first administrator, and tells them so by email. Everybody
+ * after them is invited. See docs/DECISIONS.md 194, 227 and 230.
  */
 
 /** The front door's subdomain: `app.corelearn.app`, where signing up happens. */
 export const FRONT_DOOR_SUBDOMAIN = "app";
+
+/**
+ * The console's subdomain: `console.corelearn.app`, where CoreLearn's own
+ * staff work. Reserved below, so no organisation can be at it (DECISIONS 228).
+ */
+export const CONSOLE_SUBDOMAIN = "console";
 
 /**
  * Subdomains that are never an organisation's address, whatever a customer
@@ -26,6 +30,7 @@ export const RESERVED_SUBDOMAINS: ReadonlySet<string> = new Set([
   "www",
   "api",
   "app",
+  "console",
   "admin",
   "static",
   "assets",
@@ -87,14 +92,15 @@ export const ConfirmSignupRequestSchema = z.object({
 export type ConfirmSignupRequest = z.infer<typeof ConfirmSignupRequestSchema>;
 
 /**
- * The organisation, made. Its administrator goes on to its own address,
- * which trades the handoff for a session, as after signing in on the front
- * door (DECISIONS 212).
+ * The email is confirmed and the request is waiting for CoreLearn's staff.
+ * No organisation exists yet, so there is nowhere to send them on to: the
+ * page says what was asked for and that an email will follow.
  */
 export const SignupConfirmedSchema = z.object({
-  organisation: FrontDoorOrganisationSchema,
-  /** Traded at the organisation's address for a session: once, within a minute. */
-  token: z.string().min(1),
+  email: EmailSchema,
+  organisationName: z.string().min(1),
+  /** The address it will have once approved: `acme.corelearn.app`. */
+  address: z.string().min(1),
 });
 export type SignupConfirmed = z.infer<typeof SignupConfirmedSchema>;
 

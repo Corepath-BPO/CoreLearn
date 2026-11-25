@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { ConfirmSignup } from "@/components/auth/confirm-signup";
 
 export const metadata: Metadata = {
-  title: "Creating your organisation",
+  title: "Confirming your email",
 };
 
 export default async function ConfirmSignupPage({

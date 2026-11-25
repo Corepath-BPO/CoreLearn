@@ -135,21 +135,33 @@ export async function withTenantTransaction<T>(
 export async function resolveTenantBySlug(
   client: PrismaClient,
   slug: string,
-): Promise<{ id: string; slug: string; name: string } | null> {
+): Promise<ResolvedTenant | null> {
   const rows = await client.$queryRaw<
-    { id: string; slug: string; name: string }[]
-  >`SELECT id, slug, name FROM app_resolve_tenant(${slug})`;
+    ResolvedTenant[]
+  >`SELECT id, slug, name, status FROM app_resolve_tenant(${slug})`;
 
   return rows[0] ?? null;
 }
+
+/**
+ * What a hostname resolves to. `status` is here so that a suspended
+ * organisation can be refused before anything is asked inside it
+ * (docs/DECISIONS.md 229).
+ */
+export type ResolvedTenant = {
+  id: string;
+  slug: string;
+  name: string;
+  status: "ACTIVE" | "SUSPENDED";
+};
 
 /**
  * Every organisation, for work that runs without a request.
  *
  * The scheduled reminders visit each tenant in turn, inside its own
  * `withTenantTransaction`; this is how they learn which tenants there are.
- * Through `app_list_tenants`, the SECURITY DEFINER function that returns the
- * same three columns `app_resolve_tenant` does, for all of them.
+ * Through `app_list_tenants`, the SECURITY DEFINER function that returns id,
+ * slug and name for every organisation that is not suspended.
  */
 export async function listTenants(
   client: PrismaClient,

@@ -7,17 +7,14 @@ import { useConfirmSignup } from "@corelearn/api-client";
 import { Button } from "@corelearn/ui/components/button";
 import { Skeleton } from "@corelearn/ui/components/skeleton";
 
-import { handoffUrl } from "@/lib/sign-in-redirect";
-
 /**
  * Following the link from the sign-up email.
  *
  * Opening it is the confirmation: the page sends the token as soon as it
- * loads, and the organisation is created. The page is on the front door, not
- * the new organisation's address, which has no certificate until the
- * organisation exists (DECISIONS 227); so the answer is a handoff, and the
- * administrator goes on to that address, which signs them in and opens its
- * admin pages, as after signing in on the front door (DECISIONS 212).
+ * loads. That proves the address and no more — the organisation is created
+ * when CoreLearn's staff approve the request, and the person is emailed then
+ * (DECISIONS 230). So this page ends by saying what was asked for and what
+ * happens next, rather than by taking anybody anywhere.
  */
 export function ConfirmSignup({ token }: { token: string }) {
   const confirm = useConfirmSignup();
@@ -28,17 +25,7 @@ export function ConfirmSignup({ token }: { token: string }) {
     // and a second request would answer "already used" over the success.
     if (sent.current) return;
     sent.current = true;
-    confirm.mutate(
-      { token },
-      {
-        onSuccess: (answer) => {
-          // A whole page load, to another origin: the cookie is that address's.
-          window.location.assign(
-            handoffUrl(answer.organisation.url, answer.token, "/admin"),
-          );
-        },
-      },
-    );
+    confirm.mutate({ token });
   }, [confirm, token]);
 
   if (confirm.error) {
@@ -57,12 +44,31 @@ export function ConfirmSignup({ token }: { token: string }) {
     );
   }
 
+  if (confirm.data) {
+    return (
+      <div className="space-y-4" role="status">
+        <h2 className="font-display text-xl text-balance">
+          Email confirmed. We&rsquo;re reviewing your request.
+        </h2>
+        <p className="text-sm text-pretty">
+          You asked to set up{" "}
+          <strong className="font-semibold">{confirm.data.organisationName}</strong> at{" "}
+          <strong className="font-semibold">{confirm.data.address}</strong>.
+        </p>
+        <p className="text-sm text-pretty text-muted-foreground">
+          Somebody at CoreLearn will look at it shortly. We&rsquo;ll email{" "}
+          <span className="text-foreground">{confirm.data.email}</span> as soon as it is
+          ready, and you can then sign in with the password you chose.
+        </p>
+        <p className="text-sm text-muted-foreground">You can close this page.</p>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4" aria-busy>
       <h2 className="font-display text-xl" role="status">
-        {confirm.data
-          ? `Taking you to ${new URL(confirm.data.organisation.url).host}…`
-          : "Creating your organisation…"}
+        Confirming your email…
       </h2>
       <Skeleton className="h-4 w-full" />
       <Skeleton className="h-4 w-2/3" />

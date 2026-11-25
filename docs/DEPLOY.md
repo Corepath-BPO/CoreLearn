@@ -303,9 +303,26 @@ docker logs -f --since 5m edge-caddy-1 2>&1 | grep -i corelearn
 Then:
 
 - <https://corelearn.academy> shows the marketing site.
-- <https://app.corelearn.academy/signup> creates the first organisation. The
-  confirmation email comes through Microsoft 365, and its link opens the new
-  organisation at `https://<slug>.corelearn.academy`, signed in as its administrator.
+- <https://app.corelearn.academy/signup> asks for the first organisation. The
+  confirmation email comes through Microsoft 365; following its link puts the request
+  in the console's queue, and approving it there creates the organisation at
+  `https://<slug>.corelearn.academy` (DECISIONS 230).
+- <https://console.corelearn.academy> is the staff console (DECISIONS 228). It needs a
+  first member of staff, below.
+
+To create the first super admin, who then invites everybody else from the console's
+Staff page:
+
+```sh
+cd /opt/corelearn/deploy
+docker compose exec corelearn-api node dist/cli/create-staff.js \
+  --email you@example.com --first Ada --last Lovelace
+```
+
+It emails that address a link to choose a password; nobody else ever sees it. Add
+`--resend` to send the link again, or `--role MANAGER` or `--role VIEWER` for somebody
+who should not be a super admin. It needs no owner connection: the API's own role can
+do this and nothing wider.
 
 To create an organisation without sign-up (and invite its administrator), run the
 command as the owner role:

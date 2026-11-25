@@ -1,3 +1,5 @@
+import { CONSOLE_SUBDOMAIN } from "@corelearn/contracts";
+
 import { tenantSlugFromHost } from "./tenant-host.js";
 
 /**
@@ -11,8 +13,8 @@ import { tenantSlugFromHost } from "./tenant-host.js";
  * it request certificates for names of their choosing, until Let's Encrypt's
  * rate limits stopped it for everybody.
  *
- * Ours are the site itself (the domain, `www.` and the `app.` front door) and
- * each organisation's subdomain. Whether that organisation exists is the
+ * Ours are the site itself (the domain, `www.`, the `app.` front door and the
+ * `console.` staff console) and each organisation's subdomain. Whether that organisation exists is the
  * caller's lookup; this decides only what kind of name it is.
  */
 export type CertificateHost = { kind: "site" } | { kind: "organisation"; slug: string };
@@ -26,7 +28,12 @@ export function certificateHost(
   const name = domain.trim().toLowerCase().replace(/\.$/, "");
   const base = baseDomain.trim().toLowerCase();
 
-  if (name === base || name === `www.${base}` || name === `app.${base}`) {
+  if (
+    name === base ||
+    name === `www.${base}` ||
+    name === `app.${base}` ||
+    name === `${CONSOLE_SUBDOMAIN}.${base}`
+  ) {
     return { kind: "site" };
   }
 

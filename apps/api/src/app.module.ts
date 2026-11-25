@@ -22,6 +22,7 @@ import { AuthoringModule } from "./authoring/authoring.module.js";
 import { GroupsModule } from "./groups/groups.module.js";
 import { UsersModule } from "./users/users.module.js";
 import { ConfigModule } from "./config/config.module.js";
+import { ConsoleModule } from "./console/console.module.js";
 import { CoursesModule } from "./courses/courses.module.js";
 import { EnrollmentsModule } from "./enrollments/enrollments.module.js";
 import { GamificationModule } from "./gamification/gamification.module.js";
@@ -103,6 +104,7 @@ import { TlsController } from "./tenancy/tls.controller.js";
     }),
 
     AuthModule,
+    ConsoleModule,
     AuthoringModule,
     CoursesModule,
     ProgressModule,
@@ -158,6 +160,8 @@ export class AppModule implements NestModule {
         { path: "signup/*path", method: RequestMethod.ALL, version: "1" },
         // The bare domain's sign-in, which belongs to none. See FrontDoorService.
         { path: "front-door/*path", method: RequestMethod.ALL, version: "1" },
+        // The console, which is CoreLearn's own and no organisation's. See ConsoleAccess.
+        { path: "console/*path", method: RequestMethod.ALL, version: "1" },
       )
       .forRoutes({ path: "*path", method: RequestMethod.ALL });
   }
