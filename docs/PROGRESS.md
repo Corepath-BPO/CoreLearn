@@ -101,7 +101,8 @@ At an organisation's address: `/signup/confirm/<token>`, and any page once it is
 
 - No two-factor sign-in for staff.
 - Lists are capped at 500 rows, not paged.
-- No end-to-end (Playwright) tests for the console; it was checked by hand in a browser.
+- One end-to-end (Playwright) test goes through the console, approving a sign-up; the rest of
+  it was checked by hand in a browser.
 - No billing, plans or marketing tools: those are later milestones.
 - The suspended page's "Contact CoreLearn" button links to the marketing site's contact
   page, whose address there is still a placeholder.
