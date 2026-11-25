@@ -117,7 +117,9 @@ export function PriceCalculator() {
             <output htmlFor={id} aria-live="polite" className="sr-only">
               {`${dollars.format(monthly)} a month on the ${free ? "Free" : "Team"} plan`}
             </output>
-            <p className="pt-1 text-sm text-muted-foreground">a month, before sales tax</p>
+            <p className="pt-1 text-sm text-muted-foreground">
+              a month, before sales tax
+            </p>
           </div>
           <p className="max-w-[15rem] text-sm text-pretty text-muted-foreground">
             {free
