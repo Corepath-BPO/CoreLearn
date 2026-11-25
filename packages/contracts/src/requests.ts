@@ -220,7 +220,13 @@ export type CourseDeleteCheck = z.infer<typeof CourseDeleteCheckSchema>;
 
 export const InviteUsersRequestSchema = z.object({
   emails: z.array(z.string()).min(1, "Add at least one email address"),
-  role: RoleSchema,
+  /*
+   * Not SUPER_ADMIN. That role was meant for CoreLearn's own staff, who now
+   * have accounts of their own outside any organisation (DECISIONS 228); an
+   * organisation's administrator has never been allowed to hand it out, and
+   * the API, not just the menu, has to say so.
+   */
+  role: RoleSchema.exclude(["SUPER_ADMIN"]),
   groupIds: z.array(IdSchema),
 });
 export type InviteUsersRequest = z.infer<typeof InviteUsersRequestSchema>;

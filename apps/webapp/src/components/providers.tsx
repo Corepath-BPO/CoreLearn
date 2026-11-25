@@ -6,6 +6,7 @@ import { ApiClientProvider, HttpApiClient } from "@corelearn/api-client";
 import { BrandTheme } from "@/components/brand-theme";
 import { DocumentTitle } from "@/components/document-title";
 import { MotionPreference } from "@/components/motion-preference";
+import { SuspendedGate } from "@/components/suspended-gate";
 import { ThemePreference } from "@/components/theme-preference";
 
 /**
@@ -33,7 +34,7 @@ export function Providers({ children }: { children: ReactNode }) {
       <DocumentTitle />
       <MotionPreference />
       <ThemePreference />
-      {children}
+      <SuspendedGate>{children}</SuspendedGate>
     </ApiClientProvider>
   );
 }

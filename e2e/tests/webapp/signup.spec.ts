@@ -34,7 +34,7 @@ test("the address follows the name, and is checked as it is typed", async ({ pag
   await expect(page.getByText("That address is free.")).toBeVisible();
 });
 
-test("signing up sends a link, and the link creates the organisation", async ({
+test("signing up sends a link, and the link leaves the request for review", async ({
   page,
 }) => {
   const slug = `e2e-signup-${String(Date.now())}`;
@@ -59,17 +59,22 @@ test("signing up sends a link, and the link creates the organisation", async ({
     if (target !== "api") return;
 
     const message = await emailTo(email);
-    expect(message.subject).toBe("Confirm your email to create E2E Sign-up Ltd");
+    expect(message.subject).toBe("Confirm your email to set up E2E Sign-up Ltd");
     const link = linkIn(message, "/signup/confirm/");
     expect(new URL(link).hostname).toBe("app.localhost");
 
-    // Created on the front door, then on to its own address, signed in there.
+    // Confirmed on the front door, and no further: the organisation is
+    // created when CoreLearn's staff approve the request, which the API's
+    // own tests cover (DECISIONS 230).
     await page.goto(link);
-    await expect(page).toHaveURL(new RegExp(`^http://${slug}\\.localhost:\\d+/admin$`));
-    await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
-    await expect(page.getByText("Getting set up")).toBeVisible();
-    await expect(page).toHaveTitle(/E2E Sign-up Ltd/);
+    await expect(
+      page.getByRole("heading", { name: /We.re reviewing your request/ }),
+    ).toBeVisible();
+    await expect(page.getByText("E2E Sign-up Ltd")).toBeVisible();
+    await expect(page.getByText(email)).toBeVisible();
+    await expect(page).toHaveURL(/\/signup\/confirm\//);
   } finally {
+    // Nothing is created now, but an approval by hand during a run would be.
     if (target === "api") await deleteOrganisation(slug);
   }
 });

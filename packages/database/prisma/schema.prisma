@@ -67,6 +67,30 @@ enum Role {
   LEARNER
 }
 
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+/// What a member of CoreLearn's own staff may do in the console. Nothing to do
+/// with `Role`, which is a person's place inside one organisation.
+enum StaffRole {
+  SUPER_ADMIN
+  MANAGER
+  VIEWER
+}
+
+enum StaffStatus {
+  ACTIVE
+  INVITED
+  DEACTIVATED
+}
+
+enum SignupDecision {
+  APPROVED
+  REJECTED
+}
+
 enum UserStatus {
   ACTIVE
   INVITED
@@ -258,6 +282,14 @@ model Tenant {
   /// it over, change another administrator, export everything or delete it.
   ownerId                      String?              @unique @map("owner_id")
   owner                        User?                @relation("OrganisationOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+
+  /// Whether the organisation's address works. CoreLearn staff suspend one
+  /// from the console; nothing inside the organisation can change this, and
+  /// the application role has no rule that lets it. See docs/DECISIONS.md 229.
+  status          TenantStatus @default(ACTIVE)
+  suspendedAt     DateTime?    @map("suspended_at")
+  /// For staff, never shown to the organisation.
+  suspendedReason String?      @map("suspended_reason")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -1362,6 +1394,125 @@ model SignupRequest {
   confirmedAt DateTime? @map("confirmed_at")
   createdAt   DateTime  @default(now()) @map("created_at")
 
+  /// What CoreLearn's staff decided, once the email was confirmed. Null while
+  /// it waits. Deciding also blanks `passwordHash`: approved, it has been
+  /// copied to the administrator's account; rejected, it is nobody's.
+  decision     SignupDecision?
+  decidedAt    DateTime?       @map("decided_at")
+  decidedById  String?         @map("decided_by_id")
+  /// Staff's own note on why. Never sent to the person who asked.
+  decisionNote String?         @map("decision_note")
+  /// The organisation an approval created. Not a foreign key: the organisation
+  /// may later be deleted by its owner, and the record of having approved it
+  /// should outlive that.
+  tenantId     String?         @map("created_tenant_id")
+
+  decidedBy Staff? @relation(fields: [decidedById], references: [id], onDelete: SetNull)
+
   @@index([email])
+  @@index([decision, confirmedAt])
   @@map("signup_requests")
+}
+
+// ---------------------------------------------------------------------------
+// CoreLearn's own staff, and the console they work in
+//
+// None of these belong to an organisation, so row level security has nothing
+// to compare them to. The application role has no access to them at all; the
+// console reaches them as `corelearn_console`, a role the API takes on for one
+// transaction at a time. See docs/DECISIONS.md 228.
+// ---------------------------------------------------------------------------
+
+/// Somebody who works for CoreLearn and signs in at the console. Not a `User`:
+/// a user belongs to exactly one organisation, and staff belong to none.
+model Staff {
+  id String @id @default(uuid(7))
+
+  email     String @unique
+  firstName String @map("first_name")
+  lastName  String @map("last_name")
+
+  /// Null until they follow the link that lets them choose one.
+  passwordHash String? @map("password_hash")
+
+  role   StaffRole
+  status StaffStatus
+
+  lastActiveAt DateTime? @map("last_active_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  sessions        StaffSession[]
+  tokens          StaffToken[]
+  auditEvents     StaffAuditEvent[]
+  signupDecisions SignupRequest[]
+
+  @@map("staff")
+}
+
+/// A signed-in console browser. The same shape and the same reasoning as
+/// AuthSession, for a different kind of person.
+model StaffSession {
+  id      String @id @default(uuid(7))
+  staffId String @map("staff_id")
+
+  tokenHash String @unique @map("token_hash")
+
+  userAgent String? @map("user_agent")
+  ip        String?
+
+  createdAt  DateTime  @default(now()) @map("created_at")
+  lastSeenAt DateTime  @default(now()) @map("last_seen_at")
+  expiresAt  DateTime  @map("expires_at")
+  revokedAt  DateTime? @map("revoked_at")
+
+  staff Staff @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@index([staffId])
+  @@map("staff_sessions")
+}
+
+/// The link that lets a member of staff choose a password: their invitation,
+/// and later any reset. One use, hashed like a session token.
+model StaffToken {
+  id      String @id @default(uuid(7))
+  staffId String @map("staff_id")
+
+  tokenHash String @unique @map("token_hash")
+
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  staff Staff @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@index([staffId])
+  @@map("staff_tokens")
+}
+
+/// What staff did, and to what. Written in the same transaction as the thing
+/// it records, and the console role may add rows but never change or remove
+/// one.
+model StaffAuditEvent {
+  id String @id @default(uuid(7))
+
+  staffId    String? @map("staff_id")
+  /// Kept beside the id so the record still names somebody after their
+  /// account is gone.
+  staffEmail String  @map("staff_email")
+
+  /// `organisation.suspend`, `signup.approve`, `staff.invite`, …
+  action     String
+  targetType String  @map("target_type")
+  targetId   String? @map("target_id")
+  /// One line a person can read: "Suspended Northwind Traders".
+  summary    String
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  staff Staff? @relation(fields: [staffId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([targetType, targetId])
+  @@map("staff_audit_events")
 }

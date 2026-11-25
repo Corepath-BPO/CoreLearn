@@ -19,6 +19,7 @@ export * from "./enrollment";
 export * from "./engagement";
 export * from "./files";
 export * from "./signup";
+export * from "./console";
 export * from "./organisation";
 export * from "./auth";
 export * from "./front-door";

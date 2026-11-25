@@ -481,7 +481,7 @@ function sha256(value: string): string {
  * takes the same time as a genuine failed attempt. Generated once at module
  * load rather than checked in, so it is obviously not a credential.
  */
-const DUMMY_HASH = buildDummyHash();
+export const DUMMY_HASH = buildDummyHash();
 
 function buildDummyHash(): string {
   // Shape of a real argon2id digest with the parameters in ARGON2_OPTIONS.

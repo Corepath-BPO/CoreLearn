@@ -80,8 +80,9 @@ that organisation and there is no front door. Leave it empty locally.
 ### A new organisation
 
 An owner signs up at `/signup` (the marketing site's "Start free"): the form emails a link
-— to Mailpit locally — and following it creates the organisation, on its own subdomain,
-with them signed in as its administrator. Everybody after them is invited.
+— to Mailpit locally — and following it confirms their address. The request then waits in
+the console, below, and approving it there creates the organisation on its own subdomain
+with them as its administrator. Everybody after them is invited.
 
 An organisation can also be made by a command, which invites its first administrator by
 email through `MAIL_TRANSPORT` (Mailpit unless you say `graph`):
@@ -94,6 +95,17 @@ pnpm --filter @corelearn/api org:create -- --slug corepath --name "Corepath BPO"
 The link in the email lets them choose their own name and password, at
 `corepath.localhost:3001`. Re-seeding (`pnpm db:setup`, and every API end-to-end test) resets only the seed's Northwind
 organisation and leaves any other alone.
+
+### The console
+
+CoreLearn's own staff work at <http://console.localhost:3001>: sign-up requests,
+organisations, and who is on the staff. The first member of staff is made by a command,
+which emails them a link to choose a password:
+
+```bash
+pnpm --filter @corelearn/api build
+pnpm --filter @corelearn/api staff:create -- --email you@example.com --first Ada --last Lovelace
+```
 
 ### Email
 

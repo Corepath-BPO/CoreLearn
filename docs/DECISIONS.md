@@ -4895,3 +4895,118 @@ not hold an address (`virgo`'s did not). The handoff lasts a minute, which is en
 a first certificate (a few seconds); if it runs out, the administrator signs in at the
 address with the password they chose. Supersedes 194's "signs them in on its own
 subdomain" for the link itself; what the link creates is unchanged.
+
+---
+
+## 228 — CoreLearn's staff have accounts of their own, a console at `console.<domain>`, and a database role that is neither the app's nor the owner's
+
+**Context.** There was nowhere for CoreLearn itself to see the organisations using it.
+Creating one was a command, there was no way to switch one off, and `SUPER_ADMIN` — which
+099 calls vendor staff — was only a role inside one organisation, since every user
+belongs to exactly one. The owner asked for a console on its own address, with its own
+users and roles, as the place the office will manage organisations from; billing and
+marketing are to follow. Asked first, as it touches auth, tenancy and the data model:
+the owner chose separate staff accounts over `SUPER_ADMIN` users in a hidden
+organisation, and approved the screens on a design canvas before they were built.
+
+**Decision.** Staff are a table of their own (`staff`, with `staff_sessions`,
+`staff_tokens` and `staff_audit_events`), with three roles — super admin, manager,
+viewer — whose permissions are one list in the contracts, read by the API and the
+console alike. They sign in at `console.<domain>` under a cookie of their own
+(`corelearn.staff`, host-only, a week at most and a day idle). `console` is a reserved
+subdomain, is never an organisation's address even where there is a default
+organisation, and gets its certificate like `app`. The API's console routes are under
+`/api/v1/console`, answer only at that address, and are marked with `ConsoleController`,
+which sends them to a staff guard from inside the one global guard — so a console route
+without a staff session is refused exactly as any other route without a user's.
+
+The database is the part that matters. 122 rejected a second connection that bypasses
+row level security, and this keeps that: the console works as `corelearn_console`, a
+role that cannot sign in and bypasses nothing. `corelearn_app` is a member of it WITH
+SET and INHERIT FALSE, so it gains nothing until it says `SET LOCAL ROLE` inside a
+transaction, which only `PrismaService.console()` does, and which ends with that
+transaction. What the console role may read is a list in the migration: the staff
+tables, sign-up requests, organisations, and the few columns of users, courses and
+enrolments that counting needs — never a password hash, never a lesson or a submission.
+It may update an organisation's status and a sign-up's decision, and nothing else. The
+application role can no longer update an organisation's status at all: its UPDATE on
+`tenants` is now granted column by column.
+
+The webapp serves the console's pages from `/console/…` in its route tree; the proxy
+rewrites the console's address onto them and answers 404 for that path anywhere else,
+prefetches included. The console has its own small client in `@corelearn/api-client`
+and no mock: its screens are about real organisations or about nothing.
+
+The first super admin is made by `staff:create`, which emails a link to choose a
+password, as `org:create` invites an organisation's first administrator. Everybody after
+is invited from the Staff page. Nobody changes their own role or status, and the last
+active super admin cannot be removed.
+
+`SUPER_ADMIN` as an organisation role stays in the enum but can no longer be granted:
+the invitation contract excludes it. Until now the API accepted it from any
+administrator and only the menu left it out.
+
+**Consequence.** A new column on `tenants` that organisations may edit needs adding to
+the application role's column grant, or saving it fails with "permission denied" — loud,
+and in the first test that touches it. A bug in an organisation's request cannot read a
+staff table: the tests connect as the application role and try. An injection that could
+run arbitrary SQL as the application role could still say `SET ROLE`; that is the limit
+of a membership rather than a second login, accepted to keep one connection, one secret
+and no change to how the server is set up. The console's lists are capped at 500 rows
+rather than paged, which is right until there are that many organisations. It has no
+two-factor sign-in yet. Every change staff make is written, in the same transaction, to
+`staff_audit_events`, which the console role can add to and never rewrite.
+
+---
+
+## 229 — An organisation can be suspended, and then nothing at its address answers
+
+**Context.** With payment to come, CoreLearn needs to be able to switch an organisation
+off without deleting it. The only way to stop one was for its own owner to delete it.
+
+**Decision.** `tenants.status` is `ACTIVE` or `SUSPENDED`, with when and why. Staff with
+`organisation:suspend` set it from the console, with a reason that is required and kept
+to staff. `app_resolve_tenant` now returns the status, and the tenant middleware refuses
+every request to a suspended organisation — public routes included — with one code,
+`ORGANISATION_SUSPENDED`. The webapp shows one page for it instead of a screen of
+failures. `app_list_tenants` and `app_find_memberships` leave suspended organisations
+out, so no reminder emails go out for one and the front door's sign-in does not offer
+it. Its address keeps its certificate, so the page saying it is suspended can load.
+
+**Consequence.** Nothing is deleted and nobody is signed out: reactivating puts the
+organisation back exactly as it was, sessions included, if they have not expired
+meanwhile. Emails already queued when it is suspended still go; nothing new is queued.
+Files are still served by their own route only to a signed-in session, which a suspended
+organisation cannot have. A suspended organisation's address still counts as taken.
+
+---
+
+## 230 — A sign-up waits for CoreLearn to approve it
+
+**Context.** Since 194, confirming the emailed link created the organisation at once.
+The owner wants each request reviewed first, in the console.
+
+**Decision.** Confirming the link now only proves the address. The request is then
+`PENDING` in the console's queue, and the staff who can review are emailed that it is
+waiting. Approving it creates the organisation, its default certificate, and the person
+who asked as its administrator and owner, with the password they chose when they signed
+up — in one transaction that records the decision as the console role and then steps
+down to the application role, scoped to the new organisation, to create it. They are
+emailed that it is ready, with a link to its sign-in page. Rejecting creates nothing,
+takes a note that stays with staff, and sends an email that says the request was not
+approved and not why. Either decision blanks the request's password hash.
+
+The application role no longer has anything that returns that hash:
+`app_claim_signup_request` is dropped for `app_confirm_signup_request`, which returns
+the email, the name and the address. The table's housekeeping now clears only requests
+whose email was never confirmed. Requests confirmed before this migration are marked
+approved, since each already has its organisation.
+
+**Consequence.** Supersedes 194 and 227 on what following the link does: it no longer
+signs anybody in, so there is no handoff from it. 227's link on the front door stands.
+Two people can now both confirm a request for one address; the first approved gets it,
+and the other shows in the console as unable to be approved, to be rejected. An approved
+administrator signs in with their password rather than arriving signed in. A release
+running the old API against this migration cannot confirm sign-ups, because the function
+it calls is gone; `deploy.sh` runs migrations before swapping, so that is the few
+seconds of a deploy, or a rollback after one.
