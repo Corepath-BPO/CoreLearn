@@ -164,6 +164,8 @@ export async function freshData(page: Page): Promise<void> {
  * finish line — the contrast and keyboard work is still checked by hand.
  */
 export async function expectNoAxeViolations(page: Page): Promise<void> {
+  await withoutMotion(page);
+
   const results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
     .analyze();
@@ -179,4 +181,38 @@ export async function expectNoAxeViolations(page: Page): Promise<void> {
   );
 
   expect(found, found.join("\n")).toEqual([]);
+}
+
+/**
+ * Stops everything on the page from moving, so a scan sees finished states.
+ *
+ * Axe measures contrast from the colours an element has at the instant it
+ * looks, and a control part-way through a transition has colours nobody ever
+ * sees it in. Reports is where it showed, now and then: Export CSV
+ * is disabled, at half opacity, until the table's data arrives, then fades to
+ * full over 150ms — and a scan that caught the fade failed on a button that
+ * passes a moment later.
+ *
+ * Waiting for running transitions to end first is not enough: the data can
+ * arrive, and the fade start, while axe is already working through the page.
+ * With transitions and animations switched off, a state that changes
+ * mid-scan changes at once, and every element axe reads is in a state a
+ * person could actually be looking at. Two frames, so the style has been
+ * applied and anything it cut short has landed.
+ */
+async function withoutMotion(page: Page): Promise<void> {
+  await page.addStyleTag({
+    content:
+      "*, *::before, *::after { transition: none !important; animation: none !important; }",
+  });
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            resolve();
+          });
+        });
+      }),
+  );
 }
