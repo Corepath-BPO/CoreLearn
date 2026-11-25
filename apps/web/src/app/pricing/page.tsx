@@ -33,11 +33,11 @@ import { SALES_EMAIL, signUpUrl } from "@/lib/site";
 export const metadata: Metadata = {
   title: "Pricing",
   description:
-    "Free for up to 10 people, then £4 per person per month. No setup fee, no minimum term, and reporting is not an add-on.",
+    "Free for up to 10 people, then $4 per person per month. No setup fee, no minimum term, and reporting is not an add-on.",
   openGraph: {
     title: "Pricing · CoreLearn",
     description:
-      "Free for up to 10 people, then £4 per person per month. No setup fee and no minimum term.",
+      "Free for up to 10 people, then $4 per person per month. No setup fee and no minimum term.",
     url: "/pricing",
   },
   alternates: { canonical: "/pricing" },
@@ -46,7 +46,7 @@ export const metadata: Metadata = {
 const PLANS: Plan[] = [
   {
     name: "Free",
-    price: "£0",
+    price: "$0",
     summary: "For a small team, or for finding out whether this suits you.",
     cta: { label: "Start free", href: signUpUrl },
     tone: "teal",
@@ -61,7 +61,7 @@ const PLANS: Plan[] = [
   },
   {
     name: "Team",
-    price: "£4",
+    price: "$4",
     cadence: "per person, per month",
     summary:
       "For an organisation running compliance training that somebody has to sign off.",
@@ -155,7 +155,7 @@ export default function PricingPage() {
         lines={["Per person, per month,", "and free until you have ten"]}
         accentLine={1}
         title="long"
-        body="No setup fee, no minimum term, and the reporting is not a separate line. Prices exclude VAT."
+        body="No setup fee, no minimum term, and the reporting is not a separate line. Prices are in US dollars and exclude sales tax."
         visual={<PriceCalculator />}
       />
 

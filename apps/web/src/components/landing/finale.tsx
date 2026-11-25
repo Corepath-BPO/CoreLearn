@@ -97,7 +97,7 @@ export function Finale() {
           Free until your team reaches ten.
         </h2>
         <p className="max-w-reading pt-5 text-lg text-pretty text-muted-foreground sm:text-xl">
-          No card and nothing to install. Past ten people it is £4 per person a month, and
+          No card and nothing to install. Past ten people it is $4 per person a month, and
           you can stop at the end of any month.
         </p>
 
