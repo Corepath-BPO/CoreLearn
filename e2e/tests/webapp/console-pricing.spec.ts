@@ -60,9 +60,10 @@ test("a manager changes the website's prices in the console", async ({ page }) =
   // What the marketing site's server asks, here through the webapp's /api/v1.
   // From the page, not page.request: the browser resolves *.localhost, Node
   // on Windows does not.
-  const pricing: unknown = await page.evaluate(async () => {
+  const pricing = await page.evaluate(async (): Promise<unknown> => {
     const response = await fetch("/api/v1/pricing");
-    return response.ok ? response.json() : { status: response.status };
+    if (!response.ok) return { status: response.status };
+    return (await response.json()) as unknown;
   });
   expect(pricing).toMatchObject({ teamPriceCents: 550, freeUpTo: 12 });
 });
