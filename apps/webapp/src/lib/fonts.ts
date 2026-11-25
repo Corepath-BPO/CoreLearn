@@ -64,9 +64,16 @@ export const fontCertSerif = Playfair_Display({
   preload: false,
 });
 
+/*
+ * The variable font, not weights 500 and 600 (which it covers). Google now
+ * serves this family's fixed weights from `fonts.gstatic.com/l/font?kit=…&
+ * skey=…` addresses, and Turbopack's next/font cannot import an address with
+ * `&` in it — the build failed with "next/font/google queries have exactly one
+ * entry". The variable font still comes from a plain `/s/….woff2` address.
+ * DECISIONS 256.
+ */
 export const fontCertGaramond = Cormorant_Garamond({
   subsets: ["latin"],
-  weight: ["500", "600"],
   style: ["normal", "italic"],
   variable: "--font-cert-garamond",
   display: "swap",

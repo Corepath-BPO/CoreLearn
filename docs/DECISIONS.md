@@ -5393,3 +5393,21 @@ offering "Health and safety" to an organisation that already has "Safety" (QA #2
 is cut short. The category field leaves out a built-in suggestion that shares a word with
 one of the organisation's own categories, ignoring filler and everyday words such as "and"
 and "skills".
+
+## 256 — The certificate Garamond loads as the variable font
+
+**Context.** The webapp's production build failed now and then in CI, on PR #30 and on
+`main`, with "Module not found: Can't resolve '@vercel/turbopack-next/internal/font/google/font'"
+and "next/font/google queries have exactly one entry", always in Cormorant Garamond. Google
+Fonts sometimes serves that family's fixed weights (we asked for 500 and 600) from
+`fonts.gstatic.com/l/font?kit=…&skey=…&v=v21`, and Turbopack carries the font's address in
+an import query that the `&`s split into several entries. Other families, and this one's
+variable font, are served from plain `/s/….woff2` addresses. Whether Google answers with
+`kit` addresses varies from request to request, which is why a re-run sometimes passed.
+
+**Decision.** `fontCertGaramond` names no weights, so next/font asks for the variable font
+(300–700), which covers the 500 and 600 the certificate uses. Nothing else changes.
+
+**Consequence.** If Google starts serving other fixed-weight families this way, the same
+failure will name them; the same change applies, or the font can be self-hosted with
+`next/font/local`.
