@@ -27,23 +27,30 @@ import { PlanCard, type Plan } from "@/components/pricing/plan-card";
 import { PriceCalculator } from "@/components/pricing/price-calculator";
 import { Marquee } from "@/components/site/marquee";
 import { NightHero } from "@/components/site/night-hero";
+import { getPricing } from "@/lib/get-pricing";
+import { countInWords, formatDollars, peopleInWords, type Pricing } from "@/lib/pricing";
 import type { Tone } from "@/lib/tone";
 import { SALES_EMAIL, signUpUrl } from "@/lib/site";
 
-export const metadata: Metadata = {
-  title: "Pricing",
-  description:
-    "Free for up to 10 people, then $4 per person per month. No setup fee, no minimum term, and reporting is not an add-on.",
-  openGraph: {
-    title: "Pricing · CoreLearn",
-    description:
-      "Free for up to 10 people, then $4 per person per month. No setup fee and no minimum term.",
-    url: "/pricing",
-  },
-  alternates: { canonical: "/pricing" },
-};
+/** The prices are the ones staff set in the console; ask for them at most once a minute. */
+export const revalidate = 60;
 
-const PLANS: Plan[] = [
+export async function generateMetadata(): Promise<Metadata> {
+  const { teamPriceCents, freeUpTo } = await getPricing();
+  const headline = `Free for up to ${freeUpTo.toLocaleString("en-US")} ${freeUpTo === 1 ? "person" : "people"}, then ${formatDollars(teamPriceCents)} per person per month.`;
+  return {
+    title: "Pricing",
+    description: `${headline} No setup fee, no minimum term, and reporting is not an add-on.`,
+    openGraph: {
+      title: "Pricing · CoreLearn",
+      description: `${headline} No setup fee and no minimum term.`,
+      url: "/pricing",
+    },
+    alternates: { canonical: "/pricing" },
+  };
+}
+
+const plansFor = ({ teamPriceCents, freeUpTo }: Pricing): Plan[] => [
   {
     name: "Free",
     price: "$0",
@@ -51,7 +58,7 @@ const PLANS: Plan[] = [
     cta: { label: "Start free", href: signUpUrl },
     tone: "teal",
     includes: [
-      "Up to 10 people",
+      `Up to ${freeUpTo.toLocaleString("en-US")} ${freeUpTo === 1 ? "person" : "people"}`,
       "Unlimited courses and lessons",
       "Quizzes and assignments",
       "Certificates with public verification",
@@ -61,7 +68,7 @@ const PLANS: Plan[] = [
   },
   {
     name: "Team",
-    price: "$4",
+    price: formatDollars(teamPriceCents),
     cadence: "per person, per month",
     summary:
       "For an organisation running compliance training that somebody has to sign off.",
@@ -107,7 +114,7 @@ const ALWAYS: { icon: PhosphorIcon; label: string; tone: Tone }[] = [
   { icon: ClipboardText, label: "Reporting is not an add-on", tone: "teal" },
 ];
 
-const FAQS = [
+const faqsFor = ({ freeUpTo }: Pricing) => [
   {
     question: "Who counts as a person I pay for?",
     answer:
@@ -119,7 +126,7 @@ const FAQS = [
       "No. Completion by course and by person, the overdue list and the CSV export are on every plan including the free one. Charging separately for the answers is how learning platforms end up bought and never used.",
   },
   {
-    question: "What happens if we go over ten people on the free plan?",
+    question: `What happens if we go over ${peopleInWords(freeUpTo)} on the free plan?`,
     answer:
       "Nothing breaks and nobody is locked out. You are told, and you move to Team when you are ready.",
   },
@@ -145,18 +152,25 @@ const FAQS = [
  * plans rising out of the dawn, everything every plan includes sliding past,
  * and the questions people ask.
  */
-export default function PricingPage() {
+export default async function PricingPage() {
+  const pricing = await getPricing();
+  const plans = plansFor(pricing);
+  const faqs = faqsFor(pricing);
+
   return (
     <div className="overflow-x-clip">
       <ScrollProgress />
       <NightHero
         id="pricing-heading"
         eyebrow="Pricing"
-        lines={["Per person, per month,", "and free until you have ten"]}
+        lines={[
+          "Per person, per month,",
+          `and free until you have ${countInWords(pricing.freeUpTo)}`,
+        ]}
         accentLine={1}
         title="long"
         body="No setup fee, no minimum term, and the reporting is not a separate line. Prices are in US dollars and exclude sales tax."
-        visual={<PriceCalculator />}
+        visual={<PriceCalculator {...pricing} />}
       />
 
       <section
@@ -170,7 +184,7 @@ export default function PricingPage() {
           as="ul"
           className="mx-auto grid max-w-7xl gap-5 lg:grid-cols-3 lg:items-stretch"
         >
-          {PLANS.map((plan) => (
+          {plans.map((plan) => (
             <PlanCard key={plan.name} plan={plan} />
           ))}
         </Stagger>
@@ -239,7 +253,7 @@ export default function PricingPage() {
 
           <Accordion type="single" collapsible>
             <Stagger className="grid gap-3">
-              {FAQS.map((faq) => (
+              {faqs.map((faq) => (
                 <StaggerItem key={faq.question}>
                   <AccordionItem
                     value={faq.question}

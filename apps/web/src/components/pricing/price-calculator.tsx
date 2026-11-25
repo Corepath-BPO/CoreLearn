@@ -6,36 +6,41 @@ import { useEffect, useId, useState } from "react";
 import { useReducedMotion } from "@corelearn/ui/hooks/use-reduced-motion";
 import { cn } from "@corelearn/ui/lib/utils";
 
-/** The Team plan's price in US dollars, per person per month, before sales tax. Mirrors PLANS on the pricing page. */
-const PER_PERSON = 4;
-const FREE_UP_TO = 10;
-const dollars = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  maximumFractionDigits: 0,
-});
+import { countInWords, formatDollars, type Pricing } from "@/lib/pricing";
+
 /** Dots drawn before the rest collapse into a count. */
 const DOTS = 60;
 const PRESETS = [8, 40, 150] as const;
+/** The slider's end, unless the free plan reaches past it. */
+const MOST_PEOPLE = 200;
 
 /**
  * What it would cost: drag the slider to your team's size and the month's
- * bill counts up or down to match, one dot per person. Up to ten people it is
- * the free plan; from the eleventh, everyone is on Team.
+ * bill counts up or down to match, one dot per person. Up to the free limit it
+ * is the free plan; one more, and everyone is on Team. The prices are the ones
+ * staff set in the console (DECISIONS 258), in US cents, before sales tax.
  */
-export function PriceCalculator() {
+export function PriceCalculator({ teamPriceCents, freeUpTo }: Pricing) {
   const id = useId();
   const reduce = useReducedMotion();
   const [people, setPeople] = useState(40);
-  const free = people <= FREE_UP_TO;
-  const monthly = free ? 0 : people * PER_PERSON;
+  const free = people <= freeUpTo;
+  const monthly = free ? 0 : people * teamPriceCents;
+  // A price with cents shows cents throughout, so the count-up does not jump
+  // from whole dollars to "$49.50" as it lands.
+  const withCents = teamPriceCents % 100 !== 0;
 
   const bill = useSpring(monthly, { stiffness: 110, damping: 20 });
   useEffect(() => {
     if (reduce) bill.jump(monthly);
     else bill.set(monthly);
   }, [bill, monthly, reduce]);
-  const shown = useTransform(bill, (value) => dollars.format(Math.round(value)));
+  const shown = useTransform(bill, (value) =>
+    formatDollars(
+      withCents ? Math.round(value) : Math.round(value / 100) * 100,
+      withCents,
+    ),
+  );
 
   return (
     <div
@@ -55,7 +60,7 @@ export function PriceCalculator() {
           id={id}
           type="range"
           min={1}
-          max={200}
+          max={Math.max(MOST_PEOPLE, freeUpTo * 2)}
           step={1}
           value={people}
           aria-valuetext={`${String(people)} ${people === 1 ? "person" : "people"}`}
@@ -115,7 +120,7 @@ export function PriceCalculator() {
               {shown}
             </motion.p>
             <output htmlFor={id} aria-live="polite" className="sr-only">
-              {`${dollars.format(monthly)} a month on the ${free ? "Free" : "Team"} plan`}
+              {`${formatDollars(monthly)} a month on the ${free ? "Free" : "Team"} plan`}
             </output>
             <p className="pt-1 text-sm text-muted-foreground">
               a month, before sales tax
@@ -123,8 +128,8 @@ export function PriceCalculator() {
           </div>
           <p className="max-w-[15rem] text-sm text-pretty text-muted-foreground">
             {free
-              ? "Up to ten people is free, for as long as you like."
-              : `${String(people)} people at ${dollars.format(PER_PERSON)} each. Stop at the end of any month.`}
+              ? `Up to ${countInWords(freeUpTo)} ${freeUpTo === 1 ? "person" : "people"} is free, for as long as you like.`
+              : `${String(people)} people at ${formatDollars(teamPriceCents)} each. Stop at the end of any month.`}
           </p>
         </div>
       </div>

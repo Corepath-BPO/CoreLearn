@@ -40,7 +40,7 @@ const ROLES: readonly StaffRole[] = StaffRoleSchema.options;
 /** What each role may do, as the table at the foot of the page says it. */
 const ABILITIES: readonly { label: string; roles: readonly StaffRole[] }[] = [
   {
-    label: "See organisations and sign-up requests",
+    label: "See organisations, sign-up requests and the website's prices",
     roles: ["VIEWER", "MANAGER", "SUPER_ADMIN"],
   },
   { label: "Approve or reject sign-up requests", roles: ["MANAGER", "SUPER_ADMIN"] },
@@ -48,6 +48,7 @@ const ABILITIES: readonly { label: string; roles: readonly StaffRole[] }[] = [
     label: "Create, suspend and reactivate organisations",
     roles: ["MANAGER", "SUPER_ADMIN"],
   },
+  { label: "Change the website's prices", roles: ["MANAGER", "SUPER_ADMIN"] },
   { label: "See the record of what staff did", roles: ["MANAGER", "SUPER_ADMIN"] },
   { label: "Invite staff, change roles, deactivate accounts", roles: ["SUPER_ADMIN"] },
 ];

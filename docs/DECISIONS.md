@@ -5425,3 +5425,43 @@ and British spelling are unchanged; only the money changed.
 
 **Consequence.** No price appears in pounds anywhere on the site. The figures are still
 hard-coded in the pricing page, the calculator and the home page's close.
+
+## 258 — Staff set the website's prices in the console
+
+**Context.** The Team plan's price and the size of the free plan were written into the
+marketing site's pages, so changing either meant a code change and a release. The owner
+asked for them to be changed from the console, by super admins and managers, with viewers
+able to see them; and approved the Pricing screen on the console's design canvas. Nothing
+in CoreLearn bills anybody or enforces the free limit yet, so these are the numbers the site
+quotes, not what anyone is charged.
+
+**Decision.** One row in a new table, `website_pricing` (migration
+`20261126120000_website_pricing`): `team_price_cents` and `free_up_to`, with CHECK
+constraints for one row, a price from $0.01 to $999.99 and a free plan of 1 to 1,000
+people. Money is whole US cents. It starts at what the site said: $4, free to ten.
+
+- **Who changes it.** New permissions `pricing:view` (every role) and `pricing:edit`
+  (manager and super admin). `GET` and `PUT /api/v1/console/pricing`, as
+  `corelearn_console`, which may read the row and update its two numbers and nothing else.
+  Each change is a line in the staff record, in the same transaction, saying what it
+  replaced ("Changed the Team price from $4 to $4.50"); saving what is already there
+  records nothing. The console's Pricing screen shows a preview of the site's sentence and
+  three sample bills, and the last twenty changes.
+- **How the site reads it.** `GET /api/v1/pricing`, public and outside the tenant
+  middleware, like signing up, through a SECURITY DEFINER function,
+  `app_website_pricing()`: the application role has no grant on the table itself. The
+  marketing site's server asks it, by `API_URL` (`http://corelearn-api:4000/api/v1` in
+  `deploy/compose.yaml`), never the browser. The home, pricing and features pages are
+  regenerated at most once a minute (`revalidate = 60`), so a change shows within about a
+  minute with no secret to share and no call from the API to the site.
+- **When the API cannot be asked.** While building (CI has no API) and in development the
+  site uses the old prices, $4 and ten. When serving, a failed request fails the
+  regeneration instead, and Next keeps the last page it made; the defaults never overwrite
+  prices staff set.
+- Counts of twelve or fewer are words in the copy ("free until you have ten"), larger ones
+  figures; the home page draws at most twenty seats.
+
+**Consequence.** Prices change without a release. The first visitor after a deploy sees the
+page as it was built, with the default prices, while the page regenerates; everyone after
+sees the stored ones. The plans' names and what each includes are still in code. Adding
+another number for staff to set is another column and another field, not another table.

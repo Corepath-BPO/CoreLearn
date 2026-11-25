@@ -9,6 +9,8 @@ export { ARGON2_OPTIONS, hashPassword, needsRehash, verifyPassword } from "./pas
 
 export { leaveConsoleForTenant, withConsoleTransaction } from "./console";
 
+export { readWebsitePricing, type WebsitePricingRow } from "./pricing";
+
 export {
   confirmSignupRequest,
   createSignupRequest,

@@ -150,6 +150,11 @@ services:
       <<: *build
       target: web
     restart: unless-stopped
+    environment:
+      # Where the site's server asks for the prices staff set in the console,
+      # inside the server by the API's service name (DECISIONS 258). Read at
+      # run time; the image itself is built with the fallback prices.
+      API_URL: http://corelearn-api:4000/api/v1
 
   backup:
     image: ${CORELEARN_REGISTRY:-ghcr.io/corepath-bpo}/corelearn-backup:${CORELEARN_TAG:-main}

@@ -5,11 +5,13 @@ import {
   ConsoleOrganisationDetailSchema,
   ConsoleOrganisationSchema,
   ConsoleOverviewSchema,
+  ConsolePricingSchema,
   ConsoleSessionSchema,
   ConsoleSignupSchema,
   SignupDecisionResultSchema,
   StaffInviteResultSchema,
   StaffMemberSchema,
+  WebsitePricingSchema,
   type StaffRole,
 } from "@corelearn/contracts";
 import {
@@ -57,6 +59,7 @@ const api = (host = CONSOLE) => {
     get: (url: string) => prepare(agent.get(url)),
     post: (url: string) => prepare(agent.post(url)),
     patch: (url: string) => prepare(agent.patch(url)),
+    put: (url: string) => prepare(agent.put(url)),
   };
 };
 
@@ -183,9 +186,14 @@ describe("where the console answers", () => {
       "organisations/anything",
       "signups",
       "staff",
+      "pricing",
     ]) {
       await api().get(`/api/v1/console/${path}`).expect(401);
     }
+    await api()
+      .put("/api/v1/console/pricing")
+      .send({ teamPriceCents: 1, freeUpTo: 1 })
+      .expect(401);
     await api().post("/api/v1/console/organisations/x/suspend").send({}).expect(401);
     await api().post("/api/v1/console/signups/x/approve").expect(401);
     await api().post("/api/v1/console/staff").send({}).expect(401);
@@ -694,6 +702,129 @@ describe("staff", () => {
   });
 });
 
+/**
+ * The website's prices (DECISIONS 258): public to read, from anywhere; changed
+ * only in the console, by managers and super admins, and every change a line
+ * in the staff record saying what it replaced.
+ */
+describe("the website's prices", () => {
+  let original: { teamPriceCents: number; freeUpTo: number };
+  const setPrices = (data: { teamPriceCents: number; freeUpTo: number }) =>
+    owner.websitePricing.update({ where: { id: "website" }, data });
+
+  beforeAll(async () => {
+    original = await owner.websitePricing.findUniqueOrThrow({
+      where: { id: "website" },
+      select: { teamPriceCents: true, freeUpTo: true },
+    });
+    // Known numbers, so the record's sentences can be checked word for word.
+    await setPrices({ teamPriceCents: 400, freeUpTo: 10 });
+  });
+
+  afterAll(async () => {
+    await setPrices(original);
+  });
+
+  it("are public at every address the website's server might ask from", async () => {
+    // The bare API, the internal name the site uses on the server, an
+    // organisation's address and the front door: no tenant, no session.
+    for (const host of [
+      "localhost:4000",
+      "corelearn-api:4000",
+      "northwind.localhost:3001",
+      FRONT_DOOR,
+    ]) {
+      const response = await api(host).get("/api/v1/pricing").expect(200);
+      expect(WebsitePricingSchema.parse(response.body)).toMatchObject({
+        teamPriceCents: 400,
+        freeUpTo: 10,
+      });
+    }
+  });
+
+  it("are seen by a viewer, who cannot change them", async () => {
+    const viewer = await signInAs("VIEWER");
+    const seen = await api()
+      .get("/api/v1/console/pricing")
+      .set("Cookie", viewer)
+      .expect(200);
+    expect(ConsolePricingSchema.parse(seen.body).pricing).toMatchObject({
+      teamPriceCents: 400,
+      freeUpTo: 10,
+    });
+    await api()
+      .put("/api/v1/console/pricing")
+      .set("Cookie", viewer)
+      .send({ teamPriceCents: 500, freeUpTo: 5 })
+      .expect(403);
+  });
+
+  it("are changed by a manager, on the website and in the record", async () => {
+    const manager = await signInAs("MANAGER");
+    const saved = await api()
+      .put("/api/v1/console/pricing")
+      .set("Cookie", manager)
+      .send({ teamPriceCents: 450, freeUpTo: 25 })
+      .expect(200);
+    const body = ConsolePricingSchema.parse(saved.body);
+    expect(body.pricing).toMatchObject({ teamPriceCents: 450, freeUpTo: 25 });
+    expect(body.history[0]).toMatchObject({
+      staffEmail: emailOf("MANAGER"),
+      action: "pricing.update",
+      targetType: "pricing",
+      summary:
+        "Changed the Team price from $4 to $4.50 and the free plan from 10 people to 25 people",
+    });
+
+    const site = await api("corelearn-api:4000").get("/api/v1/pricing").expect(200);
+    expect(site.body).toMatchObject({ teamPriceCents: 450, freeUpTo: 25 });
+  });
+
+  it("records only what changed, and nothing for a save that changes nothing", async () => {
+    const admin = await signInAs("SUPER_ADMIN");
+    await setPrices({ teamPriceCents: 450, freeUpTo: 25 });
+    const before = await owner.staffAuditEvent.count({
+      where: { targetType: "pricing" },
+    });
+
+    await api()
+      .put("/api/v1/console/pricing")
+      .set("Cookie", admin)
+      .send({ teamPriceCents: 450, freeUpTo: 25 })
+      .expect(200);
+    expect(await owner.staffAuditEvent.count({ where: { targetType: "pricing" } })).toBe(
+      before,
+    );
+
+    const saved = await api()
+      .put("/api/v1/console/pricing")
+      .set("Cookie", admin)
+      .send({ teamPriceCents: 450, freeUpTo: 1 })
+      .expect(200);
+    expect(ConsolePricingSchema.parse(saved.body).history[0]?.summary).toBe(
+      "Changed the free plan from 25 people to 1 person",
+    );
+  });
+
+  it("refuses a price the website could not print", async () => {
+    const manager = await signInAs("MANAGER");
+    for (const body of [
+      { teamPriceCents: 0, freeUpTo: 10 },
+      { teamPriceCents: 100_000, freeUpTo: 10 },
+      { teamPriceCents: 4.5, freeUpTo: 10 },
+      { teamPriceCents: 400, freeUpTo: 0 },
+      { teamPriceCents: 400, freeUpTo: 1001 },
+      { teamPriceCents: 400 },
+    ]) {
+      await api()
+        .put("/api/v1/console/pricing")
+        .set("Cookie", manager)
+        .send(body)
+        .expect(422);
+    }
+  });
+});
+
 describe("what the application role cannot do", () => {
   let appRole: PrismaClient;
 
@@ -712,6 +843,19 @@ describe("what the application role cannot do", () => {
     await expect(appRole.staffSession.findMany()).rejects.toThrow(/permission denied/);
     await expect(appRole.staffAuditEvent.findMany()).rejects.toThrow(/permission denied/);
     await expect(appRole.signupRequest.findMany()).rejects.toThrow(/permission denied/);
+  });
+
+  it("reads the website's prices only through their function, and cannot change them", async () => {
+    await expect(appRole.websitePricing.findMany()).rejects.toThrow(/permission denied/);
+    await expect(
+      appRole.websitePricing.update({
+        where: { id: "website" },
+        data: { teamPriceCents: 1 },
+      }),
+    ).rejects.toThrow(/permission denied/);
+    const rows = await appRole.$queryRaw<{ team_price_cents: number }[]>`
+      SELECT team_price_cents FROM app_website_pricing()`;
+    expect(rows).toHaveLength(1);
   });
 
   it("cannot switch an organisation on or off, even its own", async () => {

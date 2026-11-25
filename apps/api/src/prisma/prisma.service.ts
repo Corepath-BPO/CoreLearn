@@ -13,6 +13,7 @@ import {
   findMemberships,
   forTenant,
   listTenants,
+  readWebsitePricing,
   resolveTenantBySlug,
   verifyCertificateByCode,
   withConsoleTransaction,
@@ -23,6 +24,7 @@ import {
   type PrismaClient,
   type ResolvedTenant,
   type TenantClient,
+  type WebsitePricingRow,
 } from "@corelearn/database";
 
 import { ENV } from "../config/config.module.js";
@@ -162,6 +164,16 @@ export class PrismaService implements OnModuleInit, OnApplicationShutdown {
    */
   async ping(): Promise<void> {
     await this.client.$queryRaw`SELECT 1`;
+  }
+
+  /**
+   * What the marketing website quotes, for the public pricing route. It
+   * belongs to no organisation and is no secret; it is read through
+   * `app_website_pricing()`, and only the console can change it. See
+   * docs/DECISIONS.md 258.
+   */
+  websitePricing(): Promise<WebsitePricingRow | null> {
+    return readWebsitePricing(this.client);
   }
 
   /** Every organisation, for the scheduled jobs. See `listTenants`. */

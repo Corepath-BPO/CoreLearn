@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Req,
   Res,
@@ -23,11 +24,13 @@ import {
   StaffSetPasswordRequestSchema,
   SuspendOrganisationRequestSchema,
   UpdateStaffRequestSchema,
+  UpdateWebsitePricingRequestSchema,
   type ConsoleForgotPasswordRequest,
   type ConsoleOrganisation,
   type ConsoleOrganisationDetail,
   type ConsoleOrganisationListParams,
   type ConsoleOverview,
+  type ConsolePricing,
   type ConsoleSession,
   type ConsoleSignInRequest,
   type ConsoleSignup,
@@ -43,6 +46,7 @@ import {
   type StaffTokenPreview,
   type SuspendOrganisationRequest,
   type UpdateStaffRequest,
+  type UpdateWebsitePricingRequest,
 } from "@corelearn/contracts";
 
 import { zodBody, zodQuery } from "../common/zod.pipe.js";
@@ -54,6 +58,7 @@ import {
   type StaffContext,
 } from "./console.decorators.js";
 import { OrganisationsService } from "./organisations.service.js";
+import { WebsitePricingService } from "./pricing.service.js";
 import { SignupsService } from "./signups.service.js";
 import { StaffSessionService } from "./staff-session.service.js";
 import { StaffService } from "./staff.service.js";
@@ -231,6 +236,27 @@ export class ConsoleSignupsController {
     @CurrentStaff() staff: StaffContext,
   ): Promise<SignupDecisionResult> {
     return this.signups.reject(id, body.note, staff);
+  }
+}
+
+/** The website's prices. Every role sees them; managers and super admins set them. */
+@ConsoleController("pricing")
+export class ConsolePricingController {
+  constructor(private readonly pricing: WebsitePricingService) {}
+
+  @RequireStaffPermission("pricing:view")
+  @Get()
+  get(): Promise<ConsolePricing> {
+    return this.pricing.get();
+  }
+
+  @RequireStaffPermission("pricing:edit")
+  @Put()
+  update(
+    @Body(zodBody(UpdateWebsitePricingRequestSchema)) body: UpdateWebsitePricingRequest,
+    @CurrentStaff() staff: StaffContext,
+  ): Promise<ConsolePricing> {
+    return this.pricing.update(body, staff);
   }
 }
 

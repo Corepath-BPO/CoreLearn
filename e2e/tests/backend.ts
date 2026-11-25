@@ -206,6 +206,25 @@ export async function deleteStaff(): Promise<void> {
 }
 
 /**
+ * Sets the website's prices (DECISIONS 258), and forgets who changed them
+ * last: the record's lines by the suite's member of staff go too, so a run
+ * starts from known numbers and leaves the database as it found it.
+ */
+export async function setWebsitePricing(
+  teamPriceCents: number,
+  freeUpTo: number,
+): Promise<void> {
+  if (!Number.isInteger(teamPriceCents) || !Number.isInteger(freeUpTo)) {
+    throw new Error("Prices are whole cents and whole people.");
+  }
+  await sql(
+    `UPDATE public.website_pricing SET team_price_cents = ${String(teamPriceCents)}, ` +
+      `free_up_to = ${String(freeUpTo)}, updated_at = now() WHERE id = 'website';\n` +
+      `DELETE FROM public.staff_audit_events WHERE target_type = 'pricing' AND staff_email = '${E2E_STAFF.email}';\n`,
+  );
+}
+
+/**
  * Approves the sign-up for `organisationName` in the console, as staff would.
  *
  * Through the console's own pages rather than its API, so the one journey

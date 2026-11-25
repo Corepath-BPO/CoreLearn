@@ -66,6 +66,7 @@ const NAV: readonly NavItem[] = [
   { href: "/", label: "Overview", requires: "organisation:view", exact: true },
   { href: "/signups", label: "Sign-up requests", requires: "signup:view" },
   { href: "/organisations", label: "Organisations", requires: "organisation:view" },
+  { href: "/pricing", label: "Pricing", requires: "pricing:view" },
   { href: "/staff", label: "Staff", requires: "staff:view" },
 ];
 
