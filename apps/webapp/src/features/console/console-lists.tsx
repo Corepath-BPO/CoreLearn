@@ -188,28 +188,30 @@ export function ExportButton({
 export function describeBrowser(userAgent: string | null): string {
   if (!userAgent) return "Unknown browser";
 
-  const browser = /Edg\//.test(userAgent)
+  const has = (part: string) => userAgent.includes(part);
+
+  const browser = has("Edg/")
     ? "Edge"
     : /OPR\/|Opera/.test(userAgent)
       ? "Opera"
-      : /Firefox\//.test(userAgent)
+      : has("Firefox/")
         ? "Firefox"
-        : /Chrome\//.test(userAgent)
+        : has("Chrome/")
           ? "Chrome"
-          : /Safari\//.test(userAgent)
+          : has("Safari/")
             ? "Safari"
             : null;
   const system = /iPhone|iPad|iPod/.test(userAgent)
-    ? /iPad/.test(userAgent)
+    ? has("iPad")
       ? "iPad"
       : "iPhone"
-    : /Android/.test(userAgent)
+    : has("Android")
       ? "Android"
-      : /Windows/.test(userAgent)
+      : has("Windows")
         ? "Windows"
         : /Mac OS X|Macintosh/.test(userAgent)
           ? "macOS"
-          : /Linux/.test(userAgent)
+          : has("Linux")
             ? "Linux"
             : null;
 

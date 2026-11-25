@@ -165,7 +165,7 @@ export function ConsoleRoles() {
             <RoleEditor
               // A fresh form each time New role is pressed.
               key="new"
-              role={null}
+              existing={null}
               onSaved={(saved) => {
                 setSelection({ kind: "role", key: keyOf(saved) });
                 setMessage(`Made the role ${saved.name}.`);
@@ -174,10 +174,10 @@ export function ConsoleRoles() {
                 setSelection(null);
               }}
             />
-          ) : shown && shown.id !== null && canManage ? (
+          ) : shown?.id && canManage ? (
             <RoleEditor
               key={shown.id}
-              role={shown}
+              existing={shown}
               onSaved={(saved) => {
                 setMessage(`Saved ${saved.name}.`);
               }}
@@ -236,11 +236,12 @@ function RoleSummary({ role }: { role: ConsoleRole }) {
 }
 
 function RoleEditor({
-  role,
+  existing: role,
   onSaved,
   onClosed,
 }: {
-  role: ConsoleRole | null;
+  /** The custom role being edited, or null for a new one. */
+  existing: ConsoleRole | null;
   onSaved: (role: ConsoleRole) => void;
   onClosed: (deleted: boolean) => void;
 }) {

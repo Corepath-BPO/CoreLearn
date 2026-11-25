@@ -2,7 +2,14 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import QRCode from "qrcode";
 import {
   ApiClientError,
@@ -264,6 +271,14 @@ function CodeStep({
   const verify = useVerifyCode();
   const [code, setCode] = useState("");
   const [recovery, setRecovery] = useState(false);
+  const codeRef = useRef<HTMLInputElement>(null);
+
+  // Focus follows what the person just did, rather than `autoFocus`: onto the
+  // field once their password is accepted, and back to it when they switch
+  // between a code and a recovery code.
+  useEffect(() => {
+    codeRef.current?.focus();
+  }, [recovery]);
 
   return (
     <form
@@ -294,7 +309,7 @@ function CodeStep({
             {...field}
             // Remounted when the kind of code changes, so the keyboard does too.
             key={recovery ? "recovery" : "code"}
-            autoFocus
+            ref={codeRef}
             inputMode={recovery ? "text" : "numeric"}
             autoComplete="one-time-code"
             autoCapitalize="characters"
