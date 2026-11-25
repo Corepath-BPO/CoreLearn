@@ -34,6 +34,16 @@ export const UNIT_LABELS: Record<UnitType, string> = {
   SURVEY: "Survey",
 };
 
+/**
+ * What a lesson is called the moment it is added: "New reading", "New PDF".
+ * Lower-cased after "New" except where the word is an abbreviation, which is
+ * how "New pdf" came about.
+ */
+export function newUnitTitle(type: UnitType): string {
+  const label = UNIT_LABELS[type];
+  return `New ${label === label.toUpperCase() ? label : label.toLowerCase()}`;
+}
+
 /** The order the "add a lesson" menu offers them in — commonest first. */
 export const UNIT_TYPES: UnitType[] = [
   "TEXT",

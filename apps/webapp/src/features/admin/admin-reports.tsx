@@ -22,6 +22,8 @@ import { NoResultsIllustration } from "@corelearn/ui/components/illustrations";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { formatDuration } from "@corelearn/ui/lib/format";
 
+import { useArea } from "@/lib/area";
+
 const RANGES: { value: ReportRange; label: string }[] = [
   { value: "7d", label: "7 days" },
   { value: "30d", label: "30 days" },
@@ -57,6 +59,8 @@ function downloadCsv(filename: string, headers: string[], rows: string[][]): voi
 }
 
 export function AdminReports() {
+  // The instructor sidebar calls this page Progress, administration Reports.
+  const area = useArea();
   const [range, setRange] = useState<ReportRange>("30d");
   const [report, setReport] = useState<Report>("courses");
 
@@ -223,7 +227,7 @@ export function AdminReports() {
   return (
     <>
       <PageHeader
-        title="Reports"
+        title={area === "teach" ? "Progress" : "Reports"}
         description="Completion and progress, for a period you choose."
         actions={
           <Button

@@ -303,7 +303,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
             >
               <MagnifyingGlass weight={ICON_WEIGHT} />
               <span className="hidden sm:inline">Search or jump to</span>
-              <KbdHint keys={["Cmd", "K"]} size="sm" />
+              <KbdHint keys={["Mod", "K"]} size="sm" />
             </Button>
 
             <div className="ml-auto flex items-center gap-2">

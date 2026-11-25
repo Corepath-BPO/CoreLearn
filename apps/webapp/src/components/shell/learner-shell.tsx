@@ -106,7 +106,7 @@ export function LearnerShell({ children }: { children: ReactNode }) {
             >
               <MagnifyingGlass weight={ICON_WEIGHT} />
               Search
-              <KbdHint keys={["Cmd", "K"]} size="sm" />
+              <KbdHint keys={["Mod", "K"]} size="sm" />
             </Button>
 
             {session.data ? <StreakSlot /> : null}

@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import request, { type Response } from "supertest";
 import { type INestApplication } from "@nestjs/common";
@@ -287,6 +289,47 @@ describe("downloading", () => {
     );
     const first = await api().get(file.url).expect(200);
     await api().get(file.url).set("If-None-Match", first.headers.etag!).expect(304);
+  });
+});
+
+/** QA finding #7: the lesson editor names an uploaded file instead of its address. */
+describe("a file's details", () => {
+  it("gives a lesson file's name, type and size to anybody signed in", async () => {
+    const file = StoredFileSchema.parse(
+      (await upload(instructor, "purpose=LESSON_PDF", "Fire plan.pdf", PDF).expect(201))
+        .body,
+    );
+
+    const details = await api()
+      .get(`/api/v1/files/${file.id}/details`)
+      .set("Cookie", admin)
+      .expect(200);
+    expect(StoredFileSchema.parse(details.body)).toEqual(file);
+
+    await api().get(`/api/v1/files/${file.id}/details`).expect(401);
+  });
+
+  it("keeps a submission's details to the people who may read it", async () => {
+    const file = StoredFileSchema.parse(
+      (
+        await upload(
+          learner,
+          `purpose=SUBMISSION&assignmentId=${assignmentId}`,
+          "mine.pdf",
+          PDF,
+        ).expect(201)
+      ).body,
+    );
+
+    await api().get(`/api/v1/files/${file.id}/details`).set("Cookie", admin).expect(200);
+    await api()
+      .get(`/api/v1/files/${file.id}/details`)
+      .set("Cookie", otherLearner)
+      .expect(404);
+    await api()
+      .get(`/api/v1/files/${randomUUID()}/details`)
+      .set("Cookie", admin)
+      .expect(404);
   });
 });
 

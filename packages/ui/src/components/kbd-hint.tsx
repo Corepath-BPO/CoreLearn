@@ -1,7 +1,13 @@
+"use client";
+
+import { useAppleKeyboard } from "@corelearn/ui/hooks/use-apple-keyboard";
 import { cn } from "@corelearn/ui/lib/utils";
 
 export type KbdHintProps = {
-  /** e.g. ["Cmd", "K"] or ["?"]. Rendered as separate keycaps. */
+  /**
+   * e.g. ["Mod", "K"] or ["?"]. Rendered as separate keycaps. "Mod" is the
+   * platform's shortcut key: ⌘ on a Mac, Ctrl everywhere else.
+   */
   keys: readonly string[];
   size?: "sm" | "default";
   className?: string;
@@ -29,6 +35,8 @@ const SYMBOLS: Record<string, string> = {
  * as loose punctuation, and so it stays meaningful when styles do not load.
  */
 export function KbdHint({ keys, size = "default", className }: KbdHintProps) {
+  const apple = useAppleKeyboard();
+
   return (
     <span className={cn("inline-flex items-center gap-1", className)}>
       {keys.map((key, index) => (
@@ -41,7 +49,7 @@ export function KbdHint({ keys, size = "default", className }: KbdHintProps) {
               : "min-w-6 px-1.5 py-0.5 text-xs",
           )}
         >
-          {SYMBOLS[key] ?? key}
+          {key === "Mod" ? (apple ? "⌘" : "Ctrl") : (SYMBOLS[key] ?? key)}
         </kbd>
       ))}
     </span>

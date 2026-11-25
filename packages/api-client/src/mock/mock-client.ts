@@ -1674,14 +1674,13 @@ export class MockApiClient implements ApiClient {
       let created = 0;
       for (const userId of userIds) {
         for (const courseId of courseIds) {
-          // A path enrolment says PATH, a group one says GROUP, and an
-          // individual pick is MANUAL — it is what the source field is for.
-          const source =
-            input.groupIds.length > 0
-              ? "GROUP"
-              : input.pathIds.length > 0
-                ? "PATH"
-                : "MANUAL";
+          // As the API decides it: GROUP for somebody not picked by name,
+          // PATH for a course not picked on its own, MANUAL otherwise.
+          const source = !input.userIds.includes(userId)
+            ? "GROUP"
+            : !input.courseIds.includes(courseId)
+              ? "PATH"
+              : "MANUAL";
           if (this.#enrol(userId, courseId, source, input.dueAt)) created += 1;
         }
       }
@@ -3397,6 +3396,14 @@ export class MockApiClient implements ApiClient {
         sizeBytes: file.size,
       });
       this.#uploads.set(id, stored);
+      return stored;
+    },
+
+    details: async (fileId) => {
+      await this.#settle();
+      this.#currentUser();
+      const stored = this.#uploads.get(fileId);
+      if (!stored) throw notFound("That file");
       return stored;
     },
   };
