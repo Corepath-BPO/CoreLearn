@@ -41,6 +41,7 @@ import type {
   FrontDoorSignInRequest,
   GamificationSummary,
   GradeSubmissionRequest,
+  GradingQueueItem,
   Group,
   InvitePreview,
   InviteUsersRequest,
@@ -560,7 +561,7 @@ export function useCertificate(certificateId: string): UseQueryResult<Certificat
   });
 }
 
-export function useGradingQueue(): UseQueryResult<Paginated<Submission>> {
+export function useGradingQueue(): UseQueryResult<Paginated<GradingQueueItem>> {
   const api = useApiClient();
   return useQuery({
     queryKey: queryKeys.assignments.gradingQueue(),
@@ -980,7 +981,15 @@ export function useSaveQuiz(
         [
           queryKeys.quizzes.forLearner(quiz.id),
           queryKeys.quizzes.attempts(quiz.id),
+          // Its lesson takes the quiz's title, and its questions decide
+          // whether learners see it — so the course and everything showing
+          // progress on it are stale too. DECISIONS 233, 237.
           queryKeys.courses.publishCheck(courseId),
+          queryKeys.courses.outline(courseId),
+          [QUERY_KEY_ROOT, "courses"],
+          [QUERY_KEY_ROOT, "progress"],
+          queryKeys.me.home(),
+          queryKeys.me.learning(),
         ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
       );
     },

@@ -36,6 +36,7 @@ import type {
   FrontDoorSignInRequest,
   GamificationSummary,
   GradeSubmissionRequest,
+  GradingQueueItem,
   GradingQueueParams,
   Group,
   InvitePreview,
@@ -259,7 +260,7 @@ export interface ApiClient {
     get(assignmentId: string): Promise<Assignment>;
     mySubmission(assignmentId: string): Promise<Submission | null>;
     submit(input: SubmitAssignmentRequest): Promise<Submission>;
-    gradingQueue(params?: GradingQueueParams): Promise<Paginated<Submission>>;
+    gradingQueue(params?: GradingQueueParams): Promise<Paginated<GradingQueueItem>>;
     grade(input: GradeSubmissionRequest): Promise<Submission>;
   };
 

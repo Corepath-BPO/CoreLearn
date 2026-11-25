@@ -3,13 +3,14 @@
 import { useState } from "react";
 import { DownloadSimple, Paperclip } from "@phosphor-icons/react/dist/ssr";
 import {
+  useAssignment,
   useGradeSubmission,
   useGradingQueue,
   useMarkQuizAnswer,
   useMarkingQueue,
   useUsers,
 } from "@corelearn/api-client";
-import { toId, type PendingAnswer, type Submission } from "@corelearn/contracts";
+import { toId, type GradingQueueItem, type PendingAnswer } from "@corelearn/contracts";
 
 import { Badge } from "@corelearn/ui/components/badge";
 import { Button } from "@corelearn/ui/components/button";
@@ -52,11 +53,13 @@ function GradeSheet({
   learnerName,
   onClose,
 }: {
-  submission: Submission;
+  submission: GradingQueueItem;
   learnerName: string;
   onClose: () => void;
 }) {
   const grade = useGradeSubmission();
+  // The brief, so the marker reads the work against what was asked.
+  const assignment = useAssignment(submission.assignmentId);
   const [score, setScore] = useState(String(submission.grade ?? 80));
   const [feedback, setFeedback] = useState("");
 
@@ -87,12 +90,20 @@ function GradeSheet({
         <SheetHeader>
           <SheetTitle>Mark this work</SheetTitle>
           <SheetDescription>
-            {learnerName} · handed in{" "}
-            {formatRelativeDay(new Date(submission.submittedAt))}
+            {learnerName} · {submission.assignmentTitle} in {submission.courseTitle} ·
+            handed in {formatRelativeDay(new Date(submission.submittedAt))}
           </SheetDescription>
         </SheetHeader>
 
         <div className="space-y-5 px-4 pb-4">
+          {assignment.data ? (
+            <details className="rounded-card border border-border bg-muted p-4">
+              <summary className="cursor-pointer font-medium">The brief</summary>
+              <p className="max-w-reading pt-2 text-sm text-pretty whitespace-pre-line text-muted-foreground">
+                {assignment.data.instructions}
+              </p>
+            </details>
+          ) : null}
           <section className="rounded-card border border-border bg-card p-4">
             <h3 className="pb-2 font-medium">What they sent</h3>
             {submission.text !== null && submission.text.length > 0 ? (
@@ -168,7 +179,7 @@ function GradeSheet({
             </p>
           ) : null}
 
-          <SubmissionTimeline events={submission.history} />
+          <SubmissionTimeline events={submission.history} viewer="marker" />
         </div>
 
         <div className="mt-auto flex flex-wrap gap-2 border-t border-border p-4">
@@ -363,7 +374,7 @@ export function AdminGrading() {
   const queue = useGradingQueue();
   const answers = useMarkingQueue();
   const users = useUsers({ limit: 100 });
-  const [marking, setMarking] = useState<Submission | null>(null);
+  const [marking, setMarking] = useState<GradingQueueItem | null>(null);
   const [reading, setReading] = useState<PendingAnswer | null>(null);
 
   const nameOf = (userId: string) => {
@@ -409,7 +420,7 @@ export function AdminGrading() {
    * type with half its properties nullable.
    */
   const items: (
-    | { kind: "SUBMISSION"; at: string; submission: Submission }
+    | { kind: "SUBMISSION"; at: string; submission: GradingQueueItem }
     | { kind: "ANSWER"; at: string; answer: PendingAnswer }
   )[] = [
     ...(queue.data?.items ?? []).map(
@@ -460,8 +471,8 @@ export function AdminGrading() {
                         `${String(row.submission.files.length)} file(s)`}
                     </p>
                     <p className="pt-1 text-xs text-muted-foreground">
-                      Assignment · handed in{" "}
-                      {formatRelativeDay(new Date(row.submission.submittedAt))}
+                      {row.submission.assignmentTitle} · {row.submission.courseTitle} ·
+                      handed in {formatRelativeDay(new Date(row.submission.submittedAt))}
                       {row.submission.history.length > 1
                         ? ` · attempt ${String(
                             row.submission.history.filter((e) => e.kind === "SUBMITTED")

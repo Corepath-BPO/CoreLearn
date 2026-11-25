@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
+  Archive,
   ArrowLeft,
   ArrowRight,
   ArrowSquareOut,
@@ -20,7 +21,6 @@ import {
 } from "@phosphor-icons/react/dist/ssr";
 import {
   useAdminCourse,
-  useArchiveCourse,
   useAllCourseCategories,
   usePublishCheck,
   usePublishCourse,
@@ -68,6 +68,7 @@ import { CourseSettings } from "@/features/admin/builder/course-settings";
 import {
   CourseActionDialog,
   useCourseActionRights,
+  type CourseAction,
 } from "@/features/admin/course-actions";
 import { useAreaHref } from "@/lib/area";
 import { QuizEditor } from "@/features/admin/builder/quiz-editor";
@@ -445,12 +446,12 @@ export function CourseBuilder({
   const router = useRouter();
   const href = useAreaHref();
   const rights = useCourseActionRights();
-  const [deleting, setDeleting] = useState(false);
+  // Archive and delete both ask first, in the same dialog as the courses list.
+  const [courseAction, setCourseAction] = useState<CourseAction | null>(null);
   const course = useAdminCourse(courseId);
   const check = usePublishCheck(courseId);
   const categories = useAllCourseCategories();
   const publishCourse = usePublishCourse(courseId);
-  const archiveCourse = useArchiveCourse(courseId);
 
   // Null until something is picked, so the address's choice can wait for the
   // course to load before it is resolved against the lessons.
@@ -634,7 +635,7 @@ export function CourseBuilder({
                 }}
               />
               <div className="ml-auto flex items-center gap-1">
-                {rights.delete ? (
+                {rights.delete || (rights.archive && data.status === "PUBLISHED") ? (
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button
@@ -646,30 +647,37 @@ export function CourseBuilder({
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
-                      <DropdownMenuItem
-                        variant="destructive"
-                        onSelect={() => {
-                          setDeleting(true);
-                        }}
-                      >
-                        <Trash weight={ICON_WEIGHT} aria-hidden />
-                        Delete course
-                      </DropdownMenuItem>
+                      {rights.archive && data.status === "PUBLISHED" ? (
+                        <DropdownMenuItem
+                          onSelect={() => {
+                            setCourseAction("archive");
+                          }}
+                        >
+                          <Archive weight={ICON_WEIGHT} aria-hidden />
+                          Archive course
+                        </DropdownMenuItem>
+                      ) : null}
+                      {rights.delete ? (
+                        <DropdownMenuItem
+                          variant="destructive"
+                          onSelect={() => {
+                            setCourseAction("delete");
+                          }}
+                        >
+                          <Trash weight={ICON_WEIGHT} aria-hidden />
+                          Delete course
+                        </DropdownMenuItem>
+                      ) : null}
                     </DropdownMenuContent>
                   </DropdownMenu>
                 ) : null}
-                {data.status === "PUBLISHED" ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={archiveCourse.isPending}
-                    onClick={() => {
-                      archiveCourse.mutate();
-                    }}
-                  >
-                    {archiveCourse.isPending ? "Archiving…" : "Archive"}
-                  </Button>
-                ) : (
+                {/*
+                  Nothing in Publish's place once published. Archive used to
+                  take it, so the second click of a double-click archived the
+                  course the first had just published; it is in the "…" menu
+                  now, behind a question. DECISIONS 239.
+                */}
+                {data.status === "PUBLISHED" ? null : (
                   // Publishing an archived course is what restores it, through
                   // the same checklist.
                   <Button
@@ -858,10 +866,10 @@ export function CourseBuilder({
       />
 
       <CourseActionDialog
-        course={deleting ? data : null}
-        action={deleting ? "delete" : null}
+        course={courseAction === null ? null : data}
+        action={courseAction}
         onClose={() => {
-          setDeleting(false);
+          setCourseAction(null);
         }}
         onDeleted={() => {
           router.replace(href("/courses"));

@@ -18,6 +18,6 @@ import { EnrollmentRollup } from "./rollup.service.js";
 @Module({
   controllers: [ProgressController],
   providers: [ProgressService, EnrollmentRollup, CourseFinish, PointsService],
-  exports: [EnrollmentRollup, PointsService],
+  exports: [EnrollmentRollup, CourseFinish, PointsService],
 })
 export class ProgressModule {}

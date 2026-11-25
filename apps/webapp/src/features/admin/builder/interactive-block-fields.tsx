@@ -22,6 +22,7 @@ import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { newId } from "@/features/admin/builder/block-id";
 import { UploadButton } from "@/features/files/upload-button";
 import { describeRules } from "@/lib/check-upload";
+import { starterField } from "@/features/admin/builder/starter-field";
 
 /*
  * The fields of the interactive blocks (decision 214): flashcards, tabs, a
@@ -174,7 +175,7 @@ export function FlashcardsFields({
                   <Textarea
                     id={sideId}
                     rows={2}
-                    value={card[side].text}
+                    {...starterField(card[side].text)}
                     onChange={(event) => {
                       setCard(index, {
                         ...card,

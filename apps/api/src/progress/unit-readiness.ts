@@ -3,6 +3,7 @@ import {
   QuestionSchema,
   UnitContentSchema,
   isPlaceholderBlock,
+  questionHasStarterText,
 } from "@corelearn/contracts";
 
 import { PLACEHOLDER_INSTRUCTIONS } from "../authoring/placeholders.js";
@@ -116,6 +117,29 @@ export function lacksAnswer(row: QuestionRow): boolean {
   }
 }
 
+/**
+ * A quiz question still holding the prompt or options the quiz editor added it
+ * with ("New question", "First option"). DECISIONS 238.
+ */
+export function hasStarterText(row: QuestionRow): boolean {
+  const body = (row.body ?? {}) as {
+    options?: unknown;
+    items?: unknown;
+  };
+  const texts = (value: unknown) =>
+    Array.isArray(value)
+      ? value.filter(
+          (entry): entry is { text: string } =>
+            typeof (entry as { text?: unknown }).text === "string",
+        )
+      : undefined;
+  return questionHasStarterText({
+    prompt: row.prompt,
+    options: texts(body.options),
+    items: texts(body.items),
+  });
+}
+
 /** Any of the rules failing. */
 export function isUnready(unit: ReadinessRow): boolean {
   return (
@@ -123,7 +147,9 @@ export function isUnready(unit: ReadinessRow): boolean {
     isQuestionlessSurvey(unit.content) ||
     isUnwrittenAssignment(unit.assignment) ||
     (unit.quiz !== null &&
-      (unit.quiz.questions.length === 0 || unit.quiz.questions.some(lacksAnswer)))
+      (unit.quiz.questions.length === 0 ||
+        unit.quiz.questions.some(lacksAnswer) ||
+        unit.quiz.questions.some(hasStarterText)))
   );
 }
 

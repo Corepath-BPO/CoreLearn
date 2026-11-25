@@ -319,12 +319,20 @@ export function AdminDashboard() {
             Lately
           </h2>
           {data.recentActivity.length === 0 ? (
-            <p className="text-muted-foreground">Nothing has happened yet today.</p>
+            // Not "today": the feed is the latest few events, whenever they were.
+            <p className="text-muted-foreground">Nothing has happened yet.</p>
           ) : (
             <ul className="space-y-3">
               {data.recentActivity.slice(0, 8).map((event) => (
                 <li key={event.id} className="flex items-baseline gap-3">
-                  <p className="min-w-0 flex-1 text-pretty">{event.summary}</p>
+                  {/* The summary is what they did ("completed …"); who did it
+                      comes first. DECISIONS 241. */}
+                  <p className="min-w-0 flex-1 text-pretty">
+                    <span className="font-medium">
+                      {event.actor.firstName} {event.actor.lastName}
+                    </span>{" "}
+                    {event.summary}
+                  </p>
                   <p className="shrink-0 text-sm text-muted-foreground">
                     {formatRelativeDay(new Date(event.createdAt))}
                   </p>

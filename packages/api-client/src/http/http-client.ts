@@ -45,6 +45,7 @@ import {
   SignupStartedSchema,
   SlugAvailabilitySchema,
   StoredFileSchema,
+  GradingQueueItemSchema,
   SubmissionSchema,
   TenantSchema,
   UserDetailSchema,
@@ -441,9 +442,13 @@ export class HttpApiClient implements ApiClient {
       }),
 
     gradingQueue: (params?: GradingQueueParams) =>
-      this.#http.request(paginated(SubmissionSchema), "/assignments/grading-queue", {
-        query: toQuery(params),
-      }),
+      this.#http.request(
+        paginated(GradingQueueItemSchema),
+        "/assignments/grading-queue",
+        {
+          query: toQuery(params),
+        },
+      ),
 
     grade: (input: GradeSubmissionRequest) =>
       this.#http.request(SubmissionSchema, "/assignments/grade", {

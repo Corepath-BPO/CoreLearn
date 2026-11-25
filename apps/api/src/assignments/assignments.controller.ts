@@ -15,6 +15,7 @@ import {
   SubmitAssignmentRequestSchema,
   type Assignment,
   type GradeSubmissionRequest,
+  type GradingQueueItem,
   type GradingQueueParams,
   type Paginated,
   type Submission,
@@ -42,7 +43,7 @@ export class AssignmentsController {
   @Get("grading-queue")
   gradingQueue(
     @Query(zodQuery(GradingQueueQuerySchema)) params: GradingQueueParams,
-  ): Promise<Paginated<Submission>> {
+  ): Promise<Paginated<GradingQueueItem>> {
     return this.assignments.gradingQueue(params);
   }
 

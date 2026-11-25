@@ -23,6 +23,9 @@ const TITLES = {
   RETURNED: "Sent back for another go",
 } as const;
 
+/** The marker is not the one who sent it in. DECISIONS 244. */
+const MARKER_TITLES = { ...TITLES, SUBMITTED: "Handed in" } as const;
+
 /**
  * The history of one submission.
  *
@@ -31,8 +34,16 @@ const TITLES = {
  * on the list rather than per row so it stops cleanly at the last marker
  * instead of trailing off the bottom.
  */
-export function SubmissionTimeline({ events }: { events: readonly SubmissionEvent[] }) {
+export function SubmissionTimeline({
+  events,
+  viewer = "learner",
+}: {
+  events: readonly SubmissionEvent[];
+  /** Whose screen this is: the learner's own, or somebody marking it. */
+  viewer?: "learner" | "marker";
+}) {
   if (events.length === 0) return null;
+  const titles = viewer === "marker" ? MARKER_TITLES : TITLES;
   const ordered = [...events].reverse();
 
   return (
@@ -63,7 +74,7 @@ export function SubmissionTimeline({ events }: { events: readonly SubmissionEven
 
               <div className="min-w-0 flex-1 pt-1">
                 <p className="font-medium">
-                  {TITLES[event.kind]}
+                  {titles[event.kind]}
                   {event.grade !== null ? (
                     <span className="pl-2 font-normal">· {event.grade}%</span>
                   ) : null}

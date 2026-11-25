@@ -81,7 +81,17 @@ export const CourseCompletionRowSchema = z.object({
   inProgress: z.number().int().nonnegative(),
   overdue: z.number().int().nonnegative(),
   completionRate: z.number().int().min(0).max(100),
-  averageMinutes: z.number().int().nonnegative(),
+  /**
+   * The course's length as estimated from its lessons — not time anybody
+   * spent. It was "averageMinutes", labelled "Average time", and was the same
+   * estimate whatever people did. DECISIONS 243.
+   */
+  lengthMinutes: z.number().int().nonnegative(),
+  /**
+   * The middle of how many days people took from being enrolled to finishing,
+   * among those in the period who have finished; null when nobody has.
+   */
+  medianDaysToFinish: z.number().nonnegative().nullable(),
 });
 export type CourseCompletionRow = z.infer<typeof CourseCompletionRowSchema>;
 

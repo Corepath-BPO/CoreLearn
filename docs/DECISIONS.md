@@ -5009,3 +5009,154 @@ line.
 
 **Consequence.** Assignments are usable end to end. A due date per assignment exists in
 the schema but is still not editable here; the course's due date applies.
+
+## 236 — A save's file check runs in the save's own transaction
+
+**Context.** The QA run (2026-11-25) saw one PDF lesson save take 21.5 s. It did not
+reproduce: on production the same lesson now saves in 0.33 s, as a reading does, and
+locally in 0.3 s. One real hazard was on that path, though. `FilesService.checkReference`
+read the stored file through `prisma.scoped` — its own connection and transaction — while
+`updateUnit` already held one, so a save held a pooled connection while waiting for a
+second, which stalls whenever the pool is busy.
+
+**Decision.** `checkReference` takes the caller's transaction and uses it when given; the
+course cover and every page block's file are checked inside the save's transaction.
+
+**Consequence.** One connection per save. The 21 s itself is recorded as not reproduced
+rather than fixed.
+
+## 237 — A quiz's title is its lesson's
+
+**Context.** The quiz editor's Questions tab had a "Title" for the quiz and its Details
+tab a "Title" for the lesson. Renaming the quiz left the outline, the page heading and what
+learners saw as "New quiz" (QA #8). 235 made the same rule for assignments.
+
+**Decision.** Saving a quiz sets its lesson's title; renaming the lesson sets its quiz's;
+creating a quiz or assignment lesson titles its record as the lesson. Migration
+`20261126090000` brings existing quizzes into line, keeping the lesson's title, which is
+the one learners see. Saving a quiz now refreshes the course and progress views in the
+builder as well as the quiz.
+
+**Consequence.** Two fields still exist, but they cannot disagree.
+
+## 238 — Starter words are placeholders in the builder and unfinished to the publish check
+
+**Context.** New blocks start with real values written to look like placeholders: "Write
+this lesson.", "Ask something the page has just taught", "A word to learn". Typing into a
+new reading appended to the stand-in ("Write this lesson.A hazard is…"), and once anything
+had been typed after it the publish check passed it (QA #4). The check also deliberately
+let a list's, question's, flashcards', tabs', process's and chart's starter content
+through.
+
+**Decision.** `STARTER_TEXTS` and `isStarterText` in the contracts name the unmistakable
+ones (not generic words like a matching pair's "Left"). `isPlaceholderBlock` now treats a
+block as unfinished when its text still contains "Write this lesson." anywhere, or a field
+is still a starter: list items, image alt text, question prompts and options, flashcard
+faces, tab and process stand-in text, a labelled graphic's marker, a chart still holding
+its three starter rows. A quiz question still holding "New question", "First option" and
+the like is unfinished too. In the builder a field still holding a starter is shown empty
+with the words as its placeholder (text block, practice question, quiz question and
+options, flashcards), so typing replaces them.
+
+**Consequence.** Through 233, a lesson still holding starter content is hidden from
+learners and blocks publishing. A published lesson that has been carrying starter
+flashcards or a starter question all along disappears from learners' view until it is
+written; that is the intended outcome, but authors may notice it.
+
+## 239 — Archive is in the "…" menu, behind a question
+
+**Context.** In the builder, Publish turned into Archive in the same spot under the
+cursor, with no confirmation, so the second click of a double-click archived the course
+the first had published (QA #11). The courses list already asked first.
+
+**Decision.** Nothing takes Publish's place once a course is published. "Archive course"
+is in the builder's "…" menu and opens the same confirmation as the courses list.
+
+**Consequence.** Archiving from the builder is one more click, and cannot happen by
+accident.
+
+## 240 — Reaching the end of a page counts after a minimum time on it
+
+**Context.** A page lesson whose rule is "reach the end" finished as soon as its end was on
+screen, so a short page or a one-page PDF finished the moment it opened; clicking Next
+through a course of them finished it in seconds (QA #13).
+
+**Decision.** The owner chose "end reached plus a minimum time". The player completes such
+a page once its end has been seen, its required media played, and it has been open for
+half the lesson's estimate, at most two minutes (`minimumReadSeconds`). Mark complete still
+finishes a lesson at once.
+
+**Consequence.** Checked in the player only, as reaching the end always was: the server has
+no way to know how long a page was read and does not pretend to.
+
+## 241 — The API writes the dashboards' activity feed
+
+**Context.** "Lately" read `activity_events`, which only the demo seeder ever wrote, so
+every real organisation's feed said "Nothing has happened yet today" after enrolments,
+quiz attempts, hand-ins and completions (QA #19). It also showed only the verb phrase
+("completed …"), not who did it.
+
+**Decision.** `logActivity` writes an event, in the same transaction, when somebody is
+enrolled (by themselves, the wizard or a group), passes or does not pass a quiz, hands work
+in, finishes a course, publishes a course, or invites people. Course-related events target
+the course, which is what an instructor's feed filters on. The feed shows the actor's name
+before the summary, and its empty state no longer says "today".
+
+**Consequence.** The feed fills from now on; nothing is backfilled. An enrolment wizard run
+writes one event per enrolment.
+
+## 242 — Anybody on a course counts as a learner in dashboards and reports
+
+**Context.** The dashboards' People card and the "By person" report counted only the
+Learner role, while "By course" and "Most taken" counted everyone enrolled, so an
+administrator taking a course showed as "1 of 1 finished" beside "0 of 0 learned
+something" and an empty "By person" (QA #19, #24). The owner chose "anyone enrolled".
+
+**Decision.** People, active people and the "By person" report count anybody with an
+enrolment who is not deactivated, whatever their role. "Invite your first people" on the
+setup checklist is done once anybody other than the person looking exists, not once
+somebody is enrolled.
+
+**Consequence.** Instructors and administrators who take courses appear in learner
+reports and exports.
+
+## 243 — The course report shows the course's length and days to finish
+
+**Context.** The course report's "Average time" was the course's estimate less what each
+learner had left: the same estimate whatever anybody did. A course finished in four minutes
+read "28 min" (QA #22). Time spent in lessons is not measured.
+
+**Decision.** The owner chose to relabel. `CourseCompletionRow.averageMinutes` is replaced
+by `lengthMinutes` (the estimate, shown as "Course length") and `medianDaysToFinish` (the
+median of enrolment-to-completion days among those in the period who finished, one decimal,
+null when nobody has; shown as "Same day", "1 day", "N days"). The CSV follows.
+
+**Consequence.** The report claims nothing it does not measure. Measuring time in lessons
+would be a separate, larger change.
+
+## 244 — The marking queue says what each hand-in is for
+
+**Context.** The grading queue's rows read "<name> · <answer> · Assignment ·
+handed in Today", and the marking panel showed neither the course, the lesson nor the
+brief; its history said "You sent this in", in the learner's voice (QA #20).
+
+**Decision.** `GET /assignments/grading-queue` returns `GradingQueueItem` — a submission
+with `assignmentTitle`, `courseId` and `courseTitle`. Rows and the panel name the lesson
+and the course; the panel shows the brief, folded; the history reads "Handed in" for a
+marker.
+
+**Consequence.** Other submission responses are unchanged.
+
+## 245 — Path certificates are issued
+
+**Context.** A path with a certificate showed "Your certificate is ready" once every course
+on it was finished, but nothing in the API issued path certificates (QA #27).
+
+**Decision.** The owner chose both moments. When a course is finished (`CourseFinish`, 232),
+every path with a certificate that it belongs to is checked, and anyone who has now finished
+all of its courses gets its certificate. Saving a path does the same for everybody, so a
+path built from courses people already finished gives them its certificate then. One per
+person and path; the path's title is the certificate's.
+
+**Consequence.** Saving a path can issue certificates, and their emails, to people who
+finished its courses long ago.

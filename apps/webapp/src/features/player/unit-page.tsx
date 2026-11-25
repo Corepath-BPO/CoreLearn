@@ -289,10 +289,25 @@ function partsOf(blocks: readonly PageBlock[]): PageBlock[][] {
   return parts.filter((part) => part.length > 0);
 }
 
+/**
+ * How long a page has to be open before reaching its end finishes it: half
+ * the lesson's estimate, and never more than two minutes. DECISIONS 240.
+ *
+ * A short page fits on screen, so its end is "reached" the moment it opens,
+ * and a one-page PDF the same — Next, Next, Next finished a course of them
+ * in seconds. Mark complete still finishes one at once, for somebody who
+ * really has read it.
+ */
+export function minimumReadSeconds(estimatedMinutes: number): number {
+  return Math.min(120, Math.round((Math.max(0, estimatedMinutes) * 60) / 2));
+}
+
 export type UnitPageProps = {
   content: PageContent;
   title: string;
   completionCriteria: CompletionCriteria;
+  /** See minimumReadSeconds. Zero finishes the page as soon as its end is seen. */
+  minimumSeconds: number;
   /** Where each video or audio block got to last time, by block id. */
   blockPositions: Record<string, number>;
   /**
@@ -327,6 +342,7 @@ export function UnitPage({
   content,
   title,
   completionCriteria,
+  minimumSeconds,
   blockPositions,
   seekTo,
   alreadyComplete,
@@ -338,6 +354,9 @@ export function UnitPage({
   const timed = useMemo(() => timedBlocksOf(content), [content]);
   const [openParts, setOpenParts] = useState(alreadyComplete ? parts.length : 1);
   const [reachedEnd, setReachedEnd] = useState(false);
+  // Open long enough to have been read (minimumReadSeconds). Counted from when
+  // the page appeared, not from when its end did.
+  const [longEnough, setLongEnough] = useState(alreadyComplete || minimumSeconds <= 0);
   const partRefs = useRef<(HTMLDivElement | null)[]>([]);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const completed = useRef(alreadyComplete);
@@ -388,11 +407,21 @@ export function UnitPage({
   const everythingPlayed = timed.every((block) => played.has(block.id));
 
   useEffect(() => {
+    if (longEnough) return;
+    const timer = window.setTimeout(() => {
+      setLongEnough(true);
+    }, minimumSeconds * 1000);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [longEnough, minimumSeconds]);
+
+  useEffect(() => {
     if (completed.current || completionCriteria.kind !== "REACHED_END") return;
-    if (!reachedEnd || !everythingPlayed) return;
+    if (!reachedEnd || !everythingPlayed || !longEnough) return;
     completed.current = true;
     onComplete();
-  }, [completionCriteria.kind, everythingPlayed, onComplete, reachedEnd]);
+  }, [completionCriteria.kind, everythingPlayed, longEnough, onComplete, reachedEnd]);
 
   // Numbered dividers count up through the page, whichever part they are in.
   const dividerNumbers = useMemo(() => {
