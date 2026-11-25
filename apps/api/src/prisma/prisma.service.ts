@@ -7,6 +7,7 @@ import {
 } from "@nestjs/common";
 import {
   assertNotPrivileged,
+  confirmSignupRequest,
   createAppClient,
   createSignupRequest,
   findMemberships,
@@ -14,10 +15,13 @@ import {
   listTenants,
   resolveTenantBySlug,
   verifyCertificateByCode,
+  withConsoleTransaction,
   withTenantTransaction,
   type CertificateVerificationRow,
+  type ConfirmedSignupRequest,
   type NewSignupRequest,
   type PrismaClient,
+  type ResolvedTenant,
   type TenantClient,
 } from "@corelearn/database";
 
@@ -92,9 +96,7 @@ export class PrismaService implements OnModuleInit, OnApplicationShutdown {
    * The bootstrap. Which organisation a hostname belongs to — the one question
    * that by definition cannot be asked from inside a tenant.
    */
-  resolveTenant(
-    slug: string,
-  ): Promise<{ id: string; slug: string; name: string } | null> {
+  resolveTenant(slug: string): Promise<ResolvedTenant | null> {
     return resolveTenantBySlug(this.client, slug);
   }
 
@@ -112,6 +114,30 @@ export class PrismaService implements OnModuleInit, OnApplicationShutdown {
    */
   createSignupRequest(request: NewSignupRequest): Promise<void> {
     return createSignupRequest(this.client, request);
+  }
+
+  /**
+   * Marks a sign-up request's email confirmed, by the token in its link.
+   * Through `app_confirm_signup_request`, which hands back what the page then
+   * says and nothing an account could be made from; see docs/DECISIONS.md 230.
+   */
+  confirmSignupRequest(tokenHash: string): Promise<ConfirmedSignupRequest | null> {
+    return confirmSignupRequest(this.client, tokenHash);
+  }
+
+  /**
+   * One transaction as the console role, for CoreLearn's own staff.
+   *
+   * The only way anything in the API reads a staff table or looks across
+   * organisations. Only the console's services call it, and every one of
+   * their routes is behind the staff guard; a request inside an organisation
+   * has no path here. See docs/DECISIONS.md 228.
+   */
+  console<T>(
+    work: Parameters<typeof withConsoleTransaction<T>>[1],
+    options?: Parameters<typeof withConsoleTransaction<T>>[2],
+  ): Promise<T> {
+    return withConsoleTransaction(this.client, work, options);
   }
 
   /**

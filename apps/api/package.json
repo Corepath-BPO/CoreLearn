@@ -8,6 +8,7 @@
     "build": "nest build",
     "start": "node dist/main",
     "org:create": "node dist/cli/create-organisation.js",
+    "staff:create": "node dist/cli/create-staff.js",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

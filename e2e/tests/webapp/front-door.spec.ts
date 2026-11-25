@@ -1,4 +1,12 @@
-import { DEMO_PASSWORD, deleteOrganisation, personaEmail, target } from "../backend";
+import {
+  approveSignup,
+  createStaff,
+  DEMO_PASSWORD,
+  deleteOrganisation,
+  deleteStaff,
+  personaEmail,
+  target,
+} from "../backend";
 import { expect, freshData, test } from "../fixtures";
 import { emailTo, linkIn } from "../mailpit";
 
@@ -49,11 +57,12 @@ test("somebody at two organisations chooses which to go to", async ({ page }) =>
   test.skip(target !== "api", "The mock is one organisation, with no bare domain.");
 
   // A second organisation, made by the seed's learner with the same password,
-  // the way anybody makes one: through sign-up.
+  // the way anybody makes one: through sign-up, approved in the console.
   const slug = `e2e-front-door-${String(Date.now())}`;
   const email = personaEmail("LEARNER");
 
   try {
+    await createStaff();
     await page.goto(bare("/signup"));
     await page.getByLabel("Organisation name").fill("E2E Front Door Ltd");
     await page.getByLabel("Address").fill(slug);
@@ -69,7 +78,15 @@ test("somebody at two organisations chooses which to go to", async ({ page }) =>
 
     const message = await emailTo(email, { since: asked });
     await page.goto(linkIn(message, "/signup/confirm/"));
-    await expect(page).toHaveURL(new RegExp(`^http://${slug}\\.localhost:\\d+/admin$`));
+    // Confirming creates nothing: the request waits for CoreLearn's staff.
+    await expect(
+      page.getByRole("heading", { name: /We.re reviewing your request/ }),
+    ).toBeVisible();
+    await approveSignup(
+      page,
+      test.info().project.use.baseURL ?? "",
+      "E2E Front Door Ltd",
+    );
 
     // Now the bare domain has two to offer.
     await page.goto(bare("/login"));
@@ -87,6 +104,7 @@ test("somebody at two organisations chooses which to go to", async ({ page }) =>
     await expect(page).toHaveTitle(/Northwind Academy/);
   } finally {
     await deleteOrganisation(slug);
+    await deleteStaff();
   }
 });
 

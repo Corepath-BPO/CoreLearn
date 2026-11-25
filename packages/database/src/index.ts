@@ -7,10 +7,12 @@ export {
 
 export { ARGON2_OPTIONS, hashPassword, needsRehash, verifyPassword } from "./password";
 
+export { leaveConsoleForTenant, withConsoleTransaction } from "./console";
+
 export {
-  claimSignupRequest,
+  confirmSignupRequest,
   createSignupRequest,
-  type ClaimedSignupRequest,
+  type ConfirmedSignupRequest,
   type NewSignupRequest,
 } from "./signup";
 
@@ -22,6 +24,7 @@ export {
   verifyCertificateByCode,
   withTenantTransaction,
   type CertificateVerificationRow,
+  type ResolvedTenant,
   type TenantClient,
 } from "./tenant";
 
@@ -54,8 +57,12 @@ export type {
   PointsReason,
   QuestionType,
   Role,
+  SignupDecision,
+  StaffRole,
+  StaffStatus,
   SubmissionEventKind,
   SubmissionStatus,
+  TenantStatus,
   ThemePreference,
   UnitProgressStatus,
   UnitType,

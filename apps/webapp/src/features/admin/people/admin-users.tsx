@@ -24,6 +24,7 @@ import {
   emailDomainAllowed,
   fullName,
   toId,
+  type InviteUsersRequest,
   type Role,
   type User,
   type UserStatus,
@@ -97,7 +98,7 @@ function InviteDialog({
   const groups = useGroups();
 
   const [raw, setRaw] = useState("");
-  const [role, setRole] = useState<Role>("LEARNER");
+  const [role, setRole] = useState<InviteUsersRequest["role"]>("LEARNER");
   const [groupIds, setGroupIds] = useState<string[]>([]);
 
   const emails = raw
@@ -179,7 +180,7 @@ function InviteDialog({
             <Select
               value={role}
               onValueChange={(value) => {
-                setRole(value as Role);
+                setRole(value as InviteUsersRequest["role"]);
               }}
             >
               <SelectTrigger id="invite-role" className="mt-2 w-full">

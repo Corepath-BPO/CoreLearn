@@ -1,8 +1,9 @@
 import { Inject, Injectable, type NestMiddleware } from "@nestjs/common";
 import { type NextFunction, type Request, type Response } from "express";
-import { TEACHING_VIEW, VIEW_HEADER } from "@corelearn/contracts";
+import { ORGANISATION_SUSPENDED, TEACHING_VIEW, VIEW_HEADER } from "@corelearn/contracts";
 
 import { ApiException } from "../common/api-error.js";
+import { isConsoleHost } from "../console/console-host.js";
 import { ENV } from "../config/config.module.js";
 import { type Env } from "../config/env.js";
 import { PrismaService } from "../prisma/prisma.service.js";
@@ -40,6 +41,17 @@ export class TenantMiddleware implements NestMiddleware {
      * that organisation's address — sessions belong to one organisation, so a
      * borrowed host finds nobody signed in. See docs/DECISIONS.md 193.
      */
+    /*
+     * The console's address is nobody's organisation, default or not. Without
+     * this a single-tenant installation, which sends every unrecognised host
+     * to its default organisation, would answer as that organisation at
+     * CoreLearn's own staff console. See docs/DECISIONS.md 228.
+     */
+    if (isConsoleHost(request.hostname, this.env.APP_BASE_DOMAIN)) {
+      next(unknownOrganisation());
+      return;
+    }
+
     const slug = tenantSlugFromHost(request.hostname, {
       baseDomain: this.env.APP_BASE_DOMAIN,
       defaultSlug: this.env.DEFAULT_TENANT_SLUG,
@@ -64,10 +76,23 @@ export class TenantMiddleware implements NestMiddleware {
           return;
         }
 
+        /*
+         * Suspended by CoreLearn's staff: nothing here answers, signed in or
+         * not, and the one thing said is why. Refused here rather than in the
+         * guard so that public routes — the sign-in page's own questions —
+         * stop too. See docs/DECISIONS.md 229.
+         */
+        if (tenant.status === "SUSPENDED") {
+          next(suspendedOrganisation());
+          return;
+        }
+
         // Everything downstream runs inside this. `session` is filled in by
         // the guard, which runs within the same context.
         const teachingView = request.header(VIEW_HEADER) === TEACHING_VIEW;
-        this.context.run({ tenant, session: null, teachingView }, () => {
+        const { id, slug: tenantSlug, name } = tenant;
+        const ref = { id, slug: tenantSlug, name };
+        this.context.run({ tenant: ref, session: null, teachingView }, () => {
           next();
         });
       })
@@ -84,5 +109,16 @@ function unknownOrganisation(): ApiException {
       message: "There is no CoreLearn organisation at this address.",
     },
     404,
+  );
+}
+
+function suspendedOrganisation(): ApiException {
+  return new ApiException(
+    {
+      code: ORGANISATION_SUSPENDED,
+      message:
+        "This organisation's CoreLearn is suspended. Its administrator can contact CoreLearn to restore it.",
+    },
+    403,
   );
 }
