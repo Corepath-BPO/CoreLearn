@@ -1,6 +1,7 @@
 import { Global, Module } from "@nestjs/common";
 
 import { PointsService } from "../gamification/points.service.js";
+import { CourseFinish } from "./course-finish.service.js";
 import { ProgressController } from "./progress.controller.js";
 import { ProgressService } from "./progress.service.js";
 import { EnrollmentRollup } from "./rollup.service.js";
@@ -16,7 +17,7 @@ import { EnrollmentRollup } from "./rollup.service.js";
 @Global()
 @Module({
   controllers: [ProgressController],
-  providers: [ProgressService, EnrollmentRollup, PointsService],
+  providers: [ProgressService, EnrollmentRollup, CourseFinish, PointsService],
   exports: [EnrollmentRollup, PointsService],
 })
 export class ProgressModule {}

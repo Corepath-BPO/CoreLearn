@@ -14,12 +14,14 @@ import {
   CreateUnitRequestSchema,
   ReorderSectionsRequestSchema,
   ReorderUnitsRequestSchema,
+  UpdateAssignmentBriefRequestSchema,
   UpdateUnitRequestSchema,
   type CourseDetail,
   type CreateSectionRequest,
   type CreateUnitRequest,
   type ReorderSectionsRequest,
   type ReorderUnitsRequest,
+  type UpdateAssignmentBriefRequest,
   type UpdateUnitRequest,
 } from "@corelearn/contracts";
 
@@ -114,6 +116,16 @@ export class AuthoringController {
     @Body(zodBody(UpdateUnitRequestSchema)) body: UpdateUnitRequest,
   ): Promise<CourseDetail> {
     return this.authoring.updateUnit(unitId, body);
+  }
+
+  /** An assignment lesson's brief and what may be handed in. DECISIONS 235. */
+  @RequirePermission("course:edit", "course:create")
+  @Patch("units/:unitId/assignment")
+  updateAssignmentBrief(
+    @Param("unitId") unitId: string,
+    @Body(zodBody(UpdateAssignmentBriefRequestSchema)) body: UpdateAssignmentBriefRequest,
+  ): Promise<CourseDetail> {
+    return this.authoring.updateAssignmentBrief(unitId, body);
   }
 
   @RequirePermission("course:edit", "course:create")

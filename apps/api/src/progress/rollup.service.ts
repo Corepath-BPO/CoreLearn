@@ -1,6 +1,9 @@
 import { Injectable } from "@nestjs/common";
 import { type Prisma } from "@corelearn/database";
 
+import { CourseFinish } from "./course-finish.service.js";
+import { unreadyUnitIds } from "./unit-readiness.js";
+
 /**
  * Recomputing an enrolment from the progress underneath it.
  *
@@ -27,6 +30,8 @@ export type RollupOutcome = {
 
 @Injectable()
 export class EnrollmentRollup {
+  constructor(private readonly finish: CourseFinish) {}
+
   /**
    * Recalculates one enrolment and writes it back.
    *
@@ -52,18 +57,29 @@ export class EnrollmentRollup {
       },
     });
 
-    const units = await tx.unit.findMany({
-      where: { section: { courseId: enrollment.courseId } },
-      select: {
-        id: true,
-        estimatedMinutes: true,
-        type: true,
-        section: { select: { order: true } },
-        order: true,
-        quiz: { select: { id: true, passMark: true } },
-      },
-      orderBy: [{ section: { order: "asc" } }, { order: "asc" }],
-    });
+    /*
+     * Only the lessons a learner can see. One an author has added to a live
+     * course but not filled in yet is hidden from learners until it is
+     * (`unit-readiness.ts`), so it is not one more lesson they have left —
+     * counting it would hold every in-progress course short of 100% for as long
+     * as the author takes. DECISIONS 233.
+     */
+    const [allUnits, unready] = await Promise.all([
+      tx.unit.findMany({
+        where: { section: { courseId: enrollment.courseId } },
+        select: {
+          id: true,
+          estimatedMinutes: true,
+          type: true,
+          section: { select: { order: true } },
+          order: true,
+          quiz: { select: { id: true, passMark: true } },
+        },
+        orderBy: [{ section: { order: "asc" } }, { order: "asc" }],
+      }),
+      unreadyUnitIds(tx, [enrollment.courseId]),
+    ]);
+    const units = allUnits.filter((unit) => !unready.has(unit.id));
 
     const progress = await tx.unitProgress.findMany({
       where: { enrollmentId },
@@ -100,8 +116,19 @@ export class EnrollmentRollup {
     const allUnitsDone = unitsTotal > 0 && remaining.length === 0;
     const quizzesPassed = await this.allQuizzesPassed(tx, enrollmentId, units);
 
+    /*
+     * Finished stays finished. Somebody who completed the course completed the
+     * course that existed then — they hold its certificate, dated that day —
+     * and a lesson added afterwards is something new to look at, not a reason
+     * to put them back to "in progress". Only a reset (which clears
+     * `completedAt` first) starts them again. DECISIONS 233.
+     */
+    const finishedBefore = enrollment.completedAt !== null;
+
     const finished =
-      allUnitsDone && (enrollment.course.completionRule === "ALL_UNITS" || quizzesPassed);
+      finishedBefore ||
+      (allUnitsDone &&
+        (enrollment.course.completionRule === "ALL_UNITS" || quizzesPassed));
 
     /*
      * 100% is reserved for finished, and only finished.
@@ -134,6 +161,10 @@ export class EnrollmentRollup {
         completedAt: justCompleted ? now : enrollment.completedAt,
       },
     });
+
+    // The points and the certificate, decided here and nowhere else, so that
+    // every write that can finish a course earns them. DECISIONS 232.
+    if (justCompleted) await this.finish.award(tx, { enrollmentId, now });
 
     return {
       justCompleted,
@@ -203,7 +234,7 @@ export class EnrollmentRollup {
     enrollmentId: string,
     courseId: string,
   ): Promise<{ id: string; title: string } | null> {
-    const [units, progress] = await Promise.all([
+    const [units, progress, unready] = await Promise.all([
       tx.unit.findMany({
         where: { section: { courseId } },
         select: { id: true, title: true },
@@ -213,9 +244,10 @@ export class EnrollmentRollup {
         where: { enrollmentId, status: "COMPLETED" },
         select: { unitId: true },
       }),
+      unreadyUnitIds(tx, [courseId]),
     ]);
 
     const done = new Set(progress.map((row) => row.unitId));
-    return units.find((unit) => !done.has(unit.id)) ?? null;
+    return units.find((unit) => !done.has(unit.id) && !unready.has(unit.id)) ?? null;
   }
 }

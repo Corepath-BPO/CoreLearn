@@ -2,7 +2,12 @@
 
 import { useEffect, useImperativeHandle, useState, type Ref } from "react";
 import { Trash } from "@phosphor-icons/react/dist/ssr";
-import { useRemoveUnit, useUpdateUnit } from "@corelearn/api-client";
+import {
+  useAssignment,
+  useRemoveUnit,
+  useUpdateAssignmentBrief,
+  useUpdateUnit,
+} from "@corelearn/api-client";
 import type { Unit, UnitContent } from "@corelearn/contracts";
 
 import { Button } from "@corelearn/ui/components/button";
@@ -11,6 +16,12 @@ import { Label } from "@corelearn/ui/components/label";
 import { Separator } from "@corelearn/ui/components/separator";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 
+import {
+  AssignmentBriefEditor,
+  briefOf,
+  briefProblem,
+  type BriefDraft,
+} from "@/features/admin/builder/assignment-brief-editor";
 import { PageEditor, pageProblem } from "@/features/admin/builder/page-editor";
 import { SurveyEditor, surveyProblem } from "@/features/admin/builder/survey-editor";
 import { useUnsavedChangesWarning } from "@/lib/use-unsaved-changes";
@@ -59,6 +70,23 @@ export function UnitEditor({
   const updateUnit = useUpdateUnit(courseId);
   const removeUnit = useRemoveUnit(courseId);
 
+  // An assignment lesson's brief lives on the assignment row. DECISIONS 235.
+  const assignmentId =
+    unit.content.type === "ASSIGNMENT" ? unit.content.assignmentId : "";
+  const assignment = useAssignment(assignmentId);
+  const updateBrief = useUpdateAssignmentBrief(courseId, assignmentId);
+  const [savedBrief, setSavedBrief] = useState<BriefDraft | null>(null);
+  const [brief, setBrief] = useState<BriefDraft | null>(null);
+
+  // Taken once, when it first arrives — set while rendering, as React suggests
+  // for state that starts from data — so a refetch after saving does not throw
+  // away whatever has been typed since.
+  if (assignment.data && savedBrief === null) {
+    const loaded = briefOf(assignment.data);
+    setSavedBrief(loaded);
+    setBrief(loaded);
+  }
+
   const [saved, setSaved] = useState<Draft>(() => draftOf(unit));
   const [title, setTitle] = useState(unit.title);
   const [minutes, setMinutes] = useState(String(unit.estimatedMinutes));
@@ -70,16 +98,24 @@ export function UnitEditor({
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   const estimate = Math.max(1, Number(minutes) || 1);
+  const lessonDirty =
+    title !== saved.title ||
+    estimate !== saved.estimate ||
+    JSON.stringify(content) !== JSON.stringify(saved.content);
+  const briefDirty =
+    brief !== null &&
+    savedBrief !== null &&
+    JSON.stringify(brief) !== JSON.stringify(savedBrief);
   const problem =
     content.type === "PAGE"
       ? pageProblem(content)
       : content.type === "SURVEY"
         ? surveyProblem(content)
-        : null;
-  const dirty =
-    title !== saved.title ||
-    estimate !== saved.estimate ||
-    JSON.stringify(content) !== JSON.stringify(saved.content);
+        : brief !== null && briefDirty
+          ? briefProblem(brief)
+          : null;
+  const dirty = lessonDirty || briefDirty;
+  const saving = updateUnit.isPending || updateBrief.isPending;
 
   useUnsavedChangesWarning(dirty);
 
@@ -98,16 +134,26 @@ export function UnitEditor({
 
   async function save() {
     const next: Draft = { title: title.trim(), estimate, content };
-    await updateUnit.mutateAsync({
-      unitId: unit.id,
-      input: {
-        title: next.title,
-        estimatedMinutes: next.estimate,
-        content: next.content,
-      },
-    });
-    setSaved(next);
-    setTitle(next.title);
+    // The lesson unless only the brief changed, so the builder's "save before
+    // leaving" still saves an untouched lesson as it always did.
+    if (lessonDirty || !briefDirty) {
+      await updateUnit.mutateAsync({
+        unitId: unit.id,
+        input: {
+          title: next.title,
+          estimatedMinutes: next.estimate,
+          content: next.content,
+        },
+      });
+      setSaved(next);
+      setTitle(next.title);
+    }
+    if (brief !== null && briefDirty) {
+      const nextBrief = { ...brief, instructions: brief.instructions.trim() };
+      await updateBrief.mutateAsync({ unitId: unit.id, input: nextBrief });
+      setSavedBrief(nextBrief);
+      setBrief(nextBrief);
+    }
     setJustSaved(true);
   }
 
@@ -117,6 +163,7 @@ export function UnitEditor({
     setTitle(saved.title);
     setMinutes(String(saved.estimate));
     setContent(saved.content);
+    setBrief(savedBrief);
     setRevision((current) => current + 1);
   }
 
@@ -201,13 +248,21 @@ export function UnitEditor({
         ) : null}
 
         {unit.type === "ASSIGNMENT" ? (
-          <div className="rounded-card border border-border bg-muted p-4">
-            <p className="font-medium">The brief</p>
-            <p className="max-w-reading pt-1 text-sm text-pretty text-muted-foreground">
-              The brief and what learners may hand in live on the assignment record. There
-              is no editor for them yet — what is seeded is what learners see.
+          brief !== null ? (
+            <AssignmentBriefEditor
+              draft={brief}
+              onChange={(next) => {
+                setBrief(next);
+                setJustSaved(false);
+              }}
+            />
+          ) : assignment.isError ? (
+            <p role="alert" className="text-sm text-destructive">
+              The brief could not load. {assignment.error.message}
             </p>
-          </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">Loading the brief…</p>
+          )
         ) : null}
       </div>
 
@@ -223,6 +278,10 @@ export function UnitEditor({
         ) : updateUnit.error ? (
           <p role="alert" className="pb-2 text-sm text-destructive">
             {updateUnit.error.message}
+          </p>
+        ) : updateBrief.error ? (
+          <p role="alert" className="pb-2 text-sm text-destructive">
+            {updateBrief.error.message}
           </p>
         ) : null}
         {removeUnit.error ? (
@@ -268,18 +327,13 @@ export function UnitEditor({
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
-              disabled={
-                !dirty ||
-                title.trim().length === 0 ||
-                problem !== null ||
-                updateUnit.isPending
-              }
+              disabled={!dirty || title.trim().length === 0 || problem !== null || saving}
               onClick={() => {
                 // The error is on the mutation and shown above; nothing to add.
                 save().catch(() => undefined);
               }}
             >
-              {updateUnit.isPending ? "Saving…" : "Save"}
+              {saving ? "Saving…" : "Save"}
             </Button>
             {dirty ? (
               <Button type="button" variant="ghost" onClick={discard}>

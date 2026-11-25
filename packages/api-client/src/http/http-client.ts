@@ -90,6 +90,7 @@ import {
   type UpdateCourseRequest,
   type UpdateOrganisationSettingsRequest,
   type UpdateTenantRequest,
+  type UpdateAssignmentBriefRequest,
   type UpdateUnitRequest,
   type UploadFileParams,
   type ConfirmSignupRequest,
@@ -295,6 +296,12 @@ export class HttpApiClient implements ApiClient {
 
     update: (unitId: string, input: UpdateUnitRequest) =>
       this.#http.request(CourseDetailSchema, `/units/${encode(unitId)}`, {
+        method: "PATCH",
+        body: input,
+      }),
+
+    updateAssignmentBrief: (unitId: string, input: UpdateAssignmentBriefRequest) =>
+      this.#http.request(CourseDetailSchema, `/units/${encode(unitId)}/assignment`, {
         method: "PATCH",
         body: input,
       }),

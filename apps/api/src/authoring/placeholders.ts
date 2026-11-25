@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import {
+  ASSIGNMENT_INSTRUCTIONS_PLACEHOLDER,
   COURSE_SUMMARY_PLACEHOLDER,
   newPageFor,
   type CompletionCriteria,
@@ -23,8 +24,7 @@ import {
  * accident.
  */
 
-const PLACEHOLDER_INSTRUCTIONS =
-  "Describe what you want people to hand in, and what a good answer looks like.";
+export const PLACEHOLDER_INSTRUCTIONS = ASSIGNMENT_INSTRUCTIONS_PLACEHOLDER;
 
 export type UnitSeed = {
   estimatedMinutes: number;

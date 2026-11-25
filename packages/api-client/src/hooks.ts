@@ -89,6 +89,7 @@ import type {
   UpdateCourseRequest,
   UpdateOrganisationSettingsRequest,
   UpdateTenantRequest,
+  UpdateAssignmentBriefRequest,
   UpdateUnitRequest,
   UploadFileParams,
   User,
@@ -917,6 +918,28 @@ export function useUpdateUnit(courseId: string) {
     courseId,
     ({ unitId, input }: { unitId: string; input: UpdateUnitRequest }) =>
       api.units.update(unitId, input),
+  );
+}
+
+/** An assignment lesson's brief. Refreshes the assignment as well as the course. */
+export function useUpdateAssignmentBrief(courseId: string, assignmentId: string) {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+  return useAuthoringMutation(
+    courseId,
+    async ({
+      unitId,
+      input,
+    }: {
+      unitId: string;
+      input: UpdateAssignmentBriefRequest;
+    }) => {
+      const course = await api.units.updateAssignmentBrief(unitId, input);
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.assignments.detail(assignmentId),
+      });
+      return course;
+    },
   );
 }
 

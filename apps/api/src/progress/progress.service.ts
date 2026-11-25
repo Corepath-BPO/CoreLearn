@@ -1,4 +1,3 @@
-import { randomInt } from "node:crypto";
 import { Injectable } from "@nestjs/common";
 import { type Prisma } from "@corelearn/database";
 import {
@@ -21,12 +20,12 @@ import {
   toEnrollment,
   toUnitProgress,
 } from "../enrollments/enrollment.mappers.js";
-import { PointsService } from "../gamification/points.service.js";
-import { NotifyService } from "../notify/notify.service.js";
+import { POINTS, PointsService } from "../gamification/points.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { RequestContext } from "../tenancy/request-context.js";
 import { COURSE_EDITING } from "../auth/permissions.js";
 import { EnrollmentRollup } from "./rollup.service.js";
+import { unreadyUnitIds } from "./unit-readiness.js";
 
 /** A unit's content if it is a page, else null. */
 function pageOf(content: unknown): PageContent | null {
@@ -58,7 +57,6 @@ export class ProgressService {
     private readonly context: RequestContext,
     private readonly rollup: EnrollmentRollup,
     private readonly points: PointsService,
-    private readonly notify: NotifyService,
   ) {}
 
   /** Everything the player needs for one unit, in one response. */
@@ -87,7 +85,7 @@ export class ProgressService {
         !enrollment && COURSE_EDITING.some((p) => session.permissions.includes(p));
       if (!enrollment && !previewing) throw notFound("That lesson");
 
-      const units = await tx.unit.findMany({
+      const allUnits = await tx.unit.findMany({
         where: { section: { courseId: course.id } },
         select: {
           id: true,
@@ -102,6 +100,13 @@ export class ProgressService {
         },
         orderBy: [{ section: { order: "asc" } }, { order: "asc" }],
       });
+
+      // A learner does not see a lesson that is still being written; an author
+      // previewing does, since it is their work in progress. DECISIONS 233.
+      const unready = enrollment
+        ? await unreadyUnitIds(tx, [course.id])
+        : new Set<string>();
+      const units = allUnits.filter((candidate) => !unready.has(candidate.id));
 
       const index = units.findIndex((candidate) => candidate.id === unitId);
       if (index === -1) throw notFound("That lesson");
@@ -215,8 +220,11 @@ export class ProgressService {
         },
       });
 
-      // A unit id from a different course is not a lesson of this enrolment.
-      if (!unit) throw notFound("That lesson");
+      // A unit id from a different course is not a lesson of this enrolment,
+      // and one still being written is not a lesson yet. DECISIONS 233.
+      if (!unit || (await unreadyUnitIds(tx, [enrollment.courseId])).has(unit.id)) {
+        throw notFound("That lesson");
+      }
 
       const completing = input.completed === true;
 
@@ -309,16 +317,32 @@ export class ProgressService {
         select: ENROLLMENT_SELECT,
       });
 
-      const completion = outcome.justCompleted
-        ? await this.celebrate(tx, {
-            enrollmentId: enrollment.id,
-            userId: session.userId,
-            tenantId: enrollment.tenantId,
-            courseId: enrollment.courseId,
-            minutesSpent: outcome.minutesDone,
-            now,
-          })
-        : null;
+      /*
+       * The celebration, for the write that finished the course. Usually that
+       * is this one. But a quiz passed, an assignment handed in or a survey
+       * sent completes its lesson — and so, when it is the last, the course —
+       * in its own service, and the player then reports the lesson here: by
+       * now the course is already finished and `justCompleted` is false. That
+       * case is recognised by the course having been finished at the very
+       * moment this lesson was, moments ago. The points and certificate were
+       * awarded by the rollup either way; this only reads them back.
+       * DECISIONS 232.
+       */
+      const finishedByThisLesson =
+        alreadyDone &&
+        existing.completedAt !== null &&
+        fresh.completedAt !== null &&
+        existing.completedAt.getTime() === fresh.completedAt.getTime() &&
+        now.getTime() - fresh.completedAt.getTime() < CELEBRATION_WINDOW_MS;
+
+      const completion =
+        outcome.justCompleted || finishedByThisLesson
+          ? await this.celebration(tx, {
+              userId: session.userId,
+              courseId: enrollment.courseId,
+              minutesSpent: outcome.minutesDone,
+            })
+          : null;
 
       return { enrollment: toEnrollment(fresh), completion };
     });
@@ -434,37 +458,27 @@ export class ProgressService {
   }
 
   /**
-   * Everything that happens the moment a course is finished: the points, the
-   * certificate, and the payload the celebration dialog draws.
+   * The payload the celebration dialog draws, for a course just finished.
+   *
+   * Reads only. The points and the certificate were awarded by the rollup in
+   * the same transaction, at the moment it decided the course was finished
+   * (CourseFinish, DECISIONS 232) — so this reports them rather than earning
+   * them, and asking twice cannot award anything twice.
    */
-  private async celebrate(
+  private async celebration(
     tx: Prisma.TransactionClient,
-    input: {
-      enrollmentId: string;
-      userId: string;
-      tenantId: string;
-      courseId: string;
-      minutesSpent: number;
-      now: Date;
-    },
+    input: { userId: string; courseId: string; minutesSpent: number },
   ): Promise<CourseCompletion> {
-    const course = await tx.course.findUniqueOrThrow({
-      where: { id: input.courseId },
-      select: { id: true, title: true, category: true, certificateTemplateId: true },
-    });
-
-    const pointsEarned = await this.points.award(tx, {
-      userId: input.userId,
-      tenantId: input.tenantId,
-      reason: "COURSE_COMPLETED",
-      description: `Finished ${course.title}`,
-    });
-
-    const certificateId = await this.issueCertificate(tx, {
-      ...input,
-      courseTitle: course.title,
-      templateId: course.certificateTemplateId,
-    });
+    const [course, certificate] = await Promise.all([
+      tx.course.findUniqueOrThrow({
+        where: { id: input.courseId },
+        select: { id: true, title: true, category: true },
+      }),
+      tx.certificate.findFirst({
+        where: { userId: input.userId, courseId: input.courseId },
+        select: { id: true },
+      }),
+    ]);
 
     /*
      * What to offer next: another published course in the same category they
@@ -487,7 +501,7 @@ export class ProgressService {
     return CourseCompletionSchema.parse({
       courseTitle: course.title,
       minutesSpent: input.minutesSpent,
-      pointsEarned,
+      pointsEarned: POINTS.COURSE_COMPLETED,
       /*
        * Always null for now. Badges carry their criteria as a sentence written
        * for the learner — "Finish three courses in a month" — and there is no
@@ -495,112 +509,17 @@ export class ProgressService {
        * inventing a rule the badge does not state.
        */
       badgeEarnedName: null,
-      certificateId,
+      certificateId: certificate?.id ?? null,
       nextCourse: nextCourse === null ? null : toCourseSummary(nextCourse),
     });
   }
-
-  private async issueCertificate(
-    tx: Prisma.TransactionClient,
-    input: {
-      userId: string;
-      tenantId: string;
-      courseId: string;
-      courseTitle: string;
-      templateId: string | null;
-      now: Date;
-    },
-  ): Promise<string | null> {
-    if (input.templateId === null) return null;
-
-    const existing = await tx.certificate.findFirst({
-      where: { userId: input.userId, courseId: input.courseId },
-      select: { id: true },
-    });
-
-    // Finishing a course twice does not issue a second certificate.
-    if (existing) return existing.id;
-
-    const [template, user] = await Promise.all([
-      tx.certificateTemplate.findUniqueOrThrow({
-        where: { id: input.templateId },
-        select: { id: true, expiresAfterDays: true },
-      }),
-      tx.user.findUniqueOrThrow({
-        where: { id: input.userId },
-        select: { firstName: true, lastName: true },
-      }),
-    ]);
-
-    const certificate = await tx.certificate.create({
-      data: {
-        tenantId: input.tenantId,
-        userId: input.userId,
-        courseId: input.courseId,
-        pathId: null,
-        templateId: template.id,
-        title: input.courseTitle,
-        /*
-         * The name is copied rather than joined at read time. A certificate is
-         * a document about a moment — if somebody changes their surname next
-         * year, the one issued today still says what it said.
-         */
-        learnerName: `${user.firstName} ${user.lastName}`,
-        verificationCode: await uniqueVerificationCode(tx),
-        issuedAt: input.now,
-        expiresAt:
-          template.expiresAfterDays === null
-            ? null
-            : new Date(input.now.getTime() + template.expiresAfterDays * 86_400_000),
-      },
-      select: { id: true },
-    });
-
-    await this.notify.certificateEarned(tx, { id: certificate.id, userId: input.userId });
-
-    return certificate.id;
-  }
 }
 
 /**
- * The code printed on a certificate, for somebody to type into /verify.
- *
- * The alphabet leaves out I, O, 0 and 1: this gets read off a PDF, possibly a
- * printed one, and a code that cannot be transcribed is a code that generates
- * support tickets. Grouped in fours for the same reason.
- *
- * `randomInt` rather than `Math.random` because the code is the only thing
- * standing between a stranger and a claim that somebody holds a qualification.
+ * How long after a course was finished the lesson that finished it may still
+ * open the celebration. The player reports a quiz, hand-in or survey lesson as
+ * soon as its own service has answered, so this is seconds in practice; it is
+ * a window rather than "ever" so that handing an assignment in again next week
+ * does not throw confetti a second time.
  */
-const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-
-function verificationCode(): string {
-  const block = () =>
-    Array.from({ length: 4 }, () => ALPHABET[randomInt(ALPHABET.length)]).join("");
-
-  return `CL-${block()}-${block()}`;
-}
-
-/**
- * Retries on the vanishingly unlikely collision.
- *
- * Thirty-two characters to the eighth is about a million million, so this loop
- * effectively never runs twice — but the column is globally unique and a
- * collision would surface as a failed course completion, which is a miserable
- * thing to lose a learner's work to.
- */
-async function uniqueVerificationCode(tx: Prisma.TransactionClient): Promise<string> {
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    const code = verificationCode();
-    const clash = await tx.certificate.findUnique({
-      where: { verificationCode: code },
-      select: { id: true },
-    });
-    if (!clash) return code;
-  }
-
-  throw new Error(
-    "Could not generate an unused certificate verification code in five attempts, " +
-      "which should be impossible — check that the code alphabet has not been shortened.",
-  );
-}
+const CELEBRATION_WINDOW_MS = 2 * 60_000;

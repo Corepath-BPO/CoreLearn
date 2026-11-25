@@ -388,6 +388,25 @@ export class QuizzesService {
         });
       }
 
+      /*
+       * Whether learners can see this quiz depends on its questions — one with
+       * none, or one without a right answer, is hidden from them (DECISIONS
+       * 233) — so saving them can change what everybody on the course has
+       * left. Recomputed here because a quiz is saved outside the builder's
+       * other writes, which recompute through CourseRecalc.
+       */
+      const owner = await tx.quiz.findUniqueOrThrow({
+        where: { id: input.quizId },
+        select: { unit: { select: { section: { select: { courseId: true } } } } },
+      });
+      const enrolled = await tx.enrollment.findMany({
+        where: { courseId: owner.unit.section.courseId },
+        select: { id: true },
+      });
+      for (const enrollment of enrolled) {
+        await this.rollup.recompute(tx, enrollment.id);
+      }
+
       return this.loadQuiz(input.quizId, tx);
     });
   }

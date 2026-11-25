@@ -5010,3 +5010,117 @@ administrator signs in with their password rather than arriving signed in. A rel
 running the old API against this migration cannot confirm sign-ups, because the function
 it calls is gone; `deploy.sh` runs migrations before swapping, so that is the few
 seconds of a deploy, or a rollback after one.
+
+## 231 — The level ladder is part of the schema, not the demo data
+
+**Context.** The eight levels every organisation climbs were only ever written by the
+demo seeder (`prisma/seed.ts`). Production never runs it, so its `levels` table was
+empty, and `PointsService.level()` threw "The level ladder is empty" on every call. A QA
+run on the Virgo organisation (2026-11-25) found `GET /gamification/summary` answering
+500 on every learner page — the header's points pill flickered and vanished, and the
+Achievements page never loaded.
+
+**Decision.** Migration `20261125200000_seed_level_ladder` inserts the eight steps of
+`SEED_LEVELS`, `ON CONFLICT ("number") DO NOTHING`. The seeder still upserts them, so a
+development database is unchanged. The throw in `level()` stays: a missing ladder is a
+broken deployment, and saying so beats inventing a level.
+
+**Consequence.** Every database that runs migrations has the ladder; the summary works
+on production after the next deploy. Editing the ladder is still a migration, as the
+Gamification page's "cannot be changed here yet" says.
+
+## 232 — Whatever finishes a course earns its certificate
+
+**Context.** The points and certificate for finishing a course were awarded by
+`ProgressService.celebrate`, which ran only when the progress service's own write
+finished the course. But a quiz passed, an assignment handed in and a survey sent each
+complete their lesson in their own service, and run the rollup there — so when one of
+them was the last lesson, the enrolment became `COMPLETED` with no certificate, no
+course points and no celebration (QA run 2026-11-25, a course ending on an assignment).
+The player's follow-up `POST /progress/complete` then found the course already finished
+and `justCompleted` false.
+
+**Decision.** The rollup awards them. `EnrollmentRollup.recompute` calls the new
+`CourseFinish.award` (points + certificate, moved out of the progress service) at the one
+moment it decides an enrolment is newly finished, whichever write got it there: a page, a
+quiz, an assignment, a survey, an author deleting the one lesson somebody had left, an
+enrolment. The progress service's celebration only reads: it shows when this write
+finished the course, or when the course was finished at the very moment this lesson was,
+within the last two minutes — the quiz/assignment/survey case.
+
+**Consequence.** Every path to "finished" issues the certificate exactly once (the
+existing check for one per learner and course stands). Handing an assignment in again a
+week later does not throw confetti a second time. Courses finished this way before the
+change have no certificate; an administrator can reset and the learner finish again, or a
+one-off backfill can be written if wanted.
+
+## 233 — Finished stays finished, and learners see only lessons that are ready
+
+**Context.** The builder edits a published course live. One click on Add → Video put an
+empty "New video" lesson in front of every learner, and the rollup moved somebody who had
+finished — certificate and all — back to `IN_PROGRESS` 50% (QA run 2026-11-25). The
+publish check already knows such a lesson is unfinished; it simply had no say once the
+course was published. The owner chose this over drafts of individual changes, which would
+need a schema change and a publish step.
+
+**Decision.** Two rules. First, an enrolment with `completedAt` set stays `COMPLETED` and
+100% whatever is added later; only a reset (which clears `completedAt`) starts it again.
+Second, the publish check's per-lesson rules — a page still holding a block as it was
+added, a quiz with no questions or a question without a right answer, a survey with no
+questions, an assignment with no brief — now live in `progress/unit-readiness.ts`, and a
+lesson failing them is hidden from learners on the course page, the outline rail, the
+player, "next up", and the rollup's count. An author previewing (not enrolled) still sees
+everything. Saving quiz questions recomputes the course's enrolments, because it can make
+a quiz ready.
+
+**Consequence.** Adding or rebuilding a lesson on a live course is invisible to learners
+until it passes the check, and never re-opens anybody's finished course. A finished
+learner sees a later lesson as something extra; their `unitsRemaining` may be above zero
+while they are `COMPLETED`. The course's stored `unitCount` and length still count every
+lesson, so a catalogue card can say one more than a learner's outline while a lesson is
+being written. Existing assignments whose brief is still the stand-in are now hidden from
+learners until a brief is written (235). This is not a draft system: a change to a lesson
+that is already ready is still live the moment it is saved.
+
+## 234 — A group's courses are applied to its members
+
+**Context.** A group's "Everyone in this group takes" tab says "Saving applies this to the
+people already in the group, not just to whoever joins next", and the invite dialog says
+"Nothing is assigned until they accept, unless you put them in a group that enrols them".
+Neither was true: nothing in the API wrote an enrolment with source `GROUP`. Saving the
+list only stored it, `setMembers` noted that auto-enrolment was "deliberately not applied
+here", and invitations into a group enrolled nobody (QA run 2026-11-25).
+
+**Decision.** `EnrollmentsService.enrolFromGroup` enrols, in the caller's transaction:
+when a group's list gains a course or path, everyone in the group; when a group gains a
+person (the Members tab, or being invited into it), that person on the whole list.
+Published courses only (204); existing enrolments are skipped and keep their source; it
+never un-enrols — taking a course off the list or a person out of the group leaves their
+enrolment and progress alone. Rows are `GROUP`-sourced and get the course's own due date.
+The usual "you have been enrolled" notification goes out, except to someone who has not
+accepted their invitation yet: the invitation is their email.
+
+**Consequence.** The screens' promises hold. The enrolment wizard is still the way to put
+a group on something once without changing what the group takes; it still records those
+as `MANUAL`, which is a separate, smaller finding.
+
+## 235 — An assignment's brief is written in the lesson editor
+
+**Context.** An assignment lesson's editor said "There is no editor for them yet — what is
+seeded is what learners see", and what was seeded was the stand-in addressed to the
+author ("Describe what you want people to hand in…"), which is what learners then read
+(QA run 2026-11-25). The assignment row also kept its own title, so renaming the lesson
+left it "New assignment" — the name the "your work has been marked" email used.
+
+**Decision.** `PATCH /units/:unitId/assignment` sets the brief (plain text, shown with its
+line breaks), whether a written answer and/or files are taken, which kinds of file (from
+`ASSIGNMENT_FILE_KINDS` in the contracts, all types the file service already checks), and
+the largest file. The lesson editor shows these where the note was; a brief still holding
+the stand-in opens empty with the stand-in as its placeholder, so writing one replaces it.
+The stand-in is one constant in the contracts (the mock had its own). The publish check
+blocks an assignment with no brief, and 233 hides it from learners. Renaming an assignment
+lesson renames its assignment, and migration `20261125200100` brings existing ones into
+line.
+
+**Consequence.** Assignments are usable end to end. A due date per assignment exists in
+the schema but is still not editable here; the course's due date applies.

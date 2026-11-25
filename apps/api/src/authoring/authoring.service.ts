@@ -4,11 +4,8 @@ import { type Prisma } from "@corelearn/database";
 import {
   CourseDeleteCheckSchema,
   PublishCheckSchema,
-  QuestionSchema,
   UNPLAYABLE_VIDEO_MESSAGE,
-  UnitContentSchema,
   isPageUnitType,
-  isPlaceholderBlock,
   leadTypeOf,
   newSurvey,
   videoSourceOf,
@@ -26,6 +23,7 @@ import {
   type ReorderUnitsRequest,
   type UnitContent,
   type UpdateCourseRequest,
+  type UpdateAssignmentBriefRequest,
   type UpdateUnitRequest,
 } from "@corelearn/contracts";
 
@@ -37,6 +35,12 @@ import {
   validationFailed,
 } from "../common/api-error.js";
 import { sanitizeRichText } from "../common/rich-text.js";
+import {
+  isEmptyUnit,
+  isQuestionlessSurvey,
+  isUnwrittenAssignment,
+  lacksAnswer,
+} from "../progress/unit-readiness.js";
 import {
   COURSE_SELECT,
   SECTION_SELECT,
@@ -221,6 +225,7 @@ export class AuthoringService {
                     },
                   },
                 },
+                assignment: { select: { instructions: true } },
               },
             },
           },
@@ -306,6 +311,15 @@ export class AuthoringService {
           issues.push({
             code: "EMPTY_UNIT",
             message: `"${unit.title}" is a survey with no questions.`,
+            unitId: unit.id,
+            blocking: true,
+          });
+        }
+
+        if (isUnwrittenAssignment(unit.assignment)) {
+          issues.push({
+            code: "EMPTY_UNIT",
+            message: `"${unit.title}" needs a brief — what to hand in, and what good looks like.`,
             unitId: unit.id,
             blocking: true,
           });
@@ -629,6 +643,18 @@ export class AuthoringService {
         },
       });
 
+      /*
+       * An assignment's title is its lesson's. The two were separate fields, and
+       * renaming the lesson left the assignment "New assignment" — which is the
+       * name the "your work has been marked" email used. DECISIONS 235.
+       */
+      if (input.title !== undefined && unit.type === "ASSIGNMENT") {
+        await tx.assignment.updateMany({
+          where: { unitId },
+          data: { title: input.title },
+        });
+      }
+
       await this.recalc.recompute(tx, unit.section.courseId);
       return this.load(tx, unit.section.courseId);
     });
@@ -671,6 +697,49 @@ export class AuthoringService {
         if (problem) throw validationFailed({ [`${at}.question`]: [problem] });
       }
     }
+  }
+
+  /**
+   * An assignment lesson's brief, and what may be handed in for it.
+   *
+   * There was no way to write one: the lesson editor said "there is no editor
+   * for them yet — what is seeded is what learners see", and what was seeded
+   * was the stand-in addressed to the author. DECISIONS 235.
+   */
+  async updateAssignmentBrief(
+    unitId: string,
+    input: UpdateAssignmentBriefRequest,
+  ): Promise<CourseDetail> {
+    return this.prisma.transaction(async (tx) => {
+      const unit = await tx.unit.findUnique({
+        where: { id: unitId },
+        select: {
+          id: true,
+          section: { select: { courseId: true } },
+          assignment: { select: { id: true } },
+        },
+      });
+
+      if (!unit) throw notFound("That lesson");
+      await this.assertCanEdit(tx, unit.section.courseId);
+      if (!unit.assignment) throw conflict("This lesson is not an assignment.");
+
+      await tx.assignment.update({
+        where: { id: unit.assignment.id },
+        data: {
+          instructions: input.instructions,
+          allowText: input.allowText,
+          allowFiles: input.allowFiles,
+          acceptedFileTypes: [...new Set(input.acceptedFileTypes)],
+          maxFileSizeBytes: input.maxFileSizeBytes,
+        },
+      });
+
+      // A brief written is a lesson learners can now see (DECISIONS 233), so
+      // what everybody on the course has left changes with it.
+      await this.recalc.recompute(tx, unit.section.courseId);
+      return this.load(tx, unit.section.courseId);
+    });
   }
 
   async removeUnit(unitId: string): Promise<CourseDetail> {
@@ -1144,63 +1213,6 @@ function cleanContent(content: UnitContent): UnitContent {
       return block;
     }),
   };
-}
-
-/** Still holding a block the way it was added, so not finished. */
-function isEmptyUnit(content: unknown): boolean {
-  const parsed = UnitContentSchema.safeParse(content);
-
-  // A unit whose content does not parse is broken rather than empty, and the
-  // publish check is not the place to say so.
-  if (!parsed.success) return false;
-
-  return parsed.data.type === "PAGE" && parsed.data.blocks.some(isPlaceholderBlock);
-}
-
-function isQuestionlessSurvey(content: unknown): boolean {
-  const parsed = UnitContentSchema.safeParse(content);
-  return (
-    parsed.success && parsed.data.type === "SURVEY" && parsed.data.questions.length === 0
-  );
-}
-
-function lacksAnswer(row: {
-  id: string;
-  type: string;
-  prompt: string;
-  points: number;
-  explanation: string | null;
-  body: unknown;
-}): boolean {
-  const parsed = QuestionSchema.safeParse({
-    ...((row.body ?? {}) as Record<string, unknown>),
-    id: row.id,
-    type: row.type,
-    prompt: row.prompt,
-    points: row.points,
-    explanation: row.explanation,
-  });
-
-  /*
-   * A question that will not parse has no usable answer key by definition —
-   * it is missing the field that makes it one — so it is reported rather than
-   * skipped. This is the check that catches a half-finished question saved
-   * from the builder.
-   */
-  if (!parsed.success) return true;
-
-  switch (parsed.data.type) {
-    case "SINGLE":
-      return parsed.data.correctOptionId.length === 0;
-    case "MULTIPLE":
-      return parsed.data.correctOptionIds.length === 0;
-    case "FILL_BLANK":
-      return parsed.data.acceptedAnswers.length === 0;
-    // True/false always has one, ordering and matching are their own answer,
-    // and free text is marked by a person.
-    default:
-      return false;
-  }
 }
 
 /** Both lists must name the same things, once each. */
