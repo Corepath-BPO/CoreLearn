@@ -75,6 +75,7 @@ import type {
   SaveGroupRequest,
   SavePathRequest,
   SetGroupMembersRequest,
+  SignupConfirmed,
   SignupRequest,
   SignupStarted,
   SlugAvailability,
@@ -367,12 +368,13 @@ export interface ApiClient {
   };
 
   /**
-   * Creating an organisation. Asking sends an email; its link confirms, which
-   * creates the organisation and signs its first administrator in there.
+   * Creating an organisation. Asking sends an email; its link, on the front
+   * door, confirms, which creates the organisation and answers with a handoff
+   * that its own address trades for its first administrator's session.
    */
   readonly signup: {
     availability(slug: string): Promise<SlugAvailability>;
     request(input: SignupRequest): Promise<SignupStarted>;
-    confirm(input: ConfirmSignupRequest): Promise<Session>;
+    confirm(input: ConfirmSignupRequest): Promise<SignupConfirmed>;
   };
 }

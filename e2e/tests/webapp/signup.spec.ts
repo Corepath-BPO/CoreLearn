@@ -7,8 +7,10 @@ import { emailTo, linkIn } from "../mailpit";
  *
  * Against the mock, the form: the address it suggests, the addresses it
  * refuses, and the email it says it sent. Against the API, the rest — the
- * email arrives, its link opens on the new organisation's own subdomain, and
- * that lands its administrator signed in. See docs/DECISIONS.md 194.
+ * email arrives, its link opens on the front door (the new subdomain has no
+ * certificate until the organisation exists), and that creates it and lands
+ * its administrator on its own subdomain, signed in. See docs/DECISIONS.md
+ * 194 and 227.
  */
 
 test.beforeEach(async ({ page }) => {
@@ -59,8 +61,9 @@ test("signing up sends a link, and the link creates the organisation", async ({
     const message = await emailTo(email);
     expect(message.subject).toBe("Confirm your email to create E2E Sign-up Ltd");
     const link = linkIn(message, "/signup/confirm/");
-    expect(new URL(link).hostname).toBe(`${slug}.localhost`);
+    expect(new URL(link).hostname).toBe("app.localhost");
 
+    // Created on the front door, then on to its own address, signed in there.
     await page.goto(link);
     await expect(page).toHaveURL(new RegExp(`^http://${slug}\\.localhost:\\d+/admin$`));
     await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
