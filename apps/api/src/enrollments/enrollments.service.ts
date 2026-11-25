@@ -225,12 +225,28 @@ export class EnrollmentsService {
 
         const explicitDue = input.dueAt === null ? null : new Date(input.dueAt);
 
+        /*
+         * How each person came to be on each course, for the "How" column:
+         * through a group if they were not picked by name, through a path if
+         * the course was not picked on its own, and by hand otherwise. Every
+         * wizard enrolment used to say "manual", so a group's could not be
+         * told apart later. See DECISIONS 254.
+         */
+        const pickedPeople = new Set<string>(input.userIds);
+        const pickedCourses = new Set<string>(input.courseIds);
+        const sourceOf = (userId: string, courseId: string) =>
+          !pickedPeople.has(userId)
+            ? ("GROUP" as const)
+            : !pickedCourses.has(courseId)
+              ? ("PATH" as const)
+              : ("MANUAL" as const);
+
         const rows = courses.flatMap((course) =>
           learnerIds.map((userId) => ({
             tenantId: this.context.tenantId(),
             userId,
             courseId: course.id,
-            source: "MANUAL" as const,
+            source: sourceOf(userId, course.id),
             status: "NOT_STARTED" as const,
             progressPercent: 0,
             minutesRemaining: 0,

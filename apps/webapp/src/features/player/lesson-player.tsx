@@ -536,7 +536,7 @@ export function LessonPlayer({
             }}
             disabled={!nextId}
           >
-            <span className="hidden sm:inline">Next unit</span>
+            <span className="hidden sm:inline">Next lesson</span>
             <span className="sm:hidden">Next</span>
             <CaretRight weight={ICON_WEIGHT} />
           </Button>

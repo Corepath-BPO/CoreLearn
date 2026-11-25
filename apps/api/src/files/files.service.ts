@@ -169,6 +169,21 @@ export class FilesService {
   }
 
   /**
+   * What a stored file is — its name, type and size — for a form that holds
+   * only its address. The lesson editor shows "handbook.pdf · 240KB" where it
+   * used to show `/api/v1/files/01a2…`. Who may ask is who may download it.
+   */
+  async details(id: string): Promise<StoredFile> {
+    const row = await this.prisma.scoped.storedFile.findUnique({
+      where: { id },
+      select: FILE_SELECT,
+    });
+
+    if (!row || !this.mayRead(row, this.context.session())) throw notFound("That file");
+    return toStoredFile(row);
+  }
+
+  /**
    * Sends a file, or the part of it the browser asked for.
    *
    * Reachable without a session, because a logo is drawn on the sign-in page.

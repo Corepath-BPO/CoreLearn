@@ -372,6 +372,8 @@ export interface ApiClient {
       file: File,
       options?: UploadOptions,
     ): Promise<StoredFile>;
+    /** An uploaded file's name, type and size, by its id. */
+    details(fileId: string): Promise<StoredFile>;
   };
 
   /**

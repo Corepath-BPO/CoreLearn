@@ -3,10 +3,13 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import { isApplePlatform } from "../hooks/use-apple-keyboard";
+
 import { Button } from "./button";
 import { BadgeMedal } from "./badge-medal";
 import { DueBadge } from "./due-badge";
 import { EmptyState } from "./empty-state";
+import { KbdHint } from "./kbd-hint";
 import { ProgressBar } from "./progress-bar";
 import { ProgressRing } from "./progress-ring";
 import { initialsOf, OrgInitials } from "./org-initials";
@@ -221,5 +224,23 @@ describe("OrgInitials", () => {
     const badge = container.firstElementChild;
     expect(badge?.getAttribute("aria-hidden")).toBe("true");
     expect(badge?.textContent).toBe("NG");
+  });
+});
+
+describe("KbdHint", () => {
+  it("shows the platform's shortcut key for Mod: Ctrl off a Mac", () => {
+    // jsdom reports no platform, which is what Windows and Linux look like here.
+    render(<KbdHint keys={["Mod", "K"]} />);
+    expect(screen.getByText("Ctrl").tagName).toBe("KBD");
+    expect(screen.getByText("K").tagName).toBe("KBD");
+  });
+
+  it("knows an Apple platform from either of the browser's answers", () => {
+    expect(isApplePlatform({ platform: "MacIntel" })).toBe(true);
+    expect(isApplePlatform({ platform: "iPhone" })).toBe(true);
+    expect(isApplePlatform({ userAgentData: { platform: "macOS" } })).toBe(true);
+    expect(isApplePlatform({ platform: "Win32" })).toBe(false);
+    expect(isApplePlatform({ userAgentData: { platform: "Windows" } })).toBe(false);
+    expect(isApplePlatform(undefined)).toBe(false);
   });
 });

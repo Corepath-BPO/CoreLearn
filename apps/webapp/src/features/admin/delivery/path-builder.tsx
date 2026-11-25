@@ -28,7 +28,7 @@ import {
   SelectValue,
 } from "@corelearn/ui/components/select";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
-import { formatDuration } from "@corelearn/ui/lib/format";
+import { formatDuration, formatQuantity } from "@corelearn/ui/lib/format";
 
 import { HomeError } from "@/features/home/home-error";
 import { useAreaHref } from "@/lib/area";
@@ -127,7 +127,7 @@ export function PathBuilder({ pathId }: { pathId: string }) {
     <>
       <PageHeader
         title={data.title}
-        description={`${String(current.courseIds.length)} courses · ${formatDuration(totalMinutes)}`}
+        description={`${formatQuantity(current.courseIds.length, "course")} · ${formatDuration(totalMinutes)}`}
         above={
           <Button variant="ghost" size="sm" asChild className="-ml-3">
             <Link href={href("/paths")}>

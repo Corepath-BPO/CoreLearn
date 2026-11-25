@@ -98,7 +98,7 @@ import type {
   UserListParams,
   UserPreferences,
 } from "@corelearn/contracts";
-import { toId } from "@corelearn/contracts";
+import { fileIdFromUrl, toId } from "@corelearn/contracts";
 
 import type { UploadOptions } from "./client";
 import { useApiClient } from "./provider";
@@ -1662,6 +1662,24 @@ export function useUploadFile(): UseMutationResult<
       ...options
     }: { params: UploadFileParams; file: File } & UploadOptions) =>
       api.files.upload(params, file, options),
+  });
+}
+
+/**
+ * What an address in a form points at, when it is a file uploaded here:
+ * "handbook.pdf", 240KB. Idle for any other address — a link somebody
+ * pasted has nothing to look up. A file's details never change, so once is
+ * enough.
+ */
+export function useFileDetails(url: string | null | undefined) {
+  const api = useApiClient();
+  const fileId = fileIdFromUrl(url);
+  return useQuery({
+    queryKey: queryKeys.files.details(fileId ?? ""),
+    queryFn: () => api.files.details(fileId ?? ""),
+    enabled: fileId !== null,
+    staleTime: Infinity,
+    retry: false,
   });
 }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useImperativeHandle, useState, type Ref } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Plus, Trash, Warning } from "@phosphor-icons/react/dist/ssr";
 import { useAuthoredQuiz, useSaveQuiz } from "@corelearn/api-client";
 import {
@@ -117,6 +117,11 @@ export function AnswerFields({
   question: Question;
   onChange: (next: Question) => void;
 }) {
+  // The option "Add an option" just made, so its field takes the focus as it
+  // appears — typing straight away writes the option instead of pressing the
+  // still-focused button again.
+  const focusOption = useRef<string | null>(null);
+
   switch (question.type) {
     case "SINGLE":
     case "MULTIPLE": {
@@ -151,6 +156,12 @@ export function AnswerFields({
                 }}
               />
               <Input
+                ref={(input) => {
+                  if (input && focusOption.current === option.id) {
+                    focusOption.current = null;
+                    input.focus();
+                  }
+                }}
                 {...starterField(option.text)}
                 aria-label={`Option ${String(index + 1)}`}
                 onChange={(event) => {
@@ -206,6 +217,7 @@ export function AnswerFields({
                 id: toId(`${question.id}_o${String(Date.now())}`),
                 text: "Another option",
               };
+              focusOption.current = option.id;
               onChange({ ...question, options: [...question.options, option] });
             }}
           >
@@ -740,8 +752,8 @@ export function QuizEditor({
         ) : null}
         {draft ? (
           <p className="text-sm text-muted-foreground">
-            Saving clears every attempt anyone has made at this quiz — a mark against
-            questions that have changed does not mean anything.
+            Attempts already submitted keep their answers and marks. Your changes apply to
+            attempts submitted after you save.
           </p>
         ) : null}
 

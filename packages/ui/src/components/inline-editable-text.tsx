@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { PencilSimple } from "@phosphor-icons/react/dist/ssr";
 
 import { cn } from "@corelearn/ui/lib/utils";
@@ -15,6 +15,16 @@ export type InlineEditableTextProps = {
   /** Matches the surrounding heading so editing does not shift the layout. */
   textClassName?: string;
   className?: string;
+  /**
+   * For starting an edit from somewhere else — a "Rename" menu item — rather
+   * than only by clicking the text.
+   */
+  handle?: Ref<InlineEditableTextHandle>;
+};
+
+export type InlineEditableTextHandle = {
+  /** Turns the text into its input, focused, with the current value selected. */
+  edit: () => void;
 };
 
 /**
@@ -31,10 +41,18 @@ export function InlineEditableText({
   placeholder = "Untitled",
   textClassName,
   className,
+  handle,
 }: InlineEditableTextProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  useImperativeHandle(handle, () => ({
+    edit: () => {
+      setDraft(value);
+      setEditing(true);
+    },
+  }));
 
   useEffect(() => {
     if (editing) {

@@ -104,7 +104,7 @@ export const ADMIN_NAV: readonly NavGroup[] = [
       },
       {
         href: "/admin/enrollments",
-        label: "Enrollments",
+        label: "Enrolments",
         icon: UserPlus,
         requires: "enrollment:manage",
       },
@@ -181,7 +181,7 @@ export const TEACH_NAV: readonly NavGroup[] = [
     items: [
       {
         href: "/teach/enrollments",
-        label: "Enrollments",
+        label: "Enrolments",
         icon: UserPlus,
         requires: "enrollment:manage",
       },

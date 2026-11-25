@@ -6,6 +6,7 @@ import {
   formatCount,
   formatDuration,
   formatLessonsToCertificate,
+  formatQuantity,
   formatRelativeDay,
   formatTimeLeft,
   formatUnitCount,
@@ -136,5 +137,17 @@ describe("formatCount", () => {
   it("groups thousands so columns line up", () => {
     expect(formatCount(1280)).toBe("1,280");
     expect(formatCount(7)).toBe("7");
+  });
+});
+
+describe("formatQuantity", () => {
+  it("says one of a thing in the singular", () => {
+    expect(formatQuantity(1, "person", "people")).toBe("1 person");
+    expect(formatQuantity(1, "course")).toBe("1 course");
+  });
+
+  it("says any other number in the plural, grouped", () => {
+    expect(formatQuantity(0, "course")).toBe("0 courses");
+    expect(formatQuantity(1280, "person", "people")).toBe("1,280 people");
   });
 });
