@@ -51,14 +51,19 @@ export const STAFF_ROLE_LABEL: Record<StaffRole, string> = {
 export const STAFF_ROLE_DESCRIPTION: Record<BuiltInStaffRole, string> = {
   SUPER_ADMIN: "Everything, including who else is on the staff.",
   MANAGER:
-    "Approves sign-ups, creates, suspends and reactivates organisations, and sets the website's prices.",
-  VIEWER: "Sees organisations, sign-ups and prices, and changes nothing.",
+    "Approves sign-ups, looks after organisations and the people in them, and sets the website's prices.",
+  VIEWER: "Sees organisations, people, sign-ups and prices, and changes nothing.",
 };
 
 export const StaffPermissionSchema = z.enum([
   "organisation:view",
   "organisation:create",
   "organisation:suspend",
+  "organisation:edit",
+  "organisation:limits",
+  "organisation:delete",
+  "people:view",
+  "people:manage",
   "signup:view",
   "signup:review",
   "staff:view",
@@ -84,13 +89,17 @@ const STAFF_PERMISSIONS: Record<BuiltInStaffRole, readonly StaffPermission[]> = 
     "organisation:view",
     "organisation:create",
     "organisation:suspend",
+    "organisation:edit",
+    "organisation:limits",
+    "people:view",
+    "people:manage",
     "signup:view",
     "signup:review",
     "audit:view",
     "pricing:view",
     "pricing:edit",
   ],
-  VIEWER: ["organisation:view", "signup:view", "pricing:view"],
+  VIEWER: ["organisation:view", "people:view", "signup:view", "pricing:view"],
 };
 
 export function staffPermissionsFor(role: BuiltInStaffRole): StaffPermission[] {
@@ -98,18 +107,21 @@ export function staffPermissionsFor(role: BuiltInStaffRole): StaffPermission[] {
 }
 
 /**
- * The two things no role of staff's own making can grant. Whoever can change
- * roles or the people in them can give themselves anything, so both stay with
- * super admins.
+ * The three things no role of staff's own making can grant. Whoever can
+ * change roles or the people in them can give themselves anything; and
+ * deleting an organisation is the one thing here nobody can take back. All
+ * three stay with super admins. See docs/DECISIONS.md 259 and 264.
  */
 export const SUPER_ADMIN_ONLY_PERMISSIONS: readonly StaffPermission[] = [
   "staff:manage",
   "role:manage",
+  "organisation:delete",
 ];
 
 export const GrantableStaffPermissionSchema = StaffPermissionSchema.exclude([
   "staff:manage",
   "role:manage",
+  "organisation:delete",
 ]);
 export type GrantableStaffPermission = z.infer<typeof GrantableStaffPermissionSchema>;
 
@@ -142,6 +154,22 @@ export const STAFF_PERMISSION_GROUPS: readonly {
       { key: "organisation:view", label: "See organisations and their numbers" },
       { key: "organisation:create", label: "Create an organisation" },
       { key: "organisation:suspend", label: "Suspend and reactivate" },
+      {
+        key: "organisation:edit",
+        label: "Edit details, address, tags, notes and administrators",
+      },
+      { key: "organisation:limits", label: "Set limits and features" },
+      { key: "organisation:delete", label: "Delete an organisation for good" },
+    ],
+  },
+  {
+    label: "People",
+    permissions: [
+      { key: "people:view", label: "Find people across organisations" },
+      {
+        key: "people:manage",
+        label: "Deactivate, sign out and send password links",
+      },
     ],
   },
   {
@@ -353,6 +381,7 @@ export type StaffAuditEvent = z.infer<typeof StaffAuditEventSchema>;
 /** Which part of the console an entry is about; the audit log's "What" filter. */
 export const AuditCategorySchema = z.enum([
   "organisations",
+  "people",
   "signups",
   "pricing",
   "staff",
@@ -362,6 +391,7 @@ export type AuditCategory = z.infer<typeof AuditCategorySchema>;
 
 export const AUDIT_CATEGORY_LABEL: Record<AuditCategory, string> = {
   organisations: "Organisations",
+  people: "People",
   signups: "Sign-up requests",
   pricing: "Pricing",
   staff: "Staff and roles",
@@ -371,6 +401,7 @@ export const AUDIT_CATEGORY_LABEL: Record<AuditCategory, string> = {
 /** The action prefixes each category covers. An action is `prefix.verb`. */
 export const AUDIT_CATEGORY_PREFIXES: Record<AuditCategory, readonly string[]> = {
   organisations: ["organisation."],
+  people: ["person."],
   signups: ["signup."],
   pricing: ["pricing."],
   staff: ["staff.", "role."],
@@ -488,6 +519,108 @@ export type OrganisationStatus = z.infer<typeof OrganisationStatusSchema>;
 
 const PersonRefSchema = z.object({ name: z.string(), email: EmailSchema });
 
+/**
+ * What an organisation can have switched off (docs/DECISIONS.md 263). Each is
+ * on unless staff turn it off; off hides it and deletes nothing.
+ */
+export const OrganisationFeatureSchema = z.enum([
+  "certificates",
+  "branding",
+  "videoUploads",
+  "reportsExport",
+]);
+export type OrganisationFeature = z.infer<typeof OrganisationFeatureSchema>;
+
+export const ORGANISATION_FEATURES: readonly {
+  key: OrganisationFeature;
+  label: string;
+  description: string;
+}[] = [
+  {
+    key: "certificates",
+    label: "Certificates",
+    description: "Award a certificate when a course is completed.",
+  },
+  {
+    key: "branding",
+    label: "Their own branding",
+    description: "Logo and colours on their site and emails.",
+  },
+  {
+    key: "videoUploads",
+    label: "Video uploads",
+    description: "Upload video lessons, counted against storage.",
+  },
+  {
+    key: "reportsExport",
+    label: "Reports export",
+    description: "Download progress reports as a spreadsheet.",
+  },
+];
+
+export function organisationFeatureLabel(feature: OrganisationFeature): string {
+  return ORGANISATION_FEATURES.find((entry) => entry.key === feature)?.label ?? feature;
+}
+
+/** Which features are on, given the ones switched off. */
+export function organisationFeatures(
+  disabled: readonly string[],
+): Record<OrganisationFeature, boolean> {
+  return {
+    certificates: !disabled.includes("certificates"),
+    branding: !disabled.includes("branding"),
+    videoUploads: !disabled.includes("videoUploads"),
+    reportsExport: !disabled.includes("reportsExport"),
+  };
+}
+
+/** Where an organisation writes to ask for more than its limits allow. */
+export const CORELEARN_SUPPORT_EMAIL = "support@corelearn.academy";
+
+/** The error codes a request refused by a limit, or by a switched-off feature, gets. */
+export const LIMIT_REACHED = "LIMIT_REACHED";
+export const FEATURE_OFF = "FEATURE_OFF";
+
+export const BYTES_PER_GB = 1024 ** 3;
+
+/** Null is "no limit". */
+export const OrganisationLimitsSchema = z.object({
+  seatLimit: z.number().int().positive().nullable(),
+  storageLimitGb: z.number().int().positive().nullable(),
+  publishedCourseLimit: z.number().int().positive().nullable(),
+});
+export type OrganisationLimits = z.infer<typeof OrganisationLimitsSchema>;
+
+/** What an organisation is using of what it is allowed. */
+export const OrganisationUsageSchema = z.object({
+  /** Active and invited people: the ones who hold a place. */
+  seats: z.number().int().nonnegative(),
+  storageBytes: z.number().nonnegative(),
+  publishedCourses: z.number().int().nonnegative(),
+});
+export type OrganisationUsage = z.infer<typeof OrganisationUsageSchema>;
+
+const FeatureSwitchesSchema = z.object({
+  certificates: z.boolean(),
+  branding: z.boolean(),
+  videoUploads: z.boolean(),
+  reportsExport: z.boolean(),
+});
+
+export const OrganisationTagSchema = z
+  .string()
+  .trim()
+  .min(1, "A tag needs at least one character")
+  .max(30, "Keep each tag to 30 characters or fewer");
+
+export const OrganisationNoteSchema = z.object({
+  id: IdSchema,
+  body: z.string(),
+  staffEmail: z.string(),
+  createdAt: IsoDateTimeSchema,
+});
+export type OrganisationNote = z.infer<typeof OrganisationNoteSchema>;
+
 export const ConsoleOrganisationSchema = z.object({
   id: IdSchema,
   name: z.string(),
@@ -502,6 +635,7 @@ export const ConsoleOrganisationSchema = z.object({
   courses: z.number().int().nonnegative(),
   /** The last time anybody there did anything, or null if nobody has. */
   lastActiveAt: IsoDateTimeSchema.nullable(),
+  tags: z.array(z.string()),
 });
 export type ConsoleOrganisation = z.infer<typeof ConsoleOrganisationSchema>;
 
@@ -517,11 +651,27 @@ export const ConsoleOrganisationDetailSchema = ConsoleOrganisationSchema.extend(
   enrollments: z.number().int().nonnegative(),
   administrators: z.array(
     PersonRefSchema.extend({
+      id: IdSchema,
       status: z.enum(["ACTIVE", "INVITED", "DEACTIVATED"]),
       owner: z.boolean(),
       lastActiveAt: IsoDateTimeSchema.nullable(),
+      /** When their account was made: for an invitation, when it was sent. */
+      createdAt: IsoDateTimeSchema,
     }),
   ),
+  /** How many people hold each role, deactivated ones left out. */
+  roles: z.object({
+    administrators: z.number().int().nonnegative(),
+    instructors: z.number().int().nonnegative(),
+    learners: z.number().int().nonnegative(),
+  }),
+  /** Active people who did something in the last 30 days. */
+  activeLast30Days: z.number().int().nonnegative(),
+  contactEmail: EmailSchema.nullable(),
+  limits: OrganisationLimitsSchema,
+  usage: OrganisationUsageSchema,
+  features: FeatureSwitchesSchema,
+  notes: z.array(OrganisationNoteSchema),
   history: z.array(StaffAuditEventSchema),
 });
 export type ConsoleOrganisationDetail = z.infer<typeof ConsoleOrganisationDetailSchema>;
@@ -532,6 +682,7 @@ export type OrganisationSort = z.infer<typeof OrganisationSortSchema>;
 export const ConsoleOrganisationListParamsSchema = z.object({
   search: z.string().optional(),
   status: OrganisationStatusSchema.optional(),
+  tag: z.string().trim().min(1).max(30).optional(),
   sort: OrganisationSortSchema.default("createdAt"),
   dir: SortDirectionSchema.default("desc"),
   page: PageNumberSchema,
@@ -564,6 +715,191 @@ export const CreateOrganisationRequestSchema = z.object({
   adminEmail: EmailSchema,
 });
 export type CreateOrganisationRequest = z.infer<typeof CreateOrganisationRequestSchema>;
+
+const ReasonSchema = z
+  .string()
+  .trim()
+  .min(3, "Say why, for whoever looks at this next")
+  .max(500, "Keep it under 500 characters");
+
+/** Most things staff do to an organisation or a person ask why, for the record. */
+export const ReasonRequestSchema = z.object({ reason: ReasonSchema });
+export type ReasonRequest = z.infer<typeof ReasonRequestSchema>;
+
+export const UpdateOrganisationRequestSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, "Enter the organisation's name")
+    .max(80, "Keep it under 80 characters"),
+  /** Null goes back to the owner's address. */
+  contactEmail: EmailSchema.nullable(),
+});
+export type UpdateOrganisationRequest = z.infer<typeof UpdateOrganisationRequestSchema>;
+
+export const SetOrganisationTagsRequestSchema = z.object({
+  tags: z.array(OrganisationTagSchema).max(12, "Keep it to 12 tags or fewer"),
+});
+export type SetOrganisationTagsRequest = z.infer<typeof SetOrganisationTagsRequestSchema>;
+
+export const AddOrganisationNoteRequestSchema = z.object({
+  body: z
+    .string()
+    .trim()
+    .min(1, "Write the note first")
+    .max(2000, "Keep a note under 2,000 characters"),
+});
+export type AddOrganisationNoteRequest = z.infer<typeof AddOrganisationNoteRequestSchema>;
+
+export const SEAT_LIMIT_MAX = 100_000;
+export const STORAGE_LIMIT_MAX_GB = 10_000;
+export const COURSE_LIMIT_MAX = 100_000;
+
+const limit = (max: number, message: string) =>
+  z.number(message).int(message).min(1, message).max(max, message).nullable();
+
+export const SetOrganisationLimitsRequestSchema = z.object({
+  seatLimit: limit(
+    SEAT_LIMIT_MAX,
+    "Enter a whole number of people, or leave it empty for no limit.",
+  ),
+  storageLimitGb: limit(
+    STORAGE_LIMIT_MAX_GB,
+    "Enter a whole number of gigabytes, or leave it empty for no limit.",
+  ),
+  publishedCourseLimit: limit(
+    COURSE_LIMIT_MAX,
+    "Enter a whole number of courses, or leave it empty for no limit.",
+  ),
+  features: FeatureSwitchesSchema,
+  reason: ReasonSchema,
+});
+export type SetOrganisationLimitsRequest = z.infer<
+  typeof SetOrganisationLimitsRequestSchema
+>;
+
+export const ChangeOrganisationAddressRequestSchema = z.object({
+  slug: OrganisationSlugSchema,
+  /** Whether its administrators are emailed the new address. */
+  notify: z.boolean(),
+});
+export type ChangeOrganisationAddressRequest = z.infer<
+  typeof ChangeOrganisationAddressRequestSchema
+>;
+
+/** Whether an address could be an organisation's: free, and allowed. */
+export const AddressAvailabilitySchema = z.object({
+  available: z.boolean(),
+  /** Why not, when it is not. */
+  problem: z.string().nullable(),
+});
+export type AddressAvailability = z.infer<typeof AddressAvailabilitySchema>;
+
+export const ConsoleTransferOwnershipRequestSchema = z.object({
+  userId: IdSchema,
+  reason: ReasonSchema,
+});
+export type ConsoleTransferOwnershipRequest = z.infer<
+  typeof ConsoleTransferOwnershipRequestSchema
+>;
+
+export const InviteAdministratorRequestSchema = z.object({ email: EmailSchema });
+export type InviteAdministratorRequest = z.infer<typeof InviteAdministratorRequestSchema>;
+
+/**
+ * Deleting an organisation for good: why, its address typed out, and a code
+ * from the authenticator app. See docs/DECISIONS.md 264.
+ */
+export const ConsoleDeleteOrganisationRequestSchema = z.object({
+  reason: ReasonSchema,
+  confirm: z.string().trim().min(1, "Type the organisation's address to confirm"),
+  code: z.string().trim().min(6, "Enter the 6-digit code from your app").max(20),
+});
+export type ConsoleDeleteOrganisationRequest = z.infer<
+  typeof ConsoleDeleteOrganisationRequestSchema
+>;
+
+// ---------------------------------------------------------------------------
+// People, across organisations
+// ---------------------------------------------------------------------------
+
+export const PersonRoleSchema = z.enum(["LEARNER", "INSTRUCTOR", "ADMIN", "SUPER_ADMIN"]);
+export type PersonRole = z.infer<typeof PersonRoleSchema>;
+
+/** Staff see two kinds of administrator as one: the difference is the organisation's own. */
+export const PERSON_ROLE_LABEL: Record<PersonRole, string> = {
+  LEARNER: "Learner",
+  INSTRUCTOR: "Instructor",
+  ADMIN: "Administrator",
+  SUPER_ADMIN: "Administrator",
+};
+
+export const PersonStatusSchema = z.enum(["ACTIVE", "INVITED", "DEACTIVATED"]);
+export type PersonStatus = z.infer<typeof PersonStatusSchema>;
+
+export const PERSON_STATUS_LABEL: Record<PersonStatus, string> = {
+  ACTIVE: "Active",
+  INVITED: "Invited",
+  DEACTIVATED: "Deactivated",
+};
+
+export const ConsolePersonSchema = z.object({
+  id: IdSchema,
+  /** Their name, or their address while they have not accepted an invitation. */
+  name: z.string(),
+  email: EmailSchema,
+  role: PersonRoleSchema,
+  status: PersonStatusSchema,
+  /** True for the one person who owns their organisation. */
+  owner: z.boolean(),
+  lastActiveAt: IsoDateTimeSchema.nullable(),
+  createdAt: IsoDateTimeSchema,
+  organisation: z.object({
+    id: IdSchema,
+    name: z.string(),
+    slug: z.string(),
+    status: OrganisationStatusSchema,
+  }),
+});
+export type ConsolePerson = z.infer<typeof ConsolePersonSchema>;
+
+export const ConsolePersonDetailSchema = ConsolePersonSchema.extend({
+  /** How many browsers they are signed in on now. */
+  sessions: z.number().int().nonnegative(),
+  /** What staff have done to this account. */
+  history: z.array(StaffAuditEventSchema),
+});
+export type ConsolePersonDetail = z.infer<typeof ConsolePersonDetailSchema>;
+
+export const PersonSortSchema = z.enum(["name", "email", "lastActiveAt", "createdAt"]);
+export type PersonSort = z.infer<typeof PersonSortSchema>;
+
+/** The Role filter: administrators of both kinds are one choice. */
+export const PersonRoleFilterSchema = z.enum(["LEARNER", "INSTRUCTOR", "ADMIN"]);
+export type PersonRoleFilter = z.infer<typeof PersonRoleFilterSchema>;
+
+export const ConsolePeopleListParamsSchema = z.object({
+  search: z.string().trim().max(120).optional(),
+  organisationId: z.string().min(1).optional(),
+  role: PersonRoleFilterSchema.optional(),
+  status: PersonStatusSchema.optional(),
+  sort: PersonSortSchema.default("name"),
+  dir: SortDirectionSchema.default("asc"),
+  page: PageNumberSchema,
+  pageSize: PageSizeSchema,
+});
+export type ConsolePeopleListParams = z.infer<typeof ConsolePeopleListParamsSchema>;
+export type ConsolePeopleListQuery = Partial<ConsolePeopleListParams>;
+
+export const ConsolePeoplePageSchema = paged(ConsolePersonSchema).extend({
+  /** Everybody with an account anywhere, whatever the filters say. */
+  everybody: z.number().int().nonnegative(),
+});
+export type ConsolePeoplePage = z.infer<typeof ConsolePeoplePageSchema>;
+
+/** Whether an email went. Staff are told at once when one did not. */
+export const EmailedSchema = z.object({ emailed: z.boolean() });
+export type Emailed = z.infer<typeof EmailedSchema>;
 
 // ---------------------------------------------------------------------------
 // Sign-up requests

@@ -961,7 +961,7 @@ describe("the organisations list", () => {
       .trimEnd()
       .split("\r\n");
     expect(header).toBe(
-      "Organisation,Address,Status,Owner,Owner email,Active people,Courses,Last active (UTC),Created (UTC)",
+      "Organisation,Address,Status,Tags,Owner,Owner email,Active people,Courses,Last active (UTC),Created (UTC)",
     );
     expect(rows).toHaveLength(1);
     expect(rows[0]).toContain("http://northwind.localhost:3001,Active,");

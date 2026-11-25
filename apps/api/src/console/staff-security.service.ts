@@ -436,6 +436,55 @@ export class StaffSecurityService {
     await tx.staffRecoveryCode.deleteMany({ where: { staffId } });
   }
 
+  /**
+   * A current code from the authenticator, for the one thing in the console
+   * that cannot be undone. Wrong codes count towards the same lock as at
+   * sign-in, and a code is used up by being accepted.
+   */
+  async confirmCode(staff: StaffContext, code: string): Promise<void> {
+    const outcome = await this.prisma.console(async (tx) => {
+      const row = await tx.staff.findUniqueOrThrow({
+        where: { id: staff.staffId },
+        select: {
+          totpSecret: true,
+          totpLastStep: true,
+          totpFailedCount: true,
+          totpLockedUntil: true,
+        },
+      });
+      const now = new Date();
+      if (row.totpLockedUntil && row.totpLockedUntil > now) return "locked" as const;
+
+      const secret = row.totpSecret
+        ? decryptSecret(row.totpSecret, this.env.SESSION_SECRET)
+        : null;
+      const step = secret ? verifyTotp(secret, code, { after: row.totpLastStep }) : null;
+      if (step === null) {
+        const failed = row.totpFailedCount + 1;
+        const locked = failed >= MAX_WRONG_CODES;
+        await tx.staff.update({
+          where: { id: staff.staffId },
+          data: {
+            totpFailedCount: locked ? 0 : failed,
+            totpLockedUntil: locked ? new Date(now.getTime() + LOCK_MS) : null,
+          },
+        });
+        return locked ? ("locked" as const) : ("wrong" as const);
+      }
+
+      await tx.staff.update({
+        where: { id: staff.staffId },
+        data: { totpLastStep: step, totpFailedCount: 0, totpLockedUntil: null },
+      });
+      return "ok" as const;
+    });
+
+    if (outcome === "wrong") throw wrongCode();
+    if (outcome === "locked") {
+      throw tooManyRequests("Too many wrong codes. Wait 15 minutes, then try again.");
+    }
+  }
+
   /** The password and a current code, both right, or a refusal that says which field. */
   private async confirmIdentity(
     staff: StaffContext,

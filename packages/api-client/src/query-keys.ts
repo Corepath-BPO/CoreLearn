@@ -136,6 +136,7 @@ export const queryKeys = {
     list: (params?: UserListParams) =>
       [QUERY_KEY_ROOT, "users", "list", params ?? {}] as const,
     detail: (userId: string) => [QUERY_KEY_ROOT, "users", "detail", userId] as const,
+    seats: () => [QUERY_KEY_ROOT, "users", "seats"] as const,
   },
 
   groups: {

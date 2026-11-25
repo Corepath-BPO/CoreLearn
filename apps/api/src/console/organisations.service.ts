@@ -5,6 +5,7 @@ import {
   ConsoleOrganisationPageSchema,
   ConsoleOrganisationSchema,
   ConsoleOverviewSchema,
+  organisationFeatures,
   slugProblem,
   type ConsoleOrganisation,
   type ConsoleOrganisationDetail,
@@ -45,6 +46,7 @@ const TENANT_SELECT = {
   createdAt: true,
   suspendedAt: true,
   suspendedReason: true,
+  tags: true,
   owner: { select: { firstName: true, lastName: true, email: true } },
 } as const;
 
@@ -56,6 +58,7 @@ type TenantRow = {
   createdAt: Date;
   suspendedAt: Date | null;
   suspendedReason: string | null;
+  tags: string[];
   owner: { firstName: string; lastName: string; email: string } | null;
 };
 
@@ -126,6 +129,7 @@ export class OrganisationsService {
         "Organisation",
         "Address",
         "Status",
+        "Tags",
         "Owner",
         "Owner email",
         "Active people",
@@ -137,6 +141,7 @@ export class OrganisationsService {
         row.name,
         row.url,
         row.status === "ACTIVE" ? "Active" : "Suspended",
+        row.tags.join("; "),
         row.owner?.name ?? "",
         row.owner?.email ?? "",
         String(row.activeUsers),
@@ -156,44 +161,88 @@ export class OrganisationsService {
     return this.prisma.console(async (tx) => {
       const row = await tx.tenant.findUnique({
         where: { id },
-        select: { ...TENANT_SELECT, ownerId: true },
+        select: {
+          ...TENANT_SELECT,
+          ownerId: true,
+          contactEmail: true,
+          seatLimit: true,
+          storageLimitGb: true,
+          publishedCourseLimit: true,
+          featuresDisabled: true,
+        },
       });
       if (!row) throw notFound("That organisation");
 
       const [summary] = await this.summarise(tx, [row]);
       if (!summary) throw notFound("That organisation");
 
-      const [byStatus, publishedCourses, enrollments, administrators, history] =
-        await Promise.all([
-          tx.user.groupBy({
-            by: ["status"],
-            where: { tenantId: id },
-            _count: { _all: true },
-          }),
-          tx.course.count({ where: { tenantId: id, status: "PUBLISHED" } }),
-          tx.enrollment.count({ where: { tenantId: id } }),
-          tx.user.findMany({
-            where: { tenantId: id, role: { in: ["ADMIN", "SUPER_ADMIN"] } },
-            select: {
-              id: true,
-              email: true,
-              firstName: true,
-              lastName: true,
-              status: true,
-              lastActiveAt: true,
-            },
-            orderBy: [{ status: "asc" }, { firstName: "asc" }],
-          }),
-          tx.staffAuditEvent.findMany({
-            where: { targetType: "organisation", targetId: id },
-            select: AUDIT_SELECT,
-            orderBy: { createdAt: "desc" },
-            take: 50,
-          }),
-        ]);
+      const [
+        byStatus,
+        byRole,
+        activeLast30Days,
+        stored,
+        notes,
+        publishedCourses,
+        enrollments,
+        administrators,
+        history,
+      ] = await Promise.all([
+        tx.user.groupBy({
+          by: ["status"],
+          where: { tenantId: id },
+          _count: { _all: true },
+        }),
+        tx.user.groupBy({
+          by: ["role"],
+          where: { tenantId: id, status: { not: "DEACTIVATED" } },
+          _count: { _all: true },
+        }),
+        tx.user.count({
+          where: {
+            tenantId: id,
+            status: "ACTIVE",
+            lastActiveAt: { gte: new Date(Date.now() - 30 * DAY_MS) },
+          },
+        }),
+        tx.storedFile.aggregate({
+          where: { tenantId: id },
+          _sum: { sizeBytes: true },
+        }),
+        tx.organisationNote.findMany({
+          where: { organisationId: id },
+          select: { id: true, body: true, staffEmail: true, createdAt: true },
+          orderBy: { createdAt: "desc" },
+          take: 100,
+        }),
+        tx.course.count({ where: { tenantId: id, status: "PUBLISHED" } }),
+        tx.enrollment.count({ where: { tenantId: id } }),
+        tx.user.findMany({
+          where: { tenantId: id, role: { in: ["ADMIN", "SUPER_ADMIN"] } },
+          select: {
+            id: true,
+            email: true,
+            firstName: true,
+            lastName: true,
+            status: true,
+            lastActiveAt: true,
+            createdAt: true,
+          },
+          orderBy: [{ status: "asc" }, { firstName: "asc" }],
+        }),
+        tx.staffAuditEvent.findMany({
+          where: { targetType: "organisation", targetId: id },
+          select: AUDIT_SELECT,
+          orderBy: { createdAt: "desc" },
+          take: 50,
+        }),
+      ]);
 
       const count = (status: string) =>
         byStatus.find((group) => group.status === status)?._count._all ?? 0;
+      const holding = (...roles: string[]) =>
+        byRole
+          .filter((group) => roles.includes(group.role))
+          .reduce((sum, group) => sum + group._count._all, 0);
 
       return ConsoleOrganisationDetailSchema.parse({
         ...summary,
@@ -207,12 +256,33 @@ export class OrganisationsService {
         publishedCourses,
         enrollments,
         administrators: administrators.map((person) => ({
+          id: person.id,
           name: displayName(person),
           email: person.email,
           status: person.status,
           owner: person.id === row.ownerId,
           lastActiveAt: isoOrNull(person.lastActiveAt),
+          createdAt: iso(person.createdAt),
         })),
+        roles: {
+          administrators: holding("ADMIN", "SUPER_ADMIN"),
+          instructors: holding("INSTRUCTOR"),
+          learners: holding("LEARNER"),
+        },
+        activeLast30Days,
+        contactEmail: row.contactEmail,
+        limits: {
+          seatLimit: row.seatLimit,
+          storageLimitGb: row.storageLimitGb,
+          publishedCourseLimit: row.publishedCourseLimit,
+        },
+        usage: {
+          seats: count("ACTIVE") + count("INVITED"),
+          storageBytes: stored._sum.sizeBytes ?? 0,
+          publishedCourses,
+        },
+        features: organisationFeatures(row.featuresDisabled),
+        notes: notes.map((note) => ({ ...note, createdAt: iso(note.createdAt) })),
         history: history.map(toAuditEvent),
       });
     });
@@ -444,11 +514,25 @@ export class OrganisationsService {
         owner: row.owner
           ? { name: displayName(row.owner), email: row.owner.email }
           : null,
+        tags: row.tags,
         activeUsers: peopleBy.get(row.id)?._count._all ?? 0,
         courses: coursesBy.get(row.id) ?? 0,
         lastActiveAt: isoOrNull(peopleBy.get(row.id)?._max.lastActiveAt ?? null),
       }),
     );
+  }
+
+  /** Every tag in use, for the list's filter. */
+  async tags(): Promise<string[]> {
+    return this.prisma.console(async (tx) => {
+      const rows = await tx.tenant.findMany({
+        where: { tags: { isEmpty: false } },
+        select: { tags: true },
+      });
+      return [...new Set(rows.flatMap((row) => row.tags))].sort((a, b) =>
+        a.localeCompare(b, "en", { sensitivity: "base" }),
+      );
+    });
   }
 
   private async missingOr(
@@ -470,6 +554,7 @@ function whereFor(params: ConsoleOrganisationListParams): Prisma.TenantWhereInpu
   const search = params.search?.trim() ?? "";
   return {
     ...(params.status ? { status: params.status } : {}),
+    ...(params.tag ? { tags: { has: params.tag } } : {}),
     ...(search.length > 0
       ? {
           OR: [
@@ -489,7 +574,11 @@ function orderFor(
 }
 
 /** Somebody invited and not yet named reads as their address. */
-function displayName(person: { firstName: string; lastName: string; email: string }) {
+export function displayName(person: {
+  firstName: string;
+  lastName: string;
+  email: string;
+}) {
   const name = `${person.firstName} ${person.lastName}`.trim();
   return name.length > 0 ? name : person.email;
 }

@@ -294,6 +294,20 @@ model Tenant {
   /// For staff, never shown to the organisation.
   suspendedReason String?      @map("suspended_reason")
 
+  /// What CoreLearn's staff set for this organisation from the console, and
+  /// the organisation itself can read but never change: the application role
+  /// has no UPDATE on any of these columns. Null is "no limit". See
+  /// docs/DECISIONS.md 262 and 263.
+  seatLimit            Int?     @map("seat_limit")
+  storageLimitGb       Int?     @map("storage_limit_gb")
+  publishedCourseLimit Int?     @map("published_course_limit")
+  /// Features are on unless named here, so a feature added later is on for
+  /// everybody without a migration.
+  featuresDisabled     String[] @default([]) @map("features_disabled")
+  /// Staff's own labels, and who staff write to about the account.
+  tags                 String[] @default([])
+  contactEmail         String?  @map("contact_email")
+
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -326,6 +340,7 @@ model Tenant {
   emailDeliveries      EmailDelivery[]
   storedFiles          StoredFile[]
   surveyResponses      SurveyResponse[]
+  consoleNotes         OrganisationNote[]
 
   @@map("tenants")
 }
@@ -1464,11 +1479,12 @@ model Staff {
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
 
-  sessions        StaffSession[]
-  tokens          StaffToken[]
-  recoveryCodes   StaffRecoveryCode[]
-  auditEvents     StaffAuditEvent[]
-  signupDecisions SignupRequest[]
+  sessions          StaffSession[]
+  tokens            StaffToken[]
+  recoveryCodes     StaffRecoveryCode[]
+  auditEvents       StaffAuditEvent[]
+  signupDecisions   SignupRequest[]
+  organisationNotes OrganisationNote[]
 
   @@map("staff")
 }
@@ -1519,6 +1535,28 @@ model StaffToken {
 /// What staff did, and to what. Written in the same transaction as the thing
 /// it records, and the console role may add rows but never change or remove
 /// one.
+/// A note CoreLearn's staff keep about an organisation: who they spoke to,
+/// what was agreed. The console's and nobody else's — the organisation never
+/// sees it, so the column is `organisation_id` and the table sits outside
+/// tenant isolation with the other staff tables (DECISIONS 228, 262).
+model OrganisationNote {
+  id String @id @default(uuid(7))
+
+  organisationId String  @map("organisation_id")
+  staffId        String? @map("staff_id")
+  /// Kept beside the id so the note still names somebody after they leave.
+  staffEmail     String  @map("staff_email")
+  body           String
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  organisation Tenant @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  staff        Staff? @relation(fields: [staffId], references: [id], onDelete: SetNull)
+
+  @@index([organisationId, createdAt])
+  @@map("organisation_notes")
+}
+
 model StaffAuditEvent {
   id String @id @default(uuid(7))
 

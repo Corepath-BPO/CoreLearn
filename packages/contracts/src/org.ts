@@ -43,6 +43,36 @@ export const TimeZoneSchema = z
   .min(1)
   .refine(isTimeZone, { message: "Choose a time zone from the list" });
 
+/**
+ * Which of the features CoreLearn's staff can switch off this organisation
+ * has (docs/DECISIONS.md 263). All on unless staff say otherwise; the screens
+ * hide what is off, and the API refuses it.
+ */
+export const TenantFeaturesSchema = z.object({
+  certificates: z.boolean(),
+  branding: z.boolean(),
+  videoUploads: z.boolean(),
+  reportsExport: z.boolean(),
+});
+export type TenantFeatures = z.infer<typeof TenantFeaturesSchema>;
+
+export const ALL_FEATURES_ON: TenantFeatures = {
+  certificates: true,
+  branding: true,
+  videoUploads: true,
+  reportsExport: true,
+};
+
+/**
+ * How many people an organisation has room for, for the page that invites
+ * them. Null `limit` is no limit.
+ */
+export const SeatsSchema = z.object({
+  limit: z.number().int().positive().nullable(),
+  used: z.number().int().nonnegative(),
+});
+export type Seats = z.infer<typeof SeatsSchema>;
+
 export const TenantSchema = z.object({
   id: IdSchema,
   name: z.string().min(1),
@@ -81,6 +111,7 @@ export const TenantSchema = z.object({
   /** The organisation's time zone, which dates in its emails are written in. */
   timeZone: TimeZoneSchema,
   settings: TenantSettingsSchema,
+  features: TenantFeaturesSchema.default(ALL_FEATURES_ON),
 });
 export type Tenant = z.infer<typeof TenantSchema>;
 

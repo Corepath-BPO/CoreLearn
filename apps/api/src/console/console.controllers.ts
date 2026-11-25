@@ -15,7 +15,30 @@ import {
 import { Throttle } from "@nestjs/throttler";
 import { type Request, type Response } from "express";
 import {
+  AddOrganisationNoteRequestSchema,
   AuditListParamsSchema,
+  ChangeOrganisationAddressRequestSchema,
+  ConsoleDeleteOrganisationRequestSchema,
+  ConsolePeopleListParamsSchema,
+  ConsoleTransferOwnershipRequestSchema,
+  InviteAdministratorRequestSchema,
+  ReasonRequestSchema,
+  SetOrganisationLimitsRequestSchema,
+  SetOrganisationTagsRequestSchema,
+  UpdateOrganisationRequestSchema,
+  type AddOrganisationNoteRequest,
+  type AddressAvailability,
+  type ChangeOrganisationAddressRequest,
+  type ConsoleDeleteOrganisationRequest,
+  type ConsolePeopleListParams,
+  type ConsolePeoplePage,
+  type ConsolePersonDetail,
+  type ConsoleTransferOwnershipRequest,
+  type InviteAdministratorRequest,
+  type ReasonRequest,
+  type SetOrganisationLimitsRequest,
+  type SetOrganisationTagsRequest,
+  type UpdateOrganisationRequest,
   ChangeOwnPasswordRequestSchema,
   ConfirmIdentityRequestSchema,
   ConsoleForgotPasswordRequestSchema,
@@ -77,7 +100,9 @@ import {
   StaffPublic,
   type StaffContext,
 } from "./console.decorators.js";
+import { OrganisationManagementService } from "./organisation-management.service.js";
 import { OrganisationsService } from "./organisations.service.js";
+import { PeopleService } from "./people.service.js";
 import { WebsitePricingService } from "./pricing.service.js";
 import { RolesService } from "./roles.service.js";
 import { SignupsService } from "./signups.service.js";
@@ -297,7 +322,10 @@ export class ConsoleAuditController {
 
 @ConsoleController("organisations")
 export class ConsoleOrganisationsController {
-  constructor(private readonly organisations: OrganisationsService) {}
+  constructor(
+    private readonly organisations: OrganisationsService,
+    private readonly management: OrganisationManagementService,
+  ) {}
 
   @RequireStaffPermission("organisation:view")
   @Get()
@@ -318,6 +346,13 @@ export class ConsoleOrganisationsController {
     @Res() response: Response,
   ): Promise<void> {
     sendCsv(response, await this.organisations.export(params, staff));
+  }
+
+  /** Every tag in use, for the list's filter. Before `:id`, like the export. */
+  @RequireStaffPermission("organisation:view")
+  @Get("tags")
+  tags(): Promise<string[]> {
+    return this.organisations.tags();
   }
 
   @RequireStaffPermission("organisation:create")
@@ -354,6 +389,202 @@ export class ConsoleOrganisationsController {
     @CurrentStaff() staff: StaffContext,
   ): Promise<ConsoleOrganisationDetail> {
     return this.organisations.reactivate(id, staff);
+  }
+
+  @RequireStaffPermission("organisation:edit")
+  @Patch(":id")
+  update(
+    @Param("id") id: string,
+    @Body(zodBody(UpdateOrganisationRequestSchema)) body: UpdateOrganisationRequest,
+    @CurrentStaff() staff: StaffContext,
+  ): Promise<ConsoleOrganisationDetail> {
+    return this.management.update(id, body, staff);
+  }
+
+  @RequireStaffPermission("organisation:edit")
+  @Put(":id/tags")
+  setTags(
+    @Param("id") id: string,
+    @Body(zodBody(SetOrganisationTagsRequestSchema)) body: SetOrganisationTagsRequest,
+    @CurrentStaff() staff: StaffContext,
+  ): Promise<ConsoleOrganisationDetail> {
+    return this.management.setTags(id, body.tags, staff);
+  }
+
+  @RequireStaffPermission("organisation:edit")
+  @Post(":id/notes")
+  @HttpCode(HttpStatus.OK)
+  addNote(
+    @Param("id") id: string,
+    @Body(zodBody(AddOrganisationNoteRequestSchema)) body: AddOrganisationNoteRequest,
+    @CurrentStaff() staff: StaffContext,
+  ): Promise<ConsoleOrganisationDetail> {
+    return this.management.addNote(id, body, staff);
+  }
+
+  @RequireStaffPermission("organisation:limits")
+  @Put(":id/limits")
+  setLimits(
+    @Param("id") id: string,
+    @Body(zodBody(SetOrganisationLimitsRequestSchema)) body: SetOrganisationLimitsRequest,
+    @CurrentStaff() staff: StaffContext,
+  ): Promise<ConsoleOrganisationDetail> {
+    return this.management.setLimits(id, body, staff);
+  }
+
+  @RequireStaffPermission("organisation:edit")
+  @Get(":id/address-available")
+  addressAvailable(
+    @Param("id") id: string,
+    @Query("slug") slug: string | undefined,
+  ): Promise<AddressAvailability> {
+    return this.management.addressAvailable(id, slug ?? "");
+  }
+
+  @RequireStaffPermission("organisation:edit")
+  @Post(":id/address")
+  @HttpCode(HttpStatus.OK)
+  changeAddress(
+    @Param("id") id: string,
+    @Body(zodBody(ChangeOrganisationAddressRequestSchema))
+    body: ChangeOrganisationAddressRequest,
+    @CurrentStaff() staff: StaffContext,
+  ): Promise<ConsoleOrganisationDetail & { emailed: number }> {
+    return this.management.changeAddress(id, body, staff);
+  }
+
+  @RequireStaffPermission("organisation:edit")
+  @Post(":id/owner")
+  @HttpCode(HttpStatus.OK)
+  transferOwnership(
+    @Param("id") id: string,
+    @Body(zodBody(ConsoleTransferOwnershipRequestSchema))
+    body: ConsoleTransferOwnershipRequest,
+    @CurrentStaff() staff: StaffContext,
+  ): Promise<ConsoleOrganisationDetail> {
+    return this.management.transferOwnership(id, body, staff);
+  }
+
+  @RequireStaffPermission("organisation:edit")
+  @Post(":id/administrators")
+  @HttpCode(HttpStatus.OK)
+  inviteAdministrator(
+    @Param("id") id: string,
+    @Body(zodBody(InviteAdministratorRequestSchema)) body: InviteAdministratorRequest,
+    @CurrentStaff() staff: StaffContext,
+  ): Promise<ConsoleOrganisationDetail> {
+    return this.management.inviteAdministrator(id, body.email, staff);
+  }
+
+  @RequireStaffPermission("organisation:edit")
+  @Post(":id/administrators/:userId/resend")
+  @HttpCode(HttpStatus.OK)
+  resendInvitation(
+    @Param("id") id: string,
+    @Param("userId") userId: string,
+    @CurrentStaff() staff: StaffContext,
+  ): Promise<ConsoleOrganisationDetail> {
+    return this.management.resendInvitation(id, userId, staff);
+  }
+
+  @RequireStaffPermission("organisation:view")
+  @Get(":id/export")
+  async exportRecord(
+    @Param("id") id: string,
+    @CurrentStaff() staff: StaffContext,
+    @Res() response: Response,
+  ): Promise<void> {
+    sendCsv(response, await this.management.exportRecord(id, staff));
+  }
+
+  /** For good. A POST with a body rather than a DELETE: it carries a reason and a code. */
+  @RequireStaffPermission("organisation:delete")
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post(":id/delete")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  remove(
+    @Param("id") id: string,
+    @Body(zodBody(ConsoleDeleteOrganisationRequestSchema))
+    body: ConsoleDeleteOrganisationRequest,
+    @CurrentStaff() staff: StaffContext,
+  ): Promise<void> {
+    return this.management.remove(id, body, staff);
+  }
+}
+
+/** Everybody with an account, in every organisation. */
+@ConsoleController("people")
+export class ConsolePeopleController {
+  constructor(private readonly people: PeopleService) {}
+
+  @RequireStaffPermission("people:view")
+  @Get()
+  list(
+    @Query(zodQuery(ConsolePeopleListParamsSchema)) params: ConsolePeopleListParams,
+  ): Promise<ConsolePeoplePage> {
+    return this.people.list(params);
+  }
+
+  /** Before `:id`, or "export" would be read as a person's id. */
+  @RequireStaffPermission("people:view")
+  @Get("export")
+  async export(
+    @Query(zodQuery(ConsolePeopleListParamsSchema)) params: ConsolePeopleListParams,
+    @CurrentStaff() staff: StaffContext,
+    @Res() response: Response,
+  ): Promise<void> {
+    sendCsv(response, await this.people.export(params, staff));
+  }
+
+  @RequireStaffPermission("people:view")
+  @Get(":id")
+  detail(@Param("id") id: string): Promise<ConsolePersonDetail> {
+    return this.people.detail(id);
+  }
+
+  @RequireStaffPermission("people:manage")
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post(":id/password-link")
+  @HttpCode(HttpStatus.OK)
+  passwordLink(
+    @Param("id") id: string,
+    @Body(zodBody(ReasonRequestSchema)) body: ReasonRequest,
+    @CurrentStaff() staff: StaffContext,
+  ): Promise<ConsolePersonDetail> {
+    return this.people.sendPasswordLink(id, body.reason, staff);
+  }
+
+  @RequireStaffPermission("people:manage")
+  @Post(":id/sign-out")
+  @HttpCode(HttpStatus.OK)
+  signOut(
+    @Param("id") id: string,
+    @Body(zodBody(ReasonRequestSchema)) body: ReasonRequest,
+    @CurrentStaff() staff: StaffContext,
+  ): Promise<ConsolePersonDetail> {
+    return this.people.signOut(id, body.reason, staff);
+  }
+
+  @RequireStaffPermission("people:manage")
+  @Post(":id/deactivate")
+  @HttpCode(HttpStatus.OK)
+  deactivate(
+    @Param("id") id: string,
+    @Body(zodBody(ReasonRequestSchema)) body: ReasonRequest,
+    @CurrentStaff() staff: StaffContext,
+  ): Promise<ConsolePersonDetail> {
+    return this.people.deactivate(id, body.reason, staff);
+  }
+
+  @RequireStaffPermission("people:manage")
+  @Post(":id/reactivate")
+  @HttpCode(HttpStatus.OK)
+  reactivate(
+    @Param("id") id: string,
+    @Body(zodBody(ReasonRequestSchema)) body: ReasonRequest,
+    @CurrentStaff() staff: StaffContext,
+  ): Promise<ConsolePersonDetail> {
+    return this.people.reactivate(id, body.reason, staff);
   }
 }
 

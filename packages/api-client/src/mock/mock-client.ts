@@ -2924,6 +2924,16 @@ export class MockApiClient implements ApiClient {
       return { invited: input.emails.length };
     },
 
+    // The mock's organisation has no limit: limits are set from the console,
+    // and the console has no mock.
+    seats: async () => {
+      await this.#settle();
+      return {
+        limit: null,
+        used: this.#store.users.filter((user) => user.status !== "DEACTIVATED").length,
+      };
+    },
+
     deactivate: async (userId) => {
       await this.#settle();
       const index = this.#store.users.findIndex((u) => u.id === userId);

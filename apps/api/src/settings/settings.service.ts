@@ -16,6 +16,7 @@ import { TENANT_SELECT, toTenant } from "../common/mappers.js";
 import { FilesService } from "../files/files.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { OBJECT_STORE, type ObjectStore } from "../storage/object-store.js";
+import { featureOff } from "../tenancy/limits.js";
 import { RequestContext } from "../tenancy/request-context.js";
 
 @Injectable()
@@ -52,6 +53,34 @@ export class SettingsService {
     // as a logo — not a lesson's PDF given a logo's address.
     await this.files.checkReference(input.logoUrl, "LOGO", "logoUrl");
     await this.files.checkReference(input.markUrl, "MARK", "markUrl");
+
+    /*
+     * With branding switched off the logo and colour are not the
+     * organisation's to change. A form that sends them back unchanged is
+     * fine: what it sends is the CoreLearn look it was given.
+     */
+    if (
+      input.brandColor !== undefined ||
+      input.logoUrl !== undefined ||
+      input.markUrl !== undefined
+    ) {
+      const shown = await this.tenant();
+      const changed =
+        (input.brandColor !== undefined &&
+          input.brandColor.toLowerCase() !== shown.brandColor.toLowerCase()) ||
+        (input.logoUrl !== undefined && input.logoUrl !== shown.logoUrl) ||
+        (input.markUrl !== undefined && input.markUrl !== shown.markUrl);
+      if (!shown.features.branding) {
+        if (changed) throw featureOff("branding");
+        // Unchanged, and what was sent is the mask: leave the stored look alone.
+        input = {
+          ...input,
+          brandColor: undefined,
+          logoUrl: undefined,
+          markUrl: undefined,
+        };
+      }
+    }
 
     const updated = await this.prisma.scoped.tenant.update({
       where: { id: this.context.tenantId() },

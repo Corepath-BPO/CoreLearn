@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { FeatureGate } from "@/components/feature-off";
 import { MyCertificates } from "@/features/certificates/my-certificates";
 
 export const metadata: Metadata = {
@@ -8,5 +9,9 @@ export const metadata: Metadata = {
 };
 
 export default function CertificatesPage() {
-  return <MyCertificates />;
+  return (
+    <FeatureGate feature="certificates" audience="learner">
+      <MyCertificates />
+    </FeatureGate>
+  );
 }

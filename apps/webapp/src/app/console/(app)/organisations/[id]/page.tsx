@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { ConsoleOrganisationDetail } from "@/features/console/console-organisations";
+import { ConsoleOrganisationDetail } from "@/features/console/console-organisation";
 
 export const metadata: Metadata = { title: "Organisation" };
 

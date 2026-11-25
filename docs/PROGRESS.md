@@ -37,9 +37,79 @@ Updated at the end of every milestone.
 | M28 | The console                | ✅ Complete                   |
 | M29 | Website pricing            | ✅ Complete                   |
 | M30 | Console control foundation | ✅ Complete — awaiting review |
+| M31 | Organisation management    | ✅ Complete — awaiting review |
 
 M22 to M26 and the front door were reported in their pull requests (#10 to #18) rather than
 here; their decisions are DECISIONS 207–217.
+
+---
+
+## M31 — Organisation management ✅
+
+The second of the console's six milestones: staff can now run an organisation from the
+console rather than only switch it off. The six screens were approved on the design
+canvas first (DECISIONS 262–265). Built on top of M30, whose pull request (#33) was
+still open; this branch is cut from it.
+
+### Exit criteria
+
+| Criterion                                                      | Result                                                                          |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| An organisation's page shows what it holds against what it may | ✅ Overview tab: people, storage, published courses, recent activity            |
+| Staff keep tags and notes the organisation never sees          | ✅ tags on the page, in the list and as a filter; notes in a console-only table |
+| Limits are set by hand and enforced                            | ✅ people, storage, published courses; refused in the API with the reason (262) |
+| An organisation cannot raise its own limit                     | ✅ the application role has no UPDATE on those columns; tested at the database  |
+| Features can be switched off without losing anything           | ✅ certificates, branding, video uploads, reports export (263)                  |
+| Name, contact and address can be corrected                     | ✅ Settings tab; the address change warns, signs everybody out, can email (264) |
+| An organisation without its owner can be rescued               | ✅ transfer ownership, invite an administrator, send an invitation again        |
+| Deleting takes a super admin, a reason, the address and a code | ✅ and the audit entry outlives the organisation                                |
+| Anybody can be found and helped back in                        | ✅ People: search, filters, password link, sign out, deactivate (265)           |
+| Staff still cannot see anybody's work                          | ✅ no new grant on courses, submissions or passwords                            |
+
+### What was built
+
+- **Database** (`20261127090000_organisation_management`): six columns on `tenants`
+  (three limits, `features_disabled`, `tags`, `contact_email`), `organisation_notes`,
+  and the console role's new column grants and two read policies.
+- **API**: `tenancy/limits.ts` (the checks and their sentences), called from inviting,
+  reactivating, accepting an invitation, uploading, publishing, issuing certificates and
+  saving branding. `console/organisation-management.service.ts` and
+  `console/people.service.ts`, with their routes; `GET /users/seats` for the Users page.
+- **Console**: the organisation page in four tabs, the People page, tags in the
+  organisations list.
+- **Customer side**: the "places taken" notice on Users, the limit sentences wherever a
+  refusal already showed, menu entries and pages hidden for a feature that is off.
+
+### Different from the approved design
+
+- No single sign-on switch: there is no single sign-on to switch.
+- "Earlier changes" on the Limits tab is three columns, not four: what changed and why
+  are one sentence, as the audit log keeps them.
+- The person panel has no "email confirmed": the console cannot read it.
+- Password links and invitations go through the organisation's email queue, so the
+  console says "on its way" and cannot say whether it arrived.
+- Published courses come back under the limit by archiving; the product has no
+  unpublish.
+
+### Verified, not assumed
+
+- API 623 tests, run against a scratch database; 17 are new, in
+  `console-organisations.integration.test.ts`. Contracts 89 (7 new), database 24,
+  api-client 112, webapp 179.
+- Lint and typecheck clean across the repo.
+- Walked through in a browser against the real API: the four tabs, saving limits, the
+  People page and a person's panel; then as an organisation's administrator with one
+  place left, the notice, a refused invitation, the certificates page and Reports with
+  the features off.
+
+### Known gaps
+
+- Reports export is hidden, not refused (263).
+- The organisation filter on People lists the first hundred organisations by name.
+- Notes cannot be edited or deleted.
+- Certificate pages other than the two lists are not gated; with the feature off they
+  are reachable only by an old link.
+- `support@corelearn.academy` must exist as a mailbox before a limit is set for anybody.
 
 ---
 

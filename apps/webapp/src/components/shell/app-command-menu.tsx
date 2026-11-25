@@ -23,6 +23,7 @@ import {
   VIEW_LABEL,
   canAccessAdmin,
   canSee,
+  hasFeature,
   workAreaFor,
 } from "@/lib/navigation";
 
@@ -58,19 +59,21 @@ export function AppCommandMenu({
   const groups: CommandMenuGroup[] = [
     {
       heading: "Go to",
-      items: [...LEARNER_NAV, ...LEARNER_SECONDARY_NAV].map((item) => ({
-        id: `nav-${item.href}`,
-        label: item.label,
-        icon: item.icon,
-        onSelect: go(item.href),
-      })),
+      items: [...LEARNER_NAV, ...LEARNER_SECONDARY_NAV]
+        .filter((item) => hasFeature(item, session.tenant.features))
+        .map((item) => ({
+          id: `nav-${item.href}`,
+          label: item.label,
+          icon: item.icon,
+          onSelect: go(item.href),
+        })),
     },
   ];
 
   if (canAccessAdmin(permissions)) {
     const adminItems = (work === "teach" ? TEACH_NAV : ADMIN_NAV)
       .flatMap((group) => group.items)
-      .filter((item) => canSee(item, permissions))
+      .filter((item) => canSee(item, permissions, session.tenant.features))
       .map((item) => ({
         id: `${work}-${item.href}`,
         label: `${workLabel}: ${item.label}`,

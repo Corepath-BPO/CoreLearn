@@ -14,6 +14,7 @@ import {
   UserListParamsSchema,
   type InviteUsersRequest,
   type Paginated,
+  type Seats,
   type User,
   type UserDetail,
   type UserListParams,
@@ -46,6 +47,13 @@ export class UsersController {
     @Body(zodBody(InviteUsersRequestSchema)) body: InviteUsersRequest,
   ): Promise<{ invited: number }> {
     return this.users.invite(body);
+  }
+
+  /** Before `:userId`, or "seats" would be read as somebody's id. */
+  @RequirePermission("user:invite", "user:edit")
+  @Get("seats")
+  seats(): Promise<Seats> {
+    return this.users.seats();
   }
 
   @RequirePermission("user:edit", "report:view")
