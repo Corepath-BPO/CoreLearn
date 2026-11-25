@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ArrowsDownUp,
   DotsThree,
@@ -29,7 +29,10 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@corelearn/ui/components/dropdown-menu";
-import { InlineEditableText } from "@corelearn/ui/components/inline-editable-text";
+import {
+  InlineEditableText,
+  type InlineEditableTextHandle,
+} from "@corelearn/ui/components/inline-editable-text";
 import { SortableGroups } from "@corelearn/ui/components/sortable-groups";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { ConfirmDialog } from "@corelearn/ui/components/confirm-dialog";
@@ -38,6 +41,7 @@ import { cn } from "@corelearn/ui/lib/utils";
 
 import { allUnits, type UnitView } from "@/features/admin/builder/builder-selection";
 import {
+  newUnitTitle,
   UNIT_GROUPS,
   UNIT_ICONS,
   UNIT_LABELS,
@@ -49,25 +53,25 @@ import {
  * The mutation answers with the whole course (decision 059), so the new
  * lesson is whichever id was not there before. The builder opens it, the way
  * picking "Video" and then hunting the outline for "New video" never did.
+ *
+ * The promise from `mutateAsync`, not `mutate`'s onSuccess: "Add to this
+ * section" sits under an empty section, so the lesson it adds can make the
+ * button itself go away — and `mutate`'s callbacks are dropped once the
+ * component that called it has unmounted. The new lesson then stayed shut.
  */
 function useAddUnit(course: CourseDetail, onAdded: (unit: Unit) => void) {
   const createUnit = useCreateUnit(course.id);
 
   function add(sectionId: string, type: UnitType) {
     const before = new Set(allUnits(course).map((unit) => unit.id));
-    createUnit.mutate(
-      {
-        sectionId: toId(sectionId),
-        title: `New ${UNIT_LABELS[type].toLowerCase()}`,
-        type,
-      },
-      {
-        onSuccess: (next) => {
-          const added = allUnits(next).find((unit) => !before.has(unit.id));
-          if (added) onAdded(added);
-        },
-      },
-    );
+    createUnit
+      .mutateAsync({ sectionId: toId(sectionId), title: newUnitTitle(type), type })
+      .then((next) => {
+        const added = allUnits(next).find((unit) => !before.has(unit.id));
+        if (added) onAdded(added);
+      })
+      // A failure stays on the mutation, as it did with `mutate`.
+      .catch(() => undefined);
   }
 
   return { add, pending: createUnit.isPending, error: createUnit.error };
@@ -236,6 +240,15 @@ export function BuilderOutline({
 
   const [confirmingSection, setConfirmingSection] = useState<string | null>(null);
 
+  /*
+   * "Rename" in a section's menu starts the same inline edit as clicking its
+   * title. It waits for the menu to finish closing, because the menu hands
+   * focus back to its button as it closes — which would blur the new input
+   * and end the edit before anybody typed.
+   */
+  const titleHandles = useRef(new Map<string, InlineEditableTextHandle>());
+  const renameOnClose = useRef<string | null>(null);
+
   const groups = course.sections.map((section) => ({
     id: section.id,
     items: section.units,
@@ -309,6 +322,10 @@ export function BuilderOutline({
 
               <div className="min-w-0 flex-1">
                 <InlineEditableText
+                  handle={(titleHandle) => {
+                    if (titleHandle) titleHandles.current.set(sectionId, titleHandle);
+                    else titleHandles.current.delete(sectionId);
+                  }}
                   value={section.title}
                   label={`Section ${String(index + 1)} title`}
                   className="-ml-1 w-full px-1 py-0.5"
@@ -338,7 +355,24 @@ export function BuilderOutline({
                     <DotsThree weight="bold" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
+                <DropdownMenuContent
+                  align="end"
+                  onCloseAutoFocus={(event) => {
+                    const renaming = renameOnClose.current;
+                    if (renaming === null) return;
+                    renameOnClose.current = null;
+                    event.preventDefault();
+                    titleHandles.current.get(renaming)?.edit();
+                  }}
+                >
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      renameOnClose.current = sectionId;
+                    }}
+                  >
+                    <PencilSimple weight={ICON_WEIGHT} aria-hidden />
+                    Rename
+                  </DropdownMenuItem>
                   <DropdownMenuItem
                     disabled={index === 0}
                     onSelect={() => {

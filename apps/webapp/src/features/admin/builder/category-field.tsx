@@ -1,8 +1,8 @@
 "use client";
 
-import { SUGGESTED_COURSE_CATEGORIES } from "@corelearn/contracts";
-
 import { Input } from "@corelearn/ui/components/input";
+
+import { categoryOptions } from "@/features/admin/builder/category-options";
 
 /**
  * A course's category: one of the organisation's own, a suggestion, or
@@ -27,9 +27,7 @@ export function CategoryField({
   onChange: (next: string) => void;
 }) {
   const listId = `${id}-suggestions`;
-  const options = [...new Set([...known, ...SUGGESTED_COURSE_CATEGORIES])].sort((a, b) =>
-    a.localeCompare(b),
-  );
+  const options = categoryOptions(known);
 
   return (
     <>

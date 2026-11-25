@@ -5275,3 +5275,121 @@ person and path; the path's title is the certificate's.
 
 **Consequence.** Saving a path can issue certificates, and their emails, to people who
 finished its courses long ago.
+
+## 246 — Shortcut hints show Ctrl except on a Mac
+
+**Context.** The header search showed "⌘ K" in Edge on Windows, where the shortcut is
+Ctrl K (QA #1). The command menu already answered to either key; only the hint was fixed
+to the Mac's.
+
+**Decision.** `KbdHint` takes `"Mod"` for the platform's shortcut key: ⌘ on a Mac, iPhone
+or iPad, "Ctrl" everywhere else, read from `navigator.userAgentData.platform` or
+`navigator.platform` through `useSyncExternalStore`. The server draws "Ctrl" and a Mac
+corrects it as the page hydrates. `"Cmd"` still means ⌘, for a hint that is only ever about
+a Mac.
+
+**Consequence.** For a moment while the page loads, a Mac shows "Ctrl".
+
+## 247 — A lesson added from "Add to this section" always opens
+
+**Context.** Adding a lesson sometimes opened it and sometimes did not (QA #2). The new
+lesson was opened from `mutate`'s `onSuccess`, and "Add to this section" is shown under an
+empty section — so the lesson it added could remove the button, and TanStack Query drops
+`mutate`'s callbacks once the component that called it has unmounted. The top Add button
+never unmounts, which is why it always worked.
+
+**Decision.** The lesson is opened from `mutateAsync`'s promise, which settles whatever
+became of the button. New lessons are titled by `newUnitTitle`: "New reading", "New PDF"
+— not "New pdf" (QA #5).
+
+## 248 — "Rename" in a section's menu
+
+**Context.** A section's "⋯" menu had Move up, Move down and Delete; renaming was only by
+clicking the title (QA #3).
+
+**Decision.** "Rename" is first in the menu and starts the same inline edit, through a
+`handle` on `InlineEditableText`. It starts once the menu has finished closing, in
+`onCloseAutoFocus` with the menu's own focus return prevented — otherwise the menu hands
+focus back to its button, which blurs the new input and ends the edit before anything is
+typed.
+
+## 249 — A PDF or audio lesson names its file
+
+**Context.** A new PDF lesson's file field held a made-up address,
+`/media/sample-guide.pdf#placeholder` (QA #5), and after an upload it showed
+`/api/v1/files/01a2…`, so an author could not tell which file was attached (QA #7).
+
+**Decision.** `GET /files/:fileId/details` answers with the stored file's name, type and size
+to whoever may download it, and is signed-in only (the file itself stays public for logos).
+`FileAddressField`, used for PDF and audio blocks, shows an uploaded file as
+"Fire plan.pdf · 240KB" with Open, "Upload a different file" and "Use a link instead";
+a link as the link; and the starter address as an empty field. Nothing about what is stored
+changes: a block still holds one address, and the starter is still what the publish check
+calls unfinished.
+
+**Consequence.** One small request per uploaded file shown in the editor, cached for the
+session.
+
+## 250 — The quiz editor says what saving keeps
+
+**Context.** The quiz editor warned "Saving clears every attempt anyone has made at this
+quiz", but saving keeps every attempt — deliberately, since questions are recreated with
+their ids so past results still refer to them (QA #9). The warning only put authors off
+fixing typos.
+
+**Decision.** It now reads "Attempts already submitted keep their answers and marks. Your
+changes apply to attempts submitted after you save." That is what happens: an attempt is
+marked against the quiz as it is when it is submitted.
+
+## 251 — One word for each thing: enrolments, lessons, Progress
+
+**Context.** The same pages said "Enrollments" and "enrolment" (QA #14), the player's
+footer said "Next unit" where the rest said "lesson" (QA #15), and the instructor sidebar's
+"Progress" opened a page headed "Reports" (QA #23).
+
+**Decision.** British spelling, as the rest of the interface already uses: "Enrolments" in
+the sidebars, page titles and the console. Learners only ever see "lesson": the footer, the
+shortcut list and the locked-lesson hint. The reports page is headed by the area's own name
+for it — "Progress" for instructors, "Reports" in administration. Addresses (`/enrollments`)
+and code names are unchanged.
+
+## 252 — "Add an option" puts the cursor in the new option
+
+**Context.** After "Add an option" the focus stayed on the button, so a keyboard user typing
+straight away (a space) added yet another blank option (QA #16).
+
+**Decision.** The new option's field takes the focus as it appears. It shows its starter text
+("Another option") as a placeholder (238), so typing writes the option.
+
+## 253 — A page for addresses that go nowhere
+
+**Context.** A mistyped address showed Next.js's bare black "404 | This page could not be
+found." with no header, branding or way back (QA #17).
+
+**Decision.** The owner chose to build it in the sign-in screens' look rather than design it
+first. `app/not-found.tsx`: the organisation's mark over one card, "This page isn't here",
+the address that was asked for, and "Go to the home page"; the help contact below. It
+serves signed-in and signed-out people alike, and also answers any `notFound()`.
+
+## 254 — The wizard records how each person was enrolled
+
+**Context.** Everything the enrolment wizard made said "manual" in the How column, so an
+enrolment that came through a group could not be told apart later (QA #26).
+
+**Decision.** Per person and course: "group" for somebody not picked by name, "path" for a
+course not picked on its own, "manual" otherwise — a group wins over a path. The mock decides
+the same way.
+
+**Consequence.** Existing rows keep "manual"; nothing says which of them came from a group.
+
+## 255 — Small copy and layout slips
+
+**Context.** "1 courses" in the path builder, "1 people" on a group in the Enrol dialog, a
+long path name pushing the Enrol dialog's list past its edge, and the category field
+offering "Health and safety" to an organisation that already has "Safety" (QA #26, #28).
+
+**Decision.** `formatQuantity` says one of a thing in the singular. The dialog's lists are
+`min-w-0` fieldsets — a fieldset is otherwise as wide as its longest line — so a long name
+is cut short. The category field leaves out a built-in suggestion that shares a word with
+one of the organisation's own categories, ignoring filler and everyday words such as "and"
+and "skills".

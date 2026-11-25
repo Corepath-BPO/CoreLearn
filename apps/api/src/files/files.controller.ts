@@ -33,6 +33,12 @@ export class FilesController {
     return this.files.upload(request, params);
   }
 
+  /** A file's name, type and size. Signed in, unlike the file itself. */
+  @Get(":fileId/details")
+  details(@Param("fileId") fileId: string): Promise<StoredFile> {
+    return this.files.details(fileId);
+  }
+
   /** Public, because a logo is drawn before anybody signs in; see the service. */
   @Public()
   @Get(":fileId")

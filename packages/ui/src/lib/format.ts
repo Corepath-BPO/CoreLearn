@@ -24,6 +24,11 @@ export function formatTimeLeft(minutes: number): string {
   return `${formatDuration(minutes)} left`;
 }
 
+/** (1, "person", "people") -> "1 person"; (3, "course") -> "3 courses". */
+export function formatQuantity(count: number, one: string, many = `${one}s`): string {
+  return `${formatCount(count)} ${count === 1 ? one : many}`;
+}
+
 /** 1 -> "1 lesson", 3 -> "3 lessons". */
 export function formatUnitCount(count: number): string {
   return `${String(count)} ${count === 1 ? "lesson" : "lessons"}`;

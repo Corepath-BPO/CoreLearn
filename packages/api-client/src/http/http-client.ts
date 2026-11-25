@@ -681,6 +681,12 @@ export class HttpApiClient implements ApiClient {
         signal: options?.signal,
       });
     },
+
+    details: (fileId: string) =>
+      this.#http.request(
+        StoredFileSchema,
+        `/files/${encodeURIComponent(fileId)}/details`,
+      ),
   };
 
   readonly signup: ApiClient["signup"] = {

@@ -62,7 +62,7 @@ export function PlayerOutline({
                     <span
                       className={className}
                       aria-disabled
-                      title="Finish the unit before this one to unlock it"
+                      title="Finish the lesson before this one to unlock it"
                     >
                       {body}
                     </span>

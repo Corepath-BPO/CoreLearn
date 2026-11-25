@@ -42,8 +42,8 @@ export const PLAYER_SHORTCUTS: readonly ShortcutGroup[] = [
   {
     title: "Moving around",
     shortcuts: [
-      { keys: ["J"], description: "Previous unit" },
-      { keys: ["K"], description: "Next unit" },
+      { keys: ["J"], description: "Previous lesson" },
+      { keys: ["K"], description: "Next lesson" },
       { keys: ["F"], description: "Toggle focus mode" },
     ],
   },

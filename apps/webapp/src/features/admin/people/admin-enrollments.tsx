@@ -47,7 +47,7 @@ import {
   NoResultsIllustration,
 } from "@corelearn/ui/components/illustrations";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
-import { formatShortDate } from "@corelearn/ui/lib/format";
+import { formatQuantity, formatShortDate } from "@corelearn/ui/lib/format";
 
 import { useFilterParam } from "@/lib/use-filter-param";
 
@@ -76,7 +76,9 @@ function PickerList({
   empty?: string;
 }) {
   return (
-    <fieldset>
+    // min-w-0: a fieldset is otherwise as wide as its longest line, so a long
+    // path name pushed the box past the dialog instead of being cut short.
+    <fieldset className="min-w-0">
       <legend className="pb-2 text-sm font-medium">{label}</legend>
       <div className="max-h-48 space-y-2 overflow-y-auto rounded-card border border-border p-3">
         {options.length === 0 ? (
@@ -196,7 +198,7 @@ export function EnrolDialog({
             options={(groups.data ?? []).map((group) => ({
               id: group.id,
               label: group.name,
-              note: `${String(group.memberIds.length)} people`,
+              note: formatQuantity(group.memberIds.length, "person", "people"),
             }))}
             onToggle={(id, on) => {
               toggle(setGroupIds, id, on);
@@ -222,7 +224,7 @@ export function EnrolDialog({
             options={(paths.data ?? []).map((path) => ({
               id: path.id,
               label: path.title,
-              note: `${String(path.courseIds.length)} courses`,
+              note: formatQuantity(path.courseIds.length, "course"),
             }))}
             onToggle={(id, on) => {
               toggle(setPathIds, id, on);
@@ -420,7 +422,7 @@ export function AdminEnrollments() {
   return (
     <>
       <PageHeader
-        title="Enrollments"
+        title="Enrolments"
         description="Who is on what, and how it got there."
         actions={
           <Button

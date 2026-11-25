@@ -24,7 +24,9 @@ import {
   VideoCamera,
 } from "@phosphor-icons/react/dist/ssr";
 import {
+  AUDIO_PLACEHOLDER_URL,
   FILE_RULES,
+  PDF_PLACEHOLDER_URL,
   PageBlockSchema,
   TEXT_PLACEHOLDER_HTML,
   newBlock,
@@ -68,6 +70,7 @@ import { ICON_WEIGHT, type PhosphorIcon } from "@corelearn/ui/lib/icon";
 import { cn } from "@corelearn/ui/lib/utils";
 
 import { newId } from "@/features/admin/builder/block-id";
+import { FileAddressField } from "@/features/admin/builder/file-address-field";
 import {
   ChartFields,
   FlashcardsFields,
@@ -953,32 +956,19 @@ function AudioFields({
 }) {
   return (
     <div className="space-y-4">
-      <div>
-        <Label htmlFor={`${idPrefix}-audio`}>Audio file</Label>
-        <p className="pt-1 text-sm text-muted-foreground">
-          Upload a recording, or paste where it already lives.{" "}
-          {describeRules(FILE_RULES.LESSON_AUDIO)}.
-        </p>
-        <Input
-          id={`${idPrefix}-audio`}
-          value={block.fileUrl}
-          className="mt-2"
-          onChange={(event) => {
-            onChange({ ...block, fileUrl: event.target.value });
-          }}
-        />
-        <div className="pt-2">
-          <UploadButton
-            id={`${idPrefix}-audio-file`}
-            label="Upload the audio file"
-            params={{ purpose: "LESSON_AUDIO" }}
-            rules={FILE_RULES.LESSON_AUDIO}
-            onUploaded={(file) => {
-              onChange({ ...block, fileUrl: file.url });
-            }}
-          />
-        </div>
-      </div>
+      <FileAddressField
+        id={`${idPrefix}-audio`}
+        label="Audio file"
+        help="Upload a recording, or paste where it already lives."
+        value={block.fileUrl}
+        starter={AUDIO_PLACEHOLDER_URL}
+        purpose="LESSON_AUDIO"
+        rules={FILE_RULES.LESSON_AUDIO}
+        uploadLabel="Upload the audio file"
+        onChange={(fileUrl) => {
+          onChange({ ...block, fileUrl });
+        }}
+      />
       <SecondsField
         id={`${idPrefix}-audio-duration`}
         label="Length"
@@ -1026,32 +1016,19 @@ function PdfFields({
 }) {
   return (
     <div className="space-y-4">
-      <div>
-        <Label htmlFor={`${idPrefix}-pdf`}>File</Label>
-        <p className="pt-1 text-sm text-muted-foreground">
-          Upload the document, or paste where it already lives.{" "}
-          {describeRules(FILE_RULES.LESSON_PDF)}.
-        </p>
-        <Input
-          id={`${idPrefix}-pdf`}
-          value={block.fileUrl}
-          className="mt-2"
-          onChange={(event) => {
-            onChange({ ...block, fileUrl: event.target.value });
-          }}
-        />
-        <div className="pt-2">
-          <UploadButton
-            id={`${idPrefix}-pdf-file`}
-            label="Upload the PDF"
-            params={{ purpose: "LESSON_PDF" }}
-            rules={FILE_RULES.LESSON_PDF}
-            onUploaded={(file) => {
-              onChange({ ...block, fileUrl: file.url });
-            }}
-          />
-        </div>
-      </div>
+      <FileAddressField
+        id={`${idPrefix}-pdf`}
+        label="File"
+        help="Upload the document, or paste where it already lives."
+        value={block.fileUrl}
+        starter={PDF_PLACEHOLDER_URL}
+        purpose="LESSON_PDF"
+        rules={FILE_RULES.LESSON_PDF}
+        uploadLabel="Upload the PDF"
+        onChange={(fileUrl) => {
+          onChange({ ...block, fileUrl });
+        }}
+      />
       <div className="max-w-40">
         <Label htmlFor={`${idPrefix}-pages`}>Pages</Label>
         <Input

@@ -551,7 +551,7 @@ export function ConsoleOrganisationDetail({ id }: { id: string }) {
           detail={`${formatCount(data.publishedCourses)} published`}
         />
         <Figure
-          label="Enrollments"
+          label="Enrolments"
           value={formatCount(data.enrollments)}
           detail="across all courses"
         />

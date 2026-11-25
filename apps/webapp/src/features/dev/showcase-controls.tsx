@@ -88,13 +88,13 @@ export function ShowcaseControls() {
           <Specimen label="KbdHint">
             <div className="flex flex-wrap items-center gap-4 text-sm">
               <span className="flex items-center gap-2">
-                Command menu <KbdHint keys={["Cmd", "K"]} />
+                Command menu <KbdHint keys={["Mod", "K"]} />
               </span>
               <span className="flex items-center gap-2">
                 Shortcuts <KbdHint keys={["?"]} />
               </span>
               <span className="flex items-center gap-2">
-                Next unit <KbdHint keys={["K"]} size="sm" />
+                Next lesson <KbdHint keys={["K"]} size="sm" />
               </span>
             </div>
           </Specimen>
@@ -135,7 +135,7 @@ export function ShowcaseControls() {
             }}
           >
             Open command menu
-            <KbdHint keys={["Cmd", "K"]} size="sm" />
+            <KbdHint keys={["Mod", "K"]} size="sm" />
           </Button>
           <Button
             variant="outline"

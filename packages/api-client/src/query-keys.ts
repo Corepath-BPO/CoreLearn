@@ -86,6 +86,10 @@ export const queryKeys = {
     markingQueue: () => [QUERY_KEY_ROOT, "quizzes", "marking"] as const,
   },
 
+  files: {
+    details: (fileId: string) => [QUERY_KEY_ROOT, "files", fileId] as const,
+  },
+
   assignments: {
     detail: (assignmentId: string) =>
       [QUERY_KEY_ROOT, "assignments", assignmentId] as const,
