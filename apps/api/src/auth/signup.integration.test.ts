@@ -4,6 +4,7 @@ import { type INestApplication } from "@nestjs/common";
 import {
   DEFAULT_CERTIFICATE_DESIGN,
   SessionSchema,
+  SignupConfirmedSchema,
   SlugAvailabilitySchema,
 } from "@corelearn/contracts";
 import { createOwnerClient, type PrismaClient } from "@corelearn/database";
@@ -18,7 +19,12 @@ import { createTestApp, newClientIp, sessionCookie } from "../test/app-fixture.j
  * request is reachable only through its functions, that the organisation is
  * created under its own id or not at all, and that a session made on one
  * organisation's address is no use on another's.
+ *
+ * The link is followed on the front door, and the new address trades the
+ * handoff it answers with for the session (DECISIONS 227).
  */
+
+const FRONT_DOOR = "app.localhost:3001";
 
 const PREFIX = "signup-test-";
 const PASSWORD = "a long enough password";
@@ -115,13 +121,16 @@ describe("choosing an address", () => {
 });
 
 describe("asking for an organisation", () => {
-  it("emails a link to the organisation's own address, and creates nothing yet", async () => {
+  it("emails a link on the front door, names the address to come, and creates nothing yet", async () => {
     const slug = `${PREFIX}asked`;
     await api().post("/api/v1/signup").send(form(slug)).expect(202);
 
     const [email] = mail.to(`${slug}@example.test`);
     expect(email?.subject).toBe("Confirm your email to create Signup Test Ltd");
-    expect(email?.text).toContain(`http://${slug}.localhost:3001/signup/confirm/`);
+    // Not the new address: it has no certificate until the organisation exists.
+    expect(email?.text).toContain(`http://${FRONT_DOOR}/signup/confirm/`);
+    expect(email?.text).not.toContain(`http://${slug}.localhost:3001/signup/confirm/`);
+    expect(email?.text).toContain(`${slug}.localhost:3001`);
     expect(await owner.tenant.count({ where: { slug } })).toBe(0);
   });
 
@@ -156,22 +165,42 @@ describe("asking for an organisation", () => {
 });
 
 describe("following the link", () => {
-  it("creates the organisation and signs its administrator in, on its own address", async () => {
-    const slug = `${PREFIX}created`;
-    const token = await signUp(slug);
-
-    const response = await api(`${slug}.localhost:3001`)
+  /** Confirms on the front door, and trades the handoff at the new address. */
+  async function confirmAndContinue(slug: string, token: string) {
+    const answer = await api(FRONT_DOOR)
       .post("/api/v1/signup/confirm")
       .send({ token })
       .expect(200);
+    const confirmed = SignupConfirmedSchema.parse(answer.body);
+    const session = await api(`${slug}.localhost:3001`)
+      .post("/api/v1/auth/handoff")
+      .send({ token: confirmed.token })
+      .expect(200);
+    return { answer, confirmed, session };
+  }
 
-    const session = SessionSchema.parse(response.body);
-    expect(session.tenant).toMatchObject({ name: "Signup Test Ltd", slug });
-    expect(session.user).toMatchObject({ firstName: "Ada", role: "ADMIN" });
-    expect(session.permissions).toContain("settings:manage");
+  it("creates the organisation and hands its administrator on to its own address, signed in", async () => {
+    const slug = `${PREFIX}created`;
+    const token = await signUp(slug);
+
+    const { answer, confirmed, session } = await confirmAndContinue(slug, token);
+
+    // The front door creates it and says where to go; no session is made there.
+    expect(confirmed.organisation).toEqual({
+      slug,
+      name: "Signup Test Ltd",
+      url: `http://${slug}.localhost:3001`,
+    });
+    expect(answer.headers["set-cookie"]).toBeUndefined();
+
+    // Its own address trades the handoff for a session.
+    const signedIn = SessionSchema.parse(session.body);
+    expect(signedIn.tenant).toMatchObject({ name: "Signup Test Ltd", slug });
+    expect(signedIn.user).toMatchObject({ firstName: "Ada", role: "ADMIN" });
+    expect(signedIn.permissions).toContain("settings:manage");
 
     // The cookie works on the new address, and nowhere else.
-    const cookie = sessionCookie(response.headers["set-cookie"]);
+    const cookie = sessionCookie(session.headers["set-cookie"]);
     await api(`${slug}.localhost:3001`)
       .get("/api/v1/auth/me")
       .set("Cookie", cookie)
@@ -202,48 +231,38 @@ describe("following the link", () => {
       .expect(200);
   });
 
-  it("works through a proxy that forwards the organisation's host", async () => {
-    const slug = `${PREFIX}proxied`;
+  it("makes a handoff that is no use at any other organisation's address", async () => {
+    const slug = `${PREFIX}handoff`;
     const token = await signUp(slug);
 
-    await api("localhost:4000")
+    const answer = await api(FRONT_DOOR)
       .post("/api/v1/signup/confirm")
-      .set("X-Forwarded-Host", `${slug}.localhost:3001`)
       .send({ token })
+      .expect(200);
+    const { token: handoff } = SignupConfirmedSchema.parse(answer.body);
+
+    // Another organisation cannot see it, and trying does not spend it.
+    const elsewhere = await api("northwind.localhost:3001")
+      .post("/api/v1/auth/handoff")
+      .send({ token: handoff })
+      .expect(422);
+    expect(elsewhere.headers["set-cookie"]).toBeUndefined();
+    await api(`${slug}.localhost:3001`)
+      .post("/api/v1/auth/handoff")
+      .send({ token: handoff })
       .expect(200);
   });
 
   it("works once", async () => {
     const slug = `${PREFIX}once`;
     const token = await signUp(slug);
-    await api(`${slug}.localhost`)
-      .post("/api/v1/signup/confirm")
-      .send({ token })
-      .expect(200);
+    await api(FRONT_DOOR).post("/api/v1/signup/confirm").send({ token }).expect(200);
 
-    const again = await api(`${slug}.localhost`)
+    const again = await api(FRONT_DOOR)
       .post("/api/v1/signup/confirm")
       .send({ token })
       .expect(404);
     expect(again.body.message).toContain("expired or has already been used");
-  });
-
-  it("is refused at any other address, and still works at the right one", async () => {
-    const slug = `${PREFIX}elsewhere`;
-    const token = await signUp(slug);
-
-    await api("localhost:4000")
-      .post("/api/v1/signup/confirm")
-      .send({ token })
-      .expect(409);
-    await api("northwind.localhost")
-      .post("/api/v1/signup/confirm")
-      .send({ token })
-      .expect(409);
-    await api(`${slug}.localhost`)
-      .post("/api/v1/signup/confirm")
-      .send({ token })
-      .expect(200);
   });
 
   it("tells the second of two people who asked for one address that it went", async () => {
@@ -258,11 +277,11 @@ describe("following the link", () => {
         mail.to(address).at(-1)?.text ?? "",
       )?.[1] ?? "";
 
-    await api(`${slug}.localhost`)
+    await api(FRONT_DOOR)
       .post("/api/v1/signup/confirm")
       .send({ token: token("first@example.test") })
       .expect(200);
-    const second = await api(`${slug}.localhost`)
+    const second = await api(FRONT_DOOR)
       .post("/api/v1/signup/confirm")
       .send({ token: token("second@example.test") })
       .expect(409);
@@ -270,7 +289,7 @@ describe("following the link", () => {
   });
 
   it("refuses a token nobody issued", async () => {
-    await api(`${PREFIX}nobody.localhost`)
+    await api(FRONT_DOOR)
       .post("/api/v1/signup/confirm")
       .send({ token: "made-up" })
       .expect(404);

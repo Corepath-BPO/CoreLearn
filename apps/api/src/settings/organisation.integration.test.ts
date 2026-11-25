@@ -426,11 +426,17 @@ describe("deleting an organisation", () => {
       mail.to("doug@doomed.test").at(-1)?.text ?? "",
     )?.[1];
     const host = `${slug}.localhost:3001`;
-    const created = await api(host)
+    // Confirmed on the front door; the new address trades the handoff for
+    // the session (DECISIONS 227).
+    const created = await api("app.localhost:3001")
       .post("/api/v1/signup/confirm")
       .send({ token })
       .expect(200);
-    const doug = sessionCookie(created.headers["set-cookie"]);
+    const signedIn = await api(host)
+      .post("/api/v1/auth/handoff")
+      .send({ token: (created.body as { token: string }).token })
+      .expect(200);
+    const doug = sessionCookie(signedIn.headers["set-cookie"]);
 
     await api(host)
       .delete("/api/v1/settings/organisation")

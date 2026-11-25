@@ -4864,3 +4864,34 @@ release running against a schema it does not understand; the log says so, and a 
 takes it from there. A `vX.Y.Z` tag pushed without a release would be deployed too, so
 version tags are only made through releases. Supersedes 223's manual `deploy.sh` that
 fast-forwarded to `main`.
+
+---
+
+## 227 — The sign-up link opens on the front door, which hands the new administrator on to their address
+
+**Context.** 194 put the confirmation link on the new organisation's own address,
+because that is where its session cookie belongs. In production every organisation's
+address gets its certificate on demand, once `/tls/ask` says the organisation exists
+(223), and before the link is followed it does not. So the first real sign-up, `virgo`,
+got a link to `virgo.corelearn.academy` that failed before any page loaded
+(`ERR_SSL_PROTOCOL_ERROR`). Development never shows it: local subdomains need no
+certificate. Letting `/tls/ask` also approve an address with a pending sign-up would
+work, but would let anybody spend the domain's Let's Encrypt limit (50 certificates a
+week) by submitting sign-ups for made-up addresses and visiting them.
+
+**Decision.** The email links to the front door, `app.<domain>/signup/confirm/<token>`,
+which has its certificate already, and still names the address to come. Confirming
+creates the organisation and its administrator as before, then makes a handoff inside
+it (212) and answers with the organisation and the token, as the front door's sign-in
+does. The page goes on to the organisation's `/login/continue`, which trades the handoff
+for the session and opens `/admin`. By then the organisation exists, so that first visit
+gets its certificate. The check that the link was opened at its own address is gone: the
+token is what proves the email was read, and no cookie is set where it is opened.
+`/tls/ask` is unchanged.
+
+**Consequence.** A request made before this has a link on its own address that cannot
+work in production. Signing up again sends a new one, because a pending request does
+not hold an address (`virgo`'s did not). The handoff lasts a minute, which is enough for
+a first certificate (a few seconds); if it runs out, the administrator signs in at the
+address with the password they chose. Supersedes 194's "signs them in on its own
+subdomain" for the link itself; what the link creates is unchanged.

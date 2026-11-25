@@ -41,6 +41,7 @@ import {
   QuizSchema,
   OrganisationSettingsSchema,
   SessionSchema,
+  SignupConfirmedSchema,
   SignupStartedSchema,
   SlugAvailabilitySchema,
   StoredFileSchema,
@@ -680,7 +681,7 @@ export class HttpApiClient implements ApiClient {
       this.#http.request(SignupStartedSchema, "/signup", { method: "POST", body: input }),
 
     confirm: (input: ConfirmSignupRequest) =>
-      this.#http.request(SessionSchema, "/signup/confirm", {
+      this.#http.request(SignupConfirmedSchema, "/signup/confirm", {
         method: "POST",
         body: input,
       }),

@@ -78,6 +78,7 @@ import type {
   Session,
   SetGroupMembersRequest,
   SignupRequest,
+  SignupConfirmed,
   SignupStarted,
   SlugAvailability,
   StoredFile,
@@ -198,20 +199,18 @@ export function useSignup(): UseMutationResult<SignupStarted, Error, SignupReque
   });
 }
 
-/** Confirming creates the organisation and signs its administrator in. */
+/**
+ * Confirming creates the organisation. Nothing to cache: the session is made
+ * at its own address, which the handoff in the answer goes on to.
+ */
 export function useConfirmSignup(): UseMutationResult<
-  Session,
+  SignupConfirmed,
   Error,
   ConfirmSignupRequest
 > {
   const api = useApiClient();
-  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: ConfirmSignupRequest) => api.signup.confirm(input),
-    onSuccess: (session) => {
-      queryClient.clear();
-      queryClient.setQueryData(queryKeys.auth.session(), session);
-    },
   });
 }
 

@@ -1,22 +1,11 @@
-import {
-  Body,
-  Controller,
-  Get,
-  HttpCode,
-  HttpStatus,
-  Post,
-  Query,
-  Req,
-  Res,
-} from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, HttpStatus, Post, Query } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
-import { type Request, type Response } from "express";
 import { z } from "zod";
 import {
   ConfirmSignupRequestSchema,
   SignupRequestSchema,
   type ConfirmSignupRequest,
-  type Session,
+  type SignupConfirmed,
   type SignupRequest,
   type SignupStarted,
   type SlugAvailability,
@@ -56,14 +45,16 @@ export class SignupController {
     return this.signup.request(body);
   }
 
+  /**
+   * Creates the organisation and answers with a handoff to its own address,
+   * which sets the session there. Opened on the front door (DECISIONS 227).
+   */
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Post("confirm")
   @HttpCode(HttpStatus.OK)
   confirm(
     @Body(zodBody(ConfirmSignupRequestSchema)) body: ConfirmSignupRequest,
-    @Req() request: Request,
-    @Res({ passthrough: true }) response: Response,
-  ): Promise<Session> {
-    return this.signup.confirm(body.token, request, response);
+  ): Promise<SignupConfirmed> {
+    return this.signup.confirm(body.token);
   }
 }

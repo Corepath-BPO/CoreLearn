@@ -1,9 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { type Request, type Response } from "express";
 import {
+  FRONT_DOOR_SUBDOMAIN,
   slugProblem,
-  type Session,
+  type SignupConfirmed,
   type SignupRequest,
   type SignupStarted,
   type SlugAvailability,
@@ -24,7 +24,6 @@ import {
   ORGANISATION_DEFAULTS,
 } from "../tenancy/organisation-defaults.js";
 import { RequestContext } from "../tenancy/request-context.js";
-import { tenantSlugFromHost } from "../tenancy/tenant-host.js";
 import { AuthService } from "./auth.service.js";
 
 const LINK_VALID_HOURS = 24;
@@ -36,9 +35,13 @@ const sha256 = (value: string) => createHash("sha256").update(value).digest("hex
  *
  * Two steps, because the address is the account: the form records a request
  * and emails a link, and following the link creates the organisation, makes
- * the person its administrator and signs them in on its own subdomain. An
- * organisation therefore never exists under an address nobody has proved they
- * read. See docs/DECISIONS.md 194.
+ * the person its administrator and hands them on to its own subdomain, signed
+ * in. An organisation therefore never exists under an address nobody has
+ * proved they read. See docs/DECISIONS.md 194.
+ *
+ * The link is on the front door, not the new subdomain: in production a
+ * subdomain gets its certificate only once the API says its organisation
+ * exists, and before the link is followed it does not (DECISIONS 227).
  *
  * None of this runs inside an organisation — there is none yet — so these
  * routes are outside the tenant middleware, and the request reaches the
@@ -87,11 +90,14 @@ export class SignupService {
       expiresAt,
     });
 
-    const appUrl = appUrlFor(this.env, input.slug);
+    // The address it will have, named in the email; the link, on the front
+    // door, which has a certificate already.
+    const address = new URL(appUrlFor(this.env, input.slug)).host;
+    const frontDoor = appUrlFor(this.env, FRONT_DOOR_SUBDOMAIN);
     const message = signupConfirmation({
       organisationName: input.organisationName,
-      address: new URL(appUrl).host,
-      link: `${appUrl}/signup/confirm/${token}`,
+      address,
+      link: `${frontDoor}/signup/confirm/${token}`,
       expiresAt,
       date: dateFormatFor(this.env.JOBS_TIMEZONE),
     });
@@ -106,7 +112,7 @@ export class SignupService {
           {
             productName: "CoreLearn",
             brandColor: ORGANISATION_DEFAULTS.brandColor,
-            appUrl,
+            appUrl: frontDoor,
           },
           input.firstName,
         ),
@@ -127,29 +133,21 @@ export class SignupService {
   }
 
   /**
-   * Creates the organisation the link is for, and signs its administrator in.
+   * Creates the organisation the link is for, and hands its administrator on
+   * to its own address.
    *
-   * The link has to be opened on the organisation's own address, because that
-   * is where the session cookie is set and where everything afterwards
-   * happens. Opened anywhere else it is refused, and left unused.
+   * The session has to be set at that address, which only it can do; so this
+   * answers with a handoff, as signing in on the front door does, and the
+   * address trades it for one (DECISIONS 212, 227). Wherever the link is
+   * opened, then: the token is what proves the email was read.
    */
-  async confirm(token: string, request: Request, response: Response): Promise<Session> {
-    const here = tenantSlugFromHost(request.hostname, {
-      baseDomain: this.env.APP_BASE_DOMAIN,
-      defaultSlug: "",
-    });
+  async confirm(token: string): Promise<SignupConfirmed> {
     const tenantId = uuidv7();
 
     const created = await this.prisma
       .createOrganisation(tenantId, async (tx) => {
         const claimed = await claimSignupRequest(tx, sha256(token));
         if (!claimed) throw linkGone();
-
-        if (here !== claimed.slug) {
-          throw conflict(
-            `This link creates ${claimed.organisationName} and only works at its own address. Open it straight from the email.`,
-          );
-        }
 
         const tenant = await tx.tenant.create({
           data: {
@@ -215,9 +213,21 @@ export class SignupService {
         throw error;
       });
 
-    return this.context.run({ tenant: created.tenant, session: null }, () =>
-      this.auth.signIn(created.userId, request, response),
+    // Made inside the new organisation, like any handoff: its address alone
+    // can see it, and trade it.
+    const handoff = await this.context.run(
+      { tenant: created.tenant, session: null },
+      () => this.auth.handOff(created.userId),
     );
+
+    return {
+      organisation: {
+        slug: created.tenant.slug,
+        name: created.tenant.name,
+        url: appUrlFor(this.env, created.tenant.slug),
+      },
+      token: handoff,
+    };
   }
 
   /** Why somebody already having this address means it cannot be had, or null. */
