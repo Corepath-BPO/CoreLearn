@@ -34,6 +34,7 @@ import { FilesModule } from "./files/files.module.js";
 import { JobsModule } from "./jobs/jobs.module.js";
 import { MailModule } from "./mail/mail.module.js";
 import { NotifyModule } from "./notify/notify.module.js";
+import { PricingController } from "./pricing/pricing.controller.js";
 import { PrismaModule } from "./prisma/prisma.module.js";
 import { SurveysModule } from "./surveys/surveys.module.js";
 import { TenantMiddleware } from "./tenancy/tenant.middleware.js";
@@ -123,7 +124,7 @@ import { TlsController } from "./tenancy/tls.controller.js";
     SettingsModule,
   ],
 
-  controllers: [HealthController, TlsController],
+  controllers: [HealthController, TlsController, PricingController],
 
   providers: [
     { provide: APP_FILTER, useClass: ApiErrorFilter },
@@ -160,6 +161,8 @@ export class AppModule implements NestModule {
         { path: "signup/*path", method: RequestMethod.ALL, version: "1" },
         // The bare domain's sign-in, which belongs to none. See FrontDoorService.
         { path: "front-door/*path", method: RequestMethod.ALL, version: "1" },
+        // What the marketing website quotes, asked by its server. See PricingController.
+        { path: "pricing", method: RequestMethod.GET, version: "1" },
         // The console, which is CoreLearn's own and no organisation's. See ConsoleAccess.
         { path: "console/*path", method: RequestMethod.ALL, version: "1" },
       )

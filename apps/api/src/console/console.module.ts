@@ -7,10 +7,12 @@ import {
   ConsoleAuthController,
   ConsoleOrganisationsController,
   ConsoleOverviewController,
+  ConsolePricingController,
   ConsoleSignupsController,
   ConsoleStaffController,
 } from "./console.controllers.js";
 import { OrganisationsService } from "./organisations.service.js";
+import { WebsitePricingService } from "./pricing.service.js";
 import { SignupsService } from "./signups.service.js";
 import { StaffSessionService } from "./staff-session.service.js";
 import { StaffService } from "./staff.service.js";
@@ -32,6 +34,7 @@ import { StaffService } from "./staff.service.js";
     ConsoleAuditController,
     ConsoleOrganisationsController,
     ConsoleSignupsController,
+    ConsolePricingController,
     ConsoleStaffController,
   ],
   providers: [
@@ -41,6 +44,7 @@ import { StaffService } from "./staff.service.js";
     StaffService,
     OrganisationsService,
     SignupsService,
+    WebsitePricingService,
   ],
   exports: [ConsoleAccess, SignupsService, StaffService],
 })

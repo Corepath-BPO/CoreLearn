@@ -7,6 +7,10 @@ import { Reward } from "@/components/landing/reward";
 import { Steps } from "@/components/landing/steps";
 import { ScrollProgress } from "@/components/motion/scroll-progress";
 import { Story } from "@/components/story/story";
+import { getPricing } from "@/lib/get-pricing";
+
+/** The close quotes the price staff set in the console; ask for it at most once a minute. */
+export const revalidate = 60;
 
 /**
  * The landing page, told as one story you scroll through: the mark, the
@@ -16,7 +20,8 @@ import { Story } from "@/components/story/story";
  * A server component. The chapters that move are client components, but
  * every word is still server-rendered HTML for search engines and first paint.
  */
-export default function LandingPage() {
+export default async function LandingPage() {
+  const pricing = await getPricing();
   return (
     <>
       <ScrollProgress />
@@ -32,7 +37,7 @@ export default function LandingPage() {
             <Resolution />
           </>
         }
-        day={<Finale />}
+        day={<Finale {...pricing} />}
       />
     </>
   );

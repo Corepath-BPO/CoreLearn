@@ -7,6 +7,7 @@ import {
   ConsoleOrganisationDetailSchema,
   ConsoleOrganisationSchema,
   ConsoleOverviewSchema,
+  ConsolePricingSchema,
   ConsoleSessionSchema,
   ConsoleSignupSchema,
   SignupDecisionResultSchema,
@@ -22,6 +23,7 @@ import {
   type InviteStaffRequest,
   type StaffSetPasswordRequest,
   type UpdateStaffRequest,
+  type UpdateWebsitePricingRequest,
 } from "@corelearn/contracts";
 
 import { ApiClientError } from "./errors";
@@ -117,6 +119,15 @@ export class ConsoleClient {
       ),
   };
 
+  readonly pricing = {
+    get: () => this.#http.request(ConsolePricingSchema, "/pricing"),
+    update: (input: UpdateWebsitePricingRequest) =>
+      this.#http.request(ConsolePricingSchema, "/pricing", {
+        method: "PUT",
+        body: input,
+      }),
+  };
+
   readonly staff = {
     list: () => this.#http.request(z.array(StaffMemberSchema), "/staff"),
     invite: (input: InviteStaffRequest) =>
@@ -183,6 +194,7 @@ export const consoleKeys = {
   signups: (params: ConsoleSignupListParams = {}) =>
     ["console", "signups", params] as const,
   staff: ["console", "staff"] as const,
+  pricing: ["console", "pricing"] as const,
   token: (token: string) => ["console", "token", token] as const,
 };
 
@@ -362,6 +374,24 @@ export function useRejectSignup() {
     mutationFn: (input: { id: string; note: string }) =>
       client.signups.reject(input.id, input.note),
     onSettled: refresh,
+  });
+}
+
+/** The website's prices and the last changes to them. */
+export function useConsolePricing() {
+  const client = useConsoleClient();
+  return useQuery({ queryKey: consoleKeys.pricing, queryFn: () => client.pricing.get() });
+}
+
+export function useUpdatePricing() {
+  const client = useConsoleClient();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: UpdateWebsitePricingRequest) => client.pricing.update(input),
+    onSuccess: (pricing) => {
+      queryClient.setQueryData(consoleKeys.pricing, pricing);
+      void queryClient.invalidateQueries({ queryKey: consoleKeys.audit });
+    },
   });
 }
 

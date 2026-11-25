@@ -11,6 +11,7 @@ import { cn } from "@corelearn/ui/lib/utils";
 
 import { Magnetic } from "@/components/motion/magnetic";
 import { EASE_OUT } from "@/lib/motion";
+import { countInWords, formatDollars, peopleInWords, type Pricing } from "@/lib/pricing";
 import { signUpUrl } from "@/lib/site";
 
 const RESOLUTION = ["From", "opened", "and", "forgotten,", "to", "finished."];
@@ -63,13 +64,15 @@ export function Resolution() {
   );
 }
 
-const FREE_SEATS = 10;
+/** Seats drawn at most; past this the row stands for the free plan rather than counting it. */
+const MOST_SEATS = 20;
 
 /**
- * The close, in daylight: the mark lands, ten seats fill in, and the eleventh
- * stays an outline because that is where paying starts.
+ * The close, in daylight: the mark lands, the free plan's seats fill in, and
+ * the next one stays an outline because that is where paying starts. The
+ * numbers are the ones staff set in the console (DECISIONS 258).
  */
-export function Finale() {
+export function Finale({ teamPriceCents, freeUpTo }: Pricing) {
   return (
     <section
       aria-labelledby="finale-heading"
@@ -94,14 +97,15 @@ export function Finale() {
           id="finale-heading"
           className="pt-8 font-display text-4xl text-balance sm:text-6xl"
         >
-          Free until your team reaches ten.
+          Free until your team reaches {countInWords(freeUpTo)}.
         </h2>
         <p className="max-w-reading pt-5 text-lg text-pretty text-muted-foreground sm:text-xl">
-          No card and nothing to install. Past ten people it is $4 per person a month, and
-          you can stop at the end of any month.
+          No card and nothing to install. Past {peopleInWords(freeUpTo)} it is{" "}
+          {formatDollars(teamPriceCents)} per person a month, and you can stop at the end
+          of any month.
         </p>
 
-        <Seats />
+        <Seats free={Math.min(freeUpTo, MOST_SEATS)} />
 
         <div className="flex flex-wrap items-center justify-center gap-3 pt-10">
           <Magnetic>
@@ -126,10 +130,11 @@ export function Finale() {
 }
 
 /**
- * Ten filled seats and an outlined eleventh. Not gold: gold means "you earned
- * something" everywhere in CoreLearn, and the first seat you pay for is not that.
+ * The free seats filled and the next one outlined. Not gold: gold means "you
+ * earned something" everywhere in CoreLearn, and the first seat you pay for is
+ * not that.
  */
-function Seats() {
+function Seats({ free }: { free: number }) {
   return (
     <motion.div
       aria-hidden
@@ -139,8 +144,8 @@ function Seats() {
       viewport={{ once: true, amount: 0.8 }}
       variants={{ full: { transition: { staggerChildren: 0.08, delayChildren: 0.2 } } }}
     >
-      {Array.from({ length: FREE_SEATS + 1 }, (_, index) => {
-        const paid = index === FREE_SEATS;
+      {Array.from({ length: free + 1 }, (_, index) => {
+        const paid = index === free;
         return (
           <motion.span
             key={index}

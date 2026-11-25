@@ -41,8 +41,9 @@ export const STAFF_ROLE_LABEL: Record<StaffRole, string> = {
 
 export const STAFF_ROLE_DESCRIPTION: Record<StaffRole, string> = {
   SUPER_ADMIN: "Everything, including who else is on the staff.",
-  MANAGER: "Approves sign-ups, and creates, suspends and reactivates organisations.",
-  VIEWER: "Sees organisations and sign-ups, and changes nothing.",
+  MANAGER:
+    "Approves sign-ups, creates, suspends and reactivates organisations, and sets the website's prices.",
+  VIEWER: "Sees organisations, sign-ups and prices, and changes nothing.",
 };
 
 export const StaffPermissionSchema = z.enum([
@@ -54,6 +55,8 @@ export const StaffPermissionSchema = z.enum([
   "staff:view",
   "staff:manage",
   "audit:view",
+  "pricing:view",
+  "pricing:edit",
 ]);
 export type StaffPermission = z.infer<typeof StaffPermissionSchema>;
 
@@ -73,8 +76,10 @@ const STAFF_PERMISSIONS: Record<StaffRole, readonly StaffPermission[]> = {
     "signup:view",
     "signup:review",
     "audit:view",
+    "pricing:view",
+    "pricing:edit",
   ],
-  VIEWER: ["organisation:view", "signup:view"],
+  VIEWER: ["organisation:view", "signup:view", "pricing:view"],
 };
 
 export function staffPermissionsFor(role: StaffRole): StaffPermission[] {
@@ -343,6 +348,83 @@ export const ConsoleOverviewSchema = z.object({
   recentOrganisations: z.array(ConsoleOrganisationSchema),
 });
 export type ConsoleOverview = z.infer<typeof ConsoleOverviewSchema>;
+
+// ---------------------------------------------------------------------------
+// The website's prices
+// ---------------------------------------------------------------------------
+
+/**
+ * What the marketing website quotes: the Team plan's price per person per
+ * month, and how many people are free. Staff set it in the console; the site
+ * reads it from the public pricing route. It is what the site says, not what
+ * anybody is charged. Money is whole US cents, never a float. See
+ * docs/DECISIONS.md 258.
+ */
+export const TEAM_PRICE_MAX_CENTS = 99_999;
+export const FREE_UP_TO_MAX = 1000;
+
+const TEAM_PRICE_MESSAGE = "Enter a price from $0.01 to $999.99, like 4 or 4.50.";
+const FREE_UP_TO_MESSAGE = "Enter a whole number of people, from 1 to 1,000.";
+
+export const WebsitePricingSchema = z.object({
+  teamPriceCents: z.number().int().min(1).max(TEAM_PRICE_MAX_CENTS),
+  freeUpTo: z.number().int().min(1).max(FREE_UP_TO_MAX),
+  updatedAt: IsoDateTimeSchema,
+});
+export type WebsitePricing = z.infer<typeof WebsitePricingSchema>;
+
+export const UpdateWebsitePricingRequestSchema = z.object({
+  teamPriceCents: z
+    .number(TEAM_PRICE_MESSAGE)
+    .int(TEAM_PRICE_MESSAGE)
+    .min(1, TEAM_PRICE_MESSAGE)
+    .max(TEAM_PRICE_MAX_CENTS, TEAM_PRICE_MESSAGE),
+  freeUpTo: z
+    .number(FREE_UP_TO_MESSAGE)
+    .int(FREE_UP_TO_MESSAGE)
+    .min(1, FREE_UP_TO_MESSAGE)
+    .max(FREE_UP_TO_MAX, FREE_UP_TO_MESSAGE),
+});
+export type UpdateWebsitePricingRequest = z.infer<
+  typeof UpdateWebsitePricingRequestSchema
+>;
+
+/** The console's Pricing screen: the prices, and the last changes to them. */
+export const ConsolePricingSchema = z.object({
+  pricing: WebsitePricingSchema,
+  history: z.array(StaffAuditEventSchema),
+});
+export type ConsolePricing = z.infer<typeof ConsolePricingSchema>;
+
+/**
+ * What somebody typed as a price, in cents: "4", "4.5", "4.50" and "$4.50"
+ * all read; anything else, including more than two decimals, is null.
+ */
+export function centsFromDollars(text: string): number | null {
+  const match = /^\$?\s*(\d{1,3})(?:\.(\d{0,2}))?$/.exec(text.trim());
+  if (!match) return null;
+  return Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
+}
+
+/** Cents as a price is written: 400 is "$4", 450 is "$4.50", 120000 is "$1,200". */
+export function formatDollars(cents: number): string {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: cents % 100 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  }).format(cents / 100);
+}
+
+/** Cents as the price field shows them: 400 is "4", 450 is "4.50". */
+export function dollarsFieldValue(cents: number): string {
+  return cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2);
+}
+
+/** "1 person", "10 people", "1,000 people". */
+export function peopleCount(count: number): string {
+  return `${count.toLocaleString("en-US")} ${count === 1 ? "person" : "people"}`;
+}
 
 export function hasStaffPermission(
   session: Pick<ConsoleSession, "permissions"> | null | undefined,

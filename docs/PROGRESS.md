@@ -34,10 +34,74 @@ Updated at the end of every milestone.
 | M25 | Three views                | ✅ Complete                   |
 | M26 | Quick wins                 | ✅ Complete                   |
 | M27 | Deployment                 | ✅ Complete                   |
-| M28 | The console                | ✅ Complete — awaiting review |
+| M28 | The console                | ✅ Complete                   |
+| M29 | Website pricing            | ✅ Complete — awaiting review |
 
 M22 to M26 and the front door were reported in their pull requests (#10 to #18) rather than
 here; their decisions are DECISIONS 207–217.
+
+---
+
+## M29 — Website pricing ✅
+
+The marketing site's prices were written into its pages. The owner asked for them in US
+dollars (DECISIONS 257, #31) and then for staff to change them from the console: the Team
+plan's price per person and the size of the free plan, by super admins and managers, with
+viewers able to see them. The Pricing screen was approved on the console's design canvas
+before it was built (DECISIONS 258).
+
+### Exit criteria
+
+| Criterion                                                    | Result                                                                  |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| Staff change the Team price and the free plan in the console | ✅ Pricing screen, `PUT /api/v1/console/pricing`                        |
+| Managers and super admins change them; viewers only see them | ✅ `pricing:view` for every role, `pricing:edit` for the two            |
+| Every change is on record                                    | ✅ a line in the staff record saying what it replaced, same transaction |
+| The website shows the new prices without a release           | ✅ home, pricing and features pages regenerate at most once a minute    |
+| A price the site could not print cannot be stored            | ✅ the same limits in the form, the API and CHECK constraints           |
+| The application role cannot change them                      | ✅ no grant on the table; it reads through `app_website_pricing()`      |
+
+### What was built
+
+- **Database** (`20261126120000_website_pricing`): `website_pricing`, one row, $4 and free
+  to ten to start; its grants to `corelearn_console`; `app_website_pricing()`.
+- **API**: the console's `GET`/`PUT /pricing`; the public `GET /api/v1/pricing`, outside the
+  tenant middleware. Six new integration tests in the console suite.
+- **Console**: Pricing in the side menu, the screen with a live preview of the site's
+  sentence and three sample bills, a read-only view for viewers, and the last twenty
+  changes. The Staff page's table of roles gains the row.
+- **Website**: the prices come from the API by `API_URL` on the server; the calculator, the
+  plan cards, the FAQ, the home page's close and the features page's close all use them.
+- **Deploy**: `API_URL` for `corelearn-web` in `deploy/compose.yaml`. Nothing to set by hand.
+- **Tests**: contract tests for reading and writing dollars, and an end-to-end spec in which
+  a manager changes the prices in the console.
+
+### How to run it
+
+```bash
+pnpm db:setup        # applies the migration
+pnpm dev
+```
+
+Sign in to the console at <http://console.localhost:3001> and open Pricing. The marketing
+site (<http://localhost:3000>) reads the API at `http://localhost:4000/api/v1` in
+development, and shows $4 and ten if it is not running.
+
+### Routes to review
+
+`console.localhost:3001/pricing`, as a manager or super admin and as a viewer;
+`localhost:3000/`, `/pricing` and `/features` after a change; `GET /api/v1/pricing`.
+
+### Known gaps
+
+- Nothing bills or enforces the free limit yet: these are the numbers the site quotes.
+- The first visitor after a deploy sees the page as built, with the default prices, while it
+  regenerates.
+- Plan names and what each includes are still in code.
+
+### Proposed next
+
+Billing: plans and a payment status per organisation, charged at the price set here.
 
 ---
 

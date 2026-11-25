@@ -36,8 +36,13 @@ import { Reveal, Stagger } from "@/components/motion/reveal";
 import { ScrollProgress } from "@/components/motion/scroll-progress";
 import { SpotlightCard } from "@/components/motion/spotlight-card";
 import { NightHero } from "@/components/site/night-hero";
+import { getPricing } from "@/lib/get-pricing";
+import { peopleInWords } from "@/lib/pricing";
 import type { Tone } from "@/lib/tone";
 import { signUpUrl } from "@/lib/site";
+
+/** The close quotes the free plan staff set in the console; ask for it at most once a minute. */
+export const revalidate = 60;
 
 export const metadata: Metadata = {
   title: "Features",
@@ -63,7 +68,8 @@ const AUDIENCES: { href: string; label: string; icon: PhosphorIcon; tone: Tone }
  * its own colour and its own layout, after a night opening where everything
  * the product does orbits the mark.
  */
-export default function FeaturesPage() {
+export default async function FeaturesPage() {
+  const { freeUpTo } = await getPricing();
   return (
     <div className="overflow-x-clip">
       <ScrollProgress />
@@ -105,7 +111,7 @@ export default function FeaturesPage() {
       <Learners />
       <Authors />
       <Admins />
-      <Closing />
+      <Closing freeUpTo={freeUpTo} />
     </div>
   );
 }
@@ -332,7 +338,7 @@ function Admins() {
   );
 }
 
-function Closing() {
+function Closing({ freeUpTo }: { freeUpTo: number }) {
   return (
     <section
       aria-labelledby="features-cta-heading"
@@ -354,7 +360,8 @@ function Closing() {
               The quickest way to judge it is to use it
             </h2>
             <p className="mx-auto max-w-reading pt-4 text-lg text-pretty text-muted-foreground">
-              Free for up to ten people, with no card and nothing to install.
+              Free for up to {peopleInWords(freeUpTo)}, with no card and nothing to
+              install.
             </p>
             <div className="flex flex-wrap justify-center gap-3 pt-9">
               <Magnetic>

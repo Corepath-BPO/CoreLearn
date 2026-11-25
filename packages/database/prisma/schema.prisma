@@ -1516,3 +1516,21 @@ model StaffAuditEvent {
   @@index([targetType, targetId])
   @@map("staff_audit_events")
 }
+
+/// What the marketing website quotes, set by staff in the console. One row,
+/// `website` (a CHECK constraint says so): the Team plan's price per person
+/// per month in US cents, and how many people an organisation may have and
+/// still be free. It is what the site says, not what anybody is charged —
+/// nothing bills yet. Who changed it, and from what, is in the staff record.
+/// The application role reads it only through `app_website_pricing()`; see
+/// docs/DECISIONS.md 258.
+model WebsitePricing {
+  id String @id @default("website")
+
+  teamPriceCents Int @map("team_price_cents")
+  freeUpTo       Int @map("free_up_to")
+
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("website_pricing")
+}
