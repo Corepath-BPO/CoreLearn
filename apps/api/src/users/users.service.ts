@@ -23,6 +23,7 @@ import {
 import { decodeCursor, paginate } from "../common/pagination.js";
 import { EnrollmentsService } from "../enrollments/enrollments.service.js";
 import { NotifyService } from "../notify/notify.service.js";
+import { logActivity } from "../reports/activity-log.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { RequestContext } from "../tenancy/request-context.js";
 
@@ -166,6 +167,7 @@ export class UsersService {
         const already = new Set(existing.map((row) => row.email));
         const fresh = addresses.filter((email) => !already.has(email));
 
+        const invitedIds: string[] = [];
         for (const email of fresh) {
           /*
            * A row for the person as well as the invitation. This is how
@@ -259,6 +261,21 @@ export class UsersService {
 
           // Queued in this transaction: no invitation without its email.
           await this.notify.invitation(tx, { id: invite.id, userId: user.id });
+          invitedIds.push(user.id);
+        }
+
+        if (invitedIds.length > 0) {
+          await logActivity(tx, {
+            tenantId: session.tenantId,
+            actorId: session.userId,
+            action: "USER_INVITED",
+            targetType: "USER",
+            targetId: invitedIds[0]!,
+            summary:
+              invitedIds.length === 1
+                ? "invited 1 person"
+                : `invited ${String(invitedIds.length)} people`,
+          });
         }
 
         return { invited: fresh.length };

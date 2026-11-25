@@ -35,7 +35,9 @@ import {
   validationFailed,
 } from "../common/api-error.js";
 import { sanitizeRichText } from "../common/rich-text.js";
+import { logActivity } from "../reports/activity-log.js";
 import {
+  hasStarterText,
   isEmptyUnit,
   isQuestionlessSurvey,
   isUnwrittenAssignment,
@@ -139,6 +141,7 @@ export class AuthoringService {
         input.coverImageUrl,
         "COURSE_COVER",
         "coverImageUrl",
+        tx,
       );
       await assertOwnTemplate(tx, input.certificateTemplateId);
 
@@ -335,6 +338,14 @@ export class AuthoringService {
                 blocking: true,
               });
             }
+            if (hasStarterText(question)) {
+              issues.push({
+                code: "EMPTY_UNIT",
+                message: `A question in "${unit.title}" still has the words it was added with.`,
+                unitId: unit.id,
+                blocking: true,
+              });
+            }
           }
 
           if (unit.quiz.questions.length === 0) {
@@ -371,7 +382,20 @@ export class AuthoringService {
 
     return this.prisma.transaction(async (tx) => {
       await this.assertCanEdit(tx, courseId);
-      await tx.course.update({ where: { id: courseId }, data: { status: "PUBLISHED" } });
+      const published = await tx.course.update({
+        where: { id: courseId },
+        data: { status: "PUBLISHED" },
+        select: { title: true },
+      });
+      const session = this.context.requireSession();
+      await logActivity(tx, {
+        tenantId: session.tenantId,
+        actorId: session.userId,
+        action: "COURSE_PUBLISHED",
+        targetType: "COURSE",
+        targetId: courseId,
+        summary: `published ${published.title}`,
+      });
       return this.load(tx, courseId);
     });
   }
@@ -560,14 +584,23 @@ export class AuthoringService {
           select: { id: true },
         });
 
+        // Titled as the lesson is, from the start: the two are one name.
+        // DECISIONS 235, 237.
         if (input.type === "QUIZ") {
           await tx.quiz.create({
-            data: { ...NEW_QUIZ, id: referencedId, unitId: unit.id, tenantId },
+            data: {
+              ...NEW_QUIZ,
+              title: input.title,
+              id: referencedId,
+              unitId: unit.id,
+              tenantId,
+            },
           });
         } else {
           await tx.assignment.create({
             data: {
               ...NEW_ASSIGNMENT,
+              title: input.title,
               acceptedFileTypes: [...NEW_ASSIGNMENT.acceptedFileTypes],
               id: referencedId,
               unitId: unit.id,
@@ -622,7 +655,7 @@ export class AuthoringService {
       }
 
       if (input.content?.type === "PAGE") {
-        await this.checkPage(input.content);
+        await this.checkPage(tx, input.content);
       }
 
       const content = input.content && cleanContent(input.content);
@@ -654,6 +687,10 @@ export class AuthoringService {
           data: { title: input.title },
         });
       }
+      // And a quiz's, the same way. DECISIONS 237.
+      if (input.title !== undefined && unit.type === "QUIZ") {
+        await tx.quiz.updateMany({ where: { unitId }, data: { title: input.title } });
+      }
 
       await this.recalc.recompute(tx, unit.section.courseId);
       return this.load(tx, unit.section.courseId);
@@ -666,7 +703,10 @@ export class AuthoringService {
    * right kind, that block ids are not repeated, and that a practice
    * question's right answer is one of its options.
    */
-  private async checkPage(page: PageContent): Promise<void> {
+  private async checkPage(
+    tx: Prisma.TransactionClient,
+    page: PageContent,
+  ): Promise<void> {
     const seen = new Set<string>();
 
     for (const [index, block] of page.blocks.entries()) {
@@ -684,6 +724,7 @@ export class AuthoringService {
           reference.url,
           reference.purpose,
           `${at}.${reference.field}`,
+          tx,
         );
       }
 

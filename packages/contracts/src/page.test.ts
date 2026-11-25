@@ -23,13 +23,49 @@ describe("a new block", () => {
     expect(PageBlockSchema.safeParse(newBlock(kind, `b_${kind}`)).success).toBe(true);
   });
 
-  it("is flagged as unfinished only where it holds a stand-in an author has to replace", () => {
-    const unfinished = KINDS.filter((kind) =>
-      isPlaceholderBlock(newBlock(kind, `b_${kind}`)),
+  it("is flagged as unfinished unless it has nothing to fill in", () => {
+    // Every block with words or a file starts with a stand-in, and a page still
+    // holding one is unfinished. DECISIONS 238 — this used to let the starter
+    // text of a list, question, flashcards, tabs, process and chart through.
+    const finished = KINDS.filter(
+      (kind) => !isPlaceholderBlock(newBlock(kind, `b_${kind}`)),
     );
-    expect(unfinished.sort()).toEqual(
-      ["AUDIO", "EMBED", "IMAGE", "LABELLED_GRAPHIC", "PDF", "TEXT", "VIDEO"].sort(),
+    expect(finished.sort()).toEqual(["CONTINUE", "DIVIDER"]);
+  });
+
+  it("stays unfinished when text is typed after the stand-in", () => {
+    const block = newBlock("TEXT", "b_text");
+    if (block.kind !== "TEXT") throw new Error("not a text block");
+    expect(
+      isPlaceholderBlock({
+        ...block,
+        html: "<p>Write this lesson.A hazard is anything that could hurt someone.</p>",
+      }),
+    ).toBe(true);
+    expect(isPlaceholderBlock({ ...block, html: "<p>A hazard is anything.</p>" })).toBe(
+      false,
     );
+  });
+
+  it("is finished once a question's starter words are replaced", () => {
+    const block = newBlock("QUESTION", "b_q");
+    if (block.kind !== "QUESTION" || block.question.type !== "SINGLE") {
+      throw new Error("not a single-answer question");
+    }
+    const [right, wrong] = block.question.options;
+    expect(
+      isPlaceholderBlock({
+        ...block,
+        question: {
+          ...block.question,
+          prompt: "You see a trailing cable. What do you do first?",
+          options: [
+            { id: right!.id, text: "Make it safe, then report it" },
+            { id: wrong!.id, text: "Step over it" },
+          ],
+        },
+      }),
+    ).toBe(false);
   });
 });
 

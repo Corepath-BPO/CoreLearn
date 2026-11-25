@@ -40,7 +40,7 @@ import { AssignmentUnit } from "@/features/assignment/assignment-unit";
 import { CourseCompleteDialog } from "@/features/player/course-complete-dialog";
 import { NotesDrawer } from "@/features/player/notes-drawer";
 import { PlayerOutline } from "@/features/player/player-outline";
-import { UnitPage } from "@/features/player/unit-page";
+import { UnitPage, minimumReadSeconds } from "@/features/player/unit-page";
 import { useUnitProgressReporter } from "@/features/player/use-unit-progress";
 import { QuizUnit } from "@/features/quiz/quiz-unit";
 import { SurveyUnit } from "@/features/player/survey-unit";
@@ -292,6 +292,7 @@ export function LessonPlayer({
             content={unit.content}
             title={unit.title}
             completionCriteria={unit.completionCriteria}
+            minimumSeconds={minimumReadSeconds(unit.estimatedMinutes)}
             blockPositions={progress?.blockPositions ?? {}}
             seekTo={seekTo}
             alreadyComplete={isComplete}

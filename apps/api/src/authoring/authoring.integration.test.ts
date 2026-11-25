@@ -304,7 +304,8 @@ describe("the outline", () => {
 
     // The unit's content is not a dangling reference — the row is there.
     expect(quiz).not.toBeNull();
-    expect(quiz?.title).toBe("New quiz");
+    // Titled as its lesson is, not "New quiz". DECISIONS 237.
+    expect(quiz?.title).toBe("A quiz");
   });
 
   it("keeps the course's totals in step with the outline", async () => {

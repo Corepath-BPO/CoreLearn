@@ -505,13 +505,82 @@ export function newPageFor(type: PageUnitType, blockId: string): PageContent {
   return { type: "PAGE", blocks: [newBlock(type, blockId)] };
 }
 
+/**
+ * The words new blocks and quiz questions are added with, wherever they sit as
+ * a whole field. DECISIONS 238.
+ *
+ * They read like placeholders but are real values, so an author who typed
+ * after one, or never replaced it, published it: "Write this lesson. Bend your
+ * knees…", a practice question asking "Ask something the page has just taught".
+ * The builder shows a field still holding one as empty, with the words as its
+ * placeholder, and the publish check treats it as unfinished.
+ *
+ * Only unmistakable ones. A matching pair's "Left" / "Right", or a fill-in
+ * answer "answer", could be somebody's real content, so they are not here.
+ */
+export const STARTER_TEXTS: readonly string[] = [
+  "Write this lesson.",
+  "First point",
+  "Describe this image",
+  "Describe this picture",
+  "A word to learn",
+  "What it means",
+  "Another word",
+  "What that one means",
+  "This part",
+  "What it is, and why it matters.",
+  "Ask something the page has just taught",
+  "The right answer",
+  "A likely wrong one",
+  // Quiz questions, as the quiz editor adds them.
+  "New question",
+  "First option",
+  "Second option",
+  "Another option",
+  "First step",
+  "Second step",
+];
+
+const STARTERS = new Set(STARTER_TEXTS);
+
+/** Whether a whole field is still the words it was added with. */
+export function isStarterText(value: string): boolean {
+  return STARTERS.has(value.trim());
+}
+
+/** The words of some HTML, for looking for a starter sentence inside it. */
+function wordsOf(html: string): string {
+  return html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+}
+
+/**
+ * Whether a question — a practice one on a page, or a quiz's — still has a
+ * prompt or an option it was added with.
+ */
+export function questionHasStarterText(question: {
+  prompt: string;
+  options?: readonly { text: string }[];
+  items?: readonly { text: string }[];
+}): boolean {
+  return (
+    isStarterText(question.prompt) ||
+    (question.options ?? []).some((option) => isStarterText(option.text)) ||
+    (question.items ?? []).some((item) => isStarterText(item.text))
+  );
+}
+
+const STARTER_CHART_ROWS = ["First:40", "Second:25", "Third:35"];
+
 /** Whether a block still holds what it was added with, so is not finished. */
 export function isPlaceholderBlock(block: PageBlock): boolean {
   switch (block.kind) {
     case "TEXT":
-      return block.html === TEXT_PLACEHOLDER_HTML;
+      // Anywhere in it: typing after the stand-in keeps it. DECISIONS 238.
+      return wordsOf(block.html).includes("Write this lesson.");
     case "IMAGE":
-      return block.images.some((image) => image.url === IMAGE_PLACEHOLDER_URL);
+      return block.images.some(
+        (image) => image.url === IMAGE_PLACEHOLDER_URL || isStarterText(image.alt),
+      );
     case "VIDEO":
       return block.playbackUrl === VIDEO_PLACEHOLDER_URL;
     case "AUDIO":
@@ -521,15 +590,38 @@ export function isPlaceholderBlock(block: PageBlock): boolean {
     case "EMBED":
       return block.embedUrl === EMBED_PLACEHOLDER_URL;
     case "LABELLED_GRAPHIC":
-      return block.image.url === IMAGE_PLACEHOLDER_URL;
+      return (
+        block.image.url === IMAGE_PLACEHOLDER_URL ||
+        isStarterText(block.image.alt) ||
+        block.markers.some((marker) => isStarterText(marker.text))
+      );
     case "LIST":
+      return block.items.some(isStarterText);
+    case "QUESTION":
+      return questionHasStarterText(block.question);
+    case "FLASHCARDS":
+      return block.cards.some(
+        (card) => isStarterText(card.front.text) || isStarterText(card.back.text),
+      );
+    case "TABS":
+      return block.items.some((item) => wordsOf(item.html).includes('What goes under "'));
+    case "PROCESS":
+      return (
+        wordsOf(block.intro.html).includes("What the steps below add up to.") ||
+        block.steps.some((step) =>
+          wordsOf(step.html).includes("What happens at this step."),
+        )
+      );
+    case "CHART":
+      return (
+        block.rows.length === STARTER_CHART_ROWS.length &&
+        block.rows.every(
+          (row, index) =>
+            `${row.label}:${String(row.value)}` === STARTER_CHART_ROWS[index],
+        )
+      );
     case "DIVIDER":
     case "CONTINUE":
-    case "QUESTION":
-    case "FLASHCARDS":
-    case "TABS":
-    case "PROCESS":
-    case "CHART":
       return false;
   }
 }

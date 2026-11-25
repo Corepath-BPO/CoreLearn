@@ -4,6 +4,7 @@ import { type Prisma } from "@corelearn/database";
 
 import { PointsService } from "../gamification/points.service.js";
 import { NotifyService } from "../notify/notify.service.js";
+import { logActivity } from "../reports/activity-log.js";
 
 /**
  * What finishing a course earns: its points and its certificate.
@@ -47,6 +48,15 @@ export class CourseFinish {
       description: `Finished ${enrollment.course.title}`,
     });
 
+    await logActivity(tx, {
+      tenantId: enrollment.tenantId,
+      actorId: enrollment.userId,
+      action: "COURSE_COMPLETED",
+      targetType: "COURSE",
+      targetId: enrollment.courseId,
+      summary: `completed ${enrollment.course.title}`,
+    });
+
     await this.issueCertificate(tx, {
       userId: enrollment.userId,
       tenantId: enrollment.tenantId,
@@ -55,6 +65,85 @@ export class CourseFinish {
       templateId: enrollment.course.certificateTemplateId,
       now: input.now,
     });
+
+    // And any path this was the last course of. DECISIONS 245.
+    const paths = await tx.learningPath.findMany({
+      where: {
+        certificateTemplateId: { not: null },
+        courses: { some: { courseId: enrollment.courseId } },
+      },
+      select: { id: true },
+    });
+    for (const path of paths) {
+      await this.awardPath(tx, {
+        pathId: path.id,
+        userIds: [enrollment.userId],
+        now: input.now,
+      });
+    }
+  }
+
+  /**
+   * A path's certificate, for whichever of these people have finished every
+   * course on it and do not hold it yet. Without `userIds`, everybody who
+   * has — which is what saving a path does, so that a path built from courses
+   * people already finished gives them its certificate. DECISIONS 245.
+   *
+   * The path page said "Your certificate is ready" and nothing ever issued
+   * one: path certificates did not exist anywhere in the API.
+   */
+  async awardPath(
+    tx: Prisma.TransactionClient,
+    input: { pathId: string; userIds?: readonly string[]; now: Date },
+  ): Promise<void> {
+    const path = await tx.learningPath.findUniqueOrThrow({
+      where: { id: input.pathId },
+      select: {
+        id: true,
+        tenantId: true,
+        title: true,
+        certificateTemplateId: true,
+        courses: { select: { courseId: true } },
+      },
+    });
+    if (path.certificateTemplateId === null || path.courses.length === 0) return;
+
+    const courseIds = path.courses.map((row) => row.courseId);
+    const finished = await tx.enrollment.groupBy({
+      by: ["userId"],
+      where: {
+        courseId: { in: courseIds },
+        status: "COMPLETED",
+        ...(input.userIds === undefined ? {} : { userId: { in: [...input.userIds] } }),
+      },
+      _count: { courseId: true },
+    });
+    const qualified = finished
+      .filter((row) => row._count.courseId === courseIds.length)
+      .map((row) => row.userId);
+    if (qualified.length === 0) return;
+
+    const holding = new Set(
+      (
+        await tx.certificate.findMany({
+          where: { pathId: path.id, userId: { in: qualified } },
+          select: { userId: true },
+        })
+      ).map((row) => row.userId),
+    );
+
+    for (const userId of qualified) {
+      if (holding.has(userId)) continue;
+      await this.createCertificate(tx, {
+        userId,
+        tenantId: path.tenantId,
+        courseId: null,
+        pathId: path.id,
+        title: path.title,
+        templateId: path.certificateTemplateId,
+        now: input.now,
+      });
+    }
   }
 
   private async issueCertificate(
@@ -77,6 +166,30 @@ export class CourseFinish {
     });
     if (existing) return;
 
+    await this.createCertificate(tx, {
+      userId: input.userId,
+      tenantId: input.tenantId,
+      courseId: input.courseId,
+      pathId: null,
+      title: input.courseTitle,
+      templateId: input.templateId,
+      now: input.now,
+    });
+  }
+
+  /** One certificate, for a course or a path, and the email that says so. */
+  private async createCertificate(
+    tx: Prisma.TransactionClient,
+    input: {
+      userId: string;
+      tenantId: string;
+      courseId: string | null;
+      pathId: string | null;
+      title: string;
+      templateId: string;
+      now: Date;
+    },
+  ): Promise<void> {
     const [template, user] = await Promise.all([
       tx.certificateTemplate.findUniqueOrThrow({
         where: { id: input.templateId },
@@ -93,9 +206,9 @@ export class CourseFinish {
         tenantId: input.tenantId,
         userId: input.userId,
         courseId: input.courseId,
-        pathId: null,
+        pathId: input.pathId,
         templateId: template.id,
-        title: input.courseTitle,
+        title: input.title,
         /*
          * The name is copied rather than joined at read time. A certificate is
          * a document about a moment — if somebody changes their surname next

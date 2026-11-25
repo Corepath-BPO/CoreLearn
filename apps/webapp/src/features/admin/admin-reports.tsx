@@ -113,12 +113,22 @@ export function AdminReports() {
         ),
       },
       {
-        id: "averageMinutes",
-        accessorKey: "averageMinutes",
-        header: "Average time",
+        id: "lengthMinutes",
+        accessorKey: "lengthMinutes",
+        header: "Course length",
         cell: ({ row }) => (
           <span className="text-muted-foreground tabular-nums">
-            {formatDuration(row.original.averageMinutes)}
+            {formatDuration(row.original.lengthMinutes)}
+          </span>
+        ),
+      },
+      {
+        id: "medianDaysToFinish",
+        accessorKey: "medianDaysToFinish",
+        header: "Days to finish",
+        cell: ({ row }) => (
+          <span className="text-muted-foreground tabular-nums">
+            {formatDaysToFinish(row.original.medianDaysToFinish)}
           </span>
         ),
       },
@@ -178,7 +188,8 @@ export function AdminReports() {
           "In progress",
           "Overdue",
           "Completion %",
-          "Average minutes",
+          "Course length (minutes)",
+          "Median days to finish",
         ],
         (courses.data ?? []).map((row) => [
           row.title,
@@ -188,7 +199,8 @@ export function AdminReports() {
           String(row.inProgress),
           String(row.overdue),
           String(row.completionRate),
-          String(row.averageMinutes),
+          String(row.lengthMinutes),
+          row.medianDaysToFinish === null ? "" : String(row.medianDaysToFinish),
         ]),
       );
       return;
@@ -324,4 +336,12 @@ export function AdminReports() {
       )}
     </>
   );
+}
+
+/** Median days from enrolment to finishing, in words. DECISIONS 243. */
+function formatDaysToFinish(days: number | null): string {
+  if (days === null) return "—";
+  if (days < 1) return "Same day";
+  const whole = Math.round(days);
+  return whole === 1 ? "1 day" : `${String(whole)} days`;
 }

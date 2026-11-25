@@ -268,12 +268,19 @@ export class FilesService {
     url: string | null | undefined,
     purpose: FilePurpose,
     field: string,
+    /*
+     * The caller's transaction, when it has one. Without it this opened a
+     * second connection and transaction while the caller's was still open,
+     * so a save held one pooled connection while waiting for another — which
+     * stalls when the pool is busy. DECISIONS 236.
+     */
+    tx?: Prisma.TransactionClient,
   ): Promise<void> {
     if (url === null || url === undefined) return;
     const id = fileIdFromUrl(url);
     if (id === null) return;
 
-    const row = await this.prisma.scoped.storedFile.findUnique({
+    const row = await (tx ?? this.prisma.scoped).storedFile.findUnique({
       where: { id },
       select: { purpose: true },
     });

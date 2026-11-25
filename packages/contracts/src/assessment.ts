@@ -305,3 +305,15 @@ export const SubmissionSchema = z.object({
   history: z.array(SubmissionEventSchema),
 });
 export type Submission = z.infer<typeof SubmissionSchema>;
+
+/**
+ * A row of the marking queue: a submission, and what it was for. The queue
+ * said only "Assignment · handed in Today", so a marker with several courses
+ * could not tell what they were about to read. DECISIONS 244.
+ */
+export const GradingQueueItemSchema = SubmissionSchema.extend({
+  assignmentTitle: z.string().min(1),
+  courseId: IdSchema,
+  courseTitle: z.string().min(1),
+});
+export type GradingQueueItem = z.infer<typeof GradingQueueItemSchema>;

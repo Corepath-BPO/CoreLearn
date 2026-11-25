@@ -28,6 +28,7 @@ import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 
 import type { EditorHandle } from "@/features/admin/builder/unit-editor";
 import { useUnsavedChangesWarning } from "@/lib/use-unsaved-changes";
+import { starterField } from "@/features/admin/builder/starter-field";
 
 export const QUESTION_LABELS: Record<QuestionType, string> = {
   SINGLE: "One right answer",
@@ -150,7 +151,7 @@ export function AnswerFields({
                 }}
               />
               <Input
-                value={option.text}
+                {...starterField(option.text)}
                 aria-label={`Option ${String(index + 1)}`}
                 onChange={(event) => {
                   const options = question.options.map((item) =>
@@ -450,7 +451,7 @@ function QuestionCard({
           <Textarea
             id={`prompt-${question.id}`}
             rows={2}
-            value={question.prompt}
+            {...starterField(question.prompt)}
             onChange={(event) => {
               onChange({ ...question, prompt: event.target.value });
             }}

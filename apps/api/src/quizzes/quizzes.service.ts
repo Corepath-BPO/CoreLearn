@@ -20,6 +20,7 @@ import { PointsService } from "../gamification/points.service.js";
 import { NotifyService } from "../notify/notify.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { EnrollmentRollup } from "../progress/rollup.service.js";
+import { logActivity } from "../reports/activity-log.js";
 import { RequestContext } from "../tenancy/request-context.js";
 import { forLearner, gradeAnswer, scoreAttempt } from "./grading.js";
 import {
@@ -196,6 +197,22 @@ export class QuizzesService {
           tenantId: session.tenantId,
           score: outcome.score,
           now,
+        });
+      }
+
+      // Passed or not — unless a person still has to read part of it.
+      if (!outcome.awaitingMarking) {
+        const unit = await tx.unit.findUniqueOrThrow({
+          where: { id: quiz.unitId },
+          select: { section: { select: { courseId: true } } },
+        });
+        await logActivity(tx, {
+          tenantId: session.tenantId,
+          actorId: session.userId,
+          action: outcome.passed ? "QUIZ_PASSED" : "QUIZ_FAILED",
+          targetType: "COURSE",
+          targetId: unit.section.courseId,
+          summary: outcome.passed ? `passed ${quiz.title}` : `did not pass ${quiz.title}`,
         });
       }
 
@@ -397,8 +414,18 @@ export class QuizzesService {
        */
       const owner = await tx.quiz.findUniqueOrThrow({
         where: { id: input.quizId },
-        select: { unit: { select: { section: { select: { courseId: true } } } } },
+        select: {
+          unitId: true,
+          unit: { select: { section: { select: { courseId: true } } } },
+        },
       });
+
+      /*
+       * A quiz's title is its lesson's. They were two fields with the same
+       * label, and renaming the quiz left the lesson — the name learners and
+       * the outline see — "New quiz". DECISIONS 237.
+       */
+      await tx.unit.update({ where: { id: owner.unitId }, data: { title: input.title } });
       const enrolled = await tx.enrollment.findMany({
         where: { courseId: owner.unit.section.courseId },
         select: { id: true },

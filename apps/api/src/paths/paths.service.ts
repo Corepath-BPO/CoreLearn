@@ -15,6 +15,7 @@ import { conflict, forbidden, notFound } from "../common/api-error.js";
 import { iso } from "../common/mappers.js";
 import { COURSE_SUMMARY_SELECT, toCourseSummary } from "../courses/course.mappers.js";
 import { PrismaService } from "../prisma/prisma.service.js";
+import { CourseFinish } from "../progress/course-finish.service.js";
 import { RequestContext } from "../tenancy/request-context.js";
 
 const PATH_SELECT = {
@@ -65,6 +66,7 @@ export class PathsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly context: RequestContext,
+    private readonly finish: CourseFinish,
   ) {}
 
   async list(): Promise<LearningPath[]> {
@@ -276,6 +278,10 @@ export class PathsService {
           })),
         });
       }
+
+      // Anybody who has already finished every course on it earns its
+      // certificate now, rather than never. DECISIONS 245.
+      await this.finish.awardPath(tx, { pathId, now: new Date() });
 
       const saved = await tx.learningPath.findUniqueOrThrow({
         where: { id: pathId },

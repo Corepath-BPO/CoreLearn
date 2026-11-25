@@ -1,6 +1,8 @@
 import { Injectable } from "@nestjs/common";
 import { type Prisma } from "@corelearn/database";
 import {
+  GradingQueueItemSchema,
+  type GradingQueueItem,
   type Assignment,
   type GradeSubmissionRequest,
   type GradingQueueParams,
@@ -17,6 +19,7 @@ import { PointsService } from "../gamification/points.service.js";
 import { NotifyService } from "../notify/notify.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { EnrollmentRollup } from "../progress/rollup.service.js";
+import { logActivity } from "../reports/activity-log.js";
 import { RequestContext } from "../tenancy/request-context.js";
 import {
   ASSIGNMENT_SELECT,
@@ -96,6 +99,7 @@ export class AssignmentsService {
           unit: {
             select: {
               id: true,
+              title: true,
               completionCriteria: true,
               section: { select: { courseId: true } },
             },
@@ -218,6 +222,15 @@ export class AssignmentsService {
         },
       });
 
+      await logActivity(tx, {
+        tenantId: session.tenantId,
+        actorId: session.userId,
+        action: "SUBMISSION_RECEIVED",
+        targetType: "COURSE",
+        targetId: assignment.unit.section.courseId,
+        summary: `handed in ${assignment.unit.title}`,
+      });
+
       await this.completeUnitIfSubmitting(tx, {
         unit: assignment.unit,
         userId: session.userId,
@@ -230,7 +243,9 @@ export class AssignmentsService {
   }
 
   /** What a marker works through. */
-  async gradingQueue(params: GradingQueueParams = {}): Promise<Paginated<Submission>> {
+  async gradingQueue(
+    params: GradingQueueParams = {},
+  ): Promise<Paginated<GradingQueueItem>> {
     const page = decodeCursor(params.cursor, params.limit);
 
     const where: Prisma.SubmissionWhereInput = {
@@ -252,7 +267,20 @@ export class AssignmentsService {
     const [rows, total] = await Promise.all([
       this.prisma.scoped.submission.findMany({
         where,
-        select: SUBMISSION_SELECT,
+        select: {
+          ...SUBMISSION_SELECT,
+          // What it was for, so the queue can say. DECISIONS 244.
+          assignment: {
+            select: {
+              title: true,
+              unit: {
+                select: {
+                  section: { select: { course: { select: { id: true, title: true } } } },
+                },
+              },
+            },
+          },
+        },
         orderBy: [{ submittedAt: "asc" }, { id: "asc" }],
         skip: page.skip,
         take: page.take,
@@ -260,7 +288,18 @@ export class AssignmentsService {
       this.prisma.scoped.submission.count({ where }),
     ]);
 
-    return paginate(rows.map(toSubmission), total, page);
+    return paginate(
+      rows.map((row) =>
+        GradingQueueItemSchema.parse({
+          ...toSubmission(row),
+          assignmentTitle: row.assignment.title,
+          courseId: row.assignment.unit.section.course.id,
+          courseTitle: row.assignment.unit.section.course.title,
+        }),
+      ),
+      total,
+      page,
+    );
   }
 
   async grade(input: GradeSubmissionRequest): Promise<Submission> {

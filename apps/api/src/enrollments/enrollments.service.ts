@@ -17,6 +17,7 @@ import { COURSE_SUMMARY_SELECT } from "../courses/course.mappers.js";
 import { NotifyService } from "../notify/notify.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { unreadyUnitIds } from "../progress/unit-readiness.js";
+import { logActivities, logActivity } from "../reports/activity-log.js";
 import { EnrollmentRollup } from "../progress/rollup.service.js";
 import { RequestContext } from "../tenancy/request-context.js";
 import {
@@ -162,6 +163,15 @@ export class EnrollmentsService {
       // because they are the outline's business rather than this method's.
       await this.rollup.recompute(tx, created.id);
 
+      await logActivity(tx, {
+        tenantId: session.tenantId,
+        actorId: session.userId,
+        action: "ENROLLED",
+        targetType: "COURSE",
+        targetId: courseId,
+        summary: `enrolled on ${course.title}`,
+      });
+
       const fresh = await tx.enrollment.findUniqueOrThrow({
         where: { id: created.id },
         select: ENROLLMENT_SELECT,
@@ -210,7 +220,7 @@ export class EnrollmentsService {
       async (tx) => {
         const courses = await tx.course.findMany({
           where: { id: { in: courseIds } },
-          select: { id: true, dueInDays: true },
+          select: { id: true, title: true, dueInDays: true },
         });
 
         const explicitDue = input.dueAt === null ? null : new Date(input.dueAt);
@@ -241,8 +251,13 @@ export class EnrollmentsService {
         const created = await tx.enrollment.createManyAndReturn({
           data: rows,
           skipDuplicates: true,
-          select: { id: true },
+          select: { id: true, userId: true, courseId: true },
         });
+
+        await logActivities(
+          tx,
+          enrolledEvents(this.context.tenantId(), created, courses),
+        );
 
         const fresh = await tx.enrollment.findMany({
           where: { courseId: { in: courseIds }, userId: { in: learnerIds } },
@@ -310,7 +325,7 @@ export class EnrollmentsService {
 
     const courses = await tx.course.findMany({
       where: { id: { in: chosen }, status: "PUBLISHED" },
-      select: { id: true, dueInDays: true },
+      select: { id: true, title: true, dueInDays: true },
     });
     if (courses.length === 0) return 0;
 
@@ -332,8 +347,15 @@ export class EnrollmentsService {
         })),
       ),
       skipDuplicates: true,
-      select: { id: true, user: { select: { status: true } } },
+      select: {
+        id: true,
+        userId: true,
+        courseId: true,
+        user: { select: { status: true } },
+      },
     });
+
+    await logActivities(tx, enrolledEvents(tenantId, created, courses));
 
     for (const enrollment of created) {
       await this.rollup.recompute(tx, enrollment.id);
@@ -552,4 +574,21 @@ export class EnrollmentsService {
 /** "Due N days after enrolment", resolved to a date at the moment of enrolling. */
 function dueDateFor(dueInDays: number | null): Date | null {
   return dueInDays === null ? null : new Date(Date.now() + dueInDays * DAY_MS);
+}
+
+/** "was enrolled on …" for each enrolment just made, for the dashboards' feed. */
+function enrolledEvents(
+  tenantId: string,
+  created: readonly { userId: string; courseId: string }[],
+  courses: readonly { id: string; title: string }[],
+): Parameters<typeof logActivities>[1] {
+  const titles = new Map(courses.map((course) => [course.id, course.title]));
+  return created.map((enrollment) => ({
+    tenantId,
+    actorId: enrollment.userId,
+    action: "ENROLLED" as const,
+    targetType: "COURSE" as const,
+    targetId: enrollment.courseId,
+    summary: `was enrolled on ${titles.get(enrollment.courseId) ?? "a course"}`,
+  }));
 }

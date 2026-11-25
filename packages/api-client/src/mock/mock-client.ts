@@ -10,6 +10,7 @@ import {
   CourseDeleteCheckSchema,
   CourseDetailSchema,
   CourseOutlineSchema,
+  GradingQueueItemSchema,
   CourseSchema,
   UserSummarySchema,
   SurveyResultsSchema,
@@ -1471,6 +1472,15 @@ export class MockApiClient implements ApiClient {
         units: section.units.map((unit) => (unit.id === unitId ? updated : unit)),
       });
 
+      // A quiz's title is its lesson's, as in the API. DECISIONS 237.
+      if (input.title !== undefined && existing.content.type === "QUIZ") {
+        const quizId = existing.content.quizId;
+        const title = input.title;
+        this.#store.quizzes = this.#store.quizzes.map((quiz) =>
+          quiz.id === quizId ? { ...quiz, title } : quiz,
+        );
+      }
+
       // An assignment's title is its lesson's, as in the API. DECISIONS 235.
       if (input.title !== undefined && existing.content.type === "ASSIGNMENT") {
         const assignmentId = existing.content.assignmentId;
@@ -1938,6 +1948,17 @@ export class MockApiClient implements ApiClient {
       const saved = QuizSchema.parse({ ...existing, ...input, id: existing.id });
       this.#store.quizzes[index] = saved;
 
+      // A quiz's title is its lesson's, as in the API. DECISIONS 237.
+      const holding = this.#sectionHolding(existing.unitId);
+      this.#replaceSection({
+        ...holding,
+        units: holding.units.map((unit) =>
+          unit.id === existing.unitId
+            ? UnitSchema.parse({ ...unit, title: input.title })
+            : unit,
+        ),
+      });
+
       // Editing the questions invalidates the marks they produced. Keeping
       // old attempts would show learners a score against a quiz that no
       // longer exists.
@@ -2252,7 +2273,20 @@ export class MockApiClient implements ApiClient {
         list = this.#store.submissions.filter((s) => s.status === params.status);
       list = list.filter((s) => this.#inView(this.#courseOfSubmission(s)));
       const page = this.#page(list, params?.limit ?? 20);
-      return { ...page, items: page.items.map((s) => SubmissionSchema.parse(s)) };
+      return {
+        ...page,
+        items: page.items.map((s) => {
+          const courseId = this.#courseOfSubmission(s);
+          const assignment = this.#store.assignments.find((a) => a.id === s.assignmentId);
+          const course = this.#store.courses.find((c) => c.id === courseId);
+          return GradingQueueItemSchema.parse({
+            ...s,
+            assignmentTitle: assignment?.title ?? "Assignment",
+            courseId: course?.id ?? courseId,
+            courseTitle: course?.title ?? "A course",
+          });
+        }),
+      };
     },
 
     grade: async (input) => {
@@ -3160,7 +3194,17 @@ export class MockApiClient implements ApiClient {
             overdue: rows.filter((e) => e.status === "OVERDUE").length,
             completionRate:
               rows.length === 0 ? 0 : Math.round((completed / rows.length) * 100),
-            averageMinutes: course.estimatedMinutes,
+            lengthMinutes: course.estimatedMinutes,
+            medianDaysToFinish: medianDays(
+              rows.flatMap((e) =>
+                e.completedAt === null
+                  ? []
+                  : [
+                      Math.max(Date.parse(e.completedAt) - Date.parse(e.enrolledAt), 0) /
+                        86_400_000,
+                    ],
+              ),
+            ),
           };
         });
     },
@@ -3686,4 +3730,16 @@ function gradeAnswer(
       // Graded by a person; never auto-marked correct.
       return false;
   }
+}
+
+/** As the API reports it: one decimal place, or null when nobody has finished. */
+function medianDays(values: readonly number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  const value =
+    sorted.length % 2 === 1
+      ? sorted[middle]!
+      : (sorted[middle - 1]! + sorted[middle]!) / 2;
+  return Math.round(value * 10) / 10;
 }

@@ -26,6 +26,7 @@ import {
 import {
   FILE_RULES,
   PageBlockSchema,
+  TEXT_PLACEHOLDER_HTML,
   newBlock,
   type AudioBlock,
   type ChartBlock,
@@ -82,6 +83,7 @@ import {
 import { VideoContentEditor } from "@/features/admin/builder/video-content-editor";
 import { UploadButton } from "@/features/files/upload-button";
 import { describeRules } from "@/lib/check-upload";
+import { starterField } from "@/features/admin/builder/starter-field";
 
 /** Each kind of block: what it is called, its icon, and a line on what it is for. */
 export const BLOCK_KINDS: { kind: PageBlockKind; label: string; icon: PhosphorIcon }[] = [
@@ -599,8 +601,13 @@ function BlockFields({
       return (
         <RichTextEditor
           label="Text"
-          content={block.html}
-          placeholder="Write this part of the lesson."
+          // Still the stand-in: shown empty, so typing replaces it. DECISIONS 238.
+          content={block.html === TEXT_PLACEHOLDER_HTML ? "" : block.html}
+          placeholder={
+            block.html === TEXT_PLACEHOLDER_HTML
+              ? "Write this lesson."
+              : "Write this part of the lesson."
+          }
           onChange={(html) => {
             onChange({ ...block, html });
           }}
@@ -1146,7 +1153,7 @@ function QuestionFields({
         <Textarea
           id={`${idPrefix}-prompt`}
           rows={2}
-          value={question.prompt}
+          {...starterField(question.prompt)}
           className="mt-2"
           onChange={(event) => {
             setQuestion({ ...question, prompt: event.target.value });

@@ -61,10 +61,15 @@ export class ReportsService {
     const teacher = this.context.teacherId();
     const taught = coursesFor(teacher);
     const onTaught = teacher === null ? {} : { course: taughtBy(teacher) };
+    /*
+     * Anybody on a course is a learner here, whatever their role: an
+     * administrator taking a course is learning, and leaving them out made
+     * "People 0 of 0" sit beside "1 of 1 finished". DECISIONS 242.
+     */
     const learnersHere = (extra: Prisma.UserWhereInput): Prisma.UserWhereInput => ({
-      role: "LEARNER",
       ...extra,
-      ...(teacher === null ? {} : { enrollments: { some: onTaught } }),
+      status: { not: "DEACTIVATED" },
+      enrollments: { some: onTaught },
     });
 
     const core = await this.prisma.transaction(async (tx) => {
@@ -87,6 +92,7 @@ export class ReportsService {
         publishedCourses,
         groupsWithEnrolments,
         activity,
+        otherPeople,
       ] = await Promise.all([
         tx.enrollment.count({ where: { status: "OVERDUE", ...onTaught } }),
         tx.submission.count({
@@ -154,6 +160,9 @@ export class ReportsService {
             actor: { select: USER_SUMMARY_SELECT },
           },
         }),
+        // "Invite your first people" is done once anybody but you is here —
+        // not once somebody is enrolled, which the administrator can be.
+        tx.user.count({ where: { id: { not: this.context.requireSession().userId } } }),
       ]);
 
       const topCourses = await tx.course.findMany({
@@ -183,6 +192,7 @@ export class ReportsService {
         anyCourse,
         activity,
         topCourses,
+        otherPeople,
       };
     });
 
@@ -277,7 +287,7 @@ export class ReportsService {
    */
   private setupChecklist(
     core: {
-      totalLearners: number;
+      otherPeople: number;
       anyCourse: boolean;
       publishedCourses: number;
       groupsWithEnrolments: number;
@@ -289,7 +299,7 @@ export class ReportsService {
         id: "INVITE_PEOPLE",
         label: "Invite your first people",
         href: "/admin/users",
-        done: core.totalLearners > 0,
+        done: core.otherPeople > 0,
       },
       {
         id: "CREATE_COURSE",
@@ -382,7 +392,7 @@ export class ReportsService {
         estimatedMinutes: true,
         enrollments: {
           where: { enrolledAt: { gte: since } },
-          select: { status: true, minutesRemaining: true },
+          select: { status: true, enrolledAt: true, completedAt: true },
         },
       },
       orderBy: { title: "asc" },
@@ -396,14 +406,12 @@ export class ReportsService {
       ).length;
       const overdue = course.enrollments.filter((e) => e.status === "OVERDUE").length;
 
-      /*
-       * Minutes actually spent, averaged — the course's estimate less what
-       * each learner has left, which is the closest honest answer available
-       * without timing every page view.
-       */
-      const minutes = course.enrollments.reduce(
-        (sum, e) => sum + Math.max(course.estimatedMinutes - e.minutesRemaining, 0),
-        0,
+      // Real time taken is days, from enrolment to finishing. Time spent in
+      // lessons is not measured, so it is not claimed. DECISIONS 243.
+      const days = course.enrollments.flatMap((e) =>
+        e.completedAt === null
+          ? []
+          : [Math.max(e.completedAt.getTime() - e.enrolledAt.getTime(), 0) / DAY_MS],
       );
 
       return CourseCompletionRowSchema.parse({
@@ -415,7 +423,8 @@ export class ReportsService {
         inProgress,
         overdue,
         completionRate: percent(completed, enrolled),
-        averageMinutes: enrolled === 0 ? 0 : Math.round(minutes / enrolled),
+        lengthMinutes: course.estimatedMinutes,
+        medianDaysToFinish: days.length === 0 ? null : Math.round(median(days) * 10) / 10,
       });
     });
   }
@@ -430,9 +439,10 @@ export class ReportsService {
 
     const users = await this.prisma.scoped.user.findMany({
       where: {
-        role: "LEARNER",
+        // Anyone on a course, whatever their role — as the dashboards count
+        // them, and as "By course" already did. DECISIONS 242.
         status: { not: "DEACTIVATED" },
-        ...(teacher === null ? {} : { enrollments: { some: onTaught } }),
+        enrollments: { some: onTaught },
       },
       select: {
         ...USER_SUMMARY_SELECT,
@@ -465,6 +475,14 @@ export class ReportsService {
       }),
     );
   }
+}
+
+function median(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1
+    ? sorted[middle]!
+    : (sorted[middle - 1]! + sorted[middle]!) / 2;
 }
 
 function percent(part: number, whole: number): number {
