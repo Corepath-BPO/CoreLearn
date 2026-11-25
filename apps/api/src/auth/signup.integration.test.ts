@@ -1,27 +1,20 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import request from "supertest";
 import { type INestApplication } from "@nestjs/common";
-import {
-  DEFAULT_CERTIFICATE_DESIGN,
-  SessionSchema,
-  SignupConfirmedSchema,
-  SlugAvailabilitySchema,
-} from "@corelearn/contracts";
+import { SignupConfirmedSchema, SlugAvailabilitySchema } from "@corelearn/contracts";
 import { createOwnerClient, type PrismaClient } from "@corelearn/database";
 
 import { MAIL_TRANSPORT, type MemoryTransport } from "../mail/transport.js";
-import { createTestApp, newClientIp, sessionCookie } from "../test/app-fixture.js";
+import { createTestApp, newClientIp } from "../test/app-fixture.js";
 
 /**
- * Signing up, from the form to a signed-in administrator on a new address.
+ * Signing up, from the form to a confirmed request waiting for CoreLearn.
  *
  * Against the real database, because what matters here is in it: that a
- * request is reachable only through its functions, that the organisation is
- * created under its own id or not at all, and that a session made on one
- * organisation's address is no use on another's.
- *
- * The link is followed on the front door, and the new address trades the
- * handoff it answers with for the session (DECISIONS 227).
+ * request is reachable only through its functions, and that confirming one
+ * creates nothing. What staff then do with it — approving, which creates the
+ * organisation — is the console's, and tested with the console (DECISIONS
+ * 230). The link is followed on the front door (DECISIONS 227).
  */
 
 const FRONT_DOOR = "app.localhost:3001";
@@ -72,6 +65,7 @@ async function removeTestOrganisations(): Promise<void> {
   const ids = tenants.map((tenant) => tenant.id);
   await owner.certificate.deleteMany({ where: { tenantId: { in: ids } } });
   await owner.tenant.deleteMany({ where: { id: { in: ids } } });
+  await owner.signupRequest.deleteMany({ where: { slug: { startsWith: PREFIX } } });
 }
 
 beforeAll(async () => {
@@ -126,7 +120,7 @@ describe("asking for an organisation", () => {
     await api().post("/api/v1/signup").send(form(slug)).expect(202);
 
     const [email] = mail.to(`${slug}@example.test`);
-    expect(email?.subject).toBe("Confirm your email to create Signup Test Ltd");
+    expect(email?.subject).toBe("Confirm your email to set up Signup Test Ltd");
     // Not the new address: it has no certificate until the organisation exists.
     expect(email?.text).toContain(`http://${FRONT_DOOR}/signup/confirm/`);
     expect(email?.text).not.toContain(`http://${slug}.localhost:3001/signup/confirm/`);
@@ -165,92 +159,33 @@ describe("asking for an organisation", () => {
 });
 
 describe("following the link", () => {
-  /** Confirms on the front door, and trades the handoff at the new address. */
-  async function confirmAndContinue(slug: string, token: string) {
+  it("confirms the email, says the request is waiting, and creates nothing", async () => {
+    const slug = `${PREFIX}confirmed`;
+    const token = await signUp(slug);
+
     const answer = await api(FRONT_DOOR)
       .post("/api/v1/signup/confirm")
       .send({ token })
       .expect(200);
-    const confirmed = SignupConfirmedSchema.parse(answer.body);
-    const session = await api(`${slug}.localhost:3001`)
-      .post("/api/v1/auth/handoff")
-      .send({ token: confirmed.token })
-      .expect(200);
-    return { answer, confirmed, session };
-  }
 
-  it("creates the organisation and hands its administrator on to its own address, signed in", async () => {
-    const slug = `${PREFIX}created`;
-    const token = await signUp(slug);
-
-    const { answer, confirmed, session } = await confirmAndContinue(slug, token);
-
-    // The front door creates it and says where to go; no session is made there.
-    expect(confirmed.organisation).toEqual({
-      slug,
-      name: "Signup Test Ltd",
-      url: `http://${slug}.localhost:3001`,
+    expect(SignupConfirmedSchema.parse(answer.body)).toEqual({
+      email: `${slug}@example.test`,
+      organisationName: "Signup Test Ltd",
+      address: `${slug}.localhost:3001`,
     });
+
+    // Nobody is signed in, and nothing exists to sign in to.
     expect(answer.headers["set-cookie"]).toBeUndefined();
+    expect(await owner.tenant.count({ where: { slug } })).toBe(0);
+    await api(`${slug}.localhost:3001`).get("/api/v1/settings").expect(404);
 
-    // Its own address trades the handoff for a session.
-    const signedIn = SessionSchema.parse(session.body);
-    expect(signedIn.tenant).toMatchObject({ name: "Signup Test Ltd", slug });
-    expect(signedIn.user).toMatchObject({ firstName: "Ada", role: "ADMIN" });
-    expect(signedIn.permissions).toContain("settings:manage");
-
-    // The cookie works on the new address, and nowhere else.
-    const cookie = sessionCookie(session.headers["set-cookie"]);
-    await api(`${slug}.localhost:3001`)
-      .get("/api/v1/auth/me")
-      .set("Cookie", cookie)
-      .expect(200);
-    await api("northwind.localhost:3001")
-      .get("/api/v1/auth/me")
-      .set("Cookie", cookie)
-      .expect(401);
-
-    // It starts with a certificate its first course can award.
-    const templates = await api(`${slug}.localhost:3001`)
-      .get("/api/v1/certificates/templates")
-      .set("Cookie", cookie)
-      .expect(200);
-    expect(templates.body).toEqual([
-      {
-        id: expect.any(String),
-        name: "Certificate of completion",
-        expiresAfterDays: null,
-        design: DEFAULT_CERTIFICATE_DESIGN,
-      },
-    ]);
-
-    // And the password chosen on the form signs them in from now on.
-    await api(`${slug}.localhost:3001`)
-      .post("/api/v1/auth/login")
-      .send({ email: `${slug}@example.test`, password: PASSWORD })
-      .expect(200);
-  });
-
-  it("makes a handoff that is no use at any other organisation's address", async () => {
-    const slug = `${PREFIX}handoff`;
-    const token = await signUp(slug);
-
-    const answer = await api(FRONT_DOOR)
-      .post("/api/v1/signup/confirm")
-      .send({ token })
-      .expect(200);
-    const { token: handoff } = SignupConfirmedSchema.parse(answer.body);
-
-    // Another organisation cannot see it, and trying does not spend it.
-    const elsewhere = await api("northwind.localhost:3001")
-      .post("/api/v1/auth/handoff")
-      .send({ token: handoff })
-      .expect(422);
-    expect(elsewhere.headers["set-cookie"]).toBeUndefined();
-    await api(`${slug}.localhost:3001`)
-      .post("/api/v1/auth/handoff")
-      .send({ token: handoff })
-      .expect(200);
+    // The request is confirmed and undecided: the console's queue.
+    const row = await owner.signupRequest.findFirstOrThrow({
+      where: { slug },
+      select: { confirmedAt: true, decision: true },
+    });
+    expect(row.confirmedAt).not.toBeNull();
+    expect(row.decision).toBeNull();
   });
 
   it("works once", async () => {
@@ -265,7 +200,7 @@ describe("following the link", () => {
     expect(again.body.message).toContain("expired or has already been used");
   });
 
-  it("tells the second of two people who asked for one address that it went", async () => {
+  it("lets two people ask for one address; which gets it is staff's decision", async () => {
     const slug = `${PREFIX}race`;
     await api().post("/api/v1/signup").send(form(slug, "first@example.test")).expect(202);
     await api()
@@ -281,11 +216,10 @@ describe("following the link", () => {
       .post("/api/v1/signup/confirm")
       .send({ token: token("first@example.test") })
       .expect(200);
-    const second = await api(FRONT_DOOR)
+    await api(FRONT_DOOR)
       .post("/api/v1/signup/confirm")
       .send({ token: token("second@example.test") })
-      .expect(409);
-    expect(second.body.message).toContain("Somebody took that address");
+      .expect(200);
   });
 
   it("refuses a token nobody issued", async () => {

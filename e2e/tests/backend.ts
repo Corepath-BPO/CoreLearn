@@ -147,14 +147,18 @@ export async function reseed(): Promise<void> {
  */
 export async function deleteOrganisation(slug: string): Promise<void> {
   if (!/^[a-z0-9-]+$/.test(slug)) throw new Error(`Not a slug: ${slug}`);
+  await sql(
+    `DELETE FROM public.certificates WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug = '${slug}');\n` +
+      `DELETE FROM public.tenants WHERE slug = '${slug}';\n`,
+  );
+}
+
+/** Runs SQL as the database's owner, the way the seeder connects. */
+async function sql(statements: string): Promise<void> {
   const dir = await mkdtemp(join(tmpdir(), "corelearn-e2e-"));
-  const file = join(dir, "delete-organisation.sql");
+  const file = join(dir, "statements.sql");
   try {
-    await writeFile(
-      file,
-      `DELETE FROM public.certificates WHERE tenant_id IN (SELECT id FROM public.tenants WHERE slug = '${slug}');\n` +
-        `DELETE FROM public.tenants WHERE slug = '${slug}';\n`,
-    );
+    await writeFile(file, statements);
     await run(
       `pnpm --filter @corelearn/database exec prisma db execute --file "${file}"`,
       {
@@ -164,4 +168,73 @@ export async function deleteOrganisation(slug: string): Promise<void> {
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+/**
+ * A member of CoreLearn's staff for the suite to sign in to the console as.
+ *
+ * Since sign-ups wait for approval (DECISIONS 230), a spec that needs a second
+ * organisation needs somebody to approve it. The seeder makes no staff — they
+ * belong to no organisation, and it seeds one — so the spec makes its own and
+ * removes it afterwards.
+ *
+ * The hash is of `E2E_STAFF.password`, made once with the API's own argon2
+ * settings. It opens nothing but a test database's console.
+ */
+export const E2E_STAFF = {
+  email: "e2e-staff@corelearn.test",
+  password: "CoreLearn!E2E-staff-2026",
+} as const;
+
+const E2E_STAFF_HASH =
+  "$argon2id$v=19$m=19456,p=1,t=2$wVkuZVeOye2qxmozEOxdUg$YB4p2jBW76vpYGkylaA/dpYMGln+jjCAZ5Ciot6BLmE";
+
+export async function createStaff(): Promise<void> {
+  await sql(
+    `INSERT INTO public.staff (id, email, first_name, last_name, password_hash, role, status, updated_at)\n` +
+      `VALUES ('e2e-staff', '${E2E_STAFF.email}', 'E2E', 'Staff', '${E2E_STAFF_HASH}', 'MANAGER', 'ACTIVE', now())\n` +
+      `ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, role = 'MANAGER', status = 'ACTIVE';\n`,
+  );
+}
+
+/** Removes the suite's member of staff, and the sign-up requests a run left. */
+export async function deleteStaff(): Promise<void> {
+  await sql(
+    `DELETE FROM public.signup_requests WHERE slug LIKE 'e2e-%';\n` +
+      `DELETE FROM public.staff WHERE email = '${E2E_STAFF.email}';\n`,
+  );
+}
+
+/**
+ * Approves the sign-up for `organisationName` in the console, as staff would.
+ *
+ * Through the console's own pages rather than its API, so the one journey
+ * every new customer depends on — somebody at CoreLearn pressing Approve — is
+ * exercised by a browser. Leaves the page on the console, signed out.
+ */
+export async function approveSignup(
+  page: Page,
+  webappOrigin: string,
+  organisationName: string,
+): Promise<void> {
+  const consoleUrl = (path: string) => {
+    const url = new URL(path, webappOrigin);
+    url.hostname = "console.localhost";
+    return url.toString();
+  };
+
+  await page.goto(consoleUrl("/signups"));
+  // Nobody is signed in to the console yet, so that was its sign-in page.
+  await page.getByLabel("Email").fill(E2E_STAFF.email);
+  await page.getByLabel("Password").fill(E2E_STAFF.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+
+  const request = page.getByRole("listitem").filter({ hasText: organisationName });
+  await request.getByRole("button", { name: "Approve" }).click();
+  await page
+    .getByText(`${organisationName} is created`, { exact: false })
+    .waitFor({ state: "visible" });
+
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.waitForURL(/\/login$/);
 }

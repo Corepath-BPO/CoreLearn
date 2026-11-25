@@ -57,8 +57,9 @@ export function invitation(input: {
 }
 
 /**
- * The one email sent before there is an organisation: confirming the address
- * somebody signed up with. Following its link creates the organisation.
+ * Confirming the address somebody signed up with. Following its link proves
+ * the address is theirs; CoreLearn's staff then approve the request, and
+ * `signupApproved` says so (DECISIONS 230).
  */
 export function signupConfirmation(input: {
   organisationName: string;
@@ -68,15 +69,105 @@ export function signupConfirmation(input: {
   date: DateFormat;
 }): Message {
   return {
-    subject: `Confirm your email to create ${input.organisationName}`,
+    subject: `Confirm your email to set up ${input.organisationName}`,
     title: "Confirm your email",
     lines: [
       `You asked to set up ${input.organisationName} on CoreLearn, at ${input.address}.`,
-      `Confirm it was you, and the organisation is created with you as its administrator. The link works until ${input.date(input.expiresAt)}.`,
+      `Confirm it was you and we will review the request. You will get another email as soon as the organisation is ready. The link works until ${input.date(input.expiresAt)}.`,
     ],
-    action: { label: "Create my organisation", href: input.link },
+    action: { label: "Confirm my email", href: input.link },
     reason:
       "You're getting this because somebody signed up with this address. If it wasn't you, ignore it and nothing will be created.",
+  };
+}
+
+/** The request was approved: the organisation exists and they can sign in. */
+export function signupApproved(input: {
+  organisationName: string;
+  address: string;
+  link: string;
+}): Message {
+  return {
+    subject: `${input.organisationName} is ready on CoreLearn`,
+    title: "Your organisation is ready",
+    lines: [
+      `We have approved your request and set up ${input.organisationName} at ${input.address}.`,
+      "Sign in with this email address and the password you chose when you signed up. You are its administrator, and can invite everybody else from there.",
+    ],
+    action: { label: "Sign in", href: input.link },
+    reason:
+      "You're getting this because you asked to set up this organisation on CoreLearn.",
+  };
+}
+
+/** The request was turned down. Says so plainly, and not why: the note is staff's own. */
+export function signupRejected(input: { organisationName: string }): Message {
+  return {
+    subject: `About your request to set up ${input.organisationName}`,
+    title: "We could not approve your request",
+    lines: [
+      `Thank you for asking to set up ${input.organisationName} on CoreLearn. We are not able to approve the request as it stands, so no organisation has been created and the details you gave have not been kept as an account.`,
+      "If you think this is a mistake, reply to the person at CoreLearn you have been dealing with, or sign up again.",
+    ],
+    action: null,
+    reason:
+      "You're getting this because you asked to set up this organisation on CoreLearn.",
+  };
+}
+
+/** To the staff who review sign-ups: one is waiting. */
+export function signupWaiting(input: {
+  organisationName: string;
+  address: string;
+  requester: string;
+  link: string;
+}): Message {
+  return {
+    subject: `Sign-up waiting for review: ${input.organisationName}`,
+    title: "A sign-up is waiting for review",
+    lines: [
+      `${input.requester} has asked to set up ${input.organisationName} at ${input.address}, and has confirmed their email address.`,
+      "Nothing is created until somebody approves it in the console.",
+    ],
+    action: { label: "Review sign-ups", href: input.link },
+    reason:
+      "You're getting this because your CoreLearn staff account can review sign-ups.",
+  };
+}
+
+/** A new member of CoreLearn's staff, or one sent their link again. */
+export function staffInvitation(input: {
+  inviterName: string | null;
+  roleLabel: string;
+  link: string;
+  expiresAt: Date;
+  date: DateFormat;
+}): Message {
+  const who = input.inviterName ?? "CoreLearn";
+  return {
+    subject: "Set up your CoreLearn console account",
+    title: "You have a console account",
+    lines: [
+      `${who} has given you a CoreLearn staff account, as ${input.roleLabel}. The console is where CoreLearn's own team looks after the organisations that use it.`,
+      `Choose a password to finish setting it up. The link works until ${input.date(input.expiresAt)}, and only once.`,
+    ],
+    action: { label: "Choose a password", href: input.link },
+    reason:
+      "You're getting this because a CoreLearn staff account was made for this address. If you weren't expecting it, ignore it and the account stays unusable.",
+  };
+}
+
+export function staffPasswordReset(input: { link: string }): Message {
+  return {
+    subject: "Reset your CoreLearn console password",
+    title: "Reset your password",
+    lines: [
+      "Somebody asked to reset the password for your CoreLearn staff account. If it was you, choose a new one below.",
+      "The link works for one hour, and only once.",
+    ],
+    action: { label: "Choose a new password", href: input.link },
+    reason:
+      "If you didn't ask for this, you can ignore it — your password stays the same until the link is used.",
   };
 }
 

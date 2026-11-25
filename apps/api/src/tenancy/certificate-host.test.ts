@@ -11,7 +11,8 @@ import { certificateHost } from "./certificate-host.js";
 const base = "corelearn.academy";
 
 describe("which names may have a certificate", () => {
-  it("allows the site, www and the front door", () => {
+  it("allows the site, www, the front door and the console", () => {
+    expect(certificateHost("console.corelearn.academy", base)).toEqual({ kind: "site" });
     expect(certificateHost("corelearn.academy", base)).toEqual({ kind: "site" });
     expect(certificateHost("www.corelearn.academy", base)).toEqual({ kind: "site" });
     expect(certificateHost("app.corelearn.academy", base)).toEqual({ kind: "site" });

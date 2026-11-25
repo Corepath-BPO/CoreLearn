@@ -33,10 +33,83 @@ Updated at the end of every milestone.
 | M24 | Lessons as pages of blocks | ✅ Complete                   |
 | M25 | Three views                | ✅ Complete                   |
 | M26 | Quick wins                 | ✅ Complete                   |
-| M27 | Deployment                 | ✅ Complete — awaiting review |
+| M27 | Deployment                 | ✅ Complete                   |
+| M28 | The console                | ✅ Complete — awaiting review |
 
 M22 to M26 and the front door were reported in their pull requests (#10 to #18) rather than
 here; their decisions are DECISIONS 207–217.
+
+---
+
+## M28 — The console ✅
+
+CoreLearn had an admin area for each organisation and nothing for CoreLearn itself. The
+owner asked for a console on its own address, `console.corelearn.academy`, as the place
+the office manages organisations from, with its own users and roles; chose separate staff
+accounts, approval of sign-ups, suspension, creating organisations and platform totals for
+the first version; and approved the seven screens on a design canvas before they were
+built (DECISIONS 228–230).
+
+### Exit criteria
+
+| Criterion                                                                  | Result                                                                      |
+| -------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Staff sign in at the console's address, and only there                     | ✅ own table, own cookie, 404 at every other address (228)                  |
+| Roles decide what each member of staff may do                              | ✅ super admin, manager, viewer; one list read by the API and the console   |
+| The console sees across organisations without bypassing row level security | ✅ `corelearn_console`, taken on per transaction, with its own grants (228) |
+| A sign-up creates nothing until staff approve it                           | ✅ confirm proves the email; approve creates the organisation (230)         |
+| An organisation can be switched off and back on                            | ✅ one answer at its address while suspended; nothing deleted (229)         |
+| An organisation can be created for a customer                              | ✅ the form does what `org:create` does                                     |
+| Everything staff change is on record                                       | ✅ `staff_audit_events`, written in the same transaction                    |
+| The first super admin can be made                                          | ✅ `staff:create`, which emails a link to choose a password                 |
+
+### What was built
+
+- **Database** (`20261125180000_platform_console`): `staff`, `staff_sessions`,
+  `staff_tokens`, `staff_audit_events`; `tenants.status`; the decision on a sign-up
+  request; the `corelearn_console` role, its grants and its read policies.
+- **API** (`apps/api/src/console`): staff sign-in, set-password and reset; staff and
+  roles; organisations (list, detail, create, suspend, reactivate); sign-up review;
+  overview and the record of what staff did. 26 new integration tests, among them that
+  the application role cannot read a staff table or change an organisation's status.
+- **Webapp**: the console's screens under `app/console`, served at the console's address
+  by the proxy; the "we're reviewing your request" page after confirming a sign-up; the
+  page a suspended organisation's address shows.
+- **Deploy**: `console.<domain>` is allowed a certificate. The wildcard DNS record and
+  the wildcard block in the edge proxy already cover it, so the server needs no change
+  beyond deploying the release.
+
+### How to run it
+
+```bash
+pnpm db:setup                       # applies the migration to the development database
+pnpm --filter @corelearn/api build
+pnpm --filter @corelearn/api staff:create -- --email you@example.com --first Ada --last Lovelace
+pnpm dev
+```
+
+The link arrives in Mailpit (<http://localhost:8025>). The console is at
+<http://console.localhost:3001>.
+
+### Routes to review
+
+At `console.localhost:3001`: `/login`, `/` (overview), `/signups`, `/organisations`,
+`/organisations/<id>`, `/staff`, `/set-password/<token>`, `/forgot-password`.
+At an organisation's address: `/signup/confirm/<token>`, and any page once it is suspended.
+
+### Known gaps
+
+- No two-factor sign-in for staff.
+- Lists are capped at 500 rows, not paged.
+- One end-to-end (Playwright) test goes through the console, approving a sign-up; the rest of
+  it was checked by hand in a browser.
+- No billing, plans or marketing tools: those are later milestones.
+- The suspended page's "Contact CoreLearn" button links to the marketing site's contact
+  page, whose address there is still a placeholder.
+
+### Proposed next
+
+Billing: plans and a payment status per organisation, with suspension tied to it.
 
 ---
 

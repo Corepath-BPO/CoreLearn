@@ -426,15 +426,48 @@ describe("deleting an organisation", () => {
       mail.to("doug@doomed.test").at(-1)?.text ?? "",
     )?.[1];
     const host = `${slug}.localhost:3001`;
-    // Confirmed on the front door; the new address trades the handoff for
-    // the session (DECISIONS 227).
-    const created = await api("app.localhost:3001")
+    // Confirmed on the front door, then approved by CoreLearn's staff, which
+    // is what creates it (DECISIONS 230); Doug then signs in at its address.
+    await api("app.localhost:3001")
       .post("/api/v1/signup/confirm")
       .send({ token })
       .expect(200);
+
+    const staffEmail = "settings-test-staff@example.test";
+    await fixture.owner.staff.deleteMany({ where: { email: staffEmail } });
+    await fixture.owner.staff.create({
+      data: {
+        email: staffEmail,
+        firstName: "Settings",
+        lastName: "Test",
+        passwordHash: await hashPassword("a long enough password"),
+        role: "MANAGER",
+        status: "ACTIVE",
+      },
+    });
+    const staff = await api("console.localhost:3001")
+      .post("/api/v1/console/auth/sign-in")
+      .send({ email: staffEmail, password: "a long enough password" })
+      .expect(200);
+    const signup = await fixture.owner.signupRequest.findFirstOrThrow({
+      where: { slug, decision: null },
+      orderBy: { createdAt: "desc" },
+      select: { id: true },
+    });
+    await api("console.localhost:3001")
+      .post(`/api/v1/console/signups/${signup.id}/approve`)
+      .set(
+        "Cookie",
+        (staff.headers["set-cookie"] as unknown as string[])
+          .map((cookie) => cookie.split(";")[0])
+          .join("; "),
+      )
+      .expect(200);
+    await fixture.owner.staff.deleteMany({ where: { email: staffEmail } });
+
     const signedIn = await api(host)
-      .post("/api/v1/auth/handoff")
-      .send({ token: (created.body as { token: string }).token })
+      .post("/api/v1/auth/login")
+      .send({ email: "doug@doomed.test", password: "a long enough password" })
       .expect(200);
     const doug = sessionCookie(signedIn.headers["set-cookie"]);
 

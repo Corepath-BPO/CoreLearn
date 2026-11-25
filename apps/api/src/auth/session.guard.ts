@@ -4,6 +4,8 @@ import { type Request } from "express";
 import { type Permission } from "@corelearn/contracts";
 
 import { forbidden, unauthenticated } from "../common/api-error.js";
+import { ConsoleAccess } from "../console/console-access.js";
+import { IS_CONSOLE } from "../console/console.decorators.js";
 import { RequestContext } from "../tenancy/request-context.js";
 import { IS_PUBLIC, REQUIRED_PERMISSIONS } from "./auth.decorators.js";
 import { SessionService } from "./session.service.js";
@@ -21,9 +23,22 @@ export class SessionGuard implements CanActivate {
     private readonly reflector: Reflector,
     private readonly sessions: SessionService,
     private readonly context: RequestContext,
+    private readonly console: ConsoleAccess,
   ) {}
 
   async canActivate(execution: ExecutionContext): Promise<boolean> {
+    /*
+     * The console's routes belong to CoreLearn's staff rather than to an
+     * organisation's people: a different table, a different cookie, a
+     * different list of permissions. Handed over whole, before anything here
+     * looks for a user's session. See docs/DECISIONS.md 228.
+     */
+    const isConsole = this.reflector.getAllAndOverride<boolean>(IS_CONSOLE, [
+      execution.getHandler(),
+      execution.getClass(),
+    ]);
+    if (isConsole) return this.console.authorize(execution);
+
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, [
       execution.getHandler(),
       execution.getClass(),

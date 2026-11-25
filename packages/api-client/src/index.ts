@@ -12,6 +12,7 @@ export * from "./resources";
 export * from "./query-keys";
 export * from "./provider";
 export * from "./hooks";
+export * from "./console";
 
 export { HttpApiClient } from "./http/http-client";
 export { HttpTransport } from "./http/transport";

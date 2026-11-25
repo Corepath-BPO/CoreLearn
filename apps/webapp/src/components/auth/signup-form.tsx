@@ -88,7 +88,8 @@ export function SignupForm() {
           <p className="mt-2 text-sm text-pretty text-muted-foreground">
             We sent a link to{" "}
             <span className="font-medium text-foreground">{signup.data.email}</span>. Open
-            it to create {form.getValues("organisationName")} — it works for 24 hours.
+            it to confirm your request for {form.getValues("organisationName")} — it works
+            for 24 hours. We review each request, and email you when it is ready.
           </p>
         </div>
         <Button

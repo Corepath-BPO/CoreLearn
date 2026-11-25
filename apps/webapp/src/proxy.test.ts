@@ -51,14 +51,22 @@ describe("what it runs on", () => {
     expect(unstable_doesMiddlewareMatch({ config, url })).toBe(false);
   });
 
-  it("not a prefetch", () => {
+  it("a prefetch too, which it then leaves alone anywhere but the console", () => {
     expect(
       unstable_doesMiddlewareMatch({
         config,
         url: "/admin",
         headers: { "next-router-prefetch": "1" },
       }),
-    ).toBe(false);
+    ).toBe(true);
+
+    vi.stubEnv("NEXT_PUBLIC_API_URL", API);
+    const req = request("/admin");
+    req.headers.set("next-router-prefetch", "1");
+    const response = proxy(req);
+    // No redirect to sign in, and no policy: exactly as it came.
+    expect(getRedirectUrl(response)).toBeNull();
+    expect(response.headers.get("Content-Security-Policy")).toBeNull();
   });
 });
 
@@ -106,5 +114,74 @@ describe("on the mock", () => {
     vi.stubEnv("NEXT_PUBLIC_API_URL", "");
 
     expect(getRedirectUrl(proxy(request("/admin")))).toBeNull();
+  });
+});
+
+describe("the console's address", () => {
+  const CONSOLE = "console.localhost:3001";
+
+  function consoleRequest(
+    path: string,
+    cookies: Record<string, string> = {},
+    headers: Record<string, string> = {},
+  ): NextRequest {
+    const req = new NextRequest(new URL(path, `http://${CONSOLE}`), {
+      headers: { host: CONSOLE, ...headers },
+    });
+    for (const [name, value] of Object.entries(cookies)) req.cookies.set(name, value);
+    return req;
+  }
+
+  const rewrittenTo = (response: Response) =>
+    response.headers.get("x-middleware-rewrite");
+
+  it("does not exist anywhere else", () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", API);
+    for (const path of ["/console", "/console/login", "/console/organisations"]) {
+      expect(proxy(request(path, { "corelearn.sid": "x" })).status).toBe(404);
+    }
+  });
+
+  it("serves its pages from /console without showing the prefix", () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", API);
+    const signedIn = { "corelearn.staff": "x" };
+
+    expect(rewrittenTo(proxy(consoleRequest("/", signedIn)))).toBe(
+      `http://${CONSOLE}/console`,
+    );
+    expect(rewrittenTo(proxy(consoleRequest("/organisations/abc", signedIn)))).toBe(
+      `http://${CONSOLE}/console/organisations/abc`,
+    );
+    // The prefix typed by hand is sent to the address without it.
+    expect(getRedirectUrl(proxy(consoleRequest("/console/staff", signedIn)))).toBe(
+      `http://${CONSOLE}/staff`,
+    );
+  });
+
+  it("sends somebody with no staff cookie to the console's own sign-in", () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", API);
+    expect(getRedirectUrl(proxy(consoleRequest("/organisations")))).toBe(
+      `http://${CONSOLE}/login?next=%2Forganisations`,
+    );
+    // An organisation's session cookie is not a staff session.
+    expect(getRedirectUrl(proxy(consoleRequest("/", { "corelearn.sid": "x" })))).toBe(
+      `http://${CONSOLE}/login`,
+    );
+    // The pages that hand out a session are reachable without one.
+    for (const path of ["/login", "/forgot-password", "/set-password/tok"]) {
+      const response = proxy(consoleRequest(path));
+      expect(getRedirectUrl(response)).toBeNull();
+      expect(rewrittenTo(response)).toBe(`http://${CONSOLE}/console${path}`);
+      expect(response.headers.get("Content-Security-Policy")).toContain("nonce-");
+    }
+  });
+
+  it("rewrites a prefetch as well, so it never fetches an organisation's page", () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", API);
+    const response = proxy(
+      consoleRequest("/organisations", {}, { "next-router-prefetch": "1" }),
+    );
+    expect(getRedirectUrl(response)).toBeNull();
+    expect(rewrittenTo(response)).toBe(`http://${CONSOLE}/console/organisations`);
   });
 });

@@ -7,6 +7,7 @@
 #   @DOMAIN@                  the marketing site
 #   www.@DOMAIN@              sent to the above
 #   app.@DOMAIN@              the front door: sign in, sign up (DECISIONS 212)
+#   console.@DOMAIN@          CoreLearn's own staff console (DECISIONS 228)
 #   <slug>.@DOMAIN@           each organisation
 #
 # The edge's Caddyfile imports every file there, and asks the API before
@@ -25,7 +26,8 @@
 
 *.@DOMAIN@ {
 	# A certificate for each organisation's address the first time anybody
-	# visits it, once the API says the name is ours. `app` and `www` included.
+	# visits it, once the API says the name is ours. `app`, `console` and `www`
+	# included.
 	tls {
 		on_demand
 	}
