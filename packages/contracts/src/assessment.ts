@@ -231,6 +231,31 @@ export const AssignmentSchema = z.object({
 });
 export type Assignment = z.infer<typeof AssignmentSchema>;
 
+/**
+ * A new assignment's brief, addressed to the author. Written to be obviously
+ * unfinished: the publish check refuses it, and a learner never sees a lesson
+ * still holding it. DECISIONS 233, 235.
+ */
+export const ASSIGNMENT_INSTRUCTIONS_PLACEHOLDER =
+  "Describe what you want people to hand in, and what a good answer looks like.";
+
+/**
+ * The kinds of file an assignment can take, as the brief editor offers them.
+ * Each is a set of extensions the file service already knows how to check and
+ * serve. DECISIONS 235.
+ */
+export const ASSIGNMENT_FILE_KINDS = [
+  { label: "PDF", extensions: [".pdf"] },
+  { label: "Word", extensions: [".docx", ".doc"] },
+  { label: "Plain text", extensions: [".txt"] },
+  { label: "Excel or CSV", extensions: [".xlsx", ".csv"] },
+  { label: "PowerPoint", extensions: [".pptx"] },
+  { label: "Images", extensions: [".png", ".jpg", ".jpeg"] },
+] as const;
+
+export const ASSIGNMENT_FILE_EXTENSIONS: readonly string[] =
+  ASSIGNMENT_FILE_KINDS.flatMap((kind) => kind.extensions);
+
 export const SubmissionFileSchema = z.object({
   id: IdSchema,
   fileName: z.string().min(1),

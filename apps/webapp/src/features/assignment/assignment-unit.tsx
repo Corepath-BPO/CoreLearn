@@ -361,7 +361,8 @@ export function AssignmentUnit({
             completed={mine !== null && mine.status !== "NEEDS_REVISION"}
           />
         </div>
-        <p className="max-w-reading text-pretty text-muted-foreground">
+        {/* Plain text as the author wrote it, paragraphs and all. DECISIONS 235. */}
+        <p className="max-w-reading text-pretty whitespace-pre-line text-muted-foreground">
           {data.instructions}
         </p>
       </div>

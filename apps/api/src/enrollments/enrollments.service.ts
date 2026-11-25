@@ -16,6 +16,7 @@ import { decodeCursor, paginate } from "../common/pagination.js";
 import { COURSE_SUMMARY_SELECT } from "../courses/course.mappers.js";
 import { NotifyService } from "../notify/notify.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
+import { unreadyUnitIds } from "../progress/unit-readiness.js";
 import { EnrollmentRollup } from "../progress/rollup.service.js";
 import { RequestContext } from "../tenancy/request-context.js";
 import {
@@ -267,6 +268,93 @@ export class EnrollmentsService {
   }
 
   /**
+   * A group's courses and paths for some of its members, inside the caller's
+   * transaction. DECISIONS 234.
+   *
+   * What a group's "Everyone in this group takes" list means: whoever is in
+   * the group is on those courses. So it runs when the list gains a course
+   * (for everyone already in), and when the group gains a person (for its
+   * whole list) — including somebody invited straight into it. It never
+   * un-enrols: taking a course off the list, or a person out of the group,
+   * leaves their enrolment and its progress where they are.
+   *
+   * Published courses only, as with the wizard (DECISIONS 204), and existing
+   * enrolments are skipped rather than touched. The caller has already decided
+   * this person may change the group, so there is no permission check here.
+   */
+  async enrolFromGroup(
+    tx: Prisma.TransactionClient,
+    input: {
+      userIds: readonly string[];
+      courseIds: readonly string[];
+      pathIds: readonly string[];
+    },
+  ): Promise<number> {
+    if (
+      input.userIds.length === 0 ||
+      (input.courseIds.length === 0 && input.pathIds.length === 0)
+    ) {
+      return 0;
+    }
+
+    const pathCourses =
+      input.pathIds.length > 0
+        ? await tx.pathCourse.findMany({
+            where: { pathId: { in: [...input.pathIds] } },
+            select: { courseId: true },
+          })
+        : [];
+    const chosen = [
+      ...new Set([...input.courseIds, ...pathCourses.map((row) => row.courseId)]),
+    ];
+
+    const courses = await tx.course.findMany({
+      where: { id: { in: chosen }, status: "PUBLISHED" },
+      select: { id: true, dueInDays: true },
+    });
+    if (courses.length === 0) return 0;
+
+    const tenantId = this.context.tenantId();
+    const userIds = [...new Set(input.userIds)];
+
+    const created = await tx.enrollment.createManyAndReturn({
+      data: courses.flatMap((course) =>
+        userIds.map((userId) => ({
+          tenantId,
+          userId,
+          courseId: course.id,
+          source: "GROUP" as const,
+          status: "NOT_STARTED" as const,
+          progressPercent: 0,
+          minutesRemaining: 0,
+          unitsRemaining: 0,
+          dueAt: dueDateFor(course.dueInDays),
+        })),
+      ),
+      skipDuplicates: true,
+      select: { id: true, user: { select: { status: true } } },
+    });
+
+    for (const enrollment of created) {
+      await this.rollup.recompute(tx, enrollment.id);
+    }
+
+    /*
+     * Told, as with any enrolment somebody else made — except a person who has
+     * not accepted their invitation yet. Their invitation is the email; the
+     * courses are waiting on their home page when they arrive.
+     */
+    await this.notify.courseAssigned(
+      tx,
+      created
+        .filter((enrollment) => enrollment.user.status !== "INVITED")
+        .map((enrollment) => enrollment.id),
+    );
+
+    return created.length;
+  }
+
+  /**
    * Wipes progress and starts the course again.
    *
    * The attempts and submissions are left alone deliberately — they are a
@@ -324,7 +412,7 @@ export class EnrollmentsService {
     const courseIds = [...new Set(enrollments.map((row) => row.courseId))];
     const enrollmentIds = enrollments.map((row) => row.id);
 
-    const [full, courses, units, completed] = await Promise.all([
+    const [full, courses, units, completed, unready] = await Promise.all([
       tx.enrollment.findMany({
         where: { id: { in: enrollmentIds } },
         select: ENROLLMENT_SELECT,
@@ -347,6 +435,8 @@ export class EnrollmentsService {
         where: { enrollmentId: { in: enrollmentIds }, status: "COMPLETED" },
         select: { enrollmentId: true, unitId: true },
       }),
+      // Not "next up" while it is still being written. DECISIONS 233.
+      unreadyUnitIds(tx, courseIds),
     ]);
 
     const courseById = new Map(courses.map((course) => [course.id, course]));
@@ -354,6 +444,7 @@ export class EnrollmentsService {
 
     const unitsByCourse = new Map<string, { id: string; title: string }[]>();
     for (const unit of units) {
+      if (unready.has(unit.id)) continue;
       const list = unitsByCourse.get(unit.section.courseId) ?? [];
       list.push({ id: unit.id, title: unit.title });
       unitsByCourse.set(unit.section.courseId, list);

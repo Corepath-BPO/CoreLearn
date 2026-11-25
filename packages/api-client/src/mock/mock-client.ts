@@ -1,5 +1,6 @@
 import {
   AdminDashboardSchema,
+  ASSIGNMENT_INSTRUCTIONS_PLACEHOLDER,
   AssignmentSchema,
   BadgeSchema,
   CertificateRowSchema,
@@ -106,7 +107,7 @@ import { loadStore, saveStore, type MockStore } from "./store";
  * these exact values to tell an untouched unit from one an author meant to
  * leave short.
  */
-const PLACEHOLDER_INSTRUCTIONS = "Describe what you want handed in.";
+const PLACEHOLDER_INSTRUCTIONS = ASSIGNMENT_INSTRUCTIONS_PLACEHOLDER;
 
 /** A handoff from the bare domain, in the mock: this, then who signed in. */
 const MOCK_HANDOFF = "mock-handoff:";
@@ -1469,6 +1470,43 @@ export class MockApiClient implements ApiClient {
         ...section,
         units: section.units.map((unit) => (unit.id === unitId ? updated : unit)),
       });
+
+      // An assignment's title is its lesson's, as in the API. DECISIONS 235.
+      if (input.title !== undefined && existing.content.type === "ASSIGNMENT") {
+        const assignmentId = existing.content.assignmentId;
+        const title = input.title;
+        this.#store.assignments = this.#store.assignments.map((assignment) =>
+          assignment.id === assignmentId ? { ...assignment, title } : assignment,
+        );
+      }
+      return this.#resyncCourse(section.courseId);
+    },
+
+    updateAssignmentBrief: async (unitId, input) => {
+      await this.#settle();
+      const section = this.#sectionHolding(unitId);
+      const unit = section.units.find((item) => item.id === unitId);
+      if (!unit) throw notFound("That lesson");
+      if (unit.content.type !== "ASSIGNMENT") {
+        throw new ApiClientError(
+          { code: "CONFLICT", message: "This lesson is not an assignment." },
+          409,
+        );
+      }
+
+      const assignmentId = unit.content.assignmentId;
+      this.#store.assignments = this.#store.assignments.map((assignment) =>
+        assignment.id === assignmentId
+          ? AssignmentSchema.parse({
+              ...assignment,
+              instructions: input.instructions.trim(),
+              allowText: input.allowText,
+              allowFiles: input.allowFiles,
+              acceptedFileTypes: [...new Set(input.acceptedFileTypes)],
+              maxFileSizeBytes: input.maxFileSizeBytes,
+            })
+          : assignment,
+      );
       return this.#resyncCourse(section.courseId);
     },
 

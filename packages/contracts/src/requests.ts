@@ -20,7 +20,7 @@ import {
 import { CompletionCriteriaSchema, UnitContentSchema } from "./course";
 import { CertificateDesignSchema, CertificateSchema } from "./enrollment";
 import { TenantSettingsSchema, TimeZoneSchema, UserSummarySchema } from "./org";
-import { QuestionSchema } from "./assessment";
+import { ASSIGNMENT_FILE_EXTENSIONS, QuestionSchema } from "./assessment";
 
 /**
  * Request shapes.
@@ -130,6 +130,46 @@ export const UpdateUnitRequestSchema = z.object({
   completionCriteria: CompletionCriteriaSchema.optional(),
 });
 export type UpdateUnitRequest = z.infer<typeof UpdateUnitRequestSchema>;
+
+/**
+ * An assignment lesson's brief and what may be handed in. DECISIONS 235.
+ *
+ * Its own request rather than part of UpdateUnitRequest: an assignment lesson's
+ * content is only a pointer to the assignment row, and these are that row's
+ * fields. Its title follows the lesson's, so it is not here.
+ */
+export const UpdateAssignmentBriefRequestSchema = z
+  .object({
+    instructions: z
+      .string()
+      .trim()
+      .min(1, "Write the brief — what to hand in, and what good looks like.")
+      .max(10_000, "Keep the brief under 10,000 characters."),
+    allowText: z.boolean(),
+    allowFiles: z.boolean(),
+    /** Extensions with their dot, lower case: ".pdf". */
+    acceptedFileTypes: z.array(
+      z.string().refine((extension) => ASSIGNMENT_FILE_EXTENSIONS.includes(extension), {
+        message: "That is not a kind of file an assignment can take.",
+      }),
+    ),
+    maxFileSizeBytes: z
+      .number()
+      .int()
+      .positive()
+      .max(50 * 1024 * 1024, "Files can be up to 50MB."),
+  })
+  .refine((brief) => brief.allowText || brief.allowFiles, {
+    message: "Let people write an answer, attach a file, or both.",
+    path: ["allowText"],
+  })
+  .refine((brief) => !brief.allowFiles || brief.acceptedFileTypes.length > 0, {
+    message: "Pick at least one kind of file they can attach.",
+    path: ["acceptedFileTypes"],
+  });
+export type UpdateAssignmentBriefRequest = z.infer<
+  typeof UpdateAssignmentBriefRequestSchema
+>;
 
 export const ReorderUnitsRequestSchema = z.object({
   /** The section the listed units belong to afterwards. */

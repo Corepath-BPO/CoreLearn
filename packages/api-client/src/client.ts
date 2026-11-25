@@ -89,6 +89,7 @@ import type {
   UpdateCourseRequest,
   UpdateOrganisationSettingsRequest,
   UpdateTenantRequest,
+  UpdateAssignmentBriefRequest,
   UpdateUnitRequest,
   UploadFileParams,
   User,
@@ -191,6 +192,11 @@ export interface ApiClient {
     /** Seeded with placeholder content — the content union has no empty case. */
     create(input: CreateUnitRequest): Promise<CourseDetail>;
     update(unitId: string, input: UpdateUnitRequest): Promise<CourseDetail>;
+    /** An assignment lesson's brief and what may be handed in. */
+    updateAssignmentBrief(
+      unitId: string,
+      input: UpdateAssignmentBriefRequest,
+    ): Promise<CourseDetail>;
     remove(unitId: string): Promise<CourseDetail>;
     /** Also how a unit moves between sections. */
     reorder(input: ReorderUnitsRequest): Promise<CourseDetail>;

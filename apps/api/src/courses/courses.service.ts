@@ -15,6 +15,7 @@ import { decodeCursor, paginate } from "../common/pagination.js";
 import { COURSE_EDITING } from "../auth/permissions.js";
 import { coursesFor } from "../auth/teaching.js";
 import { PrismaService } from "../prisma/prisma.service.js";
+import { unreadyUnitIds } from "../progress/unit-readiness.js";
 import { RequestContext } from "../tenancy/request-context.js";
 import {
   COURSE_SELECT,
@@ -143,6 +144,22 @@ export class CoursesService {
     if (!row || (row.status === "DRAFT" && !this.buildsCourses())) {
       throw notFound("That course");
     }
+
+    /*
+     * A learner sees only the lessons that are ready; somebody who builds
+     * courses and is not on this one is previewing, and sees all of it.
+     * DECISIONS 233.
+     */
+    const session = this.context.requireSession();
+    const enrolled = await this.prisma.scoped.enrollment.findUnique({
+      where: { userId_courseId: { userId: session.userId, courseId: row.id } },
+      select: { id: true },
+    });
+    if (!this.buildsCourses() || enrolled) {
+      const unready = await this.prisma.transaction((tx) => unreadyUnitIds(tx, [row.id]));
+      return toCourseDetail({ ...row, sections: withoutUnits(row.sections, unready) });
+    }
+
     return toCourseDetail(row);
   }
 
@@ -203,9 +220,15 @@ export class CoursesService {
 
     const byUnit = new Map(progress.map((row) => [row.unitId, row.status]));
 
+    // The rail a learner on the course sees leaves out lessons still being
+    // written; an author previewing it sees everything. DECISIONS 233.
+    const unready = enrollment
+      ? await this.prisma.transaction((tx) => unreadyUnitIds(tx, [course.id]))
+      : new Set<string>();
+
     return CourseOutlineSchema.parse({
       courseId: course.id,
-      sections: course.sections.map((section) => ({
+      sections: withoutUnits(course.sections, unready).map((section) => ({
         id: section.id,
         title: section.title,
         units: section.units.map((unit) => ({
@@ -218,6 +241,23 @@ export class CoursesService {
       })),
     });
   }
+}
+
+/**
+ * The sections with the given lessons taken out, and any section left with
+ * none taken out too — a heading over nothing is not something to show.
+ */
+function withoutUnits<S extends { units: { id: string }[] }>(
+  sections: S[],
+  hidden: Set<string>,
+): S[] {
+  if (hidden.size === 0) return sections;
+  return sections
+    .map((section) => ({
+      ...section,
+      units: section.units.filter((unit) => !hidden.has(unit.id)),
+    }))
+    .filter((section) => section.units.length > 0);
 }
 
 function outlineStatus(

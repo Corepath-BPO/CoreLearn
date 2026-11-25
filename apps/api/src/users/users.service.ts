@@ -212,6 +212,28 @@ export class UsersService {
               })),
               skipDuplicates: true,
             });
+
+            /*
+             * "Nothing is assigned until they accept, unless you put them in a
+             * group that enrols them" — so a group that does, does now, and the
+             * courses are on their home page when they first sign in.
+             * DECISIONS 234.
+             */
+            const [groupCourses, groupPaths] = await Promise.all([
+              tx.groupAutoEnrollCourse.findMany({
+                where: { groupId: { in: input.groupIds } },
+                select: { courseId: true },
+              }),
+              tx.groupAutoEnrollPath.findMany({
+                where: { groupId: { in: input.groupIds } },
+                select: { pathId: true },
+              }),
+            ]);
+            await this.enrollments.enrolFromGroup(tx, {
+              userIds: [user.id],
+              courseIds: groupCourses.map((row) => row.courseId),
+              pathIds: groupPaths.map((row) => row.pathId),
+            });
           }
 
           /*

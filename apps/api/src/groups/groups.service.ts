@@ -9,6 +9,7 @@ import {
 
 import { conflict, notFound } from "../common/api-error.js";
 import { iso } from "../common/mappers.js";
+import { EnrollmentsService } from "../enrollments/enrollments.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { RequestContext } from "../tenancy/request-context.js";
 
@@ -52,6 +53,7 @@ export class GroupsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly context: RequestContext,
+    private readonly enrollments: EnrollmentsService,
   ) {}
 
   async list(): Promise<Group[]> {
@@ -107,9 +109,26 @@ export class GroupsService {
             })
           ).id;
 
+      const before = input.groupId
+        ? await this.load(tx, input.groupId)
+        : { autoEnrollCourseIds: [] as string[], autoEnrollPathIds: [] as string[] };
+
       await this.setAutoEnrol(tx, groupId, input);
 
-      return this.load(tx, groupId);
+      /*
+       * What the tab promises: "Saving applies this to the people already in
+       * the group, not just to whoever joins next." Only what this save added —
+       * a course already on the list was applied when it was added, and taking
+       * one off never un-enrols anybody. DECISIONS 234.
+       */
+      const after = await this.load(tx, groupId);
+      await this.enrollments.enrolFromGroup(tx, {
+        userIds: after.memberIds,
+        courseIds: added(before.autoEnrollCourseIds, after.autoEnrollCourseIds),
+        pathIds: added(before.autoEnrollPathIds, after.autoEnrollPathIds),
+      });
+
+      return after;
     });
   }
 
@@ -145,6 +164,11 @@ export class GroupsService {
         }
       }
 
+      const before = await tx.groupMember.findMany({
+        where: { groupId: input.groupId },
+        select: { userId: true },
+      });
+
       await tx.groupMember.deleteMany({ where: { groupId: input.groupId } });
 
       if (input.userIds.length > 0) {
@@ -159,13 +183,22 @@ export class GroupsService {
       }
 
       /*
-       * Auto-enrolment is deliberately not applied here.
-       *
-       * A group's auto-enrol list says what somebody joining is enrolled on,
-       * and doing it as a side effect of this call would enrol the whole
-       * membership again every time the list is edited. The enrolment wizard
-       * is the deliberate act; this is bookkeeping.
+       * Somebody joining is enrolled on what the group takes. Only the people
+       * this call added: the rest were enrolled when they joined, and leaving a
+       * group never un-enrols anybody. This used to be "deliberately not
+       * applied here", with the enrolment wizard as the deliberate act — but
+       * nothing applied it anywhere, so a group's list did nothing at all while
+       * its screen said otherwise. DECISIONS 234.
        */
+      const saved = await this.load(tx, input.groupId);
+      await this.enrollments.enrolFromGroup(tx, {
+        userIds: added(
+          before.map((member) => member.userId),
+          saved.memberIds,
+        ),
+        courseIds: saved.autoEnrollCourseIds,
+        pathIds: saved.autoEnrollPathIds,
+      });
 
       return this.load(tx, input.groupId);
     });
@@ -216,4 +249,10 @@ export class GroupsService {
 
     return toGroup(row);
   }
+}
+
+/** What is in `after` and was not in `before`. */
+function added(before: readonly string[], after: readonly string[]): string[] {
+  const had = new Set(before);
+  return after.filter((id) => !had.has(id));
 }
