@@ -194,11 +194,19 @@ function NewestTable({ rows }: { rows: readonly ConsoleOrganisation[] }) {
 }
 
 function RecentActivity() {
-  const audit = useConsoleAudit();
+  const audit = useConsoleAudit({ period: "all", pageSize: 25 });
 
   return (
     <Panel className="flex min-w-0 flex-[2_1_300px] flex-col gap-3.5 px-5 py-4">
-      <h2 className="text-[17px] font-semibold">Recent staff activity</h2>
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-[17px] font-semibold">Recent staff activity</h2>
+        <Link
+          href={consoleHref("/audit")}
+          className="text-sm font-semibold text-primary-strong underline-offset-4 hover:underline"
+        >
+          Audit log
+        </Link>
+      </div>
       {audit.isPending ? (
         <div className="space-y-3" aria-busy>
           <Skeleton className="h-10 w-full" />
@@ -206,13 +214,13 @@ function RecentActivity() {
         </div>
       ) : audit.error ? (
         <p className="text-sm text-muted-foreground">{audit.error.message}</p>
-      ) : audit.data.length === 0 ? (
+      ) : audit.data.items.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           Nothing yet. Approvals, suspensions and staff changes are listed here.
         </p>
       ) : (
         <ul className="flex flex-col gap-3.5 text-sm">
-          {audit.data.slice(0, 8).map((event) => (
+          {audit.data.items.slice(0, 8).map((event) => (
             <li key={event.id}>
               <p className="text-pretty">{event.summary}</p>
               <p className="text-[13px] text-muted-foreground">

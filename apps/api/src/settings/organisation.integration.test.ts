@@ -15,6 +15,7 @@ import {
   sessionCookie,
 } from "../test/app-fixture.js";
 import { buildLearningFixture, type LearningFixture } from "../test/learning-fixture.js";
+import { createTestStaff, signInStaff } from "../test/staff-fixture.js";
 
 /**
  * Organisation settings: what an administrator sets for everybody, and what
@@ -435,20 +436,8 @@ describe("deleting an organisation", () => {
 
     const staffEmail = "settings-test-staff@example.test";
     await fixture.owner.staff.deleteMany({ where: { email: staffEmail } });
-    await fixture.owner.staff.create({
-      data: {
-        email: staffEmail,
-        firstName: "Settings",
-        lastName: "Test",
-        passwordHash: await hashPassword("a long enough password"),
-        role: "MANAGER",
-        status: "ACTIVE",
-      },
-    });
-    const staff = await api("console.localhost:3001")
-      .post("/api/v1/console/auth/sign-in")
-      .send({ email: staffEmail, password: "a long enough password" })
-      .expect(200);
+    await createTestStaff(app, fixture.owner, { email: staffEmail, role: "MANAGER" });
+    const staff = await signInStaff(app, fixture.owner, staffEmail);
     const signup = await fixture.owner.signupRequest.findFirstOrThrow({
       where: { slug, decision: null },
       orderBy: { createdAt: "desc" },
@@ -456,12 +445,7 @@ describe("deleting an organisation", () => {
     });
     await api("console.localhost:3001")
       .post(`/api/v1/console/signups/${signup.id}/approve`)
-      .set(
-        "Cookie",
-        (staff.headers["set-cookie"] as unknown as string[])
-          .map((cookie) => cookie.split(";")[0])
-          .join("; "),
-      )
+      .set("Cookie", staff)
       .expect(200);
     await fixture.owner.staff.deleteMany({ where: { email: staffEmail } });
 

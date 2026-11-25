@@ -1,19 +1,24 @@
 import { Global, Module } from "@nestjs/common";
 
+import { AuditService } from "./audit.service.js";
 import { ConsoleAccess } from "./console-access.js";
 import { ConsoleMailer } from "./console-support.js";
 import {
+  ConsoleAccountController,
   ConsoleAuditController,
   ConsoleAuthController,
   ConsoleOrganisationsController,
   ConsoleOverviewController,
   ConsolePricingController,
+  ConsoleRolesController,
   ConsoleSignupsController,
   ConsoleStaffController,
 } from "./console.controllers.js";
 import { OrganisationsService } from "./organisations.service.js";
 import { WebsitePricingService } from "./pricing.service.js";
+import { RolesService } from "./roles.service.js";
 import { SignupsService } from "./signups.service.js";
+import { StaffSecurityService } from "./staff-security.service.js";
 import { StaffSessionService } from "./staff-session.service.js";
 import { StaffService } from "./staff.service.js";
 
@@ -30,18 +35,23 @@ import { StaffService } from "./staff.service.js";
 @Module({
   controllers: [
     ConsoleAuthController,
+    ConsoleAccountController,
     ConsoleOverviewController,
     ConsoleAuditController,
     ConsoleOrganisationsController,
     ConsoleSignupsController,
     ConsolePricingController,
+    ConsoleRolesController,
     ConsoleStaffController,
   ],
   providers: [
     ConsoleAccess,
     ConsoleMailer,
     StaffSessionService,
+    StaffSecurityService,
     StaffService,
+    RolesService,
+    AuditService,
     OrganisationsService,
     SignupsService,
     WebsitePricingService,

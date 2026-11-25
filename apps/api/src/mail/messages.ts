@@ -157,6 +157,26 @@ export function staffInvitation(input: {
   };
 }
 
+/** Somebody signed in to a staff account from a browser it had not used before. */
+export function staffNewSignIn(input: {
+  when: string;
+  userAgent: string | null;
+  ip: string | null;
+}): Message {
+  return {
+    subject: "New sign-in to your CoreLearn console account",
+    title: "A new sign-in to your account",
+    lines: [
+      `Your CoreLearn staff account was signed in to on ${input.when}, from a browser it has not used before.`,
+      `Browser: ${input.userAgent ?? "not given"}. Address: ${input.ip ?? "not given"}.`,
+      "If this was you, there is nothing to do. If it was not, change your password and move two-factor to a new device from Your security in the console, and tell a super admin.",
+    ],
+    action: { label: "Open Your security", href: "/security" },
+    reason:
+      "You're getting this because every sign-in to a staff account from a new browser is reported to its owner.",
+  };
+}
+
 export function staffPasswordReset(input: { link: string }): Message {
   return {
     subject: "Reset your CoreLearn console password",

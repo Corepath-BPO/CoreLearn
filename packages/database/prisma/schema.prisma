@@ -78,6 +78,9 @@ enum StaffRole {
   SUPER_ADMIN
   MANAGER
   VIEWER
+  /// One of the roles staff have made for themselves: `customRoleId` says
+  /// which. See docs/DECISIONS.md 259.
+  CUSTOM
 }
 
 enum StaffStatus {
@@ -1438,12 +1441,32 @@ model Staff {
   role   StaffRole
   status StaffStatus
 
+  /// Set exactly when `role` is CUSTOM; a CHECK constraint holds the two
+  /// together. Restrict, so a role with people in it cannot be deleted.
+  customRoleId String?          @map("custom_role_id")
+  customRole   StaffCustomRole? @relation(fields: [customRoleId], references: [id], onDelete: Restrict)
+
+  /// The authenticator's secret, encrypted with a key derived from
+  /// SESSION_SECRET (staff-crypto.ts). Null until two-factor is set up.
+  totpSecret        String?   @map("totp_secret")
+  /// A secret being set up: shown as the QR code, not yet proved with a code.
+  totpPendingSecret String?   @map("totp_pending_secret")
+  totpEnabledAt     DateTime? @map("totp_enabled_at")
+  /// The last 30-second step a code was accepted for, so one code works once.
+  totpLastStep      Int?      @map("totp_last_step")
+  /// Wrong codes in a row. Five lock the second step until `totpLockedUntil`.
+  totpFailedCount   Int       @default(0) @map("totp_failed_count")
+  totpLockedUntil   DateTime? @map("totp_locked_until")
+
+  passwordChangedAt DateTime? @map("password_changed_at")
+
   lastActiveAt DateTime? @map("last_active_at")
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
 
   sessions        StaffSession[]
   tokens          StaffToken[]
+  recoveryCodes   StaffRecoveryCode[]
   auditEvents     StaffAuditEvent[]
   signupDecisions SignupRequest[]
 
@@ -1465,6 +1488,9 @@ model StaffSession {
   lastSeenAt DateTime  @default(now()) @map("last_seen_at")
   expiresAt  DateTime  @map("expires_at")
   revokedAt  DateTime? @map("revoked_at")
+  /// When the second factor was proved. Null: the password was right and
+  /// nothing else has been, so the session opens only the two-factor step.
+  verifiedAt DateTime? @map("verified_at")
 
   staff Staff @relation(fields: [staffId], references: [id], onDelete: Cascade)
 
@@ -1508,13 +1534,55 @@ model StaffAuditEvent {
   /// One line a person can read: "Suspended Northwind Traders".
   summary    String
 
+  /// The role they held when they did it, as its name read then; and where
+  /// the request came from. Null for the command line, and for entries from
+  /// before these were kept.
+  staffRole String? @map("staff_role")
+  ip        String?
+  userAgent String? @map("user_agent")
+
   createdAt DateTime @default(now()) @map("created_at")
 
   staff Staff? @relation(fields: [staffId], references: [id], onDelete: SetNull)
 
   @@index([createdAt])
   @@index([targetType, targetId])
+  @@index([staffId, createdAt])
   @@map("staff_audit_events")
+}
+
+/// A role staff have made: a name and the permissions it grants, from the
+/// list in the contracts. The three built-in roles are not rows here.
+model StaffCustomRole {
+  id String @id @default(uuid(7))
+
+  name        String   @unique
+  description String
+  permissions String[]
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  staff Staff[]
+
+  @@map("staff_roles")
+}
+
+/// A one-time code for signing in without the authenticator. Hashed, like a
+/// session token; shown once, when two-factor is set up.
+model StaffRecoveryCode {
+  id      String @id @default(uuid(7))
+  staffId String @map("staff_id")
+
+  codeHash String @unique @map("code_hash")
+
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  staff Staff @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@index([staffId])
+  @@map("staff_recovery_codes")
 }
 
 /// What the marketing website quotes, set by staff in the console. One row,
