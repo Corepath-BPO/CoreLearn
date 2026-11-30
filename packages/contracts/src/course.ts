@@ -145,7 +145,11 @@ export const UnitSchema = z.object({
   estimatedMinutes: z.number().int().positive(),
   content: UnitContentSchema,
   completionCriteria: CompletionCriteriaSchema,
-  /** Derived from prerequisites, never stored. */
+  /**
+   * Derived, never stored: true for somebody on a course whose lessons open
+   * in order, until the lessons before this one are finished. Always false
+   * for an author previewing. DECISIONS 267.
+   */
   isLocked: z.boolean(),
 });
 export type Unit = z.infer<typeof UnitSchema>;
@@ -197,6 +201,8 @@ export const CourseSchema = z.object({
   certificateTemplateId: IdSchema.nullable(),
   /** Days after enrolment that the course falls due. Null means no due date. */
   dueInDays: z.number().int().positive().nullable(),
+  /** Each lesson opens once the ones before it are finished. DECISIONS 267. */
+  lessonsInOrder: z.boolean(),
   unitCount: z.number().int().nonnegative(),
   updatedAt: IsoDateTimeSchema,
   createdAt: IsoDateTimeSchema,

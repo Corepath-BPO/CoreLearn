@@ -18,6 +18,7 @@ import { FilesService } from "../files/files.service.js";
 import { PointsService } from "../gamification/points.service.js";
 import { NotifyService } from "../notify/notify.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
+import { assertLessonOpen } from "../progress/lesson-locks.js";
 import { EnrollmentRollup } from "../progress/rollup.service.js";
 import { logActivity } from "../reports/activity-log.js";
 import { RequestContext } from "../tenancy/request-context.js";
@@ -48,12 +49,18 @@ export class AssignmentsService {
   ) {}
 
   async get(assignmentId: string): Promise<Assignment> {
+    const session = this.context.requireSession();
     const row = await this.prisma.scoped.assignment.findUnique({
       where: { id: assignmentId },
       select: ASSIGNMENT_SELECT,
     });
 
     if (!row) throw notFound("That assignment");
+    // The brief of a lesson that has not opened yet is not given out to
+    // somebody on the course. DECISIONS 267.
+    await this.prisma.transaction((tx) =>
+      assertLessonOpen(tx, { userId: session.userId, unitId: row.unitId }),
+    );
     return toAssignment(row);
   }
 
@@ -108,6 +115,7 @@ export class AssignmentsService {
       });
 
       if (!assignment) throw notFound("That assignment");
+      await assertLessonOpen(tx, { userId: session.userId, unitId: assignment.unit.id });
 
       const text = input.text?.trim() ?? "";
       const hasText = text.length > 0;

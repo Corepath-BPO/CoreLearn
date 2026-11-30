@@ -109,9 +109,39 @@ describe("enrolling yourself", () => {
 });
 
 describe("a unit's own completion rule", () => {
-  it("lets a text unit be finished on the client's word", async () => {
-    // Reading a page has nothing the server can check, and pretending
-    // otherwise would mean inventing a signal the client would then fake.
+  it("lets a reading page be finished once it has been open long enough", async () => {
+    // Reaching the end is the player's word; the time it was open is not.
+    await fixture.openedAgo(enrollmentId, fixture.textUnitId);
+    await api()
+      .post("/api/v1/progress/complete")
+      .set("Cookie", ada)
+      .send({ enrollmentId, unitId: fixture.textUnitId, completed: true })
+      .expect(200);
+  });
+
+  it("refuses a page finished the moment it was opened", async () => {
+    // The whole of "Mark complete without reading": the first write for the
+    // lesson is its opening, and its minimum time starts there. DECISIONS 268.
+    const response = await api()
+      .post("/api/v1/progress/complete")
+      .set("Cookie", ada)
+      .send({ enrollmentId, unitId: fixture.textUnitId, completed: true })
+      .expect(422);
+
+    expect(response.body.code).toBe("NOT_ALLOWED");
+    expect(response.body.message).toContain("a little longer");
+  });
+
+  it("counts the minimum time from when the page was first opened", async () => {
+    // Five-minute lesson: half of it, two minutes at most, so 120 seconds.
+    await fixture.openedAgo(enrollmentId, fixture.textUnitId, 60);
+    await api()
+      .post("/api/v1/progress/complete")
+      .set("Cookie", ada)
+      .send({ enrollmentId, unitId: fixture.textUnitId, completed: true })
+      .expect(422);
+
+    await fixture.openedAgo(enrollmentId, fixture.textUnitId, 121);
     await api()
       .post("/api/v1/progress/complete")
       .set("Cookie", ada)
@@ -120,6 +150,7 @@ describe("a unit's own completion rule", () => {
   });
 
   it("refuses a video unit that was not watched", async () => {
+    await fixture.openedAgo(enrollmentId, fixture.videoUnitId);
     const response = await api()
       .post("/api/v1/progress/complete")
       .set("Cookie", ada)
@@ -129,14 +160,17 @@ describe("a unit's own completion rule", () => {
         blockId: VIDEO_BLOCK_ID,
         completed: true,
         positionSeconds: 0,
+        watchedSeconds: 0,
       })
       .expect(422);
 
     expect(response.body.code).toBe("NOT_ALLOWED");
   });
 
-  it("refuses a video watched to less than the required share", async () => {
-    // 89 of 100 seconds against a rule of 90%.
+  it("refuses a video whose playhead was dragged to the end", async () => {
+    // Where the playhead is says nothing about what was watched: dragging it
+    // to the end used to finish the lesson. DECISIONS 268.
+    await fixture.openedAgo(enrollmentId, fixture.videoUnitId);
     await api()
       .post("/api/v1/progress/complete")
       .set("Cookie", ada)
@@ -145,12 +179,30 @@ describe("a unit's own completion rule", () => {
         unitId: fixture.videoUnitId,
         blockId: VIDEO_BLOCK_ID,
         completed: true,
-        positionSeconds: 89,
+        positionSeconds: 100,
+      })
+      .expect(422);
+  });
+
+  it("refuses a video watched to less than the required share", async () => {
+    // 85 of 100 seconds against a rule of 90%, less two seconds' grace.
+    await fixture.openedAgo(enrollmentId, fixture.videoUnitId);
+    await api()
+      .post("/api/v1/progress/complete")
+      .set("Cookie", ada)
+      .send({
+        enrollmentId,
+        unitId: fixture.videoUnitId,
+        blockId: VIDEO_BLOCK_ID,
+        completed: true,
+        positionSeconds: 85,
+        watchedSeconds: 85,
       })
       .expect(422);
   });
 
   it("accepts a video watched far enough", async () => {
+    await fixture.openedAgo(enrollmentId, fixture.videoUnitId);
     await api()
       .post("/api/v1/progress/complete")
       .set("Cookie", ada)
@@ -160,13 +212,15 @@ describe("a unit's own completion rule", () => {
         blockId: VIDEO_BLOCK_ID,
         completed: true,
         positionSeconds: 90,
+        watchedSeconds: 90,
       })
       .expect(200);
   });
 
   it("remembers how far somebody got, so rewinding does not undo it", async () => {
-    // Reported far enough in one request, then a smaller position in the
+    // Watched far enough in one report, then back near the start in the
     // next — which is what a player that has been scrubbed backwards sends.
+    await fixture.openedAgo(enrollmentId, fixture.videoUnitId);
     await api()
       .post("/api/v1/progress")
       .set("Cookie", ada)
@@ -175,6 +229,7 @@ describe("a unit's own completion rule", () => {
         unitId: fixture.videoUnitId,
         blockId: VIDEO_BLOCK_ID,
         positionSeconds: 95,
+        watchedSeconds: 95,
       })
       .expect(200);
 
@@ -187,12 +242,14 @@ describe("a unit's own completion rule", () => {
         blockId: VIDEO_BLOCK_ID,
         completed: true,
         positionSeconds: 10,
+        watchedSeconds: 10,
       })
       .expect(200);
   });
 
   it("takes a position with no block as the page's one video's", async () => {
     // What a player opened before lessons became pages sends.
+    await fixture.openedAgo(enrollmentId, fixture.videoUnitId);
     await api()
       .post("/api/v1/progress/complete")
       .set("Cookie", ada)
@@ -201,14 +258,103 @@ describe("a unit's own completion rule", () => {
         unitId: fixture.videoUnitId,
         completed: true,
         positionSeconds: 90,
+        watchedSeconds: 90,
       })
       .expect(200);
 
     const row = await fixture.owner.unitProgress.findFirstOrThrow({
       where: { enrollmentId, unitId: fixture.videoUnitId },
-      select: { blockPositions: true },
+      select: { blockPositions: true, blockWatched: true },
     });
     expect(row.blockPositions).toEqual({ [VIDEO_BLOCK_ID]: 90 });
+    expect(row.blockWatched).toEqual({ [VIDEO_BLOCK_ID]: 90 });
+  });
+
+  it("credits no more watched time than has really passed", async () => {
+    /*
+     * The video is 100 seconds; one request a moment after opening says all
+     * of it was watched. The server credits what the clock allows — a few
+     * seconds of slack — and the lesson stays unfinished.
+     */
+    await api()
+      .post("/api/v1/progress")
+      .set("Cookie", ada)
+      .send({ enrollmentId, unitId: fixture.videoUnitId })
+      .expect(200);
+
+    await api()
+      .post("/api/v1/progress/complete")
+      .set("Cookie", ada)
+      .send({
+        enrollmentId,
+        unitId: fixture.videoUnitId,
+        blockId: VIDEO_BLOCK_ID,
+        completed: true,
+        positionSeconds: 100,
+        watchedSeconds: 100,
+      })
+      .expect(422);
+
+    const row = await fixture.owner.unitProgress.findFirstOrThrow({
+      where: { enrollmentId, unitId: fixture.videoUnitId },
+      select: { blockWatched: true, openedAt: true },
+    });
+    expect(row.openedAt).not.toBeNull();
+  });
+
+  it("credits watched time at up to twice the time that has passed", async () => {
+    // Opened 30 seconds ago: 2x is 60 seconds of video, plus 5 of slack.
+    await fixture.openedAgo(enrollmentId, fixture.videoUnitId, 30);
+    await api()
+      .post("/api/v1/progress")
+      .set("Cookie", ada)
+      .send({
+        enrollmentId,
+        unitId: fixture.videoUnitId,
+        blockId: VIDEO_BLOCK_ID,
+        positionSeconds: 100,
+        watchedSeconds: 100,
+      })
+      .expect(200);
+
+    const row = await fixture.owner.unitProgress.findFirstOrThrow({
+      where: { enrollmentId, unitId: fixture.videoUnitId },
+      select: { blockWatched: true },
+    });
+    const credited = (row.blockWatched as Record<string, number>)[VIDEO_BLOCK_ID] ?? 0;
+    expect(credited).toBeGreaterThanOrEqual(64);
+    expect(credited).toBeLessThan(70);
+  });
+
+  it("does not save up time spent re-watching to spend on the end", async () => {
+    // An hour open, but the clock moves on with every report: a report that
+    // earns nothing still resets it, so the next one is worth only the
+    // seconds since.
+    await fixture.openedAgo(enrollmentId, fixture.videoUnitId);
+    await api()
+      .post("/api/v1/progress")
+      .set("Cookie", ada)
+      .send({
+        enrollmentId,
+        unitId: fixture.videoUnitId,
+        blockId: VIDEO_BLOCK_ID,
+        positionSeconds: 10,
+        watchedSeconds: 10,
+      })
+      .expect(200);
+
+    await api()
+      .post("/api/v1/progress/complete")
+      .set("Cookie", ada)
+      .send({
+        enrollmentId,
+        unitId: fixture.videoUnitId,
+        blockId: VIDEO_BLOCK_ID,
+        completed: true,
+        positionSeconds: 100,
+        watchedSeconds: 100,
+      })
+      .expect(422);
   });
 
   it("refuses a quiz unit with no passing attempt", async () => {
@@ -273,6 +419,7 @@ describe("whose progress it is", () => {
 
 describe("the enrolment's stored totals", () => {
   it("agree with the outline after each step", async () => {
+    await fixture.openedAgo(enrollmentId, fixture.textUnitId);
     await api()
       .post("/api/v1/progress/complete")
       .set("Cookie", ada)
@@ -303,18 +450,26 @@ describe("the enrolment's stored totals", () => {
      * API correctly refuses to do it without a pass — which is the previous
      * group's subject.
      */
+    await fixture.openedAgo(enrollmentId, fixture.textUnitId);
+    await fixture.openedAgo(enrollmentId, fixture.videoUnitId);
     await api()
       .post("/api/v1/progress/complete")
       .set("Cookie", ada)
-      .send({ enrollmentId, unitId: fixture.textUnitId, completed: true });
+      .send({ enrollmentId, unitId: fixture.textUnitId, completed: true })
+      .expect(200);
 
-    await api().post("/api/v1/progress/complete").set("Cookie", ada).send({
-      enrollmentId,
-      unitId: fixture.videoUnitId,
-      blockId: VIDEO_BLOCK_ID,
-      completed: true,
-      positionSeconds: 100,
-    });
+    await api()
+      .post("/api/v1/progress/complete")
+      .set("Cookie", ada)
+      .send({
+        enrollmentId,
+        unitId: fixture.videoUnitId,
+        blockId: VIDEO_BLOCK_ID,
+        completed: true,
+        positionSeconds: 100,
+        watchedSeconds: 100,
+      })
+      .expect(200);
 
     await fixture.owner.unitProgress.create({
       data: {

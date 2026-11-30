@@ -14,7 +14,11 @@ declare module "react" {
         HTMLVideoElement
       >;
       "youtube-video": DetailedHTMLProps<
-        VideoHTMLAttributes<HTMLVideoElement> & { slot?: string },
+        VideoHTMLAttributes<HTMLVideoElement> & {
+          slot?: string;
+          /** Extra player parameters, such as `disablekb`. */
+          config?: Record<string, string | number>;
+        },
         HTMLVideoElement
       >;
       "vimeo-video": DetailedHTMLProps<

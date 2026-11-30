@@ -58,6 +58,13 @@ import {
   newSurvey,
   surveyAnswersProblem,
   tallySurvey,
+  COMPLETION_CLOCK_SLACK_SECONDS,
+  creditableWatchSeconds,
+  firstUnfinishedUnitId,
+  lockedUnitIds,
+  minimumReadSeconds,
+  requiredWatchSeconds,
+  timedBlocksOf,
   FILE_RULES,
   OrganisationSettingsSchema,
   emailDomainAllowed,
@@ -351,6 +358,51 @@ export class MockApiClient implements ApiClient {
 
   #unitsFor(courseId: string): Unit[] {
     return this.#sectionsFor(courseId).flatMap((section) => section.units);
+  }
+
+  /**
+   * When each lesson was opened and its watched time last credited, by
+   * `enrollmentId:unitId`. The API keeps both on the progress row; the
+   * contract does not carry them, so the mock keeps them here, for this tab.
+   */
+  #lessonClocks = new Map<string, { openedAt: number; creditedAt: number | null }>();
+
+  /** The lessons of a course still locked for an enrolment, as the API works them out. */
+  #locksFor(
+    courseId: string,
+    enrollmentId: string | undefined,
+  ): { locked: Set<string>; finishFirst: Unit | null } {
+    const course = this.#store.courses.find((candidate) => candidate.id === courseId);
+    if (!enrollmentId || !course?.lessonsInOrder) {
+      return { locked: new Set(), finishFirst: null };
+    }
+    const units = this.#unitsFor(courseId);
+    const ids = units.map((unit) => unit.id);
+    const done = new Set(
+      this.#store.unitProgress
+        .filter((p) => p.enrollmentId === enrollmentId && p.status === "COMPLETED")
+        .map((p) => p.unitId),
+    );
+    const firstId = firstUnfinishedUnitId(ids, done);
+    return {
+      locked: lockedUnitIds(ids, done),
+      finishFirst: units.find((unit) => unit.id === firstId) ?? null,
+    };
+  }
+
+  /** Refuses anything done to a lesson that has not opened for the signed-in learner. */
+  #assertOpen(unitId: string): void {
+    const section = this.#store.sections.find((candidate) =>
+      candidate.units.some((unit) => unit.id === unitId),
+    );
+    if (!section) return;
+    const user = this.#currentUser();
+    const enrollment = this.#store.enrollments.find(
+      (e) => e.userId === user.id && e.courseId === section.courseId,
+    );
+    const locks = this.#locksFor(section.courseId, enrollment?.id);
+    if (locks.locked.has(unitId))
+      throw lessonLockedError(locks.finishFirst?.title ?? null);
   }
 
   /**
@@ -658,6 +710,7 @@ export class MockApiClient implements ApiClient {
           status: "NOT_STARTED",
           positionSeconds: 0,
           blockPositions: {},
+          blockWatched: {},
           completedAt: null,
         }),
       );
@@ -1088,6 +1141,7 @@ export class MockApiClient implements ApiClient {
       const enrollment = this.#store.enrollments.find(
         (e) => e.userId === user.id && e.courseId === courseId,
       );
+      const { locked } = this.#locksFor(courseId, enrollment?.id);
 
       return this.#respond(CourseOutlineSchema, {
         courseId,
@@ -1105,7 +1159,7 @@ export class MockApiClient implements ApiClient {
               title: unit.title,
               type: unit.type,
               estimatedMinutes: unit.estimatedMinutes,
-              status: unit.isLocked
+              status: locked.has(unit.id)
                 ? "locked"
                 : progress?.status === "COMPLETED"
                   ? "completed"
@@ -1141,6 +1195,7 @@ export class MockApiClient implements ApiClient {
         completionRule: "ALL_UNITS",
         certificateTemplateId: this.#store.organisation.defaultCertificateTemplateId,
         dueInDays: null,
+        lessonsInOrder: false,
         unitCount: 0,
         updatedAt: new Date().toISOString(),
         createdAt: new Date().toISOString(),
@@ -1738,12 +1793,22 @@ export class MockApiClient implements ApiClient {
             status: "NOT_STARTED" as const,
             positionSeconds: 0,
             blockPositions: {},
+            blockWatched: {},
             completedAt: null,
           })
         : null;
 
+      const locks = this.#locksFor(course.id, enrollment?.id);
+      const isLocked = locks.locked.has(unit.id);
+      const next = units[index + 1];
+
       return this.#respond(PlayerUnitSchema, {
-        unit,
+        unit: { ...unit, isLocked, content: isLocked ? null : unit.content },
+        unlockAfter:
+          isLocked && locks.finishFirst
+            ? { unitId: locks.finishFirst.id, title: locks.finishFirst.title }
+            : null,
+        nextUnitLocked: next !== undefined && locks.locked.has(next.id),
         courseId: course.id,
         courseTitle: course.title,
         courseSlug: course.slug,
@@ -1764,18 +1829,73 @@ export class MockApiClient implements ApiClient {
       );
       if (!progress) throw notFound("That lesson's progress");
 
+      const owner = this.#store.enrollments.find((e) => e.id === input.enrollmentId);
+      const unit = this.#allUnits().find((candidate) => candidate.id === input.unitId);
+      if (owner) {
+        const locks = this.#locksFor(owner.courseId, owner.id);
+        if (locks.locked.has(input.unitId)) {
+          throw lessonLockedError(locks.finishFirst?.title ?? null);
+        }
+      }
+
+      // As the API: the first write is the opening, and watched time is
+      // credited no faster than the clock allows. DECISIONS 268.
+      const key = `${input.enrollmentId}:${input.unitId}`;
+      const now = Date.now();
+      const clock = this.#lessonClocks.get(key) ?? { openedAt: now, creditedAt: null };
+      this.#lessonClocks.set(key, clock);
+
+      const page = unit?.content.type === "PAGE" ? unit.content : null;
+      const media =
+        page?.blocks.filter(
+          (block) => block.kind === "VIDEO" || block.kind === "AUDIO",
+        ) ?? [];
+      const blockId = input.blockId ?? (media.length === 1 ? media[0]?.id : undefined);
+      const block = media.find((candidate) => candidate.id === blockId);
+
       if (input.positionSeconds !== undefined) {
         progress.positionSeconds = input.positionSeconds;
         // A video or audio block on a page keeps its own place.
-        if (input.blockId !== undefined) {
+        if (block) {
           progress.blockPositions = {
             ...progress.blockPositions,
-            [input.blockId]: input.positionSeconds,
+            [block.id]: input.positionSeconds,
           };
         }
-        if (progress.status === "NOT_STARTED") progress.status = "IN_PROGRESS";
       }
-      if (input.completed) {
+      if (block && input.watchedSeconds !== undefined) {
+        progress.blockWatched = {
+          ...progress.blockWatched,
+          [block.id]: creditableWatchSeconds({
+            credited: progress.blockWatched[block.id] ?? 0,
+            claimed: input.watchedSeconds,
+            durationSeconds: block.durationSeconds,
+            elapsedSeconds: (now - (clock.creditedAt ?? clock.openedAt)) / 1000,
+          }),
+        };
+        clock.creditedAt = now;
+      }
+      if (progress.status === "NOT_STARTED") progress.status = "IN_PROGRESS";
+
+      if (input.completed && progress.status !== "COMPLETED") {
+        if (page && unit) {
+          for (const timed of timedBlocksOf(page)) {
+            if ((progress.blockWatched[timed.id] ?? 0) < requiredWatchSeconds(timed)) {
+              throw notAllowedError(
+                `${timed.kind === "VIDEO" ? "Watch" : "Listen to"} a little more to finish this lesson — ${String(
+                  timed.requiredPercent,
+                )}% of the ${timed.kind === "VIDEO" ? "video" : "recording"} counts as done.`,
+              );
+            }
+          }
+          const minimum = minimumReadSeconds(unit.estimatedMinutes);
+          const open = (now - clock.openedAt) / 1000;
+          if (open + COMPLETION_CLOCK_SLACK_SECONDS < minimum) {
+            throw notAllowedError(
+              `Give this page a little longer: it can be finished in ${String(Math.ceil(minimum - open))} seconds.`,
+            );
+          }
+        }
         progress.status = "COMPLETED";
         progress.completedAt = new Date().toISOString();
       }
@@ -1909,6 +2029,8 @@ export class MockApiClient implements ApiClient {
     start: async (quizId) => {
       await this.#settle();
       const user = this.#currentUser();
+      const lockedQuiz = this.#store.quizzes.find((q) => q.id === quizId);
+      if (lockedQuiz) this.#assertOpen(lockedQuiz.unitId);
       const previous = this.#store.quizAttempts.filter(
         (a) => a.quizId === quizId && a.userId === user.id,
       );
@@ -1977,6 +2099,7 @@ export class MockApiClient implements ApiClient {
 
       const quiz = this.#store.quizzes.find((q) => q.id === attempt.quizId);
       if (!quiz) throw notFound("That quiz");
+      this.#assertOpen(quiz.unitId);
 
       const results = quiz.questions.map((question) => {
         const answer = answers.find((a) => a.questionId === question.id);
@@ -2112,6 +2235,7 @@ export class MockApiClient implements ApiClient {
       );
       if (!enrollment)
         throw notAllowedError("Only people on the course can answer its survey.");
+      this.#assertOpen(unit.id);
 
       const progress = this.#store.unitProgress.find(
         (p) => p.enrollmentId === enrollment.id && p.unitId === unit.id,
@@ -2143,6 +2267,7 @@ export class MockApiClient implements ApiClient {
             status: "NOT_STARTED",
             positionSeconds: 0,
             blockPositions: {},
+            blockWatched: {},
             completedAt: null,
           }),
         );
@@ -2210,6 +2335,8 @@ export class MockApiClient implements ApiClient {
       await this.#settle();
       const user = this.#currentUser();
       const now = new Date().toISOString();
+      const handIn = this.#store.assignments.find((a) => a.id === input.assignmentId);
+      if (handIn) this.#assertOpen(handIn.unitId);
 
       // A resubmission replaces the work in place rather than adding a second
       // row: `mySubmission` finds one submission per learner per assignment,
@@ -3549,6 +3676,20 @@ function personaFor(role: User["role"]): Persona {
 /** A request that is fine on its face but cannot be done, as the API words it. */
 function notAllowedError(message: string): ApiClientError {
   return new ApiClientError({ code: "NOT_ALLOWED", message }, 422);
+}
+
+/** The API's LESSON_LOCKED, word for word. DECISIONS 267. */
+function lessonLockedError(finishFirst: string | null): ApiClientError {
+  return new ApiClientError(
+    {
+      code: "LESSON_LOCKED",
+      message:
+        finishFirst === null
+          ? "This lesson has not opened yet. Lessons in this course open in order."
+          : `Finish "${finishFirst}" first. Lessons in this course open in order.`,
+    },
+    422,
+  );
 }
 
 /** A refusal about a file, worded for a toast and placed for a form. */

@@ -267,6 +267,7 @@ async function main(): Promise<void> {
       completionRule: course.completionRule,
       certificateTemplateId: course.certificateTemplateId,
       dueInDays: course.dueInDays,
+      lessonsInOrder: course.lessonsInOrder,
       createdAt: toDate(course.createdAt),
       updatedAt: toDate(course.updatedAt),
     })),
@@ -506,6 +507,7 @@ async function main(): Promise<void> {
       status: progress.status,
       positionSeconds: progress.positionSeconds,
       blockPositions: progress.blockPositions,
+      blockWatched: progress.blockWatched,
       completedAt: toDateOrNull(progress.completedAt),
     })),
   });

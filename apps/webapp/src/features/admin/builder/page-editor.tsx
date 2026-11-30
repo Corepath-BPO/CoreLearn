@@ -901,6 +901,12 @@ function RequiredField({
           <SelectItem value="100">All of it has to be {verb}</SelectItem>
         </SelectContent>
       </Select>
+      {/* What "has to be" now means for the learner. DECISIONS 269. */}
+      <p className="pt-2 text-sm text-pretty text-muted-foreground">
+        {value === null
+          ? "Learners can skip anywhere in it."
+          : `Learners can go back, but not skip ahead of what they have ${verb}.`}
+      </p>
     </div>
   );
 }

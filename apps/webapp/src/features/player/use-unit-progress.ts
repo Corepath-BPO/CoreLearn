@@ -11,9 +11,16 @@ import { toId } from "@corelearn/contracts";
  * every few seconds while playing, and the last position is flushed when the
  * unit unmounts — otherwise closing the tab mid-lesson loses up to an interval
  * of progress and the learner resumes further back than they got to.
+ *
+ * Each report carries how much of the block has been watched without
+ * skipping as well as where the playhead is: the server credits the first,
+ * no faster than real time allows, and that is what finishing a must-watch
+ * block is checked against. DECISIONS 268.
  */
 
 const REPORT_EVERY_MS = 5_000;
+
+type Report = { seconds: number; blockId: string | null; watched: number | null };
 
 export function useUnitProgressReporter({
   courseSlug,
@@ -26,22 +33,47 @@ export function useUnitProgressReporter({
 }) {
   const record = useRecordProgress(courseSlug);
   const lastSentAt = useRef(0);
-  const pending = useRef<{ seconds: number; blockId: string | null } | null>(null);
+  const pending = useRef<Report | null>(null);
+  const inFlight = useRef<Promise<unknown> | null>(null);
 
-  const { mutate } = record;
+  const { mutateAsync } = record;
+
+  const send = useCallback(
+    (report: Report): Promise<unknown> => {
+      lastSentAt.current = Date.now();
+      const request = mutateAsync({
+        enrollmentId: toId(enrollmentId),
+        unitId: toId(unitId),
+        positionSeconds: report.seconds,
+        ...(report.blockId === null ? {} : { blockId: toId(report.blockId) }),
+        ...(report.watched === null ? {} : { watchedSeconds: report.watched }),
+      }).catch(() => {
+        // A lost report is made up by the next one; the player carries on.
+      });
+      inFlight.current = request;
+      return request;
+    },
+    [enrollmentId, mutateAsync, unitId],
+  );
 
   const flush = useCallback(() => {
-    const position = pending.current;
-    if (position === null) return;
+    const report = pending.current;
+    if (report === null) return;
     pending.current = null;
-    lastSentAt.current = Date.now();
-    mutate({
-      enrollmentId: toId(enrollmentId),
-      unitId: toId(unitId),
-      positionSeconds: position.seconds,
-      ...(position.blockId === null ? {} : { blockId: toId(position.blockId) }),
-    });
-  }, [enrollmentId, mutate, unitId]);
+    void send(report);
+  }, [send]);
+
+  /**
+   * Sends what has not been sent yet and waits for it, and for anything
+   * already on its way. Finishing a lesson waits on this, so the server has
+   * the last of what was watched before it is asked whether that was enough.
+   */
+  const settle = useCallback(async () => {
+    const report = pending.current;
+    pending.current = null;
+    if (report !== null) await send(report);
+    else if (inFlight.current) await inFlight.current;
+  }, [send]);
 
   /**
    * A lesson page can hold more than one video or audio block, each keeping
@@ -49,9 +81,13 @@ export function useUnitProgressReporter({
    * first, so it is not lost to the throttle.
    */
   const reportPosition = useCallback(
-    (positionSeconds: number, blockId: string | null = null) => {
+    (
+      positionSeconds: number,
+      blockId: string | null = null,
+      watched: number | null = null,
+    ) => {
       if (pending.current !== null && pending.current.blockId !== blockId) flush();
-      pending.current = { seconds: positionSeconds, blockId };
+      pending.current = { seconds: positionSeconds, blockId, watched };
       if (Date.now() - lastSentAt.current < REPORT_EVERY_MS) return;
       flush();
     },
@@ -61,5 +97,5 @@ export function useUnitProgressReporter({
   // Flush on unmount so navigating away keeps the resume point accurate.
   useEffect(() => flush, [flush]);
 
-  return { reportPosition, flush };
+  return { reportPosition, flush, settle };
 }

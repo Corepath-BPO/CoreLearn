@@ -38,9 +38,79 @@ Updated at the end of every milestone.
 | M29 | Website pricing            | ✅ Complete                   |
 | M30 | Console control foundation | ✅ Complete — awaiting review |
 | M31 | Organisation management    | ✅ Complete — awaiting review |
+| —   | Lessons in order           | ✅ Complete — awaiting review |
 
 M22 to M26 and the front door were reported in their pull requests (#10 to #18) rather than
 here; their decisions are DECISIONS 207–217.
+
+---
+
+## — Lessons in order, no skipping ✅
+
+Built for an organisation's watch-and-read course with no quiz: learners must actually
+read and watch each lesson, cannot skip ahead, and cannot mark something finished that
+they skipped. The user chose each option before it was built: a course setting that is
+off by default, strict finishing in every course, no skipping only on must-watch
+recordings, and the new columns. The six screens were approved on a design canvas first.
+DECISIONS 267–269.
+
+### Exit criteria
+
+| Criterion                                           | Result                                                                                              |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| A course can make each lesson unlock the next       | ✅ "Lessons unlock in order" in course settings, off by default (267)                               |
+| The API works out `isLocked` and enforces it        | ✅ no content, progress, finish, quiz, brief, hand-in or survey on a locked lesson; `LESSON_LOCKED` |
+| Mark complete waits for the lesson's requirement    | ✅ greyed out with the reason beside it: watch, read to the end, time left (268)                    |
+| The API refuses a finish that skips it              | ✅ minimum time from `opened_at`; must-watch blocks against server-credited `block_watched`         |
+| Videos cannot be skipped ahead of what was watched  | ✅ controls held back, other seeks put back; files, uploads, HLS, YouTube, Vimeo, audio (269)       |
+| Completion is time really watched, not the playhead | ✅ credited no faster than 2× real time; a dragged playhead counts for nothing                      |
+
+### What changed
+
+- **Data.** Migration `20261201090000_lesson_completion_rules`, additive only:
+  `courses.lessons_in_order`, and `unit_progress.opened_at`, `block_watched` and
+  `watch_credited_at`. Nothing is backfilled.
+- **Contracts.** `completion.ts` holds the rules shared by API, mock and player:
+  `lockedUnitIds`, `minimumReadSeconds` (moved from the player), `requiredWatchSeconds`
+  and `creditableWatchSeconds`. Also `Course.lessonsInOrder`,
+  `UnitProgress.blockWatched` and `RecordProgressRequest.watchedSeconds`. `PlayerUnit`
+  gains `unlockAfter` and `nextUnitLocked`, and its `unit.content` is null while locked.
+- **API.** Locks are worked out in `lesson-locks.ts`: in the player, outline and course
+  detail, and in progress, quiz, assignment and survey writes. The finish check
+  (`assertCompletable`) asks for the minimum time and credited watched time.
+- **Player.** `useWatchFrontier` tracks what was played through and holds back seeks.
+  The footer says what is left, and on a phone it gets its own row. Next is greyed and
+  locked until the next lesson opens. A locked lesson says which one to finish first.
+  The last report is flushed before a finish is asked for.
+- **Builder and course page.** The course switch; a help line under the must-watch field
+  ("can go back, but not skip ahead"); "Lessons open in order" on the course page.
+- **Mock and seed.** The mock enforces the same rules. Northwind's New Hire Onboarding
+  (whose description already says "take it in order") has the setting on.
+
+### Verified
+
+- Contracts 107 tests (completion rules included). API: the full suite passes on a
+  scratch database, with the new `lesson-order` suite (12) and the rewritten completion
+  rules in `progress` (time, dragged playhead, the real-time credit). Old tests that
+  finished pages instantly now open the lesson "an hour ago" first. Webapp frontier
+  logic: 10 tests.
+- In the browser, as a seeded learner on New Hire Onboarding with progress reset, against
+  the worktree API and a scratch database:
+  - five of six lessons were locked, and a locked one's address showed "This lesson is
+    still locked" with a link to the one to finish;
+  - on the must-watch video, a seek-bar request to 3:20 and a direct `currentTime` jump
+    were both held at the watched point, while rewinding worked;
+  - playing credited real seconds on the server;
+  - a forged finish was refused, and so was a write to the locked lesson;
+  - the reading page went from "Read to the end" to "Keep reading: 1:54 left", then
+    finished itself and opened Next;
+  - the phone footer and the builder switch were checked too.
+
+### Known gaps
+
+- A locked lesson's content is still in the course detail response (267).
+- Vimeo's own controls on a free account undo a skip rather than prevent it (269).
+- The dev database was not migrated; the work ran against a scratch database.
 
 ---
 

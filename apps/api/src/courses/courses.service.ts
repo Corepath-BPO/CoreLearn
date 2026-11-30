@@ -15,6 +15,7 @@ import { decodeCursor, paginate } from "../common/pagination.js";
 import { COURSE_EDITING } from "../auth/permissions.js";
 import { coursesFor } from "../auth/teaching.js";
 import { PrismaService } from "../prisma/prisma.service.js";
+import { lessonLocks, NO_LOCKS } from "../progress/lesson-locks.js";
 import { unreadyUnitIds } from "../progress/unit-readiness.js";
 import { RequestContext } from "../tenancy/request-context.js";
 import {
@@ -156,8 +157,16 @@ export class CoursesService {
       select: { id: true },
     });
     if (!this.buildsCourses() || enrolled) {
-      const unready = await this.prisma.transaction((tx) => unreadyUnitIds(tx, [row.id]));
-      return toCourseDetail({ ...row, sections: withoutUnits(row.sections, unready) });
+      const [unready, locks] = await this.prisma.transaction(async (tx) => [
+        await unreadyUnitIds(tx, [row.id]),
+        enrolled
+          ? await lessonLocks(tx, { courseId: row.id, enrollmentId: enrolled.id })
+          : NO_LOCKS,
+      ]);
+      return toCourseDetail(
+        { ...row, sections: withoutUnits(row.sections, unready) },
+        locks.locked,
+      );
     }
 
     return toCourseDetail(row);
@@ -221,10 +230,14 @@ export class CoursesService {
     const byUnit = new Map(progress.map((row) => [row.unitId, row.status]));
 
     // The rail a learner on the course sees leaves out lessons still being
-    // written; an author previewing it sees everything. DECISIONS 233.
-    const unready = enrollment
-      ? await this.prisma.transaction((tx) => unreadyUnitIds(tx, [course.id]))
-      : new Set<string>();
+    // written, and shows the ones not open yet as locked; an author previewing
+    // it sees everything, open. DECISIONS 233, 267.
+    const [unready, locks] = enrollment
+      ? await this.prisma.transaction(async (tx) => [
+          await unreadyUnitIds(tx, [course.id]),
+          await lessonLocks(tx, { courseId: course.id, enrollmentId: enrollment.id }),
+        ])
+      : [new Set<string>(), NO_LOCKS];
 
     return CourseOutlineSchema.parse({
       courseId: course.id,
@@ -236,7 +249,9 @@ export class CoursesService {
           title: unit.title,
           type: unit.type,
           estimatedMinutes: unit.estimatedMinutes,
-          status: outlineStatus(byUnit.get(unit.id)),
+          status: locks.locked.has(unit.id)
+            ? "locked"
+            : outlineStatus(byUnit.get(unit.id)),
         })),
       })),
     });
@@ -260,15 +275,10 @@ function withoutUnits<S extends { units: { id: string }[] }>(
     .filter((section) => section.units.length > 0);
 }
 
+/** A lesson's own progress; whether it is locked is decided before this. */
 function outlineStatus(
   status: "NOT_STARTED" | "IN_PROGRESS" | "COMPLETED" | undefined,
-): "not-started" | "in-progress" | "completed" | "locked" {
-  /*
-   * "locked" is never returned, matching phase 1: the mock set every unit's
-   * isLocked to false and no screen was designed against a locked unit. It
-   * stays in the contract because the concept is real and will be derived
-   * when prerequisites are enforced.
-   */
+): "not-started" | "in-progress" | "completed" {
   switch (status) {
     case "COMPLETED":
       return "completed";

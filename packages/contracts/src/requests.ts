@@ -208,6 +208,7 @@ export const UpdateCourseRequestSchema = z.object({
   completionRule: z.enum(["ALL_UNITS", "ALL_UNITS_AND_PASS_QUIZZES"]).optional(),
   certificateTemplateId: IdSchema.nullable().optional(),
   dueInDays: z.number().int().positive().nullable().optional(),
+  lessonsInOrder: z.boolean().optional(),
   prerequisiteCourseIds: z.array(IdSchema).optional(),
   instructorIds: z.array(IdSchema).optional(),
 });
@@ -416,6 +417,12 @@ export const RecordProgressRequestSchema = z.object({
    * each keeps its own place; without one the position is the unit's.
    */
   blockId: IdSchema.optional(),
+  /**
+   * How far into that block has been watched without skipping: the furthest
+   * point the player reached by playing, not where its playhead is. The server
+   * credits it no faster than real time allows. DECISIONS 268.
+   */
+  watchedSeconds: z.number().nonnegative().optional(),
   completed: z.boolean().optional(),
 });
 export type RecordProgressRequest = z.infer<typeof RecordProgressRequestSchema>;
