@@ -8,7 +8,6 @@ import {
   Post,
   Query,
 } from "@nestjs/common";
-import { Throttle } from "@nestjs/throttler";
 import { z } from "zod";
 import {
   InviteUsersRequestSchema,
@@ -64,13 +63,12 @@ export class UsersController {
   }
 
   /**
-   * A fresh invitation for somebody who has not accepted theirs. Throttled
-   * well above anybody pressing the button, and well below anybody sweeping
-   * the list with a script: every invitation leaves from CoreLearn's own
-   * address.
+   * A fresh invitation for somebody who has not accepted theirs. The Users
+   * page's bulk action calls this once per person ticked, so it keeps the
+   * API's general rate limit; the service's five-minute wait per person is
+   * what keeps an inbox from being flooded (DECISIONS 266).
    */
   @RequirePermission("user:invite")
-  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Post(":userId/resend-invitation")
   @HttpCode(HttpStatus.OK)
   resendInvitation(@Param("userId") userId: string): Promise<User> {

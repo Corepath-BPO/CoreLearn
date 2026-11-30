@@ -17,6 +17,7 @@ import {
   useInviteUsers,
   useOrganisationSettings,
   useResendInvitation,
+  useResendInvitations,
   useSeats,
   useSession,
   useSetGroupMembers,
@@ -268,9 +269,10 @@ function InviteDialog({
  * locking the wrong person out of their compliance training is not a mistake
  * worth making fast.
  *
- * Somebody still Invited can be sent their invitation again from their row.
- * Once sent, the button says so and stays pressed: the API refuses another
- * for a few minutes anyway (DECISIONS 266).
+ * Somebody still Invited can be sent their invitation again from their row,
+ * or several people at once from the rows ticked. Once sent, the row's
+ * button says so and stays pressed: the API refuses another for a few
+ * minutes anyway (DECISIONS 266).
  */
 export function AdminUsers() {
   const [role, setRole] = useState(ALL);
@@ -293,14 +295,15 @@ export function AdminUsers() {
   const viewerIsOwner = organisation?.viewerIsOwner ?? false;
   // Several people at once, from the rows ticked. DECISIONS 217.
   const [bulk, setBulk] = useState<{
-    action: "enrol" | "group" | "deactivate";
+    action: "enrol" | "group" | "deactivate" | "resend";
     ids: string[];
     clear: () => void;
   } | null>(null);
   const deactivateUsers = useDeactivateUsers();
   const resend = useResendInvitation();
+  const resendInvitations = useResendInvitations();
   const [resentIds, setResentIds] = useState<ReadonlySet<string>>(new Set());
-  const [resentTo, setResentTo] = useState<string | null>(null);
+  const [resentNote, setResentNote] = useState<string | null>(null);
 
   const columns = useMemo<DataTableColumn<User>[]>(
     () => [
@@ -398,11 +401,13 @@ export function AdminUsers() {
                   size="sm"
                   disabled={resend.isPending || sent}
                   onClick={() => {
-                    setResentTo(null);
+                    setResentNote(null);
                     resend.mutate(person.id, {
                       onSuccess: () => {
                         setResentIds((current) => new Set(current).add(person.id));
-                        setResentTo(person.email);
+                        setResentNote(
+                          `A new invitation is on its way to ${person.email}. The link in any earlier one no longer works.`,
+                        );
                       },
                     });
                   }}
@@ -478,9 +483,7 @@ export function AdminUsers() {
 
       {/* Always there, so a screen reader is listening before it fills. */}
       <p role="status" className="text-sm [&:not(:empty)]:pb-4">
-        {resentTo
-          ? `A new invitation is on its way to ${resentTo}. The link in any earlier one no longer works.`
-          : null}
+        {resentNote}
       </p>
 
       <DataTable
@@ -490,6 +493,21 @@ export function AdminUsers() {
         getRowLabel={(row) => fullName(row)}
         bulkActions={(ids, clear) => (
           <>
+            {/* Only when somebody ticked is still waiting on an invitation. */}
+            {(users.data?.items ?? []).some(
+              (user) => ids.includes(user.id) && user.status === "INVITED",
+            ) ? (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setBulk({ action: "resend", ids, clear });
+                }}
+              >
+                <PaperPlaneTilt weight={ICON_WEIGHT} aria-hidden />
+                Resend invites
+              </Button>
+            ) : null}
             <Button
               size="sm"
               variant="outline"
@@ -660,6 +678,56 @@ export function AdminUsers() {
           }}
         />
       ) : null}
+
+      {bulk?.action === "resend"
+        ? (() => {
+            // Only the people still Invited: anybody else has nothing to resend.
+            const people = (users.data?.items ?? []).filter((user) =>
+              bulk.ids.includes(user.id),
+            );
+            const eligible = people.filter((user) => user.status === "INVITED");
+            const skipped = people.length - eligible.length;
+            return (
+              <BulkActionDialog
+                open
+                title={`Send ${plural(eligible.length, "invitation", "invitations")} again?`}
+                body={[
+                  "Each gets a new link, good for two weeks, and the link in any earlier invitation stops working.",
+                  skipped > 0
+                    ? `${plural(skipped, "of those ticked is", "of those ticked are")} left out: they have already accepted, or are deactivated.`
+                    : "",
+                ]
+                  .filter((sentence) => sentence.length > 0)
+                  .join(" ")}
+                confirmLabel="Send again"
+                cancelLabel="Not now"
+                pendingLabel="Sending…"
+                doneVerb="Sent"
+                // Addresses, not names: an invitee is often still "Invited person".
+                names={new Map(people.map((user) => [user.id as string, user.email]))}
+                run={async () => {
+                  const result = await resendInvitations.mutateAsync(
+                    eligible.map((user) => user.id),
+                  );
+                  setResentIds((current) => new Set([...current, ...result.done]));
+                  const only = eligible.find((user) => user.id === result.done[0]);
+                  setResentNote(
+                    result.done.length === 0
+                      ? null
+                      : result.done.length === 1 && only
+                        ? `A new invitation is on its way to ${only.email}. The link in any earlier one no longer works.`
+                        : `New invitations are on their way to ${plural(result.done.length, "person", "people")}. The link in any earlier one no longer works.`,
+                  );
+                  bulk.clear();
+                  return result;
+                }}
+                onClose={() => {
+                  setBulk(null);
+                }}
+              />
+            );
+          })()
+        : null}
 
       {bulk?.action === "deactivate"
         ? (() => {

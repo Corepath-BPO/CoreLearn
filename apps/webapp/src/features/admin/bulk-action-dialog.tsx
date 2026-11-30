@@ -24,6 +24,7 @@ export function BulkActionDialog({
   title,
   body,
   confirmLabel,
+  cancelLabel,
   pendingLabel,
   doneVerb,
   tone = "default",
@@ -35,6 +36,8 @@ export function BulkActionDialog({
   title: string;
   body: string;
   confirmLabel: string;
+  /** "Keep it" unless said otherwise, which suits undoing something, not sending it. */
+  cancelLabel?: string;
   pendingLabel: string;
   /** Past tense, for the summary: "Archived", "Deleted". */
   doneVerb: string;
@@ -88,6 +91,7 @@ export function BulkActionDialog({
       body={body}
       tone={tone}
       confirmLabel={confirmLabel}
+      {...(cancelLabel ? { cancelLabel } : {})}
       pendingLabel={pendingLabel}
       pending={pending}
       error={error}

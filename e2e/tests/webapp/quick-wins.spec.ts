@@ -48,6 +48,41 @@ test("several courses are archived at once", async ({ page }) => {
   }
 });
 
+test("invitations go again to the people ticked who have not accepted", async ({
+  page,
+}) => {
+  // DECISIONS 266.
+  await signInAs(page, "ADMIN");
+  await page.goto("/admin/users");
+
+  // Somebody who has accepted has no invitation to send again.
+  await page
+    .getByRole("row")
+    .filter({ hasText: "Active" })
+    .first()
+    .getByRole("checkbox")
+    .click();
+  await expect(page.getByText("1 selected")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Resend invites" })).toHaveCount(0);
+
+  await page.goto("/admin/users?status=INVITED");
+  const invited = page.getByRole("row").filter({ hasText: "Invited" });
+  await expect(invited).toHaveCount(2);
+  await page.getByRole("checkbox", { name: "Select all rows on this page" }).click();
+  await page.getByRole("button", { name: "Resend invites" }).click();
+
+  const question = page.getByRole("alertdialog", { name: "Send 2 invitations again?" });
+  await question.getByRole("button", { name: "Send again" }).click();
+  await expect(question).toBeHidden();
+
+  await expect(page.getByRole("status").filter({ hasText: "2 people" })).toContainText(
+    "New invitations are on their way",
+  );
+  for (const row of await invited.all()) {
+    await expect(row.getByRole("button", { name: /^Sent to / })).toBeDisabled();
+  }
+});
+
 test("a survey is added, answered by a learner, and its results read", async ({
   page,
 }) => {

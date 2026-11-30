@@ -286,6 +286,8 @@ export class UsersService {
    * DECISIONS 266.
    */
   async resendInvitation(userId: string): Promise<User> {
+    // The refusals name nobody, so the bulk action can put everybody refused
+    // for the same reason into one sentence.
     const session = this.context.requireSession();
     const now = new Date();
 
@@ -298,7 +300,7 @@ export class UsersService {
       if (!user) throw notFound("That person");
       if (user.status === "ACTIVE") {
         throw notAllowed(
-          `${user.email} has already accepted their invitation. If they cannot get in, they can reset their password from the sign-in page.`,
+          "They have already accepted their invitation. If they cannot get in, they can reset their password from the sign-in page.",
         );
       }
       if (user.status === "DEACTIVATED") {
@@ -315,7 +317,7 @@ export class UsersService {
       });
       if (!emailDomainAllowed(user.email, allowedEmailDomains)) {
         throw notAllowed(
-          `Invitations here only go to ${allowedEmailDomains.map((d) => `@${d}`).join(", ")} addresses, and ${user.email} is not one. Change the allowed domains in Settings to send it.`,
+          `Invitations here only go to ${allowedEmailDomains.map((d) => `@${d}`).join(", ")} addresses, and theirs is not one. Change the allowed domains in Settings to send it.`,
         );
       }
 
@@ -323,7 +325,9 @@ export class UsersService {
        * A few minutes between invitations to the same person. Mail takes a
        * moment, a button pressed twice is easy, and every invitation goes out
        * from CoreLearn's one address — whose reputation every organisation
-       * shares — to an inbox that has not agreed to anything yet.
+       * shares — to an inbox that has not agreed to anything yet. This is the
+       * limit that matters: only people the organisation has already invited
+       * can be sent one, and each at most once in five minutes.
        */
       const latest = await tx.invite.findFirst({
         where: { email: user.email },
@@ -332,7 +336,7 @@ export class UsersService {
       });
       if (latest && now.getTime() - latest.createdAt.getTime() < RESEND_COOL_DOWN_MS) {
         throw notAllowed(
-          `An invitation went to ${user.email} only a few minutes ago. Give it a little longer to arrive, and ask them to look in their junk folder, before sending another.`,
+          "An invitation went to them only a few minutes ago. Give it a little longer to arrive, and ask them to look in their junk folder, before sending another.",
         );
       }
 

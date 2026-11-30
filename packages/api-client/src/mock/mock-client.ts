@@ -2972,7 +2972,7 @@ export class MockApiClient implements ApiClient {
       if (!existing) throw notFound("That person");
       if (existing.status === "ACTIVE") {
         throw notAllowedError(
-          `${existing.email} has already accepted their invitation. If they cannot get in, they can reset their password from the sign-in page.`,
+          "They have already accepted their invitation. If they cannot get in, they can reset their password from the sign-in page.",
         );
       }
       if (existing.status === "DEACTIVATED") {
