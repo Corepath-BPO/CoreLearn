@@ -89,8 +89,12 @@ export function UnitVideo({
     onWatched?.(watched);
     if (hasCompleted.current || required <= 0 || watched < required) return;
     hasCompleted.current = true;
+    // The point that met the requirement goes out first. The last report can
+    // be from the time update before it, which falls just short, and that
+    // report is what the server checks the finish against. DECISIONS 271.
+    onPosition(videoRef.current?.currentTime ?? watched, frontierRef.current);
     onComplete();
-  }, [onComplete, onWatched, required, watched]);
+  }, [frontierRef, onComplete, onPosition, onWatched, required, watched]);
 
   const onTime = useCallback(
     (seconds: number) => {

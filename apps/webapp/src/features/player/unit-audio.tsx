@@ -74,8 +74,11 @@ export function UnitAudio({
     onWatched?.(watched);
     if (hasCompleted.current || required <= 0 || watched < required) return;
     hasCompleted.current = true;
+    // The point that met the requirement goes out first: finishing asks the
+    // server about the last report, which may predate it. DECISIONS 271.
+    onPosition(audioRef.current?.currentTime ?? watched, frontierRef.current);
     onComplete();
-  }, [onComplete, onWatched, required, watched]);
+  }, [frontierRef, onComplete, onPosition, onWatched, required, watched]);
 
   useEffect(() => {
     const audio = audioRef.current;

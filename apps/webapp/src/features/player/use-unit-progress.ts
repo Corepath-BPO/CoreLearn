@@ -38,18 +38,29 @@ export function useUnitProgressReporter({
 
   const { mutateAsync } = record;
 
+  /*
+   * One report at a time, each after the last. Two writes for the same lesson
+   * at once both read the credit as it was before either. The one saved last
+   * wins, and if that is the older report, the time watched since is lost.
+   * Finishing then fails on a video that was watched to the end. DECISIONS 271.
+   */
   const send = useCallback(
     (report: Report): Promise<unknown> => {
       lastSentAt.current = Date.now();
-      const request = mutateAsync({
-        enrollmentId: toId(enrollmentId),
-        unitId: toId(unitId),
-        positionSeconds: report.seconds,
-        ...(report.blockId === null ? {} : { blockId: toId(report.blockId) }),
-        ...(report.watched === null ? {} : { watchedSeconds: report.watched }),
-      }).catch(() => {
-        // A lost report is made up by the next one; the player carries on.
-      });
+      const previous = inFlight.current ?? Promise.resolve();
+      const request = previous
+        .then(() =>
+          mutateAsync({
+            enrollmentId: toId(enrollmentId),
+            unitId: toId(unitId),
+            positionSeconds: report.seconds,
+            ...(report.blockId === null ? {} : { blockId: toId(report.blockId) }),
+            ...(report.watched === null ? {} : { watchedSeconds: report.watched }),
+          }),
+        )
+        .catch(() => {
+          // A lost report is made up by the next one; the player carries on.
+        });
       inFlight.current = request;
       return request;
     },
