@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import request from "supertest";
 import { type INestApplication } from "@nestjs/common";
@@ -364,6 +365,126 @@ describe("people", () => {
       .expect(200);
 
     expect(response.body.invited).toBe(0);
+  });
+});
+
+describe("sending an invitation again", () => {
+  const EMAIL = "resend.me@fixture.example";
+  let personId: string;
+
+  /** As though the latest invitation went out longer ago than the cool-down. */
+  const age = (minutes: number) =>
+    fixture.owner.invite.updateMany({
+      where: { tenantId: fixture.tenantId, email: EMAIL },
+      data: { createdAt: new Date(Date.now() - minutes * 60_000) },
+    });
+
+  beforeAll(async () => {
+    await api()
+      .post("/api/v1/users/invite")
+      .set("Cookie", admin)
+      .send({ emails: [EMAIL], role: "INSTRUCTOR", groupIds: [] })
+      .expect(200);
+    personId = (
+      await fixture.owner.user.findFirstOrThrow({
+        where: { tenantId: fixture.tenantId, email: EMAIL },
+        select: { id: true },
+      })
+    ).id;
+  });
+
+  it("waits a few minutes after the last one", async () => {
+    const response = await api()
+      .post(`/api/v1/users/${personId}/resend-invitation`)
+      .set("Cookie", admin)
+      .expect(422);
+
+    expect(response.body.message).toContain("a few minutes ago");
+  });
+
+  it("sends a new link, and the old one stops working", async () => {
+    await age(10);
+
+    // The first invitation's link, made known: the real one is only ever in
+    // the email, minted when it is sent.
+    const oldToken = "an-old-link-the-test-can-follow";
+    const first = await fixture.owner.invite.findFirstOrThrow({
+      where: { tenantId: fixture.tenantId, email: EMAIL },
+      select: { id: true },
+    });
+    await fixture.owner.invite.update({
+      where: { id: first.id },
+      data: { tokenHash: createHash("sha256").update(oldToken).digest("hex") },
+    });
+    await api().get(`/api/v1/auth/invite/${oldToken}`).expect(200);
+
+    const response = await api()
+      .post(`/api/v1/users/${personId}/resend-invitation`)
+      .set("Cookie", admin)
+      .expect(200);
+    expect(response.body.status).toBe("INVITED");
+
+    const invites = await fixture.owner.invite.findMany({
+      where: { tenantId: fixture.tenantId, email: EMAIL },
+      select: { id: true, role: true, expiresAt: true },
+      orderBy: { createdAt: "asc" },
+    });
+    expect(invites).toHaveLength(2);
+    const [older, newer] = invites;
+    expect(older?.expiresAt.getTime()).toBeLessThanOrEqual(Date.now());
+    // Fourteen days from now, not from the first invitation; same role.
+    expect(newer?.expiresAt.getTime()).toBeGreaterThan(Date.now() + 13 * 86_400_000);
+    expect(newer?.role).toBe("INSTRUCTOR");
+
+    await api().get(`/api/v1/auth/invite/${oldToken}`).expect(404);
+
+    // And its own email, queued with it.
+    const deliveries = await fixture.owner.emailDelivery.findMany({
+      where: { userId: personId, kind: "INVITATION" },
+      select: { subjectId: true },
+    });
+    expect(deliveries.map((d) => d.subjectId)).toContain(newer?.id);
+  });
+
+  it("keeps to the organisation's allowed domains", async () => {
+    await age(10);
+    await fixture.owner.tenant.update({
+      where: { id: fixture.tenantId },
+      data: { allowedEmailDomains: ["elsewhere.example"] },
+    });
+
+    try {
+      const response = await api()
+        .post(`/api/v1/users/${personId}/resend-invitation`)
+        .set("Cookie", admin)
+        .expect(422);
+      expect(response.body.message).toContain("@elsewhere.example");
+    } finally {
+      await fixture.owner.tenant.update({
+        where: { id: fixture.tenantId },
+        data: { allowedEmailDomains: [] },
+      });
+    }
+  });
+
+  it("has nothing to send somebody who has accepted", async () => {
+    const ada = await fixture.owner.user.findFirstOrThrow({
+      where: { email: fixture.learnerEmail },
+      select: { id: true },
+    });
+
+    const response = await api()
+      .post(`/api/v1/users/${ada.id}/resend-invitation`)
+      .set("Cookie", admin)
+      .expect(422);
+    expect(response.body.message).toContain("already accepted");
+  });
+
+  it("is refused to a learner", async () => {
+    await api()
+      .post(`/api/v1/users/${personId}/resend-invitation`)
+      .set("Cookie", learner)
+      .expect(403);
   });
 });
 

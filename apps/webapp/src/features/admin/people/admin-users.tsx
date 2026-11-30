@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import {
+  Check,
   EnvelopeSimple,
   GraduationCap,
+  PaperPlaneTilt,
   Prohibit,
   UserPlus,
   UsersThree,
@@ -14,6 +16,8 @@ import {
   useGroups,
   useInviteUsers,
   useOrganisationSettings,
+  useResendInvitation,
+  useResendInvitations,
   useSeats,
   useSession,
   useSetGroupMembers,
@@ -264,6 +268,11 @@ function InviteDialog({
  * one: the row you meant and the row above it look identical in a table, and
  * locking the wrong person out of their compliance training is not a mistake
  * worth making fast.
+ *
+ * Somebody still Invited can be sent their invitation again from their row,
+ * or several people at once from the rows ticked. Once sent, the row's
+ * button says so and stays pressed: the API refuses another for a few
+ * minutes anyway (DECISIONS 266).
  */
 export function AdminUsers() {
   const [role, setRole] = useState(ALL);
@@ -286,11 +295,15 @@ export function AdminUsers() {
   const viewerIsOwner = organisation?.viewerIsOwner ?? false;
   // Several people at once, from the rows ticked. DECISIONS 217.
   const [bulk, setBulk] = useState<{
-    action: "enrol" | "group" | "deactivate";
+    action: "enrol" | "group" | "deactivate" | "resend";
     ids: string[];
     clear: () => void;
   } | null>(null);
   const deactivateUsers = useDeactivateUsers();
+  const resend = useResendInvitation();
+  const resendInvitations = useResendInvitations();
+  const [resentIds, setResentIds] = useState<ReadonlySet<string>>(new Set());
+  const [resentNote, setResentNote] = useState<string | null>(null);
 
   const columns = useMemo<DataTableColumn<User>[]>(
     () => [
@@ -360,37 +373,79 @@ export function AdminUsers() {
         id: "actions",
         header: "",
         cell: ({ row }) => {
-          // Not on your own row: the API refuses it, and an organisation whose
-          // only administrator deactivated themselves has nobody to undo it.
-          if (row.original.id === myId) return null;
-          // The owner is nobody's to deactivate, and another administrator only
-          // the owner's — the API says the same, this just does not offer it.
-          if (row.original.id === ownerId) return null;
-          if (row.original.role === "ADMIN" && !viewerIsOwner) return null;
-          const active = row.original.status !== "DEACTIVATED";
+          const person = row.original;
+          const canResend = person.status === "INVITED";
+          /*
+           * Not on your own row: the API refuses it, and an organisation whose
+           * only administrator deactivated themselves has nobody to undo it.
+           * The owner is nobody's to deactivate, and another administrator
+           * only the owner's — the API says the same, this just does not
+           * offer it.
+           */
+          const canSetActive =
+            person.id !== myId &&
+            person.id !== ownerId &&
+            (person.role !== "ADMIN" || viewerIsOwner);
+          if (!canResend && !canSetActive) return null;
+
+          const active = person.status !== "DEACTIVATED";
+          const sending = resend.isPending && resend.variables === person.id;
+          const sent = resentIds.has(person.id);
           return (
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={setActive.isPending}
-              onClick={() => {
-                setActive.mutate({ userId: row.original.id, active: !active });
-              }}
-            >
-              {active ? (
-                <>
-                  <Prohibit weight={ICON_WEIGHT} aria-hidden />
-                  Deactivate
-                </>
-              ) : (
-                "Reactivate"
-              )}
-            </Button>
+            // Right-aligned, so Deactivate stays in one column whether or not
+            // the row also offers to resend.
+            <div className="flex items-center justify-end gap-1">
+              {canResend ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={resend.isPending || sent}
+                  onClick={() => {
+                    setResentNote(null);
+                    resend.mutate(person.id, {
+                      onSuccess: () => {
+                        setResentIds((current) => new Set(current).add(person.id));
+                        setResentNote(
+                          `A new invitation is on its way to ${person.email}. The link in any earlier one no longer works.`,
+                        );
+                      },
+                    });
+                  }}
+                >
+                  {sent ? (
+                    <Check weight={ICON_WEIGHT} aria-hidden />
+                  ) : (
+                    <PaperPlaneTilt weight={ICON_WEIGHT} aria-hidden />
+                  )}
+                  {sending ? "Sending…" : sent ? "Sent" : "Resend invite"}
+                  <span className="sr-only"> to {person.email}</span>
+                </Button>
+              ) : null}
+              {canSetActive ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={setActive.isPending}
+                  onClick={() => {
+                    setActive.mutate({ userId: person.id, active: !active });
+                  }}
+                >
+                  {active ? (
+                    <>
+                      <Prohibit weight={ICON_WEIGHT} aria-hidden />
+                      Deactivate
+                    </>
+                  ) : (
+                    "Reactivate"
+                  )}
+                </Button>
+              ) : null}
+            </div>
           );
         },
       },
     ],
-    [setActive, myId, ownerId, viewerIsOwner],
+    [setActive, resend, resentIds, myId, ownerId, viewerIsOwner],
   );
 
   const filtered = role !== ALL || status !== ALL || groupId !== ALL;
@@ -420,6 +475,17 @@ export function AdminUsers() {
         </p>
       ) : null}
 
+      {resend.error ? (
+        <p role="alert" className="pb-4 text-sm text-destructive">
+          {resend.error.message}
+        </p>
+      ) : null}
+
+      {/* Always there, so a screen reader is listening before it fills. */}
+      <p role="status" className="text-sm [&:not(:empty)]:pb-4">
+        {resentNote}
+      </p>
+
       <DataTable
         columns={columns}
         data={users.data?.items ?? []}
@@ -427,6 +493,21 @@ export function AdminUsers() {
         getRowLabel={(row) => fullName(row)}
         bulkActions={(ids, clear) => (
           <>
+            {/* Only when somebody ticked is still waiting on an invitation. */}
+            {(users.data?.items ?? []).some(
+              (user) => ids.includes(user.id) && user.status === "INVITED",
+            ) ? (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setBulk({ action: "resend", ids, clear });
+                }}
+              >
+                <PaperPlaneTilt weight={ICON_WEIGHT} aria-hidden />
+                Resend invites
+              </Button>
+            ) : null}
             <Button
               size="sm"
               variant="outline"
@@ -597,6 +678,56 @@ export function AdminUsers() {
           }}
         />
       ) : null}
+
+      {bulk?.action === "resend"
+        ? (() => {
+            // Only the people still Invited: anybody else has nothing to resend.
+            const people = (users.data?.items ?? []).filter((user) =>
+              bulk.ids.includes(user.id),
+            );
+            const eligible = people.filter((user) => user.status === "INVITED");
+            const skipped = people.length - eligible.length;
+            return (
+              <BulkActionDialog
+                open
+                title={`Send ${plural(eligible.length, "invitation", "invitations")} again?`}
+                body={[
+                  "Each gets a new link, good for two weeks, and the link in any earlier invitation stops working.",
+                  skipped > 0
+                    ? `${plural(skipped, "of those ticked is", "of those ticked are")} left out: they have already accepted, or are deactivated.`
+                    : "",
+                ]
+                  .filter((sentence) => sentence.length > 0)
+                  .join(" ")}
+                confirmLabel="Send again"
+                cancelLabel="Not now"
+                pendingLabel="Sending…"
+                doneVerb="Sent"
+                // Addresses, not names: an invitee is often still "Invited person".
+                names={new Map(people.map((user) => [user.id as string, user.email]))}
+                run={async () => {
+                  const result = await resendInvitations.mutateAsync(
+                    eligible.map((user) => user.id),
+                  );
+                  setResentIds((current) => new Set([...current, ...result.done]));
+                  const only = eligible.find((user) => user.id === result.done[0]);
+                  setResentNote(
+                    result.done.length === 0
+                      ? null
+                      : result.done.length === 1 && only
+                        ? `A new invitation is on its way to ${only.email}. The link in any earlier one no longer works.`
+                        : `New invitations are on their way to ${plural(result.done.length, "person", "people")}. The link in any earlier one no longer works.`,
+                  );
+                  bulk.clear();
+                  return result;
+                }}
+                onClose={() => {
+                  setBulk(null);
+                }}
+              />
+            );
+          })()
+        : null}
 
       {bulk?.action === "deactivate"
         ? (() => {

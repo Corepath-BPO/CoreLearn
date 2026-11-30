@@ -62,6 +62,19 @@ export class UsersController {
     return this.users.get(userId);
   }
 
+  /**
+   * A fresh invitation for somebody who has not accepted theirs. The Users
+   * page's bulk action calls this once per person ticked, so it keeps the
+   * API's general rate limit; the service's five-minute wait per person is
+   * what keeps an inbox from being flooded (DECISIONS 266).
+   */
+  @RequirePermission("user:invite")
+  @Post(":userId/resend-invitation")
+  @HttpCode(HttpStatus.OK)
+  resendInvitation(@Param("userId") userId: string): Promise<User> {
+    return this.users.resendInvitation(userId);
+  }
+
   @RequirePermission("user:deactivate")
   @Post(":userId/deactivate")
   @HttpCode(HttpStatus.OK)

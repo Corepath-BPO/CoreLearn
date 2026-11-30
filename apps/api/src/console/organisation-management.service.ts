@@ -469,6 +469,17 @@ export class OrganisationManagementService {
       });
 
       await leaveConsoleForTenant(tx, id);
+      // Only the newest link works, as when the organisation resends its own
+      // (DECISIONS 266).
+      await tx.invite.updateMany({
+        where: {
+          tenantId: id,
+          email: person.email,
+          acceptedAt: null,
+          expiresAt: { gt: new Date() },
+        },
+        data: { expiresAt: new Date() },
+      });
       const sender = tenant.ownerId ?? person.id;
       await this.invite(tx, tenant, person, sender);
     });
