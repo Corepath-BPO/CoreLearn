@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   columnFilteringFeature,
   columnVisibilityFeature,
@@ -151,10 +151,20 @@ export function DataTable<TData extends RowData>({
 }: DataTableProps<TData>) {
   const [globalFilter, setGlobalFilter] = useState("");
 
+  // The table caches every row's column values until `data` changes. A column
+  // that looks its value up elsewhere — a course title from a list that loads
+  // after the rows — changes without the rows changing, and its first answer
+  // ("Unknown course") would stick, in the cells, the sort and the search. A
+  // fresh copy of the rows whenever the columns change makes it look again.
+  const tableData = useMemo(() => {
+    void columns; // a dependency on purpose: new columns, fresh rows
+    return [...data];
+  }, [data, columns]);
+
   const table = useTable({
     features: FEATURES,
     columns,
-    data,
+    data: tableData,
     getRowId,
     state: { globalFilter },
     onGlobalFilterChange: setGlobalFilter,
