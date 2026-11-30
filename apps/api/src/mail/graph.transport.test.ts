@@ -47,11 +47,16 @@ function fakeGraph(responses: Response[]) {
   return { calls, http };
 }
 
-/** The two body types the transport sends: a form, and JSON as a string. */
+/** The two body types the transport sends: a form, and base64 MIME as a string. */
 function bodyText(body: RequestInit["body"]): string {
   if (body instanceof URLSearchParams) return body.toString();
   if (typeof body === "string") return body;
   return "";
+}
+
+/** The MIME message a sendMail call carried. */
+function sent(call: Call | undefined): string {
+  return Buffer.from(call?.body ?? "", "base64").toString("utf8");
 }
 
 const token = (expiresIn = 3599) =>
@@ -87,7 +92,7 @@ describe("sending through Microsoft Graph", () => {
     });
   });
 
-  it("sends as the mailbox, with HTML, and without filling Sent Items", async () => {
+  it("sends as the mailbox, as MIME with both versions in it", async () => {
     const { calls, http } = fakeGraph([token(), accepted()]);
     await new GraphTransport(CONFIG, http).send(EMAIL);
 
@@ -95,27 +100,38 @@ describe("sending through Microsoft Graph", () => {
     expect(send?.url).toBe(
       "https://graph.microsoft.com/v1.0/users/no-reply%40example.com/sendMail",
     );
-    expect((send?.init.headers as Record<string, string>).Authorization).toBe(
-      "Bearer tok-1",
-    );
-    expect(JSON.parse(send?.body ?? "")).toEqual({
-      message: {
-        subject: "You're invited",
-        body: { contentType: "HTML", content: "<p>Hello</p>" },
-        toRecipients: [{ emailAddress: { address: "learner@example.com" } }],
-      },
-      saveToSentItems: false,
-    });
+    const headers = send?.init.headers as Record<string, string>;
+    expect(headers.Authorization).toBe("Bearer tok-1");
+    // The documented shape for MIME: base64 in a text/plain body.
+    expect(headers["Content-Type"]).toBe("text/plain");
+    expect(send?.body).toMatch(/^[A-Za-z0-9+/]+=*$/);
+
+    // What is in it is mime.test.ts's to check; here, that it is the message.
+    const mime = sent(send);
+    expect(mime).toContain("To: <learner@example.com>\r\n");
+    expect(mime).toContain("Subject: You're invited\r\n");
+    expect(mime).toMatch(/Content-Type: multipart\/alternative;\r\n boundary="[^"]+"/);
+    expect(mime).toContain("Content-Type: text/plain; charset=utf-8\r\n");
+    expect(mime).toContain("Content-Type: text/html; charset=utf-8\r\n");
+    expect(mime).not.toContain("Reply-To:");
   });
 
   it("sends replies where the organisation said, when it said", async () => {
     const { calls, http } = fakeGraph([token(), accepted()]);
     await new GraphTransport(CONFIG, http).send({ ...EMAIL, replyTo: "help@acme.test" });
 
-    const message = (
-      JSON.parse(calls[1]?.body ?? "") as { message: { replyTo: unknown } }
-    ).message;
-    expect(message.replyTo).toEqual([{ emailAddress: { address: "help@acme.test" } }]);
+    expect(sent(calls[1])).toContain("Reply-To: <help@acme.test>\r\n");
+  });
+
+  it("refuses an address a header cannot carry before asking Microsoft anything", async () => {
+    const { calls, http } = fakeGraph([]);
+    const error = await new GraphTransport(CONFIG, http)
+      .send({ ...EMAIL, to: { address: "a@b.test\r\nBcc: c@d.test", name: null } })
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(MailTransportError);
+    expect((error as MailTransportError).permanent).toBe(true);
+    expect(calls).toHaveLength(0);
   });
 
   it("reuses a token until shortly before it expires", async () => {

@@ -5820,9 +5820,48 @@ A learner who opens the YouTube or Vimeo video on its own site can watch it howe
 like, but none of that counts here. Watching in another tab while this one plays counts,
 because nothing in a browser can tell where somebody is looking.
 
-## 271 — The end of a page counts anywhere in the window, and an author can type the share
+## 270 — Email goes to Graph as MIME, with its plain-text version, and the mailbox keeps copies
 
-(270 is the plain-text mail part, on its own branch.)
+**Context.** Invitations to Corepath BPO, whose mail is on a Microsoft 365 tenant of its
+own, have been arriving in Junk. SPF, DKIM and DMARC for corelearn.academy all check out
+in DNS, so the cause is the receiving filter's view of the message, or of a domain a few
+weeks old. The headers of a junked copy, which would say which, have not been seen yet.
+One thing in the message was in our code: Graph's JSON `sendMail` takes one body, so the
+transport sent the HTML and dropped the plain-text version `renderEmail` writes, and a
+message with only HTML counts against it with spam filters. Microsoft does not document
+whether Exchange adds a plain-text part of its own on the way out. The owner chose to send
+both anyway, knowing it might change nothing and that the mailbox would keep copies.
+
+**Decision.**
+
+- **MIME.** Graph is handed the whole message as MIME, base64 in a `text/plain` body, the
+  form it documents: `multipart/alternative`, plain text first and HTML last, so clients
+  show the HTML, both quoted-printable UTF-8. `mail/mime.ts` writes it against RFC 5322,
+  2045 and 2047 rather than with a mail library, for the reason 180 gives for Graph.
+- **Headers stay headers.** Every value is one line: line breaks and other control
+  characters become a space, so a course title or a name cannot add a `Bcc:`. Anything
+  not plain ASCII is an encoded word, and lines stay within 76 characters. An address a
+  header could not carry is a permanent failure before Microsoft is asked anything.
+- **No From.** Nor `Date` or `Message-ID`: Exchange sets them, and sends as the mailbox
+  under its own display name whatever a message says (222).
+- Mailpit is unchanged; its send API already takes both versions.
+
+**Consequence.**
+
+- JSON's `saveToSentItems: false` has no documented MIME counterpart, so the no-reply
+  mailbox keeps a copy of everything it sends: member invitations (live for fourteen days),
+  password resets (an hour), console staff invitations. Anybody who can open the mailbox
+  could use them. So nobody is given access to it, and a retention tag empties its Sent
+  Items after a day (DEPLOY.md, step 2). Exchange applies that about once a week, so a
+  copy can last days.
+- Not yet tried against Microsoft. The first live send should show a 202, CoreLearn as the
+  sender, and a message source that is `multipart/alternative` with our plain-text part.
+  If Exchange replaces the parts with its own, or Corepath's verdict does not change,
+  going back to JSON is a revert of this one change, and ends the copies.
+- Whether this is what moved Corepath's mail into Junk stays open until the antispam
+  headers of a junked invitation are read.
+
+## 271 — The end of a page counts anywhere in the window, and an author can type the share
 
 **Context.** An instructor watched the whole of the instructor course's first video
 ("Watched 2:38 of 2:38") and the lesson after it stayed locked. Measured, not guessed:
