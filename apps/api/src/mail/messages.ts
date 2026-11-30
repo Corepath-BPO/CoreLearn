@@ -384,3 +384,47 @@ function duration(minutes: number): string {
   const h = `${String(hours)} hour${hours === 1 ? "" : "s"}`;
   return rest === 0 ? h : `${h} ${String(rest)} min`;
 }
+
+/** To an organisation's administrators, when CoreLearn's staff move it to a new address. */
+export function organisationAddressChanged(input: {
+  organisationName: string;
+  oldHost: string;
+  newHost: string;
+  link: string;
+}): Message {
+  return {
+    subject: `${input.organisationName} has a new address`,
+    title: "Your address has changed",
+    lines: [
+      `${input.organisationName} is now at ${input.newHost}. The old address, ${input.oldHost}, no longer works.`,
+      "Everybody has been signed out and signs in again at the new address, with the same email and password. Bookmarks and links in older emails need updating, and any invitation not yet accepted needs sending again.",
+    ],
+    action: { label: "Go to the new address", href: input.link },
+    reason:
+      "You are getting this because you are an administrator of this organisation. If you did not expect the change, reply to CoreLearn support.",
+  };
+}
+
+/** To the new owner and the one before, when CoreLearn's staff transfer an organisation. */
+export function ownershipTransferred(input: {
+  organisationName: string;
+  newOwnerName: string;
+  isNewOwner: boolean;
+}): Message {
+  return {
+    subject: `${input.organisationName} has a new owner`,
+    title: input.isNewOwner ? "You are now the owner" : "Ownership has moved",
+    lines: input.isNewOwner
+      ? [
+          `CoreLearn's staff have made you the owner of ${input.organisationName}.`,
+          "The owner is the one who can delete the organisation, export everything in it, and manage its other administrators. Nothing else about your account has changed.",
+        ]
+      : [
+          `CoreLearn's staff have made ${input.newOwnerName} the owner of ${input.organisationName}.`,
+          "You are still an administrator. The owner is the one who can delete the organisation and manage its other administrators.",
+        ],
+    action: { label: "Open settings", href: "/admin/settings" },
+    reason:
+      "You are getting this because ownership of your organisation changed. If you did not expect it, reply to CoreLearn support.",
+  };
+}

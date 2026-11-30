@@ -49,6 +49,7 @@ import {
   SubmissionSchema,
   TenantSchema,
   UserDetailSchema,
+  SeatsSchema,
   UserSchema,
   paginated,
   type AcceptInviteRequest,
@@ -588,6 +589,8 @@ export class HttpApiClient implements ApiClient {
         method: "POST",
         body: input,
       }),
+
+    seats: () => this.#http.request(SeatsSchema, "/users/seats"),
 
     deactivate: (userId: string) =>
       this.#http.request(UserSchema, `/users/${encode(userId)}/deactivate`, {

@@ -17,7 +17,7 @@ import {
 } from "@corelearn/ui/components/dropdown-menu";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 
-import { LEARNER_SECONDARY_NAV } from "@/lib/navigation";
+import { hasFeature, LEARNER_SECONDARY_NAV } from "@/lib/navigation";
 
 function initials(session: Session): string {
   return `${session.user.firstName[0] ?? ""}${session.user.lastName[0] ?? ""}`.toUpperCase();
@@ -75,7 +75,9 @@ export function AvatarMenu({
         <DropdownMenuSeparator />
 
         {area === "learner" ? (
-          LEARNER_SECONDARY_NAV.map((item) => {
+          LEARNER_SECONDARY_NAV.filter((item) =>
+            hasFeature(item, session.tenant.features),
+          ).map((item) => {
             const Icon = item.icon;
             return (
               <DropdownMenuItem key={item.href} asChild>

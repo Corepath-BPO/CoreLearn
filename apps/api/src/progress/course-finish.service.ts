@@ -2,6 +2,8 @@ import { randomInt } from "node:crypto";
 import { Injectable } from "@nestjs/common";
 import { type Prisma } from "@corelearn/database";
 
+import { featuresOf } from "../tenancy/limits.js";
+
 import { PointsService } from "../gamification/points.service.js";
 import { NotifyService } from "../notify/notify.service.js";
 import { logActivity } from "../reports/activity-log.js";
@@ -107,6 +109,7 @@ export class CourseFinish {
       },
     });
     if (path.certificateTemplateId === null || path.courses.length === 0) return;
+    if (!(await featuresOf(tx, path.tenantId)).certificates) return;
 
     const courseIds = path.courses.map((row) => row.courseId);
     const finished = await tx.enrollment.groupBy({
@@ -158,6 +161,8 @@ export class CourseFinish {
     },
   ): Promise<void> {
     if (input.templateId === null) return;
+    // Switched off for the organisation: the course still completes, without one.
+    if (!(await featuresOf(tx, input.tenantId)).certificates) return;
 
     // Finishing a course twice does not issue a second certificate.
     const existing = await tx.certificate.findFirst({

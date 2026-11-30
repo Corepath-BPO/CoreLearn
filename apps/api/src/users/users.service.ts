@@ -4,9 +4,11 @@ import { type Prisma } from "@corelearn/database";
 import {
   EmailSchema,
   emailDomainAllowed,
+  SeatsSchema,
   UserDetailSchema,
   type InviteUsersRequest,
   type Paginated,
+  type Seats,
   type User,
   type UserDetail,
   type UserListParams,
@@ -25,6 +27,7 @@ import { EnrollmentsService } from "../enrollments/enrollments.service.js";
 import { NotifyService } from "../notify/notify.service.js";
 import { logActivity } from "../reports/activity-log.js";
 import { PrismaService } from "../prisma/prisma.service.js";
+import { assertSeats, seatsOf } from "../tenancy/limits.js";
 import { RequestContext } from "../tenancy/request-context.js";
 
 const INVITE_VALID_DAYS = 14;
@@ -166,6 +169,9 @@ export class UsersService {
 
         const already = new Set(existing.map((row) => row.email));
         const fresh = addresses.filter((email) => !already.has(email));
+
+        // All or nothing, like the domain rule: nobody is left half-invited.
+        await assertSeats(tx, session.tenantId, fresh.length, true);
 
         const invitedIds: string[] = [];
         for (const email of fresh) {
@@ -360,9 +366,10 @@ export class UsersService {
   }
 
   async reactivate(userId: string): Promise<User> {
+    const session = this.context.requireSession();
     const user = await this.prisma.scoped.user.findUnique({
       where: { id: userId },
-      select: { id: true, passwordHash: true },
+      select: { id: true, passwordHash: true, status: true },
     });
 
     if (!user) throw notFound("That person");
@@ -374,13 +381,26 @@ export class UsersService {
      */
     const status = user.passwordHash === null ? "INVITED" : "ACTIVE";
 
-    const updated = await this.prisma.scoped.user.update({
-      where: { id: userId },
-      data: { status },
-      select: USER_SELECT,
+    const updated = await this.prisma.transaction(async (tx) => {
+      // Coming back takes a place; somebody who already holds one takes none.
+      if (user.status === "DEACTIVATED") {
+        await assertSeats(tx, session.tenantId, 1, false);
+      }
+      return tx.user.update({
+        where: { id: userId },
+        data: { status },
+        select: USER_SELECT,
+      });
     });
 
     return toUser(updated);
+  }
+
+  /** How many places the organisation has and how many are taken, for the Users page. */
+  async seats(): Promise<Seats> {
+    const session = this.context.requireSession();
+    const seats = await this.prisma.transaction((tx) => seatsOf(tx, session.tenantId));
+    return SeatsSchema.parse({ limit: seats.limit, used: seats.used });
   }
 }
 

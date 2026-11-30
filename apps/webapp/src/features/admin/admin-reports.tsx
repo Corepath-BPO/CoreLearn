@@ -5,6 +5,7 @@ import { DownloadSimple } from "@phosphor-icons/react/dist/ssr";
 import {
   useCourseCompletionReport,
   useLearnerProgressReport,
+  useTenant,
 } from "@corelearn/api-client";
 import type {
   CourseCompletionRow,
@@ -179,6 +180,8 @@ export function AdminReports() {
   );
 
   const active = report === "courses" ? courses : people;
+  // Hidden rather than refused: the file is made here, from what is on screen.
+  const canExport = useTenant().data?.features.reportsExport ?? true;
 
   function exportCsv() {
     if (report === "courses") {
@@ -230,14 +233,16 @@ export function AdminReports() {
         title={area === "teach" ? "Progress" : "Reports"}
         description="Completion and progress, for a period you choose."
         actions={
-          <Button
-            variant="outline"
-            disabled={active.isPending || (active.data ?? []).length === 0}
-            onClick={exportCsv}
-          >
-            <DownloadSimple weight={ICON_WEIGHT} aria-hidden />
-            Export CSV
-          </Button>
+          canExport ? (
+            <Button
+              variant="outline"
+              disabled={active.isPending || (active.data ?? []).length === 0}
+              onClick={exportCsv}
+            >
+              <DownloadSimple weight={ICON_WEIGHT} aria-hidden />
+              Export CSV
+            </Button>
+          ) : null
         }
         below={
           <div className="flex flex-wrap items-center gap-3">

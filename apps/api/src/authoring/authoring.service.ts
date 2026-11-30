@@ -52,6 +52,7 @@ import { abilityFor, asCourse } from "../auth/permissions.js";
 import { assertOwnTemplate } from "../certificates/certificates.service.js";
 import { FilesService } from "../files/files.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
+import { assertCanPublish } from "../tenancy/limits.js";
 import { RequestContext } from "../tenancy/request-context.js";
 import { CourseRecalc } from "./course-recalc.service.js";
 import {
@@ -382,12 +383,13 @@ export class AuthoringService {
 
     return this.prisma.transaction(async (tx) => {
       await this.assertCanEdit(tx, courseId);
+      const session = this.context.requireSession();
+      await assertCanPublish(tx, session.tenantId, courseId);
       const published = await tx.course.update({
         where: { id: courseId },
         data: { status: "PUBLISHED" },
         select: { title: true },
       });
-      const session = this.context.requireSession();
       await logActivity(tx, {
         tenantId: session.tenantId,
         actorId: session.userId,

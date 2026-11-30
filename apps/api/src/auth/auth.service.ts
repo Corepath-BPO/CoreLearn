@@ -17,6 +17,7 @@ import { notFound, unauthenticated, notAllowed } from "../common/api-error.js";
 import { TENANT_SELECT, USER_SELECT, toTenant, toUser } from "../common/mappers.js";
 import { NotifyService } from "../notify/notify.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
+import { assertSeats } from "../tenancy/limits.js";
 import { RequestContext } from "../tenancy/request-context.js";
 import { canViewAsLearner, permissionsFor } from "./permissions.js";
 import { SessionService } from "./session.service.js";
@@ -357,6 +358,21 @@ export class AuthService {
     const passwordHash = await hashPassword(input.password);
 
     const userId = await this.prisma.transaction(async (tx) => {
+      /*
+       * Somebody deactivated since they were invited has no invitation any
+       * more: following the old link must not bring them back, least of all
+       * past the organisation's limit on people. And an invitation with no
+       * row behind it takes a place when it is accepted, so it needs one.
+       */
+      const current = await tx.user.findUnique({
+        where: {
+          tenantId_email: { tenantId: invite.tenantId, email: invite.email },
+        },
+        select: { status: true },
+      });
+      if (current?.status === "DEACTIVATED") throw notFound("That invitation");
+      if (!current) await assertSeats(tx, invite.tenantId, 1, false);
+
       /*
        * The person may already exist as an INVITED row — that is how an admin
        * inviting somebody shows them in the user list before they accept. So

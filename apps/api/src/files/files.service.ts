@@ -19,6 +19,7 @@ import { type Prisma } from "@corelearn/database";
 
 import { forbidden, notAllowed, notFound } from "../common/api-error.js";
 import { PrismaService } from "../prisma/prisma.service.js";
+import { featureOff, featuresOf, storageFull, storageOf } from "../tenancy/limits.js";
 import { RequestContext, type SessionContext } from "../tenancy/request-context.js";
 import {
   OBJECT_STORE,
@@ -118,6 +119,22 @@ export class FilesService {
       const verdict = classify(fileName, head, rules.extensions);
       if (!verdict.ok) throw fileRejected(verdict.reason);
 
+      /*
+       * What CoreLearn's staff have set for this organisation (DECISIONS 262,
+       * 263). Checked in here rather than before the body is read, so the
+       * browser gets the sentence and not a dropped connection.
+       */
+      const { features, room } = await this.prisma.transaction(async (tx) => ({
+        features: await featuresOf(tx, session.tenantId),
+        room: await storageOf(tx, session.tenantId),
+      }));
+      if (params.purpose === "LESSON_VIDEO" && !features.videoUploads) {
+        throw featureOff("videoUploads");
+      }
+      if (room.limitBytes !== null && room.usedBytes >= room.limitBytes) {
+        throw storageFull(fileName, room.limitBytes);
+      }
+
       const id = uuidv7();
       const key = `${session.tenantId}/${params.purpose}/${id}`;
 
@@ -156,6 +173,16 @@ export class FilesService {
           );
         }
         throw error;
+      }
+
+      // Its size is only known now. One that took the organisation past its
+      // storage is taken back out, as though it had never arrived.
+      if (room.limitBytes !== null && room.usedBytes + tally.bytes > room.limitBytes) {
+        await this.store.delete(key).catch(() => undefined);
+        await this.prisma.scoped.storedFile
+          .delete({ where: { id } })
+          .catch(() => undefined);
+        throw storageFull(fileName, room.limitBytes);
       }
 
       const row = await this.prisma.scoped.storedFile.update({

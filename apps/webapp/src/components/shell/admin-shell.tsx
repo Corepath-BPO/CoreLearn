@@ -48,6 +48,7 @@ function SidebarNav({
   const groups = visibleAdminNav(
     session.permissions,
     area === "teach" ? TEACH_NAV : ADMIN_NAV,
+    session.tenant.features,
   );
 
   return (

@@ -16,7 +16,7 @@ import {
   UsersThree,
 } from "@phosphor-icons/react/dist/ssr";
 import type { Route } from "next";
-import type { Permission, Role } from "@corelearn/contracts";
+import type { Permission, Role, TenantFeatures } from "@corelearn/contracts";
 import type { PhosphorIcon } from "@corelearn/ui/lib/icon";
 
 /**
@@ -35,6 +35,8 @@ export type NavItem = {
   readonly icon: PhosphorIcon;
   /** Only shown when the session carries this permission. */
   readonly requires?: Permission;
+  /** Only shown while the organisation has this feature (DECISIONS 263). */
+  readonly feature?: keyof TenantFeatures;
   /** Matched as a prefix, so child routes keep the parent highlighted. */
   readonly matchPrefix?: boolean;
 };
@@ -62,7 +64,13 @@ export const LEARNER_MOBILE_NAV: readonly NavItem[] = LEARNER_NAV;
 export const LEARNER_SECONDARY_NAV: readonly NavItem[] = [
   { href: "/achievements", label: "Achievements", icon: Trophy },
   { href: "/leaderboard", label: "Leaderboard", icon: Medal },
-  { href: "/certificates", label: "Certificates", icon: Certificate, matchPrefix: true },
+  {
+    href: "/certificates",
+    label: "Certificates",
+    icon: Certificate,
+    matchPrefix: true,
+    feature: "certificates",
+  },
   { href: "/notes", label: "Notes", icon: NotePencil },
   { href: "/settings", label: "Settings", icon: GearSix },
 ];
@@ -124,6 +132,7 @@ export const ADMIN_NAV: readonly NavGroup[] = [
         label: "Certificates",
         icon: Certificate,
         requires: "certificate:manage",
+        feature: "certificates",
       },
       {
         href: "/admin/reports",
@@ -210,18 +219,34 @@ export function isActive(item: NavItem, pathname: string): boolean {
   return pathname === item.href;
 }
 
-export function canSee(item: NavItem, permissions: readonly Permission[]): boolean {
-  return item.requires === undefined || permissions.includes(item.requires);
+/**
+ * `features` is the organisation's, from its settings. Left out — while they
+ * are still loading — nothing is hidden for a feature's sake.
+ */
+export function canSee(
+  item: NavItem,
+  permissions: readonly Permission[],
+  features?: TenantFeatures,
+): boolean {
+  return (
+    (item.requires === undefined || permissions.includes(item.requires)) &&
+    hasFeature(item, features)
+  );
+}
+
+export function hasFeature(item: NavItem, features?: TenantFeatures): boolean {
+  return item.feature === undefined || features === undefined || features[item.feature];
 }
 
 export function visibleAdminNav(
   permissions: readonly Permission[],
   nav: readonly NavGroup[] = ADMIN_NAV,
+  features?: TenantFeatures,
 ): NavGroup[] {
   return nav
     .map((group) => ({
       ...group,
-      items: group.items.filter((item) => canSee(item, permissions)),
+      items: group.items.filter((item) => canSee(item, permissions, features)),
     }))
     .filter((group) => group.items.length > 0);
 }

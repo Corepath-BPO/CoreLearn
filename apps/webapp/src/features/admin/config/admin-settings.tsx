@@ -7,6 +7,7 @@ import { PageHeader } from "@corelearn/ui/components/page-header";
 import { Skeleton } from "@corelearn/ui/components/skeleton";
 import { cn } from "@corelearn/ui/lib/utils";
 
+import { FeatureOff } from "@/components/feature-off";
 import { HomeError } from "@/features/home/home-error";
 
 import { AccessSection } from "./settings/access-section";
@@ -83,7 +84,17 @@ export function AdminSettings() {
 
         <div className="space-y-8">
           <GeneralSection tenant={tenant.data} />
-          <BrandingSection tenant={tenant.data} />
+          {tenant.data.features.branding ? (
+            <BrandingSection tenant={tenant.data} />
+          ) : (
+            <div id="branding" className="scroll-mt-24">
+              <FeatureOff
+                feature="branding"
+                audience="administrator"
+                still="Your site uses CoreLearn's look for now; the logo and colour you chose are kept."
+              />
+            </div>
+          )}
           <LearningSection tenant={tenant.data} organisation={organisation.data} />
           <EmailSection tenant={tenant.data} organisation={organisation.data} />
           <AccessSection organisation={organisation.data} />

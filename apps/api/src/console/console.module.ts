@@ -9,12 +9,15 @@ import {
   ConsoleAuthController,
   ConsoleOrganisationsController,
   ConsoleOverviewController,
+  ConsolePeopleController,
   ConsolePricingController,
   ConsoleRolesController,
   ConsoleSignupsController,
   ConsoleStaffController,
 } from "./console.controllers.js";
+import { OrganisationManagementService } from "./organisation-management.service.js";
 import { OrganisationsService } from "./organisations.service.js";
+import { PeopleService } from "./people.service.js";
 import { WebsitePricingService } from "./pricing.service.js";
 import { RolesService } from "./roles.service.js";
 import { SignupsService } from "./signups.service.js";
@@ -39,6 +42,7 @@ import { StaffService } from "./staff.service.js";
     ConsoleOverviewController,
     ConsoleAuditController,
     ConsoleOrganisationsController,
+    ConsolePeopleController,
     ConsoleSignupsController,
     ConsolePricingController,
     ConsoleRolesController,
@@ -53,6 +57,8 @@ import { StaffService } from "./staff.service.js";
     RolesService,
     AuditService,
     OrganisationsService,
+    OrganisationManagementService,
+    PeopleService,
     SignupsService,
     WebsitePricingService,
   ],

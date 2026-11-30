@@ -4,11 +4,14 @@ import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import {
+  AddressAvailabilitySchema,
   AuditPageSchema,
   ConsoleAuthStepSchema,
   ConsoleOrganisationDetailSchema,
   ConsoleOrganisationPageSchema,
   ConsoleOverviewSchema,
+  ConsolePeoplePageSchema,
+  ConsolePersonDetailSchema,
   ConsolePricingSchema,
   ConsoleRoleSchema,
   ConsoleSessionSchema,
@@ -22,9 +25,16 @@ import {
   StaffTokenPreviewSchema,
   TwoFactorSetupSchema,
   type AuditListQuery,
+  type ChangeOrganisationAddressRequest,
   type ChangeOwnPasswordRequest,
   type ConfirmIdentityRequest,
+  type ConsoleDeleteOrganisationRequest,
+  type ConsoleOrganisationDetail,
   type ConsoleOrganisationListQuery,
+  type ConsolePeopleListQuery,
+  type ConsoleTransferOwnershipRequest,
+  type SetOrganisationLimitsRequest,
+  type UpdateOrganisationRequest,
   type ConsoleSession,
   type ConsoleSignInRequest,
   type ConsoleSignupListParams,
@@ -148,6 +158,86 @@ export class ConsoleClient {
         `/organisations/${encodeURIComponent(id)}/reactivate`,
         { method: "POST" },
       ),
+    /** Every tag in use, for the list's filter. */
+    tags: () => this.#http.request(z.array(z.string()), "/organisations/tags"),
+    update: (id: string, input: UpdateOrganisationRequest) =>
+      this.#http.request(
+        ConsoleOrganisationDetailSchema,
+        `/organisations/${encodeURIComponent(id)}`,
+        { method: "PATCH", body: input },
+      ),
+    setTags: (id: string, tags: string[]) =>
+      this.#http.request(
+        ConsoleOrganisationDetailSchema,
+        `/organisations/${encodeURIComponent(id)}/tags`,
+        { method: "PUT", body: { tags } },
+      ),
+    addNote: (id: string, body: string) =>
+      this.#http.request(
+        ConsoleOrganisationDetailSchema,
+        `/organisations/${encodeURIComponent(id)}/notes`,
+        { method: "POST", body: { body } },
+      ),
+    setLimits: (id: string, input: SetOrganisationLimitsRequest) =>
+      this.#http.request(
+        ConsoleOrganisationDetailSchema,
+        `/organisations/${encodeURIComponent(id)}/limits`,
+        { method: "PUT", body: input },
+      ),
+    addressAvailable: (id: string, slug: string) =>
+      this.#http.request(
+        AddressAvailabilitySchema,
+        `/organisations/${encodeURIComponent(id)}/address-available`,
+        { query: { slug } },
+      ),
+    changeAddress: (id: string, input: ChangeOrganisationAddressRequest) =>
+      this.#http.request(
+        ConsoleOrganisationDetailSchema.extend({ emailed: z.number() }),
+        `/organisations/${encodeURIComponent(id)}/address`,
+        { method: "POST", body: input },
+      ),
+    transferOwnership: (id: string, input: ConsoleTransferOwnershipRequest) =>
+      this.#http.request(
+        ConsoleOrganisationDetailSchema,
+        `/organisations/${encodeURIComponent(id)}/owner`,
+        { method: "POST", body: input },
+      ),
+    inviteAdministrator: (id: string, email: string) =>
+      this.#http.request(
+        ConsoleOrganisationDetailSchema,
+        `/organisations/${encodeURIComponent(id)}/administrators`,
+        { method: "POST", body: { email } },
+      ),
+    resendInvitation: (id: string, userId: string) =>
+      this.#http.request(
+        ConsoleOrganisationDetailSchema,
+        `/organisations/${encodeURIComponent(id)}/administrators/${encodeURIComponent(userId)}/resend`,
+        { method: "POST" },
+      ),
+    exportRecord: (id: string) =>
+      this.#http.download(`/organisations/${encodeURIComponent(id)}/export`),
+    remove: (id: string, input: ConsoleDeleteOrganisationRequest) =>
+      this.#http.send(`/organisations/${encodeURIComponent(id)}/delete`, {
+        method: "POST",
+        body: input,
+      }),
+  };
+
+  /** Everybody with an account, in every organisation. */
+  readonly people = {
+    list: (params: ConsolePeopleListQuery = {}) =>
+      this.#http.request(ConsolePeoplePageSchema, "/people", { query: params }),
+    export: (params: ConsolePeopleListQuery = {}) =>
+      this.#http.download("/people/export", { query: params }),
+    get: (id: string) =>
+      this.#http.request(ConsolePersonDetailSchema, `/people/${encodeURIComponent(id)}`),
+    /** "password-link", "sign-out", "deactivate" or "reactivate", each with why. */
+    act: (id: string, action: PersonAction, reason: string) =>
+      this.#http.request(
+        ConsolePersonDetailSchema,
+        `/people/${encodeURIComponent(id)}/${action}`,
+        { method: "POST", body: { reason } },
+      ),
   };
 
   readonly signups = {
@@ -232,6 +322,8 @@ export class ConsoleClient {
   };
 }
 
+export type PersonAction = "password-link" | "sign-out" | "deactivate" | "reactivate";
+
 const ConsoleClientContext = createContext<ConsoleClient | null>(null);
 
 /** Null `baseUrl`: no API to talk to (the mock), and the console says so. */
@@ -279,6 +371,10 @@ export const consoleKeys = {
   organisations: (params: ConsoleOrganisationListQuery = {}) =>
     ["console", "organisations", "list", params] as const,
   organisation: (id: string) => ["console", "organisations", "detail", id] as const,
+  organisationTags: ["console", "organisations", "tags"] as const,
+  people: (params: ConsolePeopleListQuery = {}) =>
+    ["console", "people", "list", params] as const,
+  person: (id: string) => ["console", "people", "detail", id] as const,
   signups: (params: ConsoleSignupListParams = {}) =>
     ["console", "signups", params] as const,
   pricing: ["console", "pricing"] as const,
@@ -505,6 +601,7 @@ function useRefreshConsole() {
   return () => {
     void queryClient.invalidateQueries({ queryKey: ["console", "organisations"] });
     void queryClient.invalidateQueries({ queryKey: ["console", "signups"] });
+    void queryClient.invalidateQueries({ queryKey: ["console", "people"] });
     void queryClient.invalidateQueries({ queryKey: consoleKeys.overview });
     void queryClient.invalidateQueries({ queryKey: consoleKeys.audit });
   };
@@ -540,6 +637,155 @@ export function useReactivateOrganisation(id: string) {
     mutationFn: () => client.organisations.reactivate(id),
     onSuccess: (detail) => {
       queryClient.setQueryData(consoleKeys.organisation(id), detail);
+      refresh();
+    },
+  });
+}
+
+export function useOrganisationTags() {
+  const client = useConsoleClient();
+  return useQuery({
+    queryKey: consoleKeys.organisationTags,
+    queryFn: () => client.organisations.tags(),
+  });
+}
+
+/**
+ * Everything staff change about one organisation. Each answers with the
+ * organisation as it now is, which goes straight on screen; the lists, the
+ * overview and the audit log are asked again behind it.
+ */
+function useOrganisationChange<TInput>(
+  id: string,
+  change: (client: ConsoleClient, input: TInput) => Promise<ConsoleOrganisationDetail>,
+) {
+  const client = useConsoleClient();
+  const queryClient = useQueryClient();
+  const refresh = useRefreshConsole();
+  return useMutation({
+    mutationFn: (input: TInput) => change(client, input),
+    onSuccess: (detail) => {
+      queryClient.setQueryData(
+        consoleKeys.organisation(id),
+        ConsoleOrganisationDetailSchema.parse(detail),
+      );
+      refresh();
+    },
+  });
+}
+
+export function useUpdateOrganisation(id: string) {
+  return useOrganisationChange(id, (client, input: UpdateOrganisationRequest) =>
+    client.organisations.update(id, input),
+  );
+}
+
+export function useSetOrganisationTags(id: string) {
+  return useOrganisationChange(id, (client, tags: string[]) =>
+    client.organisations.setTags(id, tags),
+  );
+}
+
+export function useAddOrganisationNote(id: string) {
+  return useOrganisationChange(id, (client, body: string) =>
+    client.organisations.addNote(id, body),
+  );
+}
+
+export function useSetOrganisationLimits(id: string) {
+  return useOrganisationChange(id, (client, input: SetOrganisationLimitsRequest) =>
+    client.organisations.setLimits(id, input),
+  );
+}
+
+export function useConsoleTransferOwnership(id: string) {
+  return useOrganisationChange(id, (client, input: ConsoleTransferOwnershipRequest) =>
+    client.organisations.transferOwnership(id, input),
+  );
+}
+
+export function useInviteAdministrator(id: string) {
+  return useOrganisationChange(id, (client, email: string) =>
+    client.organisations.inviteAdministrator(id, email),
+  );
+}
+
+export function useResendAdministratorInvitation(id: string) {
+  return useOrganisationChange(id, (client, userId: string) =>
+    client.organisations.resendInvitation(id, userId),
+  );
+}
+
+/** Whether an address is free for this organisation; asked as it is typed. */
+export function useAddressAvailable(id: string, slug: string) {
+  const client = useConsoleClient();
+  return useQuery({
+    queryKey: ["console", "organisations", "address", id, slug] as const,
+    queryFn: () => client.organisations.addressAvailable(id, slug),
+    enabled: slug.length > 0,
+    staleTime: 10_000,
+  });
+}
+
+export function useChangeOrganisationAddress(id: string) {
+  const client = useConsoleClient();
+  const queryClient = useQueryClient();
+  const refresh = useRefreshConsole();
+  return useMutation({
+    mutationFn: (input: ChangeOrganisationAddressRequest) =>
+      client.organisations.changeAddress(id, input),
+    onSuccess: (detail) => {
+      queryClient.setQueryData(
+        consoleKeys.organisation(id),
+        ConsoleOrganisationDetailSchema.parse(detail),
+      );
+      refresh();
+    },
+  });
+}
+
+export function useConsoleDeleteOrganisation(id: string) {
+  const client = useConsoleClient();
+  const queryClient = useQueryClient();
+  const refresh = useRefreshConsole();
+  return useMutation({
+    mutationFn: (input: ConsoleDeleteOrganisationRequest) =>
+      client.organisations.remove(id, input),
+    onSuccess: () => {
+      queryClient.removeQueries({ queryKey: consoleKeys.organisation(id) });
+      refresh();
+    },
+  });
+}
+
+export function useConsolePeople(params: ConsolePeopleListQuery = {}) {
+  const client = useConsoleClient();
+  return useQuery({
+    queryKey: consoleKeys.people(params),
+    queryFn: () => client.people.list(params),
+    placeholderData: (previous) => previous,
+  });
+}
+
+export function useConsolePerson(id: string | null) {
+  const client = useConsoleClient();
+  return useQuery({
+    queryKey: consoleKeys.person(id ?? ""),
+    queryFn: () => client.people.get(id ?? ""),
+    enabled: id !== null,
+  });
+}
+
+/** A password link, signing out, deactivating or reactivating: each with why. */
+export function usePersonAction(id: string) {
+  const client = useConsoleClient();
+  const queryClient = useQueryClient();
+  const refresh = useRefreshConsole();
+  return useMutation({
+    mutationFn: (input: { action: PersonAction; reason: string }) =>
+      client.people.act(id, input.action, input.reason),
+    onSuccess: (detail) => {
+      queryClient.setQueryData(consoleKeys.person(id), detail);
       refresh();
     },
   });

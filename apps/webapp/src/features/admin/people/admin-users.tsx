@@ -14,12 +14,14 @@ import {
   useGroups,
   useInviteUsers,
   useOrganisationSettings,
+  useSeats,
   useSession,
   useSetGroupMembers,
   useSetUserActive,
   useUsers,
 } from "@corelearn/api-client";
 import {
+  CORELEARN_SUPPORT_EMAIL,
   UserStatusSchema,
   emailDomainAllowed,
   fullName,
@@ -55,7 +57,7 @@ import {
 } from "@corelearn/ui/components/select";
 import { NoResultsIllustration } from "@corelearn/ui/components/illustrations";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
-import { formatRelativeDay } from "@corelearn/ui/lib/format";
+import { formatCount, formatRelativeDay } from "@corelearn/ui/lib/format";
 
 import { BulkActionDialog } from "@/features/admin/bulk-action-dialog";
 import { EnrolDialog } from "@/features/admin/people/admin-enrollments";
@@ -410,6 +412,8 @@ export function AdminUsers() {
         }
       />
 
+      <SeatsNotice />
+
       {setActive.error ? (
         <p role="alert" className="pb-4 text-sm text-destructive">
           {setActive.error.message}
@@ -732,5 +736,43 @@ function AddToGroupDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * How close the organisation is to its limit on people, once it is close:
+ * nine places in ten taken, or none left. Nothing while there is room, and
+ * nothing at all for an organisation with no limit (DECISIONS 262).
+ */
+function SeatsNotice() {
+  const seats = useSeats();
+  const limit = seats.data?.limit ?? null;
+  if (!seats.data || limit === null) return null;
+
+  const left = Math.max(0, limit - seats.data.used);
+  if (left > 0 && seats.data.used / limit < 0.9) return null;
+
+  return (
+    <p
+      role="status"
+      className="mb-4 rounded-card bg-warning-soft px-4 py-3.5 text-pretty text-warning-foreground"
+    >
+      <strong>
+        {left === 0
+          ? `All ${formatCount(limit)} places are taken.`
+          : `${formatCount(seats.data.used)} of ${formatCount(limit)} places are taken.`}
+      </strong>{" "}
+      {left === 0
+        ? "Nobody can be invited or reactivated until somebody is deactivated."
+        : `You can invite ${formatCount(left)} more ${left === 1 ? "person" : "people"}.`}{" "}
+      To add more, write to{" "}
+      <a
+        href={`mailto:${CORELEARN_SUPPORT_EMAIL}`}
+        className="font-semibold underline underline-offset-4"
+      >
+        {CORELEARN_SUPPORT_EMAIL}
+      </a>
+      .
+    </p>
   );
 }

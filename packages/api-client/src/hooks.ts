@@ -1244,6 +1244,19 @@ export function useUser(userId: string): UseQueryResult<UserDetail> {
   });
 }
 
+/**
+ * How many places the organisation has and how many are taken. Under the
+ * "users" key, so inviting or deactivating somebody asks again.
+ */
+export function useSeats(enabled = true) {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.users.seats(),
+    queryFn: () => api.users.seats(),
+    enabled,
+  });
+}
+
 export function useInviteUsers(): UseMutationResult<
   { invited: number },
   Error,

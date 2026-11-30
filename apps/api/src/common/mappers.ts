@@ -1,4 +1,5 @@
 import {
+  organisationFeatures,
   TenantSchema,
   UserSchema,
   UserSummarySchema,
@@ -6,6 +7,8 @@ import {
   type User,
   type UserSummary,
 } from "@corelearn/contracts";
+
+import { ORGANISATION_DEFAULTS } from "../tenancy/organisation-defaults.js";
 
 /**
  * Rows in, contracts out — and parsed on the way, not cast.
@@ -124,17 +127,25 @@ export type TenantRow = {
   weeklySummaryEnabled: boolean;
   supportEmail: string | null;
   timeZone: string;
+  featuresDisabled: string[];
 };
 
+/**
+ * With "their own branding" switched off, the organisation looks like
+ * CoreLearn: its logo and colour stay in the row, untouched, and come back
+ * the moment the feature does (DECISIONS 263).
+ */
 export function toTenant(row: TenantRow): Tenant {
+  const features = organisationFeatures(row.featuresDisabled);
   return TenantSchema.parse({
     id: row.id,
     name: row.name,
     slug: row.slug,
     productName: row.productName,
-    logoUrl: row.logoUrl,
-    markUrl: row.markUrl,
-    brandColor: row.brandColor,
+    logoUrl: features.branding ? row.logoUrl : null,
+    markUrl: features.branding ? row.markUrl : null,
+    brandColor: features.branding ? row.brandColor : ORGANISATION_DEFAULTS.brandColor,
+    features,
     supportEmail: row.supportEmail,
     timeZone: row.timeZone,
     settings: {
@@ -201,4 +212,5 @@ export const TENANT_SELECT = {
   weeklySummaryEnabled: true,
   supportEmail: true,
   timeZone: true,
+  featuresDisabled: true,
 } as const;

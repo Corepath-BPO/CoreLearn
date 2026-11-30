@@ -82,6 +82,7 @@ import type {
   SlugAvailability,
   StoredFile,
   ResetPasswordRequest,
+  Seats,
   Session,
   Submission,
   SubmitAssignmentRequest,
@@ -322,6 +323,8 @@ export interface ApiClient {
     list(params?: UserListParams): Promise<Paginated<User>>;
     get(userId: string): Promise<UserDetail>;
     invite(input: InviteUsersRequest): Promise<{ invited: number }>;
+    /** How many people the organisation has room for, and how many places are taken. */
+    seats(): Promise<Seats>;
     deactivate(userId: string): Promise<User>;
     reactivate(userId: string): Promise<User>;
   };

@@ -5566,3 +5566,124 @@ blank. The console's database role can still add rows to the table and never cha
 remove one, so the log cannot be tidied from the console; trimming it, if it is ever
 wanted, is a migration. The sign-up requests list and the staff list are not paged: one
 is a queue that should stay short and the other is a team.
+
+---
+
+## 262 — Limits are columns the organisation reads and cannot write
+
+**Context.** Nothing bounded what an organisation could hold, and the plan for the
+console (M31) puts billing two milestones away. Staff needed a way to say "sixty people,
+twenty gigabytes" now, and for it to mean something.
+
+**Decision.** Three nullable columns on `tenants` — `seat_limit`, `storage_limit_gb`,
+`published_course_limit` — where null is no limit. Staff set them by hand on the
+organisation's Limits and features tab, with a reason that goes in the audit log. They
+are enforced in the API, in the transaction that would add to the thing limited
+(`tenancy/limits.ts`):
+
+- **People** counts active and invited accounts. Inviting, reactivating, and accepting
+  an invitation that has no row behind it are refused at the limit; an invitation list
+  that will not fit is refused whole, as the allowed-domains rule already is. Counting
+  takes an advisory lock for the organisation, so two lists sent at once cannot both
+  take the last place.
+- **Storage** is the sum of `stored_files.size_bytes`. An upload is refused before it is
+  read if the organisation is already full, and taken back out if its bytes took it
+  over.
+- **Published courses** leaves the course being published out of the count, so
+  republishing one is never refused. There is no unpublishing here; the way under the
+  limit is to archive.
+
+A limit lower than what is already there removes nothing. It refuses the next addition,
+with a sentence that says what the limit is, how much is used and who to write to, under
+the error code `LIMIT_REACHED`.
+
+The application role's UPDATE on `tenants` is a list of columns (228), and none of the
+new ones is on it. An organisation cannot raise its own limit however the request is
+made; a test asks the database directly.
+
+**Consequence.** Limits are per organisation and typed in, not derived from a plan; M33
+replaces the typing, not the columns. Storage is whole gigabytes. Staff inviting an
+administrator from the console are held to the limit too: going past it is raising it
+first, which is its own line in the log. `support@corelearn.academy` is written into the
+messages as the address to ask; it is a constant in the contracts, and the mailbox has
+to exist.
+
+---
+
+## 263 — Features are on unless switched off, and off hides rather than deletes
+
+**Context.** The same tab needed to turn parts of the product off for an organisation.
+
+**Decision.** `tenants.features_disabled` lists what is off; everything else is on, so a
+feature added later is on for everybody without a migration. Four to begin with:
+
+- **Certificates**: none is issued when a course or path is completed. The menu entries
+  go, and the certificates pages say the feature is not part of the plan.
+- **Their own branding**: the organisation is shown with CoreLearn's colour and no logo.
+  Its own are kept in the row and return when the feature does. Changing them is refused.
+- **Video uploads**: an upload with the lesson-video purpose is refused.
+- **Reports export**: the Export CSV button on Reports is hidden.
+
+The organisation's features travel with its settings (`TenantSchema.features`), so the
+screens hide what the API would refuse (`FEATURE_OFF`).
+
+**Consequence.** Reports export is the one switch the API cannot enforce: the file is
+made in the browser from the same rows the page shows, so somebody determined could
+still copy the table. Certificates already issued stay valid and their public
+verification page still answers. Single sign-on was on the approved design as a fifth
+switch and is not built, because there is no single sign-on to switch.
+
+---
+
+## 264 — What staff may change about an organisation, and deleting one
+
+**Context.** The console could suspend an organisation and nothing else. Renaming one,
+fixing its address, or rescuing one whose owner had left meant a database session.
+
+**Decision.** The console role gains UPDATE on nine columns of `tenants` (name, slug,
+owner, contact, tags, the three limits, the features) and nothing inside an
+organisation. Whatever it does in there — inviting an administrator, signing people
+out, deleting — it does as the application role scoped to that organisation
+(`leaveConsoleForTenant`), after writing the audit line in the same transaction.
+
+- **Address.** Changing it takes effect at once and keeps no redirect: old links answer
+  "not found". Everybody is signed out, and the administrators can be emailed the new
+  address. The page says all of this before the button works.
+- **Ownership** goes only to an active administrator of that organisation, with a
+  reason; the new owner and the one before are emailed.
+- **Notes and tags** are staff's own. Notes live in `organisation_notes`, a console
+  table the application role cannot read; the organisation never sees either.
+- **Deleting** is `organisation:delete`, a third permission no custom role can hold
+  (259). It asks for a reason, the address typed out, and a current authenticator code,
+  and removes what the owner's own "delete organisation" removes, the same way. The
+  audit entry, which names the organisation, outlives it.
+
+New permissions: `organisation:edit`, `organisation:limits`, `organisation:delete`,
+`people:view`, `people:manage`. Managers get all but delete; viewers get `people:view`.
+
+**Consequence.** A deleted organisation cannot be restored from the console; a backup is
+the only way back. Wrong codes on the delete form count towards the same fifteen-minute
+lock as at sign-in. Notes cannot be edited or removed once written.
+
+---
+
+## 265 — Staff can find anybody and help them back in, and still see nothing of theirs
+
+**Context.** Support starts with "I can't sign in", from a person, not an organisation.
+The console had no way to find a person.
+
+**Decision.** A People page over every organisation: search by name or email, filter by
+organisation, role and status, sort, page and export. From a person's panel staff can
+send a password link (the organisation's own reset email; staff never see the link),
+sign them out everywhere, deactivate and reactivate them. Each asks for a reason and is
+an audit event under `person.`. An owner cannot be deactivated until ownership is
+transferred.
+
+The console role reads the same nine columns of `users` it always could, plus enough of
+`auth_sessions` to count them and of `stored_files` to add sizes up. It has no grant on
+a course, a submission or a password hash, so "cannot see their work" is the database's
+rule and not the screen's.
+
+**Consequence.** Signing in as a user is not here: it is M32's decision. A person in two
+organisations is two rows. Reactivating from the console is held to the organisation's
+limit on people like any other.

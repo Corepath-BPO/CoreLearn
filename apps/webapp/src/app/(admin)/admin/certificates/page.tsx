@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { FeatureGate } from "@/components/feature-off";
 import { AdminCertificates } from "@/features/admin/delivery/admin-certificates";
 
 export const metadata: Metadata = {
@@ -8,5 +9,9 @@ export const metadata: Metadata = {
 };
 
 export default function AdminCertificatesPage() {
-  return <AdminCertificates />;
+  return (
+    <FeatureGate feature="certificates" audience="administrator">
+      <AdminCertificates />
+    </FeatureGate>
+  );
 }
