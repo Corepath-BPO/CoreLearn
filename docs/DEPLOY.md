@@ -117,6 +117,24 @@ Keep **API permissions** empty for good. Exchange adds an Entra grant and its ow
 together, so a `Mail.Send` granted there later would let the app send as anybody, whatever
 the scope says. Exchange caches app permissions, so give it a while before testing.
 
+**Keep the mailbox to itself, and its Sent Items short.** CoreLearn hands Graph each email
+as MIME, so it can carry a plain-text version beside the HTML, and Graph then keeps a copy
+in Sent Items (DECISIONS 270). Those copies hold live invitation and password-reset links,
+so nobody is given access to the mailbox, and a retention tag deletes them after a day:
+
+```powershell
+# Only NT AUTHORITY\SELF should be listed: no person has Full Access.
+Get-MailboxPermission no-reply@corelearn.academy | Where-Object { -not $_.IsInherited }
+
+New-RetentionPolicyTag -Name "CoreLearn sent items" -Type SentItems `
+  -AgeLimitForRetention 1 -RetentionAction PermanentlyDelete
+New-RetentionPolicy -Name "CoreLearn no-reply" -RetentionPolicyTagLinks "CoreLearn sent items"
+Set-Mailbox no-reply@corelearn.academy -RetentionPolicy "CoreLearn no-reply"
+
+# Exchange applies retention about once a week; this runs it now.
+Start-ManagedFolderAssistant -Identity no-reply@corelearn.academy
+```
+
 **Check the secret's expiry** and put it in a calendar. Email stops the day it does. To
 rotate it, make a new secret, put it in `deploy/.env` as `MICROSOFT_CLIENT_SECRET`, and run
 `docker compose up -d corelearn-api`.
@@ -129,7 +147,9 @@ rotate it, make a new secret, put it in `deploy/.env` as `MICROSOFT_CLIENT_SECRE
 tenant. Before the server exists, that is one send from the development machine with
 `MICROSOFT_MAILBOX` set to the new mailbox; afterwards, invite yourself to an organisation.
 Then, in the message's headers (in Gmail, **Show original**), look for `spf=pass`,
-`dkim=pass` and `dmarc=pass`, and check that it arrives from **CoreLearn**.
+`dkim=pass` and `dmarc=pass`, and check that it arrives from **CoreLearn**. Its
+`Content-Type` should be `multipart/alternative`, with a `text/plain` part that reads like
+the email rather than like a web page with the tags taken out.
 
 ## 3. Make the buckets
 

@@ -1,3 +1,4 @@
+import { composeMime } from "./mime.js";
 import {
   MailTransportError,
   type MailTransport,
@@ -22,6 +23,10 @@ export type GraphConfig = {
  * interactive sign-in, token caches for many users, every other Graph
  * endpoint — are parts this does not use. See docs/DECISIONS.md 180.
  *
+ * The message goes as MIME, base64 in a `text/plain` body, the form Graph
+ * documents for it. JSON carries one body, and this sends two: the plain-text
+ * version and the HTML (`composeMime`, DECISIONS 270).
+ *
  * The token is cached until shortly before it expires. Entra issues them for
  * about an hour, and asking for a fresh one per email would put a second
  * network round trip in front of every send.
@@ -39,6 +44,9 @@ export class GraphTransport implements MailTransport {
   ) {}
 
   async send(email: OutgoingEmail): Promise<void> {
+    // Built first, so an address a header cannot carry fails here, and
+    // permanently, before anything is asked of Microsoft.
+    const mime = composeMime(email);
     const token = await this.accessToken();
 
     const response = await this.http(
@@ -47,30 +55,16 @@ export class GraphTransport implements MailTransport {
         method: "POST",
         headers: {
           Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
+          "Content-Type": "text/plain",
         },
-        body: JSON.stringify({
-          message: {
-            subject: email.subject,
-            // JSON sendMail carries one body. HTML, because that is the one
-            // with the button in it; every client this matters for renders it.
-            body: { contentType: "HTML", content: email.html },
-            toRecipients: [
-              {
-                emailAddress: {
-                  address: email.to.address,
-                  ...(email.to.name ? { name: email.to.name } : {}),
-                },
-              },
-            ],
-            ...(email.replyTo
-              ? { replyTo: [{ emailAddress: { address: email.replyTo } }] }
-              : {}),
-          },
-          // A no-reply mailbox does not need a copy of every invitation it
-          // has ever sent, each with a live link in it.
-          saveToSentItems: false,
-        }),
+        /*
+         * The cost of MIME: Graph documents `saveToSentItems` only for the
+         * JSON form, so the mailbox keeps a copy of everything it sends, live
+         * invitation and password-reset links included. Nobody is to be given
+         * access to the mailbox, and DEPLOY.md, step 2, says how to empty its
+         * Sent Items on a schedule (DECISIONS 270).
+         */
+        body: Buffer.from(mime, "utf8").toString("base64"),
       },
     );
 
