@@ -61,6 +61,17 @@ test("an instructor works on their own courses, in the instructor area", async (
   await page.getByRole("button", { name: "Switch view, now Instructor" }).click();
   await expect(page.getByRole("menuitem", { name: /^Learner/ })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: /^Admin/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  // Their learners' enrolments name the courses they teach. In production the
+  // course list once landed after the enrolments and every row read "Unknown
+  // course" for good.
+  await page.goto("/teach/enrollments");
+  await expect(page.getByRole("heading", { level: 1, name: "Enrolments" })).toBeVisible();
+  await expect(
+    page.getByRole("cell", { name: "New Hire Onboarding" }).first(),
+  ).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Unknown course" })).toHaveCount(0);
 });
 
 test("a learner has one view, and no switch", async ({ page }) => {

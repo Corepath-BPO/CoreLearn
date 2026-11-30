@@ -53,6 +53,9 @@ import { useFilterParam } from "@/lib/use-filter-param";
 
 const ALL = "__all__";
 
+/** An enrolment with the names it points at, as the table shows them. */
+type EnrollmentRow = Enrollment & { learnerName: string; courseTitle: string };
+
 const STATUS_LABEL: Record<EnrollmentStatus, string> = {
   NOT_STARTED: "Not started",
   IN_PROGRESS: "In progress",
@@ -346,19 +349,34 @@ export function AdminEnrollments() {
     return (id: string) => map.get(id) ?? "Unknown course";
   }, [courses.data]);
 
-  const columns = useMemo<DataTableColumn<Enrollment>[]>(
+  // The names go into the rows themselves, and the rows are rebuilt whenever a
+  // lookup changes. The table caches every row's column values until its data
+  // changes, so a name looked up before its list had arrived used to stick:
+  // when the enrolments came back before the courses, every row read "Unknown
+  // course" for good — and sorting and search used the stale value too.
+  const rows = useMemo<EnrollmentRow[]>(
+    () =>
+      (enrollments.data?.items ?? []).map((enrollment) => ({
+        ...enrollment,
+        learnerName: nameOf(enrollment.userId),
+        courseTitle: courseOf(enrollment.courseId),
+      })),
+    [enrollments.data, nameOf, courseOf],
+  );
+
+  const columns = useMemo<DataTableColumn<EnrollmentRow>[]>(
     () => [
       {
         id: "learner",
-        accessorFn: (row) => nameOf(row.userId),
+        accessorKey: "learnerName",
         header: "Person",
         cell: ({ row }) => (
-          <span className="font-medium">{nameOf(row.original.userId)}</span>
+          <span className="font-medium">{row.original.learnerName}</span>
         ),
       },
       {
         id: "course",
-        accessorFn: (row) => courseOf(row.courseId),
+        accessorKey: "courseTitle",
         header: "Course",
       },
       {
@@ -388,7 +406,7 @@ export function AdminEnrollments() {
             <ProgressBar
               size="sm"
               value={row.original.progressPercent}
-              label={`${nameOf(row.original.userId)} on ${courseOf(row.original.courseId)}`}
+              label={`${row.original.learnerName} on ${row.original.courseTitle}`}
             />
           </div>
         ),
@@ -416,7 +434,7 @@ export function AdminEnrollments() {
         ),
       },
     ],
-    [courseOf, nameOf],
+    [],
   );
 
   return (
@@ -438,12 +456,12 @@ export function AdminEnrollments() {
 
       <DataTable
         columns={columns}
-        data={enrollments.data?.items ?? []}
+        data={rows}
         getRowId={(row) => row.id}
         density="compact"
         pageSize={25}
         searchPlaceholder="Search by person or course"
-        loading={enrollments.isPending || users.isPending}
+        loading={enrollments.isPending || users.isPending || courses.isPending}
         {...(enrollments.error
           ? {
               error: {
