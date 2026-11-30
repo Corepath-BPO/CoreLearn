@@ -870,7 +870,16 @@ function ImageFields({
   );
 }
 
-/** How much of a video or a recording has to be played, as the author picks it. */
+/** The shares the list offers by name; any other whole percentage is typed. */
+const NAMED_SHARES = [50, 90, 100];
+
+/** Where a share someone starts to type begins, coming from "nothing". */
+const FIRST_TYPED_SHARE = 80;
+
+/**
+ * How much of a video or a recording has to be played, as the author picks it:
+ * one of the named shares, or a percentage of their own. DECISIONS 269, 271.
+ */
 function RequiredField({
   id,
   verb,
@@ -882,13 +891,29 @@ function RequiredField({
   value: number | null;
   onChange: (value: number | null) => void;
 }) {
+  // Typing a percentage that happens to be a named one keeps the field open.
+  const [typing, setTyping] = useState(value !== null && !NAMED_SHARES.includes(value));
+  // What is in the box while it is being typed in, which can be half a number.
+  const [draft, setDraft] = useState<string | null>(null);
+  const own = value !== null && (typing || !NAMED_SHARES.includes(value));
+
   return (
     <div className="max-w-72">
       <Label htmlFor={id}>Before the lesson counts as done</Label>
       <Select
-        value={value === null ? "none" : String(value)}
+        value={value === null ? "none" : own ? "own" : String(value)}
         onValueChange={(next) => {
-          onChange(next === "none" ? null : Number(next));
+          setDraft(null);
+          if (next === "none") {
+            setTyping(false);
+            onChange(null);
+          } else if (next === "own") {
+            setTyping(true);
+            onChange(value ?? FIRST_TYPED_SHARE);
+          } else {
+            setTyping(false);
+            onChange(Number(next));
+          }
         }}
       >
         <SelectTrigger id={id} className="mt-2 w-full">
@@ -896,16 +921,52 @@ function RequiredField({
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="none">Nothing has to be {verb}</SelectItem>
-          <SelectItem value="50">Half has to be {verb}</SelectItem>
-          <SelectItem value="90">Nearly all has to be {verb}</SelectItem>
+          <SelectItem value="50">Half (50%) has to be {verb}</SelectItem>
+          <SelectItem value="90">Nearly all (90%) has to be {verb}</SelectItem>
           <SelectItem value="100">All of it has to be {verb}</SelectItem>
+          <SelectItem value="own">A percentage I choose</SelectItem>
         </SelectContent>
       </Select>
+      {own ? (
+        <div className="pt-3">
+          <Label htmlFor={`${id}-percent`} className="text-xs text-muted-foreground">
+            Percentage that has to be {verb}
+          </Label>
+          <div className="mt-1 flex items-center gap-2">
+            <Input
+              id={`${id}-percent`}
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={100}
+              step={1}
+              value={draft ?? String(value)}
+              className="w-24"
+              onChange={(event) => {
+                setDraft(event.target.value);
+                const typed = Number(event.target.value);
+                if (Number.isInteger(typed) && typed >= 1 && typed <= 100) {
+                  onChange(typed);
+                }
+              }}
+              onBlur={() => {
+                // Back to what was kept, if what is in the box was not a share.
+                setDraft(null);
+              }}
+            />
+            <span aria-hidden className="text-sm text-muted-foreground">
+              %
+            </span>
+          </div>
+        </div>
+      ) : null}
       {/* What "has to be" now means for the learner. DECISIONS 269. */}
       <p className="pt-2 text-sm text-pretty text-muted-foreground">
         {value === null
           ? "Learners can skip anywhere in it."
-          : `Learners can go back, but not skip ahead of what they have ${verb}.`}
+          : `Learners can go back, but cannot skip ahead until they have ${verb} ${
+              value === 100 ? "all" : `${String(value)}%`
+            } of it.`}
       </p>
     </div>
   );

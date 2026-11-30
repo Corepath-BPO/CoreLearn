@@ -86,6 +86,28 @@ test("the player's keyboard shortcuts can be switched off", async ({ page }) => 
   );
 });
 
+test("the end of a page taller than a large window can be reached", async ({ page }) => {
+  /*
+   * A full-HD screen's window. The sticky footer and its padding keep a
+   * page's end about 90px above the bottom of the window even when scrolled
+   * all the way down. The player used to count the end only in the top 90% of
+   * the window, so at this height no page taller than the window could be
+   * finished. This one's end stopped at 870px, short of the old 864px line.
+   * DECISIONS 271.
+   */
+  await page.setViewportSize({ width: 1920, height: 960 });
+  await page.goto("/learn/data-privacy-basics/unt_data-privacy-basics_1_3");
+
+  // Taller than the window, so its end starts out of sight.
+  const readOn = page.getByText("Read to the end of the page to finish this lesson");
+  await expect(readOn).toBeVisible();
+
+  await page.evaluate(() => {
+    window.scrollTo(0, document.documentElement.scrollHeight);
+  });
+  await expect(readOn).toBeHidden();
+});
+
 test("a quiz can be sat and scored", async ({ page }) => {
   await page.goto("/learn/data-privacy-basics/unt_data-privacy-basics_2_2");
 

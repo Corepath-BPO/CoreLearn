@@ -415,15 +415,21 @@ export function UnitPage({
     const sentinel = sentinelRef.current;
     if (!sentinel || !allOpen || reachedEnd) return;
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setReachedEnd(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: "0px 0px -10% 0px" },
-    );
+    /*
+     * Anywhere in the window counts, with no margin held back at the bottom.
+     * It used to leave out the bottom tenth, but the player's sticky footer
+     * and its padding keep the end of a page about 90px above the bottom even
+     * when it is scrolled all the way down. In a window taller than about
+     * 900px that is inside the bottom tenth, so the end of any page taller
+     * than the window could never be reached. A video lesson on a large
+     * screen never finished, however much of it was watched. DECISIONS 271.
+     */
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        setReachedEnd(true);
+        observer.disconnect();
+      }
+    });
     observer.observe(sentinel);
     return () => {
       observer.disconnect();

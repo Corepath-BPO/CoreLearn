@@ -5860,3 +5860,41 @@ both anyway, knowing it might change nothing and that the mailbox would keep cop
   going back to JSON is a revert of this one change, and ends the copies.
 - Whether this is what moved Corepath's mail into Junk stays open until the antispam
   headers of a junked invitation are read.
+
+## 271 — The end of a page counts anywhere in the window, and an author can type the share
+
+**Context.** An instructor watched the whole of the instructor course's first video
+("Watched 2:38 of 2:38") and the lesson after it stayed locked. Measured, not guessed:
+the player counted a page's end only once it was in the top 90% of the window
+(`rootMargin: -10%`). Scrolled all the way down, a page's end sits about 90px above the
+bottom: 65px of sticky footer and 24px of padding. In a window taller than about 900px,
+that is inside the bottom tenth. At 1920×960 the end stopped at 870px, short of the
+864px line. So on a full-HD screen no page taller than the window could ever be
+finished, whether it was a video, a PDF or a long reading. The footer kept saying "Read
+to the end of the page" at the end of the page. Smaller windows, like the one the
+feature was checked in, never showed it. Separately, the user asked to set the share of
+a video that has to be watched to a value of their own, such as 80%.
+
+**Decision.**
+
+- **The end counts anywhere in the window**, with no margin held back. That can always
+  be reached, whatever the footer's height. The cost is that the last line or so of a
+  page may still be behind the translucent footer when it counts. The minimum time on
+  the page (268) is what stops racing through, not this margin.
+- **What was watched reaches the server before the finish does.**
+  - Progress reports now go one after another. Two at once both read the old credit, and
+    if the older one is saved last, the time watched since is lost.
+  - The moment a video or recording meets its share, it reports that point before asking
+    to finish, instead of relying on the report from the time update before.
+- **The share is the author's to type.** The list keeps nothing, half (50%), nearly all
+  (90%) and all, and adds "A percentage I choose": a whole number from 1 to 100. The
+  contract already allowed any of those, so nothing changes in the data. Until that much
+  has been watched by playing, skipping ahead is put back (269). After that the rest of
+  the recording is free. Skipped parts never count, because only played time moves the
+  frontier.
+
+**Consequence.** Lessons that could not be finished on large screens can now be
+finished, with no change to the data. A learner stuck on one opens it again. What they
+watched is already credited, so they only wait out the page's minimum time.
+Two tabs on the same lesson can still send reports at once; the server does not lock
+the row, and that case is rare enough to leave.
