@@ -59,6 +59,10 @@ async function signIn(email: string): Promise<string> {
 
 /** Reads, plays and passes everything in the fixture course, ending on the quiz. */
 async function finishTheCourse(cookie: string, enrolment: string): Promise<void> {
+  // Opened long enough ago to have been read and watched. DECISIONS 267.
+  await fixture.openedAgo(enrolment, fixture.textUnitId);
+  await fixture.openedAgo(enrolment, fixture.videoUnitId);
+
   await api()
     .post("/api/v1/progress/complete")
     .set("Cookie", cookie)
@@ -74,6 +78,7 @@ async function finishTheCourse(cookie: string, enrolment: string): Promise<void>
       blockId: VIDEO_BLOCK_ID,
       completed: true,
       positionSeconds: 100,
+      watchedSeconds: 100,
     })
     .expect(200);
 

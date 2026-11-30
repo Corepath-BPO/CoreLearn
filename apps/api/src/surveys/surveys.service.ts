@@ -15,6 +15,7 @@ import { assertTeaches } from "../auth/teaching.js";
 import { conflict, notAllowed, notFound } from "../common/api-error.js";
 import { USER_SUMMARY_SELECT, iso, toUserSummary } from "../common/mappers.js";
 import { PrismaService } from "../prisma/prisma.service.js";
+import { assertLessonOpen } from "../progress/lesson-locks.js";
 import { EnrollmentRollup } from "../progress/rollup.service.js";
 import { RequestContext } from "../tenancy/request-context.js";
 
@@ -50,6 +51,7 @@ export class SurveysService {
       // records nothing.
       if (!enrollment)
         throw notAllowed("Only people on the course can answer its survey.");
+      await assertLessonOpen(tx, { userId: session.userId, unitId: unit.id });
 
       const progress = await tx.unitProgress.findUnique({
         where: { enrollmentId_unitId: { enrollmentId: enrollment.id, unitId: unit.id } },

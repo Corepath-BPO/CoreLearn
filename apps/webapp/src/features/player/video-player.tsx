@@ -34,6 +34,14 @@ export type VideoPlayerProps = {
   onDuration?: (seconds: number) => void;
   /** The media element, for a caller that seeks it — the transcript does. */
   mediaRef?: RefObject<HTMLVideoElement | null>;
+  /**
+   * For a must-watch video: where a seek asked for by the controls may go.
+   * A request past the point watched is turned into one to that point.
+   * DECISIONS 268.
+   */
+  clampSeek?: (seconds: number) => number;
+  /** A seek from the controls was held back to the point watched. */
+  onSeekBlocked?: (seconds: number) => void;
   className?: string;
 };
 
@@ -45,6 +53,12 @@ export type VideoPlayerProps = {
  * behind an element that behaves like `<video>`, so the controls, the resume
  * point, the speed preference and "watched 90%" work the same for all of them.
  * See docs/DECISIONS.md 199.
+ *
+ * Seeking from the controls — the bar, the ten-second buttons, the arrow keys
+ * — reaches the media as a request to the controller, which is where a
+ * must-watch video's limit is applied (`clampSeek`), so the playhead never
+ * jumps there in the first place. A seek from anywhere else (YouTube's or
+ * Vimeo's own controls, the console) is put back by `useWatchFrontier`.
  */
 export function VideoPlayer({
   source,
@@ -53,6 +67,8 @@ export function VideoPlayer({
   onTime,
   onDuration,
   mediaRef,
+  clampSeek,
+  onSeekBlocked,
   className,
 }: VideoPlayerProps) {
   const ownRef = useRef<HTMLVideoElement>(null);
@@ -127,6 +143,36 @@ export function VideoPlayer({
     };
   }, [onDuration, onTime, resumeAt, source.url, videoRef]);
 
+  useEffect(() => {
+    if (!clampSeek) return;
+    const controller = videoRef.current?.closest("media-controller");
+    if (!controller) return;
+    const target = controller;
+
+    // Capture, on the controller: this runs before its own handler, which is
+    // the one that would move the playhead.
+    function onSeekRequest(event: Event) {
+      const requested = (event as CustomEvent<unknown>).detail;
+      if (typeof requested !== "number" || !clampSeek) return;
+      const allowed = clampSeek(requested);
+      if (allowed === requested) return;
+      event.stopImmediatePropagation();
+      target.dispatchEvent(
+        new CustomEvent("mediaseekrequest", {
+          detail: allowed,
+          bubbles: true,
+          composed: true,
+        }),
+      );
+      onSeekBlocked?.(allowed);
+    }
+
+    target.addEventListener("mediaseekrequest", onSeekRequest, { capture: true });
+    return () => {
+      target.removeEventListener("mediaseekrequest", onSeekRequest, { capture: true });
+    };
+  }, [clampSeek, onSeekBlocked, source.url, videoRef]);
+
   const offersCaptions =
     captionsUrl !== null && source.kind !== "YOUTUBE" && source.kind !== "VIMEO";
   const track = offersCaptions ? (
@@ -161,6 +207,9 @@ export function VideoPlayer({
             key={source.url}
             {...common}
             src={`https://www.youtube-nocookie.com/embed/${source.id}`}
+            // YouTube's own keys jump about (the number keys to a tenth each),
+            // and work inside its frame where nothing here can see them.
+            config={clampSeek ? { disablekb: 1 } : undefined}
           />
         );
       case "VIMEO":

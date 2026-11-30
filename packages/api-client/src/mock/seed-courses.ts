@@ -77,6 +77,8 @@ export type SeedCourse = {
   hasCertificate: boolean;
   dueInDays: number | null;
   requiresPassingQuizzes: boolean;
+  /** Each lesson opens once the ones before it are finished. DECISIONS 266. */
+  lessonsInOrder?: boolean;
   sections: readonly SeedSection[];
 };
 
@@ -100,6 +102,7 @@ export const SEED_COURSES: readonly SeedCourse[] = [
     hasCertificate: false,
     dueInDays: 7,
     requiresPassingQuizzes: false,
+    lessonsInOrder: true,
     sections: [
       {
         title: "Welcome to Northwind",

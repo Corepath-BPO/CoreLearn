@@ -5687,3 +5687,102 @@ rule and not the screen's.
 **Consequence.** Signing in as a user is not here: it is M32's decision. A person in two
 organisations is two rows. Reactivating from the console is held to the organisation's
 limit on people like any other.
+
+## 266 — A course can make each lesson wait for the one before it
+
+**Context.** An organisation building a watch-and-read course with no quiz (a guide for
+its instructors) needs learners to go through it in order: not jump to the last lesson,
+not tick lessons off out of order. `Unit.isLocked` had been in the contract since phase
+1 and was always false; the player already had a locked state nobody could reach.
+
+**Decision.** A course setting, "Lessons unlock in order" (`courses.lessons_in_order`),
+off unless an author turns it on; existing courses keep any order. With it on, a lesson
+is open when every lesson before it is finished, or when it is finished itself. So
+finished lessons stay open to look back at, even after an author puts a new lesson in
+front of them, and everything after the first unfinished lesson is locked. Lessons still
+being written (233) are not in the learner's course, so they hold nothing up. The rule is
+one pure function in the contracts (`lockedUnitIds`), shared by the API and the mock.
+
+It is enforced by the API, not the player. For somebody enrolled on the course, a locked
+lesson's player response carries its title and place but not its content (null), plus
+the lesson to finish first (`unlockAfter`). Recording a position or a finish on it, or
+starting, checking or sending its quiz, opening its assignment brief, handing work in or
+answering its survey, is refused with `LESSON_LOCKED` (422). The outline marks it
+`locked`, and so does `isLocked` in the course detail. An author previewing a course they
+are not on sees everything open. Nothing is stored per learner: switching the setting on
+locks whatever each learner has not reached yet, and switching it off opens everything.
+
+**Consequence.** The course detail (`GET /courses/:slug`) still includes every lesson's
+content, including the locked ones, because the overview's contract requires it. A
+learner who reads the raw response can read a locked page's text. They still cannot play
+it, record progress on it or finish it. Withholding it there too is a contract change
+left for later.
+
+## 267 — A lesson is finished only when it has had what it asks, and the server checks
+
+**Context.** Mark complete finished any page at once (240 kept it as a way round the
+minimum time), and "watched 90%" was checked against the playhead, which a learner could
+drag to the end. Anyone could finish a course without reading or watching it, and a
+script needed no time at all.
+
+**Decision.** In every course, a page is finished only when:
+
+1. its must-watch video and audio blocks have been watched that far, and
+2. it has been open for its minimum time (half the lesson's estimate, at most two minutes),
+3. and its end has been reached.
+
+Pages that finish on reaching their end then finish by themselves, as before. Mark
+complete, for the few finished by hand, stays greyed out until then, with the reason
+beside it. The server checks the first two:
+
+- **Minimum time.** `unit_progress.opened_at` is stamped by the first write for the
+  lesson. The player sends that write when the lesson opens, and a finish earlier than
+  the minimum (less five seconds' slack) is refused.
+- **Watched time.** The player reports how far it has played without skipping (the
+  frontier, not the playhead). The server credits that into `block_watched` no faster
+  than real time allows: never more than twice the seconds since the last credit (or
+  since opening), plus five seconds' slack. Twice, because the player offers up to 2× and
+  watching at double speed is still watching all of it. The clock moves on with every
+  report, so time spent re-watching the start is not saved up for skipping the end.
+- **Grace.** Finishing compares against `block_watched`, less a two-second grace for coarse
+  time updates and whole-second lengths.
+
+Reaching the end is the player's word, and the server does not pretend otherwise. A
+lesson already finished is never made unfinished, and finishing it again asks nothing.
+
+**Consequence.** Nothing was backfilled: `block_positions` was the playhead, so it is no
+evidence of watching. Lessons already finished stay finished. A must-watch video
+half-watched before this starts its count from zero, and resumes no further on than it
+was watched. A player tab left open from before the release sends no watched time, so it
+cannot finish a must-watch page until it is reloaded. A script can still finish a page,
+but only by spending the real time: it cannot be done in one request. The server cannot
+tell whether the learner was looking at the screen, and nothing here claims it can.
+
+## 268 — A must-watch recording cannot be skipped ahead of what has been watched
+
+**Context.** The other half of 267: a learner should not be able to drag past what they
+have not seen.
+
+**Decision.** Only on blocks an author set to "has to be watched" (any `requiredPercent`;
+new video blocks start at 90%), until that much has been watched, after which the
+recording is free. Rewinding, and playing forward again up to the furthest point watched,
+always works. Blocks set to "nothing has to be watched" can be scrubbed as before, and
+the builder now says which is which under the field.
+
+How it holds, by source:
+
+- **Our controls.** The bar, the ten-second buttons and the arrow keys send seek requests
+  to the media-chrome controller. A capture listener there turns one past the frontier
+  into one to the frontier, so the playhead never moves.
+- **Anything else.** Native `<audio>` controls, Vimeo's and YouTube's own controls, the
+  transcript, the console: a `seeking` or time update past the frontier is put back to
+  it, with a notice saying why. That covers files, uploads, HLS (`hls-video`), YouTube
+  and Vimeo, which all raise those events.
+- **YouTube's keys.** The embed's keyboard shortcuts (`disablekb`) are turned off on
+  must-watch videos, since its number keys jump a tenth at a time.
+
+**Consequence.** What cannot be enforced, plainly: on a free Vimeo account Vimeo shows its
+own controls, so a drag there jumps and is undone a moment later rather than prevented.
+A learner who opens the YouTube or Vimeo video on its own site can watch it however they
+like, but none of that counts here. Watching in another tab while this one plays counts,
+because nothing in a browser can tell where somebody is looking.

@@ -35,6 +35,13 @@ export type LearningFixture = {
   rightOptionId: string;
   wrongOptionId: string;
   questionId: string;
+  /**
+   * Records a lesson as opened some time ago — an hour, unless told — so
+   * finishing it is not refused for being too soon. The minimum time a page
+   * has to be open (DECISIONS 267) is real time, and tests are not going to
+   * wait it out.
+   */
+  openedAgo: (enrollmentId: string, unitId: string, seconds?: number) => Promise<void>;
   cleanUp: () => Promise<void>;
 };
 
@@ -282,6 +289,20 @@ export async function buildLearningFixture(): Promise<LearningFixture> {
     rightOptionId,
     wrongOptionId,
     questionId: question.id,
+    openedAgo: async (enrollmentId, unitId, seconds = 3600) => {
+      const openedAt = new Date(Date.now() - seconds * 1000);
+      await owner.unitProgress.upsert({
+        where: { enrollmentId_unitId: { enrollmentId, unitId } },
+        create: {
+          enrollmentId,
+          unitId,
+          tenantId: tenant.id,
+          status: "IN_PROGRESS",
+          openedAt,
+        },
+        update: { openedAt, watchCreditedAt: null },
+      });
+    },
     cleanUp: async () => {
       await owner.tenant.deleteMany({ where: { slug: SLUG } });
       await owner.$disconnect();

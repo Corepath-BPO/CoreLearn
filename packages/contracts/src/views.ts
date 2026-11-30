@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { IdSchema, IsoDateTimeSchema } from "./primitives";
-import { CourseSummarySchema, UnitSchema } from "./course";
+import { CourseSummarySchema, UnitContentSchema, UnitSchema } from "./course";
 import { EnrolledCourseSchema, EnrollmentSchema, UnitProgressSchema } from "./enrollment";
 import { StreakSchema } from "./engagement";
 import { UserSummarySchema } from "./org";
@@ -41,7 +41,18 @@ export type LearnerHome = z.infer<typeof LearnerHomeSchema>;
  * learner is in the course, and what Previous/Next point at.
  */
 export const PlayerUnitSchema = z.object({
-  unit: UnitSchema,
+  /**
+   * The lesson. Its content is null while it is locked (`isLocked`): a
+   * lesson that has not opened yet is not sent, only its title and place.
+   */
+  unit: UnitSchema.extend({ content: UnitContentSchema.nullable() }),
+  /**
+   * While the lesson is locked, the one to finish first: the first lesson of
+   * the course not yet finished. Null when it is open. DECISIONS 266.
+   */
+  unlockAfter: z.object({ unitId: IdSchema, title: z.string().min(1) }).nullable(),
+  /** Whether the lesson after this one is still locked, for the Next button. */
+  nextUnitLocked: z.boolean(),
   courseId: IdSchema,
   courseTitle: z.string().min(1),
   courseSlug: z.string().min(1),

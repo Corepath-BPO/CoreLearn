@@ -15,6 +15,7 @@ import { Button } from "@corelearn/ui/components/button";
 import { Input } from "@corelearn/ui/components/input";
 import { Label } from "@corelearn/ui/components/label";
 import { RichTextEditor } from "@corelearn/ui/components/rich-text-editor";
+import { SettingToggle } from "@corelearn/ui/components/setting-toggle";
 import { Textarea } from "@corelearn/ui/components/textarea";
 import {
   Select,
@@ -82,6 +83,7 @@ export function CourseSettings({
     visibility: course.visibility,
     completionRule: course.completionRule,
     dueInDays: course.dueInDays === null ? NO_DUE : String(course.dueInDays),
+    lessonsInOrder: course.lessonsInOrder,
     certificateTemplateId: course.certificateTemplateId as string | null,
     instructorIds: course.instructorIds.map(String),
   });
@@ -96,6 +98,7 @@ export function CourseSettings({
     form.visibility !== course.visibility ||
     form.completionRule !== course.completionRule ||
     form.dueInDays !== (course.dueInDays === null ? NO_DUE : String(course.dueInDays)) ||
+    form.lessonsInOrder !== course.lessonsInOrder ||
     form.certificateTemplateId !== course.certificateTemplateId ||
     !sameMembers(form.instructorIds, course.instructorIds);
 
@@ -128,6 +131,7 @@ export function CourseSettings({
       visibility: form.visibility,
       completionRule: form.completionRule,
       dueInDays: form.dueInDays === NO_DUE ? null : Number(form.dueInDays),
+      lessonsInOrder: form.lessonsInOrder,
       certificateTemplateId:
         form.certificateTemplateId === null ? null : toId(form.certificateTemplateId),
       // Only when changed: it is an administrator's to change, and sending it
@@ -308,6 +312,25 @@ export function CourseSettings({
               </SelectItem>
             </SelectContent>
           </Select>
+        </div>
+
+        {/* DECISIONS 266. Saved with the rest of the form, like every setting here. */}
+        <div className="rounded-card border border-primary/30 bg-primary-soft/50 px-4 py-1">
+          <SettingToggle
+            id="course-lessons-in-order"
+            label="Lessons unlock in order"
+            description="Each lesson opens once the one before it is finished: a page read to the end, its must-watch video watched, a quiz passed, work handed in. Finished lessons stay open to look back at."
+            checked={form.lessonsInOrder}
+            onChange={(next) => {
+              set("lessonsInOrder", next);
+            }}
+          />
+          {form.lessonsInOrder ? (
+            <p className="pb-3 text-sm text-pretty text-primary-soft-foreground">
+              People already part-way through keep what they have finished. Everything
+              after their first unfinished lesson locks until they finish it.
+            </p>
+          ) : null}
         </div>
 
         <div className="max-w-56">

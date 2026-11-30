@@ -174,6 +174,12 @@ export class AuthoringService {
             ? {}
             : { certificateTemplateId: input.certificateTemplateId }),
           ...(input.dueInDays === undefined ? {} : { dueInDays: input.dueInDays }),
+          // Read, not stored per learner: switching it on locks what each
+          // learner has not reached the moment it is saved, and switching it
+          // off opens everything again. DECISIONS 266.
+          ...(input.lessonsInOrder === undefined
+            ? {}
+            : { lessonsInOrder: input.lessonsInOrder }),
         },
       });
 

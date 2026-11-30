@@ -511,6 +511,9 @@ model Course {
   completionRule        CompletionRule @map("completion_rule")
   certificateTemplateId String?        @map("certificate_template_id")
   dueInDays             Int?           @map("due_in_days")
+  /// Each lesson opens only once every lesson before it is finished. Off
+  /// unless an author turns it on. DECISIONS 266.
+  lessonsInOrder        Boolean        @default(false) @map("lessons_in_order")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -831,9 +834,19 @@ model UnitProgress {
 
   status          UnitProgressStatus
   positionSeconds Float              @default(0) @map("position_seconds")
-  /// Where each video or audio block on the page got to, by block id. Checked
-  /// against a block's required percent before the page may be completed.
+  /// Where each video or audio block on the page got to, by block id: where
+  /// it resumes from. Not what counts as watched; that is blockWatched.
   blockPositions  Json               @default("{}") @map("block_positions")
+  /// How much of each video or audio block the server has credited as
+  /// watched, by block id, in seconds of the recording. Never more than real
+  /// time allows (DECISIONS 267), and what a block's required percent is
+  /// checked against.
+  blockWatched    Json               @default("{}") @map("block_watched")
+  /// When watched time was last credited: the clock the next credit is
+  /// measured from.
+  watchCreditedAt DateTime?          @map("watch_credited_at")
+  /// When the learner first opened the lesson, for its minimum time.
+  openedAt        DateTime?          @map("opened_at")
   completedAt     DateTime?          @map("completed_at")
 
   updatedAt DateTime @updatedAt @map("updated_at")

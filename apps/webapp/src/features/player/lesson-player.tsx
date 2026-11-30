@@ -2,17 +2,21 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowDown,
   ArrowLeft,
   CaretLeft,
   CaretRight,
   CheckCircle,
+  Clock,
   Keyboard,
   Lock,
   NotePencil,
   PencilSimple,
+  PlayCircle,
   TextColumns,
+  Warning,
   X,
 } from "@phosphor-icons/react/dist/ssr";
 import {
@@ -20,9 +24,10 @@ import {
   useCourseOutline,
   usePlayerUnit,
   usePrefetchPlayerUnit,
+  useRecordProgress,
   useSession,
 } from "@corelearn/api-client";
-import { toId, type CourseCompletion } from "@corelearn/contracts";
+import { minimumReadSeconds, toId, type CourseCompletion } from "@corelearn/contracts";
 
 import { Button } from "@corelearn/ui/components/button";
 import { EmptyState } from "@corelearn/ui/components/empty-state";
@@ -40,7 +45,7 @@ import { AssignmentUnit } from "@/features/assignment/assignment-unit";
 import { CourseCompleteDialog } from "@/features/player/course-complete-dialog";
 import { NotesDrawer } from "@/features/player/notes-drawer";
 import { PlayerOutline } from "@/features/player/player-outline";
-import { UnitPage, minimumReadSeconds } from "@/features/player/unit-page";
+import { UnitPage, type PageReadiness } from "@/features/player/unit-page";
 import { useUnitProgressReporter } from "@/features/player/use-unit-progress";
 import { QuizUnit } from "@/features/quiz/quiz-unit";
 import { SurveyUnit } from "@/features/player/survey-unit";
@@ -96,43 +101,80 @@ export function LessonPlayer({
   const [noteFocusSignal, setNoteFocusSignal] = useState(0);
   const [position, setPosition] = useState(0);
   const [completion, setCompletion] = useState<CourseCompletion | null>(null);
+  // What the page still asks before it can be finished, for this lesson only:
+  // a report from the last lesson's page is not this one's.
+  const [readiness, setReadiness] = useState<{
+    unitId: string;
+    value: PageReadiness;
+  } | null>(null);
+  const onReadiness = useCallback(
+    (value: PageReadiness) => {
+      setReadiness({ unitId, value });
+    },
+    [unitId],
+  );
 
   // Empty in a preview, which turns every write below into nothing.
   const enrollmentId = player.data?.enrollment?.id ?? "";
-  const { reportPosition } = useUnitProgressReporter({
+  const lessonOpen = player.data !== undefined && !player.data.unit.isLocked;
+  const { reportPosition, settle } = useUnitProgressReporter({
     courseSlug,
     enrollmentId,
     unitId,
   });
 
+  /*
+   * The first write for a lesson is its opening, and its minimum time is
+   * counted from it on the server (DECISIONS 267). Once per lesson shown; a
+   * locked one is not opened.
+   */
+  const { mutate: recordOpening } = useRecordProgress(courseSlug);
+  const opened = useRef<string | null>(null);
+  useEffect(() => {
+    if (!enrollmentId || !lessonOpen || opened.current === unitId) return;
+    opened.current = unitId;
+    recordOpening({ enrollmentId: toId(enrollmentId), unitId: toId(unitId) });
+  }, [enrollmentId, lessonOpen, recordOpening, unitId]);
+
   const onPosition = useCallback(
-    (blockId: string, seconds: number) => {
+    (blockId: string, seconds: number, watched: number) => {
       setPosition(seconds);
-      if (enrollmentId) reportPosition(seconds, blockId);
+      if (enrollmentId) reportPosition(seconds, blockId, watched);
     },
     [enrollmentId, reportPosition],
   );
 
-  const { mutate: complete } = completeUnit;
+  const { mutate: complete, reset: resetCompletion } = completeUnit;
+  // A refusal belongs to the lesson it was for, not the next one opened.
+  useEffect(() => {
+    resetCompletion();
+  }, [resetCompletion, unitId]);
   const onComplete = useCallback(() => {
     if (!enrollmentId) return;
-    complete(
-      { enrollmentId: toId(enrollmentId), unitId: toId(unitId), completed: true },
-      {
-        onSuccess: (result) => {
-          // Non-null only when this unit was the last one left in the course.
-          if (result.completion) setCompletion(result.completion);
+    // The last of what was watched goes first, so the server is asked about
+    // all of it rather than about the report before last.
+    void settle().then(() => {
+      complete(
+        { enrollmentId: toId(enrollmentId), unitId: toId(unitId), completed: true },
+        {
+          onSuccess: (result) => {
+            // Non-null only when this unit was the last one left in the course.
+            if (result.completion) setCompletion(result.completion);
+          },
         },
-      },
-    );
-  }, [complete, enrollmentId, unitId]);
+      );
+    });
+  }, [complete, enrollmentId, settle, unitId]);
 
   const previousId = player.data?.previousUnitId ?? null;
   const nextId = player.data?.nextUnitId ?? null;
+  // On a course whose lessons open in order, Next waits for this one.
+  const nextLocked = player.data?.nextUnitLocked ?? false;
 
   // The next lesson is nearly always where someone goes, and the player is a
-  // full route change, so fetching it now turns that into an instant one.
-  usePrefetchPlayerUnit(courseSlug, nextId);
+  // full route change, so fetching it now turns that into an instant one —
+  // unless it is still locked, when there is nothing in it to fetch.
+  usePrefetchPlayerUnit(courseSlug, nextLocked ? null : nextId);
 
   const goTo = useCallback(
     (target: string | null) => {
@@ -172,7 +214,7 @@ export function LessonPlayer({
           goTo(previousId);
         },
         onNext: () => {
-          goTo(nextId);
+          if (!nextLocked) goTo(nextId);
         },
         onTogglePlay: togglePlay,
         onNewNote: () => {
@@ -186,7 +228,7 @@ export function LessonPlayer({
           setShortcutsOpen(true);
         },
       }),
-      [focusMode, goTo, nextId, previousId, setFocusMode, togglePlay],
+      [focusMode, goTo, nextId, nextLocked, previousId, setFocusMode, togglePlay],
     ),
     !player.isPending && !shortcutsOff,
   );
@@ -211,8 +253,18 @@ export function LessonPlayer({
 
   if (!player.data) return null;
 
-  const { unit, enrollment, progress, courseTitle, sectionTitle, index, totalUnits } =
-    player.data;
+  const {
+    unit,
+    enrollment,
+    progress,
+    courseTitle,
+    sectionTitle,
+    index,
+    totalUnits,
+    unlockAfter,
+  } = player.data;
+  // Null while the lesson is locked: it has not been sent.
+  const content = unit.content;
   // Somebody who builds courses, on one they are not enrolled on: they see
   // what learners get, and nothing they do is recorded. DECISIONS 200.
   const preview = enrollment === null;
@@ -225,10 +277,8 @@ export function LessonPlayer({
   // A note is timestamped on a page with one video or audio block: with two,
   // a time alone would not say which one it was in.
   const mediaBlocks =
-    unit.content.type === "PAGE"
-      ? unit.content.blocks.filter(
-          (block) => block.kind === "VIDEO" || block.kind === "AUDIO",
-        )
+    content?.type === "PAGE"
+      ? content.blocks.filter((block) => block.kind === "VIDEO" || block.kind === "AUDIO")
       : [];
   const timeline = mediaBlocks.length === 1 ? mediaBlocks[0] : undefined;
   const hasTimeline = timeline !== undefined;
@@ -240,17 +290,57 @@ export function LessonPlayer({
       ? { blockId: timeline.id, seconds }
       : null;
 
+  // What the page still asks, if it is this lesson's page and has said.
+  const pageReadiness =
+    content?.type === "PAGE" && readiness?.unitId === unit.id ? readiness.value : null;
+  const waiting = pageReadiness !== null && !pageReadiness.ready ? pageReadiness : null;
+  // A completion the server refused says why, in the footer, until the next try.
+  const refusal = completeUnit.isError ? completeUnit.error.message : null;
+  const footerHint =
+    isComplete || preview || unit.isLocked ? null : (refusal ?? waiting?.hint);
+  const HintIcon = refusal
+    ? Warning
+    : waiting?.kind === "watch"
+      ? PlayCircle
+      : waiting?.kind === "time"
+        ? Clock
+        : ArrowDown;
+
   function renderUnit() {
-    if (unit.isLocked) {
+    if (unit.isLocked || content === null) {
+      // DECISIONS 266: the lesson's content is not sent until it opens.
       return (
         <EmptyState
-          illustration={<ErrorIllustration />}
-          title="This lesson is locked"
-          body="Finish the lesson before it to unlock this one."
+          illustration={
+            <span className="flex size-18 items-center justify-center rounded-full bg-muted">
+              <Lock size={34} weight={ICON_WEIGHT} className="text-muted-foreground" />
+            </span>
+          }
+          title="This lesson is still locked"
+          body={
+            unlockAfter
+              ? `Lessons in this course open one after another. Finish "${unlockAfter.title}" first, then each lesson after it.`
+              : "Lessons in this course open one after another. Finish the ones before it first."
+          }
           action={
-            <Button asChild>
-              <Link href={`/courses/${courseSlug}` as never}>See the outline</Link>
-            </Button>
+            unlockAfter ? (
+              <Button asChild>
+                <Link href={`/learn/${courseSlug}/${unlockAfter.unitId}` as never}>
+                  Go to {unlockAfter.title}
+                </Link>
+              </Button>
+            ) : (
+              <Button asChild>
+                <Link href={`/courses/${courseSlug}` as never}>See the outline</Link>
+              </Button>
+            )
+          }
+          secondaryAction={
+            unlockAfter ? (
+              <Button variant="outline" asChild>
+                <Link href={`/courses/${courseSlug}` as never}>See the outline</Link>
+              </Button>
+            ) : undefined
           }
         />
       );
@@ -258,8 +348,8 @@ export function LessonPlayer({
 
     // A preview attempt would be saved against the person previewing, and a
     // preview hand-in would land in the marking queue.
-    if (preview && (unit.content.type === "QUIZ" || unit.content.type === "ASSIGNMENT")) {
-      const isQuiz = unit.content.type === "QUIZ";
+    if (preview && (content.type === "QUIZ" || content.type === "ASSIGNMENT")) {
+      const isQuiz = content.type === "QUIZ";
       return (
         <EmptyState
           illustration={<NoCoursesIllustration size={72} />}
@@ -282,29 +372,31 @@ export function LessonPlayer({
       );
     }
 
-    switch (unit.content.type) {
+    switch (content.type) {
       case "PAGE":
         return (
           <UnitPage
             // A different lesson is a different page: its parts, its videos'
             // places and what has been played all start again.
             key={unit.id}
-            content={unit.content}
+            content={content}
             title={unit.title}
             completionCriteria={unit.completionCriteria}
             minimumSeconds={minimumReadSeconds(unit.estimatedMinutes)}
             blockPositions={progress?.blockPositions ?? {}}
+            blockWatched={progress?.blockWatched ?? {}}
             seekTo={seekTo}
             alreadyComplete={isComplete}
             showTranscript={!focusMode}
             onPosition={onPosition}
             onComplete={onComplete}
+            onReadiness={onReadiness}
           />
         );
       case "QUIZ":
         return (
           <QuizUnit
-            quizId={unit.content.quizId}
+            quizId={content.quizId}
             unitComplete={isComplete}
             onPassed={onComplete}
             hasNext={nextId !== null}
@@ -317,7 +409,7 @@ export function LessonPlayer({
       case "ASSIGNMENT":
         return (
           <AssignmentUnit
-            assignmentId={unit.content.assignmentId}
+            assignmentId={content.assignmentId}
             unitComplete={isComplete}
             onSubmitted={onComplete}
           />
@@ -327,7 +419,7 @@ export function LessonPlayer({
           <SurveyUnit
             key={unit.id}
             unitId={unit.id}
-            content={unit.content}
+            content={content}
             unitComplete={isComplete}
             preview={preview}
             onSubmitted={onComplete}
@@ -485,7 +577,14 @@ export function LessonPlayer({
 
       {/* Sticky on phones, where the footer would otherwise be a scroll away. */}
       <footer className="sticky bottom-0 border-t border-border bg-background/90 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-400 items-center justify-between gap-3 px-4">
+        {/*
+          One row from sm up: Previous, what is left with Mark complete beside
+          it, Next. On a phone what is left takes a row of its own above the
+          buttons, because it is the reason the buttons are greyed out — it
+          used to be hidden there. One element either way, so a screen reader
+          hears it once.
+        */}
+        <div className="mx-auto flex max-w-400 flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3 sm:min-h-16 sm:flex-nowrap sm:py-2.5">
           <Button
             variant="outline"
             aria-label="Previous lesson"
@@ -497,6 +596,20 @@ export function LessonPlayer({
             <CaretLeft weight={ICON_WEIGHT} />
             <span className="hidden sm:inline">Previous</span>
           </Button>
+
+          {footerHint ? (
+            <p
+              id="lesson-finish-hint"
+              role={refusal ? "alert" : "status"}
+              className={cn(
+                "order-first flex basis-full items-center justify-center gap-2 text-center text-sm text-pretty sm:order-none sm:ml-auto sm:basis-auto sm:text-left",
+                refusal ? "text-warning-foreground" : "text-muted-foreground",
+              )}
+            >
+              <HintIcon size={18} weight={ICON_WEIGHT} aria-hidden className="shrink-0" />
+              {footerHint}
+            </p>
+          ) : null}
 
           {unit.isLocked ? (
             <span className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -521,24 +634,34 @@ export function LessonPlayer({
                 : "Hand your work in to finish this lesson"}
             </span>
           ) : (
+            // Greyed out until the page has had what it asks: read to the end,
+            // open long enough, its must-watch videos watched. The server
+            // refuses a finish without them anyway. DECISIONS 267.
             <Button
               variant="secondary"
+              className={cn("flex-1 sm:flex-none", footerHint && "sm:mr-auto")}
               onClick={onComplete}
-              disabled={completeUnit.isPending}
+              disabled={completeUnit.isPending || pageReadiness?.ready !== true}
+              aria-describedby={footerHint ? "lesson-finish-hint" : undefined}
             >
               {completeUnit.isPending ? "Saving…" : "Mark complete"}
             </Button>
           )}
 
           <Button
+            // Greyed rather than green while it waits: a locked door, not a way on.
+            variant={nextLocked ? "secondary" : "default"}
             onClick={() => {
               goTo(nextId);
             }}
-            disabled={!nextId}
+            disabled={!nextId || nextLocked}
+            aria-label={nextLocked ? "Next lesson, locked" : undefined}
+            aria-describedby={nextLocked && footerHint ? "lesson-finish-hint" : undefined}
           >
+            {nextLocked ? <Lock weight={ICON_WEIGHT} aria-hidden /> : null}
             <span className="hidden sm:inline">Next lesson</span>
             <span className="sm:hidden">Next</span>
-            <CaretRight weight={ICON_WEIGHT} />
+            {nextLocked ? null : <CaretRight weight={ICON_WEIGHT} />}
           </Button>
         </div>
       </footer>

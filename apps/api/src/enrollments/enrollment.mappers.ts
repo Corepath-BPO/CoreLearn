@@ -69,6 +69,7 @@ export const UNIT_PROGRESS_SELECT = {
   status: true,
   positionSeconds: true,
   blockPositions: true,
+  blockWatched: true,
   completedAt: true,
 } as const;
 
@@ -79,6 +80,8 @@ export type UnitProgressRow = {
   positionSeconds: number;
   /** jsonb: block id to seconds. */
   blockPositions: unknown;
+  /** jsonb: block id to seconds credited as watched. */
+  blockWatched: unknown;
   completedAt: Date | null;
 };
 
@@ -89,6 +92,7 @@ export function toUnitProgress(row: UnitProgressRow): UnitProgress {
     status: row.status,
     positionSeconds: row.positionSeconds,
     blockPositions: row.blockPositions ?? {},
+    blockWatched: row.blockWatched ?? {},
     completedAt: isoOrNull(row.completedAt),
   });
 }

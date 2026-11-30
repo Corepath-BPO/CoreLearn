@@ -1,58 +1,103 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
-import { videoSourceOf, type VideoBlock } from "@corelearn/contracts";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowCounterClockwise, Lock } from "@phosphor-icons/react/dist/ssr";
+import {
+  isMustWatch,
+  requiredWatchSeconds,
+  videoSourceOf,
+  type VideoBlock,
+} from "@corelearn/contracts";
 
 import { EmptyState } from "@corelearn/ui/components/empty-state";
 import { ErrorIllustration } from "@corelearn/ui/components/illustrations";
+import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { cn } from "@corelearn/ui/lib/utils";
 
 import { Transcript } from "@/features/player/transcript";
+import { formatClock, useWatchFrontier } from "@/features/player/use-watch-frontier";
 import { VideoPlayer } from "@/features/player/video-player";
 
 export type UnitVideoProps = {
-  content: Pick<VideoBlock, "playbackUrl" | "captionsUrl" | "transcript">;
+  content: Pick<
+    VideoBlock,
+    "playbackUrl" | "captionsUrl" | "transcript" | "durationSeconds" | "requiredPercent"
+  >;
   /** Where the learner got to last time, in seconds. */
   resumeAt: number;
-  /** Percentage of the video that counts as watched. */
-  completeAtPercent: number;
-  onPosition: (seconds: number) => void;
+  /** How much of it the server has credited as watched, from last time. */
+  watchedFrom: number;
+  /** Every few hundred milliseconds while it plays: the playhead, and what has been watched. */
+  onPosition: (seconds: number, watched: number) => void;
+  /** As the watched part grows, whole seconds at a time. */
+  onWatched?: (watched: number) => void;
+  /** Once enough has been watched to count. */
   onComplete: () => void;
+  /** Its requirement is already met: watching is free from here. */
   alreadyComplete: boolean;
   showTranscript: boolean;
 };
 
+/**
+ * A video block on a lesson page.
+ *
+ * What counts as watched is the part played through, not where the playhead
+ * is (`useWatchFrontier`), and a must-watch video cannot be skipped ahead of
+ * it until enough has been watched to count. DECISIONS 267–268.
+ */
 export function UnitVideo({
   content,
   resumeAt,
-  completeAtPercent,
+  watchedFrom,
   onPosition,
+  onWatched,
   onComplete,
   alreadyComplete,
   showTranscript,
 }: UnitVideoProps) {
   const source = videoSourceOf(content.playbackUrl);
+  const required = requiredWatchSeconds(content);
+  const guarded = isMustWatch(content) && !alreadyComplete;
   const [currentTime, setCurrentTime] = useState(resumeAt);
+  const [putBackTo, setPutBackTo] = useState<number | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const duration = useRef(0);
   const hasCompleted = useRef(alreadyComplete);
 
-  const onDuration = useCallback((seconds: number) => {
-    duration.current = seconds;
+  const onBlocked = useCallback((frontier: number) => {
+    setPutBackTo(frontier);
   }, []);
+
+  const { watched, frontierRef, clampSeek } = useWatchFrontier({
+    mediaRef: videoRef,
+    initial: watchedFrom,
+    guarded,
+    onBlocked,
+  });
+
+  // The notice says what happened, then gets out of the way.
+  useEffect(() => {
+    if (putBackTo === null) return;
+    const timer = window.setTimeout(() => {
+      setPutBackTo(null);
+    }, 4000);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [putBackTo]);
+
+  useEffect(() => {
+    onWatched?.(watched);
+    if (hasCompleted.current || required <= 0 || watched < required) return;
+    hasCompleted.current = true;
+    onComplete();
+  }, [onComplete, onWatched, required, watched]);
 
   const onTime = useCallback(
     (seconds: number) => {
       setCurrentTime(seconds);
-      onPosition(seconds);
-
-      if (hasCompleted.current || duration.current <= 0) return;
-      if ((seconds / duration.current) * 100 >= completeAtPercent) {
-        hasCompleted.current = true;
-        onComplete();
-      }
+      onPosition(seconds, frontierRef.current);
     },
-    [completeAtPercent, onComplete, onPosition],
+    [frontierRef, onPosition],
   );
 
   if (source === null) {
@@ -68,14 +113,56 @@ export function UnitVideo({
 
   return (
     <div className={cn("grid gap-6", showTranscript && content.transcript && "lg:gap-8")}>
-      <VideoPlayer
-        source={source}
-        captionsUrl={content.captionsUrl}
-        resumeAt={resumeAt}
-        onTime={onTime}
-        onDuration={onDuration}
-        mediaRef={videoRef}
-      />
+      <div className="grid gap-3">
+        <div className="relative">
+          <VideoPlayer
+            source={source}
+            captionsUrl={content.captionsUrl}
+            resumeAt={resumeAt}
+            onTime={onTime}
+            mediaRef={videoRef}
+            clampSeek={guarded ? clampSeek : undefined}
+            onSeekBlocked={onBlocked}
+          />
+          {putBackTo !== null ? (
+            <p
+              role="status"
+              className="absolute bottom-16 left-1/2 flex max-w-[90%] -translate-x-1/2 items-center gap-2.5 rounded-card bg-card px-3.5 py-2.5 text-sm text-card-foreground shadow-overlay"
+            >
+              <Lock
+                size={18}
+                weight={ICON_WEIGHT}
+                aria-hidden
+                className="shrink-0 text-warning-foreground"
+              />
+              You can skip ahead once you have watched that far. Back to{" "}
+              {formatClock(putBackTo)}.
+            </p>
+          ) : null}
+        </div>
+
+        {required > 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
+            {guarded ? (
+              <span className="inline-flex items-center gap-2 text-muted-foreground">
+                <ArrowCounterClockwise size={16} weight={ICON_WEIGHT} aria-hidden />
+                You can rewind, but not skip ahead of what you have watched.
+              </span>
+            ) : (
+              <span />
+            )}
+            <span
+              className={cn(
+                "font-medium tabular-nums",
+                watched >= required && "text-primary-strong",
+              )}
+            >
+              Watched {formatClock(Math.min(watched, content.durationSeconds))} of{" "}
+              {formatClock(content.durationSeconds)}
+            </span>
+          </div>
+        ) : null}
+      </div>
 
       {showTranscript && content.transcript ? (
         <Transcript
@@ -84,7 +171,9 @@ export function UnitVideo({
           onSeek={(seconds) => {
             const video = videoRef.current;
             if (!video) return;
-            video.currentTime = seconds;
+            const allowed = guarded ? clampSeek(seconds) : seconds;
+            if (allowed !== seconds) onBlocked(allowed);
+            video.currentTime = allowed;
             void video.play();
           }}
         />

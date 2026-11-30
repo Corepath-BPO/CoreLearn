@@ -124,6 +124,8 @@ describe("home, once enrolled", () => {
       select: { id: true },
     });
 
+    // Open long enough to have been read. DECISIONS 267.
+    await fixture.openedAgo(enrollment.id, fixture.textUnitId);
     await api()
       .post("/api/v1/progress/complete")
       .set("Cookie", ada)

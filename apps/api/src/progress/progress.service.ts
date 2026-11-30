@@ -1,10 +1,15 @@
 import { Injectable } from "@nestjs/common";
 import { type Prisma } from "@corelearn/database";
 import {
+  COMPLETION_CLOCK_SLACK_SECONDS,
   CompletionCriteriaSchema,
   CourseCompletionSchema,
   PlayerUnitSchema,
   UnitContentSchema,
+  creditableWatchSeconds,
+  lockedUnitIds,
+  minimumReadSeconds,
+  requiredWatchSeconds,
   timedBlocksOf,
   type CourseCompletion,
   type Enrollment,
@@ -13,7 +18,7 @@ import {
   type RecordProgressRequest,
 } from "@corelearn/contracts";
 
-import { forbidden, notAllowed, notFound } from "../common/api-error.js";
+import { forbidden, lessonLocked, notAllowed, notFound } from "../common/api-error.js";
 import { COURSE_SUMMARY_SELECT, toCourseSummary } from "../courses/course.mappers.js";
 import {
   ENROLLMENT_SELECT,
@@ -24,6 +29,7 @@ import { POINTS, PointsService } from "../gamification/points.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { RequestContext } from "../tenancy/request-context.js";
 import { COURSE_EDITING } from "../auth/permissions.js";
+import { lessonLocks } from "./lesson-locks.js";
 import { EnrollmentRollup } from "./rollup.service.js";
 import { unreadyUnitIds } from "./unit-readiness.js";
 
@@ -33,8 +39,8 @@ function pageOf(content: unknown): PageContent | null {
   return parsed.success && parsed.data.type === "PAGE" ? parsed.data : null;
 }
 
-/** The stored block positions, or none for a row written before there were any. */
-function positionsOf(value: unknown): Record<string, number> {
+/** Seconds by block id, as stored, or none for a row written before there were any. */
+function secondsByBlock(value: unknown): Record<string, number> {
   if (value === null || typeof value !== "object") return {};
   return Object.fromEntries(
     Object.entries(value).filter(
@@ -66,7 +72,7 @@ export class ProgressService {
     return this.prisma.transaction(async (tx) => {
       const course = await tx.course.findFirst({
         where: { slug: courseSlug },
-        select: { id: true, title: true, slug: true, status: true },
+        select: { id: true, title: true, slug: true, status: true, lessonsInOrder: true },
       });
 
       if (!course) throw notFound("That course");
@@ -122,10 +128,42 @@ export class ProgressService {
               status: true,
               positionSeconds: true,
               blockPositions: true,
+              blockWatched: true,
               completedAt: true,
             },
           })
         : null;
+
+      /*
+       * On a course whose lessons open in order, a learner's lesson is locked
+       * until the ones before it are finished (DECISIONS 266). A locked one is
+       * answered with its title and place but not its content: it has not
+       * opened, and the content is what there would be to skip ahead to.
+       */
+      const completed =
+        enrollment && course.lessonsInOrder
+          ? new Set(
+              (
+                await tx.unitProgress.findMany({
+                  where: { enrollmentId: enrollment.id, status: "COMPLETED" },
+                  select: { unitId: true },
+                })
+              ).map((row) => row.unitId),
+            )
+          : null;
+      const locked =
+        completed === null
+          ? new Set<string>()
+          : lockedUnitIds(
+              units.map((candidate) => candidate.id),
+              completed,
+            );
+      const isLocked = locked.has(unit.id);
+      const next = units[index + 1];
+      const finishFirst =
+        isLocked && completed !== null
+          ? units.find((candidate) => !completed.has(candidate.id))
+          : undefined;
 
       return PlayerUnitSchema.parse({
         unit: {
@@ -135,10 +173,14 @@ export class ProgressService {
           order: unit.order,
           type: unit.type,
           estimatedMinutes: unit.estimatedMinutes,
-          content: UnitContentSchema.parse(unit.content),
+          content: isLocked ? null : UnitContentSchema.parse(unit.content),
           completionCriteria: CompletionCriteriaSchema.parse(unit.completionCriteria),
-          isLocked: false,
+          isLocked,
         },
+        unlockAfter: finishFirst
+          ? { unitId: finishFirst.id, title: finishFirst.title }
+          : null,
+        nextUnitLocked: next !== undefined && locked.has(next.id),
         courseId: course.id,
         courseTitle: course.title,
         courseSlug: course.slug,
@@ -154,6 +196,7 @@ export class ProgressService {
                 status: "NOT_STARTED",
                 positionSeconds: 0,
                 blockPositions: {},
+                blockWatched: {},
                 completedAt: null,
               },
             )
@@ -226,12 +269,33 @@ export class ProgressService {
         throw notFound("That lesson");
       }
 
+      // Nothing is recorded against a lesson that has not opened yet: not a
+      // position, not an opening, not a finish. DECISIONS 266.
+      const locks = await lessonLocks(tx, {
+        courseId: enrollment.courseId,
+        enrollmentId: enrollment.id,
+      });
+      if (locks.locked.has(unit.id)) {
+        throw lessonLocked(locks.finishFirst?.title ?? null);
+      }
+
       const completing = input.completed === true;
 
       const existing = await tx.unitProgress.findUnique({
         where: { enrollmentId_unitId: { enrollmentId: enrollment.id, unitId: unit.id } },
-        select: { status: true, completedAt: true, blockPositions: true },
+        select: {
+          status: true,
+          completedAt: true,
+          blockPositions: true,
+          blockWatched: true,
+          watchCreditedAt: true,
+          openedAt: true,
+        },
       });
+
+      // The first write for a lesson is the player opening it, and that is
+      // when its minimum time starts. DECISIONS 267.
+      const openedAt = existing?.openedAt ?? now;
 
       /*
        * A position reported for one of the page's video or audio blocks is
@@ -241,30 +305,59 @@ export class ProgressService {
        * dropped: it would only ever be checked against a duration it does not
        * have.
        */
-      const stored = positionsOf(existing?.blockPositions);
+      const stored = secondsByBlock(existing?.blockPositions);
       const page = pageOf(unit.content);
       const media =
         page?.blocks.filter(
           (block) => block.kind === "VIDEO" || block.kind === "AUDIO",
         ) ?? [];
       const blockId = input.blockId ?? (media.length === 1 ? media[0]?.id : undefined);
+      const block = media.find((candidate) => candidate.id === blockId);
       const blockPositions =
-        blockId !== undefined &&
-        input.positionSeconds !== undefined &&
-        media.some((block) => block.id === blockId)
-          ? { ...stored, [blockId]: input.positionSeconds }
+        block !== undefined && input.positionSeconds !== undefined
+          ? { ...stored, [block.id]: input.positionSeconds }
           : stored;
+
+      /*
+       * Watched time, credited no faster than real time allows (DECISIONS
+       * 267). The player reports how far it has played without skipping; the
+       * server credits that, but never more than the time since the last
+       * credit — or since the lesson was opened — at the fastest speed the
+       * player offers. So a request that claims a ten-minute video has been
+       * watched is worth what the clock says, not what it says.
+       *
+       * The clock moves on with every report, whether or not it earned
+       * anything: time spent re-watching the start is not saved up to spend
+       * on the end.
+       */
+      const storedWatched = secondsByBlock(existing?.blockWatched);
+      const crediting = block !== undefined && input.watchedSeconds !== undefined;
+      const blockWatched = crediting
+        ? {
+            ...storedWatched,
+            [block.id]: creditableWatchSeconds({
+              credited: storedWatched[block.id] ?? 0,
+              claimed: input.watchedSeconds ?? 0,
+              durationSeconds: block.durationSeconds,
+              elapsedSeconds:
+                (now.getTime() - (existing?.watchCreditedAt ?? openedAt).getTime()) /
+                1000,
+            }),
+          }
+        : storedWatched;
+
+      const alreadyDone = existing?.status === "COMPLETED";
 
       if (completing) {
         await this.assertCompletable(tx, {
           unit,
           userId: session.userId,
-          blockPositions,
-          storedPositions: stored,
+          blockWatched,
+          openedAt,
+          now,
+          alreadyDone,
         });
       }
-
-      const alreadyDone = existing?.status === "COMPLETED";
 
       await tx.unitProgress.upsert({
         where: { enrollmentId_unitId: { enrollmentId: enrollment.id, unitId: unit.id } },
@@ -275,6 +368,9 @@ export class ProgressService {
           status: completing ? "COMPLETED" : "IN_PROGRESS",
           positionSeconds: input.positionSeconds ?? 0,
           blockPositions,
+          blockWatched,
+          watchCreditedAt: crediting ? now : null,
+          openedAt,
           completedAt: completing ? now : null,
         },
         update: {
@@ -285,6 +381,9 @@ export class ProgressService {
             ? {}
             : { positionSeconds: input.positionSeconds }),
           blockPositions,
+          blockWatched,
+          ...(crediting ? { watchCreditedAt: now } : {}),
+          openedAt,
           completedAt: alreadyDone ? existing.completedAt : completing ? now : null,
         },
       });
@@ -357,10 +456,11 @@ export class ProgressService {
    * exists on the contract precisely to stop that, and honouring it is the
    * difference between a record of learning and a record of POST requests.
    *
-   * Reaching the end of a page and a manual tick are taken on trust: there is
-   * nothing the server can check, and pretending otherwise would mean inventing
-   * a signal the client would then have to fake. What it can check is a page's
-   * video and audio blocks that have to be played through (`requiredPercent`).
+   * A page, whether it finishes on reaching its end or by Mark complete, needs
+   * two things the server can check (DECISIONS 267): every video and audio
+   * block that has to be played has been credited that far, and the page has
+   * been open for its minimum time. Reaching the end of it is the player's
+   * word: the server cannot see a screen, so it does not pretend to.
    */
   private async assertCompletable(
     tx: Prisma.TransactionClient,
@@ -368,16 +468,20 @@ export class ProgressService {
       unit: {
         id: string;
         title: string;
+        estimatedMinutes: number;
         content: unknown;
         completionCriteria: unknown;
         quiz: { id: string } | null;
         assignment: { id: string } | null;
       };
       userId: string;
-      /** With the position being reported now, if it is a block's. */
-      blockPositions: Record<string, number>;
-      /** As saved before this report. */
-      storedPositions: Record<string, number>;
+      /** Credited watched time by block, including this report's. */
+      blockWatched: Record<string, number>;
+      /** When the learner first opened the lesson. */
+      openedAt: Date;
+      now: Date;
+      /** Finished already: a second finish changes nothing, so asks nothing. */
+      alreadyDone: boolean;
     },
   ): Promise<void> {
     const criteria = CompletionCriteriaSchema.parse(input.unit.completionCriteria);
@@ -386,25 +490,26 @@ export class ProgressService {
       case "REACHED_END":
       case "MANUAL": {
         const page = pageOf(input.unit.content);
-        if (!page) return;
+        // Finished before these rules, a page may hold no credited time; it
+        // is not made unfinished, and finishing it again is a no-op.
+        if (!page || input.alreadyDone) return;
 
         for (const block of timedBlocksOf(page)) {
-          // The larger of the saved and the reported, because a player that
-          // has been scrubbed backwards still reports a smaller number — and
-          // rewinding to re-watch something is not undoing having watched it.
-          const reached = Math.max(
-            input.storedPositions[block.id] ?? 0,
-            input.blockPositions[block.id] ?? 0,
-          );
-          const needed = (block.durationSeconds * (block.requiredPercent ?? 0)) / 100;
-
-          if (reached < needed) {
+          if ((input.blockWatched[block.id] ?? 0) < requiredWatchSeconds(block)) {
             throw notAllowed(
               `${block.kind === "VIDEO" ? "Watch" : "Listen to"} a little more to finish this lesson — ${String(
                 block.requiredPercent,
               )}% of the ${block.kind === "VIDEO" ? "video" : "recording"} counts as done.`,
             );
           }
+        }
+
+        const minimum = minimumReadSeconds(input.unit.estimatedMinutes);
+        const open = (input.now.getTime() - input.openedAt.getTime()) / 1000;
+        if (open + COMPLETION_CLOCK_SLACK_SECONDS < minimum) {
+          throw notAllowed(
+            `Give this page a little longer: it can be finished in ${waitFor(minimum - open)}.`,
+          );
         }
         return;
       }
@@ -513,6 +618,13 @@ export class ProgressService {
       nextCourse: nextCourse === null ? null : toCourseSummary(nextCourse),
     });
   }
+}
+
+/** A short wait, as a learner would say it: "40 seconds", "1:15". */
+function waitFor(seconds: number): string {
+  const whole = Math.max(1, Math.ceil(seconds));
+  if (whole < 60) return `${String(whole)} second${whole === 1 ? "" : "s"}`;
+  return `${String(Math.floor(whole / 60))}:${String(whole % 60).padStart(2, "0")}`;
 }
 
 /**

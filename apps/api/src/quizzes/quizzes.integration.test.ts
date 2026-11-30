@@ -307,6 +307,9 @@ describe("what passing sets off", () => {
       select: { id: true },
     });
 
+    // Opened long enough ago to have been read and watched. DECISIONS 267.
+    await fixture.openedAgo(enrollment.id, fixture.textUnitId);
+    await fixture.openedAgo(enrollment.id, fixture.videoUnitId);
     await api()
       .post("/api/v1/progress/complete")
       .set("Cookie", ada)
@@ -321,6 +324,7 @@ describe("what passing sets off", () => {
         unitId: fixture.videoUnitId,
         completed: true,
         positionSeconds: 100,
+        watchedSeconds: 100,
       })
       .expect(200);
 

@@ -11,13 +11,17 @@ import {
   Square,
 } from "@phosphor-icons/react/dist/ssr";
 import {
+  isMustWatch,
+  requiredWatchSeconds,
   timedBlocksOf,
+  type AudioBlock,
   type CompletionCriteria,
   type ImageBlock,
   type ListBlock,
   type PageBlock,
   type PageContent,
   type TextBlock,
+  type VideoBlock,
 } from "@corelearn/contracts";
 
 import { Button } from "@corelearn/ui/components/button";
@@ -37,6 +41,7 @@ import { UnitAudio } from "@/features/player/unit-audio";
 import { UnitEmbed } from "@/features/player/unit-embed";
 import { UnitPdf } from "@/features/player/unit-pdf";
 import { UnitVideo } from "@/features/player/unit-video";
+import { formatClock } from "@/features/player/use-watch-frontier";
 
 function TextView({ block }: { block: TextBlock }) {
   switch (block.style) {
@@ -290,16 +295,26 @@ function partsOf(blocks: readonly PageBlock[]): PageBlock[][] {
 }
 
 /**
- * How long a page has to be open before reaching its end finishes it: half
- * the lesson's estimate, and never more than two minutes. DECISIONS 240.
- *
- * A short page fits on screen, so its end is "reached" the moment it opens,
- * and a one-page PDF the same — Next, Next, Next finished a course of them
- * in seconds. Mark complete still finishes one at once, for somebody who
- * really has read it.
+ * What a page still asks before it can be finished, for the player's footer.
+ * DECISIONS 267.
  */
-export function minimumReadSeconds(estimatedMinutes: number): number {
-  return Math.min(120, Math.round((Math.max(0, estimatedMinutes) * 60) / 2));
+export type PageReadiness =
+  { ready: true } | { ready: false; kind: "watch" | "end" | "time"; hint: string };
+
+/** "nearly all", "half": how the builder names the share, said to a learner. */
+function shareOf(percent: number | null): string {
+  if (percent === 100) return "all";
+  if (percent === 90) return "nearly all";
+  if (percent === 50) return "half";
+  return `${String(percent)}%`;
+}
+
+function watchHint(block: VideoBlock | AudioBlock, watched: number): string {
+  const verb = block.kind === "VIDEO" ? "Watch" : "Listen to";
+  const noun = block.kind === "VIDEO" ? "video" : "recording";
+  return `${verb} ${shareOf(block.requiredPercent)} of the ${noun} to finish: ${formatClock(
+    Math.min(watched, requiredWatchSeconds(block)),
+  )} of ${formatClock(requiredWatchSeconds(block))}`;
 }
 
 export type UnitPageProps = {
@@ -310,6 +325,8 @@ export type UnitPageProps = {
   minimumSeconds: number;
   /** Where each video or audio block got to last time, by block id. */
   blockPositions: Record<string, number>;
+  /** How much of each the server has credited as watched, by block id. */
+  blockWatched: Record<string, number>;
   /**
    * A `?t=` from a timestamped note, on the page's one video or audio block.
    * It wins over the saved position: whoever followed the link asked for
@@ -318,8 +335,10 @@ export type UnitPageProps = {
   seekTo: { blockId: string; seconds: number } | null;
   alreadyComplete: boolean;
   showTranscript: boolean;
-  onPosition: (blockId: string, seconds: number) => void;
+  onPosition: (blockId: string, seconds: number, watched: number) => void;
   onComplete: () => void;
+  /** Whenever what the page still asks changes. */
+  onReadiness?: (readiness: PageReadiness) => void;
 };
 
 /**
@@ -331,12 +350,14 @@ export type UnitPageProps = {
  * open is not saved — coming back to a page half-read starts it from the top,
  * where the Continue buttons are quick to press again.
  *
- * **Finishing.** A page reaching-the-end page is done when its end has been
- * seen *and* every video or audio block with a required percentage has been
- * played that far — the same rule the API checks. The end is a sentinel after
- * the last part, watched with an IntersectionObserver, so a short page that
- * fits on screen is done as soon as it is open. A page that is finished by
- * hand — one that leads with an embed — leaves it to Mark complete.
+ * **Finishing.** A page is ready to finish when its end has been seen, it
+ * has been open for its minimum time, *and* every video or audio block with a
+ * required percentage has been played through that far — the last two being
+ * what the API checks (DECISIONS 267). The end is a sentinel after the last
+ * part, watched with an IntersectionObserver. A page that finishes on reaching
+ * its end then finishes by itself; one finished by hand — one that leads with
+ * an embed — waits for Mark complete, which stays greyed out until then. What
+ * is still missing is reported up (`onReadiness`) for the footer to say.
  */
 export function UnitPage({
   content,
@@ -344,25 +365,31 @@ export function UnitPage({
   completionCriteria,
   minimumSeconds,
   blockPositions,
+  blockWatched,
   seekTo,
   alreadyComplete,
   showTranscript,
   onPosition,
   onComplete,
+  onReadiness,
 }: UnitPageProps) {
   const parts = useMemo(() => partsOf(content.blocks), [content.blocks]);
   const timed = useMemo(() => timedBlocksOf(content), [content]);
   const [openParts, setOpenParts] = useState(alreadyComplete ? parts.length : 1);
   const [reachedEnd, setReachedEnd] = useState(false);
   // Open long enough to have been read (minimumReadSeconds). Counted from when
-  // the page appeared, not from when its end did.
-  const [longEnough, setLongEnough] = useState(alreadyComplete || minimumSeconds <= 0);
+  // the page appeared, not from when its end did, and a second at a time so
+  // the footer can say how long is left.
+  const [openFor, setOpenFor] = useState(0);
+  const longEnough = alreadyComplete || openFor >= minimumSeconds;
+  // What has been watched of each timed block, live, for the footer.
+  const [watchedNow, setWatchedNow] = useState<Record<string, number>>(blockWatched);
   const partRefs = useRef<(HTMLDivElement | null)[]>([]);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const completed = useRef(alreadyComplete);
 
-  // A timed block counts as played through if its saved position already
-  // got there, so coming back to a page does not ask for the video again.
+  // A timed block counts as played through if the server already credited it
+  // that far, so coming back to a page does not ask for the video again.
   const [played, setPlayed] = useState<ReadonlySet<string>>(
     () =>
       new Set(
@@ -370,8 +397,7 @@ export function UnitPage({
           .filter(
             (block) =>
               alreadyComplete ||
-              (blockPositions[block.id] ?? 0) >=
-                (block.durationSeconds * (block.requiredPercent ?? 0)) / 100,
+              (blockWatched[block.id] ?? 0) >= requiredWatchSeconds(block),
           )
           .map((block) => block.id),
       ),
@@ -408,13 +434,43 @@ export function UnitPage({
 
   useEffect(() => {
     if (longEnough) return;
-    const timer = window.setTimeout(() => {
-      setLongEnough(true);
-    }, minimumSeconds * 1000);
+    const timer = window.setInterval(() => {
+      setOpenFor((seconds) => seconds + 1);
+    }, 1000);
     return () => {
-      window.clearTimeout(timer);
+      window.clearInterval(timer);
     };
-  }, [longEnough, minimumSeconds]);
+  }, [longEnough]);
+
+  const unwatched = timed.find((block) => !played.has(block.id));
+  const readiness: PageReadiness = useMemo(() => {
+    if (unwatched) {
+      return {
+        ready: false,
+        kind: "watch",
+        hint: watchHint(unwatched, watchedNow[unwatched.id] ?? 0),
+      };
+    }
+    if (!reachedEnd) {
+      return {
+        ready: false,
+        kind: "end",
+        hint: "Read to the end of the page to finish this lesson",
+      };
+    }
+    if (!longEnough) {
+      return {
+        ready: false,
+        kind: "time",
+        hint: `Keep reading: ${formatClock(minimumSeconds - openFor)} left before you can finish this lesson`,
+      };
+    }
+    return { ready: true };
+  }, [longEnough, minimumSeconds, openFor, reachedEnd, unwatched, watchedNow]);
+
+  useEffect(() => {
+    onReadiness?.(readiness);
+  }, [onReadiness, readiness]);
 
   useEffect(() => {
     if (completed.current || completionCriteria.kind !== "REACHED_END") return;
@@ -444,15 +500,25 @@ export function UnitPage({
         return <ImageView block={block} />;
       case "VIDEO":
       case "AUDIO": {
-        const resumeAt =
+        const asked =
           seekTo?.blockId === block.id ? seekTo.seconds : (blockPositions[block.id] ?? 0);
+        const credited = blockWatched[block.id] ?? 0;
+        const free = !isMustWatch(block) || played.has(block.id);
         const common = {
-          resumeAt,
-          // A block nobody has to finish still reports its place.
-          completeAtPercent: block.requiredPercent ?? 100,
+          // A must-watch block resumes no further on than was watched: a place
+          // saved after a skip (before DECISIONS 268) is not one to skip to.
+          resumeAt: free ? asked : Math.min(asked, credited),
+          watchedFrom: credited,
           alreadyComplete: played.has(block.id),
-          onPosition: (seconds: number) => {
-            onPosition(block.id, seconds);
+          onPosition: (seconds: number, watched: number) => {
+            onPosition(block.id, seconds, watched);
+          },
+          onWatched: (watched: number) => {
+            setWatchedNow((current) =>
+              current[block.id] === watched
+                ? current
+                : { ...current, [block.id]: watched },
+            );
           },
           onComplete: () => {
             markPlayed(block.id);

@@ -5,6 +5,7 @@ import {
   Certificate,
   Clock,
   ListChecks,
+  ListNumbers,
   PlayCircle,
 } from "@phosphor-icons/react/dist/ssr";
 import {
@@ -136,6 +137,10 @@ export function CourseOverview({ slug }: { slug: string }) {
             <Fact icon={ListChecks}>{formatUnitCount(detail.unitCount)}</Fact>
             {detail.certificateTemplateId ? (
               <Fact icon={Certificate}>Certificate on completion</Fact>
+            ) : null}
+            {/* So a locked lesson below is not a surprise. DECISIONS 266. */}
+            {detail.lessonsInOrder ? (
+              <Fact icon={ListNumbers}>Lessons open in order</Fact>
             ) : null}
             {enrolled ? (
               <DueBadge due={toDate(enrolled.enrollment.dueAt)} completed={isComplete} />

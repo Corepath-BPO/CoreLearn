@@ -23,11 +23,10 @@ import { iso } from "../common/mappers.js";
  * edited row or an older shape would otherwise flow silently into a response
  * and fail somewhere confusing.
  *
- * `isLocked` is always false, which matches phase 1 exactly: the mock set it
- * to false everywhere and never derived it, so no screen has ever been
- * designed against a locked unit. Inventing locking rules here would change
- * behaviour the UI was not built for. It stays a known gap rather than a
- * guess.
+ * `isLocked` is worked out by whoever has the learner's progress, and passed
+ * in: true only on a course whose lessons open in order, for a lesson whose
+ * turn has not come. An author's view of a course has nothing locked.
+ * DECISIONS 266.
  */
 
 export const COURSE_SELECT = {
@@ -46,6 +45,7 @@ export const COURSE_SELECT = {
   completionRule: true,
   certificateTemplateId: true,
   dueInDays: true,
+  lessonsInOrder: true,
   createdAt: true,
   updatedAt: true,
   instructors: { select: { userId: true } },
@@ -83,6 +83,7 @@ type CourseRow = {
   completionRule: Course["completionRule"];
   certificateTemplateId: string | null;
   dueInDays: number | null;
+  lessonsInOrder: boolean;
   createdAt: Date;
   updatedAt: Date;
   instructors: { userId: string }[];
@@ -107,6 +108,7 @@ export function toCourse(row: CourseRow): Course {
     completionRule: row.completionRule,
     certificateTemplateId: row.certificateTemplateId,
     dueInDays: row.dueInDays,
+    lessonsInOrder: row.lessonsInOrder,
     unitCount: row.unitCount,
     updatedAt: iso(row.updatedAt),
     createdAt: iso(row.createdAt),
@@ -185,7 +187,12 @@ type SectionRow = {
   units: UnitRow[];
 };
 
-export function toSection(row: SectionRow): Section {
+const NOTHING_LOCKED: ReadonlySet<string> = new Set();
+
+export function toSection(
+  row: SectionRow,
+  locked: ReadonlySet<string> = NOTHING_LOCKED,
+): Section {
   return SectionSchema.parse({
     id: row.id,
     courseId: row.courseId,
@@ -203,16 +210,17 @@ export function toSection(row: SectionRow): Section {
       // fail loudly rather than flow on.
       content: UnitContentSchema.parse(unit.content),
       completionCriteria: CompletionCriteriaSchema.parse(unit.completionCriteria),
-      isLocked: false,
+      isLocked: locked.has(unit.id),
     })),
   });
 }
 
 export function toCourseDetail(
   row: CourseRow & { sections: SectionRow[] },
+  locked: ReadonlySet<string> = NOTHING_LOCKED,
 ): CourseDetail {
   return CourseDetailSchema.parse({
     ...toCourse(row),
-    sections: row.sections.map(toSection),
+    sections: row.sections.map((section) => toSection(section, locked)),
   });
 }

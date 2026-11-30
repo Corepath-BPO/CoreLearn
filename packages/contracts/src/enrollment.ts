@@ -22,11 +22,14 @@ export const UnitProgressSchema = z.object({
   status: UnitProgressStatusSchema,
   /** Resume point for video and audio, to the second. */
   positionSeconds: z.number().nonnegative(),
-  /**
-   * Where each video or audio block on a page got to, by block id: where it
-   * resumes from, and what "watched 90%" is checked against.
-   */
+  /** Where each video or audio block on a page got to, by block id: where it resumes from. */
   blockPositions: z.record(z.string(), z.number().nonnegative()),
+  /**
+   * How much of each video or audio block the server has credited as watched,
+   * by block id: what "watched 90%" is checked against, and how far ahead a
+   * must-watch block may be skipped to. DECISIONS 267.
+   */
+  blockWatched: z.record(z.string(), z.number().nonnegative()),
   completedAt: IsoDateTimeSchema.nullable(),
 });
 export type UnitProgress = z.infer<typeof UnitProgressSchema>;

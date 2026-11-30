@@ -697,6 +697,7 @@ export function buildSeed(): MockStore {
           : "ALL_UNITS",
         certificateTemplateId: seedCourse.hasCertificate ? "tpl_standard" : null,
         dueInDays: seedCourse.dueInDays,
+        lessonsInOrder: seedCourse.lessonsInOrder ?? false,
         unitCount,
         updatedAt: iso(daysFrom(SEED_NOW, -(courseIndex * 3 + 2))),
         createdAt: iso(daysFrom(SEED_NOW, -(200 - courseIndex * 5))),
@@ -792,6 +793,13 @@ export function buildSeed(): MockStore {
           positionSeconds: index === completed ? (options.positionSeconds ?? 0) : 0,
           // A resume point on a video or audio page is its one block's.
           blockPositions:
+            index === completed &&
+            options.positionSeconds &&
+            (unit.type === "VIDEO" || unit.type === "AUDIO")
+              ? { [`${unit.id}_b1`]: options.positionSeconds }
+              : {},
+          // Watched as far as it got: in this story nobody skipped ahead.
+          blockWatched:
             index === completed &&
             options.positionSeconds &&
             (unit.type === "VIDEO" || unit.type === "AUDIO")
