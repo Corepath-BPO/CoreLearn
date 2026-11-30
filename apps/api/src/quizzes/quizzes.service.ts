@@ -559,7 +559,7 @@ export class QuizzesService {
     });
   }
 
-  /** A quiz on a lesson that has not opened yet is not taken. DECISIONS 266. */
+  /** A quiz on a lesson that has not opened yet is not taken. DECISIONS 267. */
   private async assertOpen(userId: string, unitId: string): Promise<void> {
     await this.prisma.transaction((tx) => assertLessonOpen(tx, { userId, unitId }));
   }

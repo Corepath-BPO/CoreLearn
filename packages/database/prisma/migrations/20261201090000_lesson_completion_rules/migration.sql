@@ -8,7 +8,7 @@ ADD COLUMN     "watch_credited_at" TIMESTAMP(3);
 
 -- ---------------------------------------------------------------------------
 -- Lessons in order, and no finishing what was skipped (docs/DECISIONS.md
--- 266–268)
+-- 267–269)
 --
 -- A course can make each lesson wait for the one before it. Every lesson
 -- page, in every course, is finished only once it has been open for its

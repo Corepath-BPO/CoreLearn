@@ -57,7 +57,7 @@ export class AssignmentsService {
 
     if (!row) throw notFound("That assignment");
     // The brief of a lesson that has not opened yet is not given out to
-    // somebody on the course. DECISIONS 266.
+    // somebody on the course. DECISIONS 267.
     await this.prisma.transaction((tx) =>
       assertLessonOpen(tx, { userId: session.userId, unitId: row.unitId }),
     );

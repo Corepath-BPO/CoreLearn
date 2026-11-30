@@ -48,7 +48,7 @@ export const PlayerUnitSchema = z.object({
   unit: UnitSchema.extend({ content: UnitContentSchema.nullable() }),
   /**
    * While the lesson is locked, the one to finish first: the first lesson of
-   * the course not yet finished. Null when it is open. DECISIONS 266.
+   * the course not yet finished. Null when it is open. DECISIONS 267.
    */
   unlockAfter: z.object({ unitId: IdSchema, title: z.string().min(1) }).nullable(),
   /** Whether the lesson after this one is still locked, for the Next button. */

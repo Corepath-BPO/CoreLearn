@@ -38,7 +38,7 @@ export type LearningFixture = {
   /**
    * Records a lesson as opened some time ago — an hour, unless told — so
    * finishing it is not refused for being too soon. The minimum time a page
-   * has to be open (DECISIONS 267) is real time, and tests are not going to
+   * has to be open (DECISIONS 268) is real time, and tests are not going to
    * wait it out.
    */
   openedAgo: (enrollmentId: string, unitId: string, seconds?: number) => Promise<void>;

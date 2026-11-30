@@ -43,7 +43,7 @@ export type UnitVideoProps = {
  *
  * What counts as watched is the part played through, not where the playhead
  * is (`useWatchFrontier`), and a must-watch video cannot be skipped ahead of
- * it until enough has been watched to count. DECISIONS 267–268.
+ * it until enough has been watched to count. DECISIONS 268–269.
  */
 export function UnitVideo({
   content,

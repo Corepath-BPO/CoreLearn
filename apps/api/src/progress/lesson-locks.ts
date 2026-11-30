@@ -5,7 +5,7 @@ import { lessonLocked } from "../common/api-error.js";
 import { unreadyUnitIds } from "./unit-readiness.js";
 
 /**
- * Which lessons of a course are still locked for one learner. DECISIONS 266.
+ * Which lessons of a course are still locked for one learner. DECISIONS 267.
  *
  * Only a course whose lessons open in order (`lessonsInOrder`) locks
  * anything, and only for somebody enrolled on it: an author previewing a

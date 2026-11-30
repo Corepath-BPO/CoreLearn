@@ -136,7 +136,7 @@ export class ProgressService {
 
       /*
        * On a course whose lessons open in order, a learner's lesson is locked
-       * until the ones before it are finished (DECISIONS 266). A locked one is
+       * until the ones before it are finished (DECISIONS 267). A locked one is
        * answered with its title and place but not its content: it has not
        * opened, and the content is what there would be to skip ahead to.
        */
@@ -270,7 +270,7 @@ export class ProgressService {
       }
 
       // Nothing is recorded against a lesson that has not opened yet: not a
-      // position, not an opening, not a finish. DECISIONS 266.
+      // position, not an opening, not a finish. DECISIONS 267.
       const locks = await lessonLocks(tx, {
         courseId: enrollment.courseId,
         enrollmentId: enrollment.id,
@@ -294,7 +294,7 @@ export class ProgressService {
       });
 
       // The first write for a lesson is the player opening it, and that is
-      // when its minimum time starts. DECISIONS 267.
+      // when its minimum time starts. DECISIONS 268.
       const openedAt = existing?.openedAt ?? now;
 
       /*
@@ -320,7 +320,7 @@ export class ProgressService {
 
       /*
        * Watched time, credited no faster than real time allows (DECISIONS
-       * 267). The player reports how far it has played without skipping; the
+       * 268). The player reports how far it has played without skipping; the
        * server credits that, but never more than the time since the last
        * credit — or since the lesson was opened — at the fastest speed the
        * player offers. So a request that claims a ten-minute video has been
@@ -457,7 +457,7 @@ export class ProgressService {
    * difference between a record of learning and a record of POST requests.
    *
    * A page, whether it finishes on reaching its end or by Mark complete, needs
-   * two things the server can check (DECISIONS 267): every video and audio
+   * two things the server can check (DECISIONS 268): every video and audio
    * block that has to be played has been credited that far, and the page has
    * been open for its minimum time. Reaching the end of it is the player's
    * word: the server cannot see a screen, so it does not pretend to.

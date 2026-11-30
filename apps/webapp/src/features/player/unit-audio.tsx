@@ -17,7 +17,7 @@ import { formatClock, useWatchFrontier } from "@/features/player/use-watch-front
  * would be a worse one. The surrounding card carries the branding instead.
  *
  * A must-listen recording counts the part played through, and a drag past it
- * on the native bar is put back (`useWatchFrontier`). DECISIONS 267–268.
+ * on the native bar is put back (`useWatchFrontier`). DECISIONS 268–269.
  */
 export function UnitAudio({
   content,

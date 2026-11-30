@@ -11,7 +11,7 @@ import {
 export { formatClock } from "@/features/player/watch-frontier";
 
 /**
- * How far into a recording somebody has got by playing it. DECISIONS 267–268.
+ * How far into a recording somebody has got by playing it. DECISIONS 268–269.
  *
  * The playhead says where a video is, not what was watched: drag it to the
  * end and it says "the end". So this keeps a second number, the frontier —

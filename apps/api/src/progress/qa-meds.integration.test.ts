@@ -59,7 +59,7 @@ async function signIn(email: string): Promise<string> {
 }
 
 async function finishTheCourse(cookie: string, enrolment: string): Promise<void> {
-  // Opened long enough ago to have been read and watched. DECISIONS 267.
+  // Opened long enough ago to have been read and watched. DECISIONS 268.
   await fixture.openedAgo(enrolment, fixture.textUnitId);
   await fixture.openedAgo(enrolment, fixture.videoUnitId);
   await api()

@@ -5688,7 +5688,7 @@ rule and not the screen's.
 organisations is two rows. Reactivating from the console is held to the organisation's
 limit on people like any other.
 
-## 266 — A course can make each lesson wait for the one before it
+## 267 — A course can make each lesson wait for the one before it
 
 **Context.** An organisation building a watch-and-read course with no quiz (a guide for
 its instructors) needs learners to go through it in order: not jump to the last lesson,
@@ -5718,7 +5718,7 @@ learner who reads the raw response can read a locked page's text. They still can
 it, record progress on it or finish it. Withholding it there too is a contract change
 left for later.
 
-## 267 — A lesson is finished only when it has had what it asks, and the server checks
+## 268 — A lesson is finished only when it has had what it asks, and the server checks
 
 **Context.** Mark complete finished any page at once (240 kept it as a way round the
 minimum time), and "watched 90%" was checked against the playhead, which a learner could
@@ -5758,9 +5758,9 @@ cannot finish a must-watch page until it is reloaded. A script can still finish 
 but only by spending the real time: it cannot be done in one request. The server cannot
 tell whether the learner was looking at the screen, and nothing here claims it can.
 
-## 268 — A must-watch recording cannot be skipped ahead of what has been watched
+## 269 — A must-watch recording cannot be skipped ahead of what has been watched
 
-**Context.** The other half of 267: a learner should not be able to drag past what they
+**Context.** The other half of 268: a learner should not be able to drag past what they
 have not seen.
 
 **Decision.** Only on blocks an author set to "has to be watched" (any `requiredPercent`;

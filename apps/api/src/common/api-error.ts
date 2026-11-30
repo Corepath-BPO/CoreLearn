@@ -78,7 +78,7 @@ export function notAllowed(message: string): ApiException {
  * For anything done to a lesson that has not opened yet, on a course whose
  * lessons open in order: playing it, recording progress, taking its quiz,
  * handing its work in. Its own code, so the player can tell it from other
- * refusals. DECISIONS 266.
+ * refusals. DECISIONS 267.
  */
 export function lessonLocked(finishFirst: string | null): ApiException {
   return new ApiException(

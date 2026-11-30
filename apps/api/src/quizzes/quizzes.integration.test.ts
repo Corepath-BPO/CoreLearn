@@ -307,7 +307,7 @@ describe("what passing sets off", () => {
       select: { id: true },
     });
 
-    // Opened long enough ago to have been read and watched. DECISIONS 267.
+    // Opened long enough ago to have been read and watched. DECISIONS 268.
     await fixture.openedAgo(enrollment.id, fixture.textUnitId);
     await fixture.openedAgo(enrollment.id, fixture.videoUnitId);
     await api()

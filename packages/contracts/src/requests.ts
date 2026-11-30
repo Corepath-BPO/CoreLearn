@@ -420,7 +420,7 @@ export const RecordProgressRequestSchema = z.object({
   /**
    * How far into that block has been watched without skipping: the furthest
    * point the player reached by playing, not where its playhead is. The server
-   * credits it no faster than real time allows. DECISIONS 267.
+   * credits it no faster than real time allows. DECISIONS 268.
    */
   watchedSeconds: z.number().nonnegative().optional(),
   completed: z.boolean().optional(),

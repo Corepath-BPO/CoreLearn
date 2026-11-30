@@ -16,7 +16,7 @@ import {
 } from "../test/learning-fixture.js";
 
 /**
- * A course whose lessons open in order (DECISIONS 266): each waits for the
+ * A course whose lessons open in order (DECISIONS 267): each waits for the
  * ones before it, and that is the server's rule, not just the player's. The
  * fixture course is read, watch, quiz — so with the setting on, only "Read
  * this" is open to start with.

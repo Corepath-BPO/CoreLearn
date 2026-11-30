@@ -148,7 +148,7 @@ export const UnitSchema = z.object({
   /**
    * Derived, never stored: true for somebody on a course whose lessons open
    * in order, until the lessons before this one are finished. Always false
-   * for an author previewing. DECISIONS 266.
+   * for an author previewing. DECISIONS 267.
    */
   isLocked: z.boolean(),
 });
@@ -201,7 +201,7 @@ export const CourseSchema = z.object({
   certificateTemplateId: IdSchema.nullable(),
   /** Days after enrolment that the course falls due. Null means no due date. */
   dueInDays: z.number().int().positive().nullable(),
-  /** Each lesson opens once the ones before it are finished. DECISIONS 266. */
+  /** Each lesson opens once the ones before it are finished. DECISIONS 267. */
   lessonsInOrder: z.boolean(),
   unitCount: z.number().int().nonnegative(),
   updatedAt: IsoDateTimeSchema,

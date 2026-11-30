@@ -121,7 +121,7 @@ describe("a unit's own completion rule", () => {
 
   it("refuses a page finished the moment it was opened", async () => {
     // The whole of "Mark complete without reading": the first write for the
-    // lesson is its opening, and its minimum time starts there. DECISIONS 267.
+    // lesson is its opening, and its minimum time starts there. DECISIONS 268.
     const response = await api()
       .post("/api/v1/progress/complete")
       .set("Cookie", ada)
@@ -169,7 +169,7 @@ describe("a unit's own completion rule", () => {
 
   it("refuses a video whose playhead was dragged to the end", async () => {
     // Where the playhead is says nothing about what was watched: dragging it
-    // to the end used to finish the lesson. DECISIONS 267.
+    // to the end used to finish the lesson. DECISIONS 268.
     await fixture.openedAgo(enrollmentId, fixture.videoUnitId);
     await api()
       .post("/api/v1/progress/complete")

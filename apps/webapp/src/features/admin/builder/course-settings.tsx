@@ -314,7 +314,7 @@ export function CourseSettings({
           </Select>
         </div>
 
-        {/* DECISIONS 266. Saved with the rest of the form, like every setting here. */}
+        {/* DECISIONS 267. Saved with the rest of the form, like every setting here. */}
         <div className="rounded-card border border-primary/30 bg-primary-soft/50 px-4 py-1">
           <SettingToggle
             id="course-lessons-in-order"

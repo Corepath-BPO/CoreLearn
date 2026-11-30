@@ -77,7 +77,7 @@ export type SeedCourse = {
   hasCertificate: boolean;
   dueInDays: number | null;
   requiresPassingQuizzes: boolean;
-  /** Each lesson opens once the ones before it are finished. DECISIONS 266. */
+  /** Each lesson opens once the ones before it are finished. DECISIONS 267. */
   lessonsInOrder?: boolean;
   sections: readonly SeedSection[];
 };

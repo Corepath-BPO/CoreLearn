@@ -52,17 +52,17 @@ read and watch each lesson, cannot skip ahead, and cannot mark something finishe
 they skipped. The user chose each option before it was built: a course setting that is
 off by default, strict finishing in every course, no skipping only on must-watch
 recordings, and the new columns. The six screens were approved on a design canvas first.
-DECISIONS 266–268.
+DECISIONS 267–269.
 
 ### Exit criteria
 
 | Criterion                                           | Result                                                                                              |
 | --------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| A course can make each lesson unlock the next       | ✅ "Lessons unlock in order" in course settings, off by default (266)                               |
+| A course can make each lesson unlock the next       | ✅ "Lessons unlock in order" in course settings, off by default (267)                               |
 | The API works out `isLocked` and enforces it        | ✅ no content, progress, finish, quiz, brief, hand-in or survey on a locked lesson; `LESSON_LOCKED` |
-| Mark complete waits for the lesson's requirement    | ✅ greyed out with the reason beside it: watch, read to the end, time left (267)                    |
+| Mark complete waits for the lesson's requirement    | ✅ greyed out with the reason beside it: watch, read to the end, time left (268)                    |
 | The API refuses a finish that skips it              | ✅ minimum time from `opened_at`; must-watch blocks against server-credited `block_watched`         |
-| Videos cannot be skipped ahead of what was watched  | ✅ controls held back, other seeks put back; files, uploads, HLS, YouTube, Vimeo, audio (268)       |
+| Videos cannot be skipped ahead of what was watched  | ✅ controls held back, other seeks put back; files, uploads, HLS, YouTube, Vimeo, audio (269)       |
 | Completion is time really watched, not the playhead | ✅ credited no faster than 2× real time; a dragged playhead counts for nothing                      |
 
 ### What changed
@@ -108,8 +108,8 @@ DECISIONS 266–268.
 
 ### Known gaps
 
-- A locked lesson's content is still in the course detail response (266).
-- Vimeo's own controls on a free account undo a skip rather than prevent it (268).
+- A locked lesson's content is still in the course detail response (267).
+- Vimeo's own controls on a free account undo a skip rather than prevent it (269).
 - The dev database was not migrated; the work ran against a scratch database.
 
 ---

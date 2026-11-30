@@ -1839,7 +1839,7 @@ export class MockApiClient implements ApiClient {
       }
 
       // As the API: the first write is the opening, and watched time is
-      // credited no faster than the clock allows. DECISIONS 267.
+      // credited no faster than the clock allows. DECISIONS 268.
       const key = `${input.enrollmentId}:${input.unitId}`;
       const now = Date.now();
       const clock = this.#lessonClocks.get(key) ?? { openedAt: now, creditedAt: null };
@@ -3660,7 +3660,7 @@ function notAllowedError(message: string): ApiClientError {
   return new ApiClientError({ code: "NOT_ALLOWED", message }, 422);
 }
 
-/** The API's LESSON_LOCKED, word for word. DECISIONS 266. */
+/** The API's LESSON_LOCKED, word for word. DECISIONS 267. */
 function lessonLockedError(finishFirst: string | null): ApiClientError {
   return new ApiClientError(
     {

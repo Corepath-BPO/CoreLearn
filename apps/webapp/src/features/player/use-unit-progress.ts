@@ -15,7 +15,7 @@ import { toId } from "@corelearn/contracts";
  * Each report carries how much of the block has been watched without
  * skipping as well as where the playhead is: the server credits the first,
  * no faster than real time allows, and that is what finishing a must-watch
- * block is checked against. DECISIONS 267.
+ * block is checked against. DECISIONS 268.
  */
 
 const REPORT_EVERY_MS = 5_000;

@@ -26,7 +26,7 @@ import { iso } from "../common/mappers.js";
  * `isLocked` is worked out by whoever has the learner's progress, and passed
  * in: true only on a course whose lessons open in order, for a lesson whose
  * turn has not come. An author's view of a course has nothing locked.
- * DECISIONS 266.
+ * DECISIONS 267.
  */
 
 export const COURSE_SELECT = {

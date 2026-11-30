@@ -37,7 +37,7 @@ export type VideoPlayerProps = {
   /**
    * For a must-watch video: where a seek asked for by the controls may go.
    * A request past the point watched is turned into one to that point.
-   * DECISIONS 268.
+   * DECISIONS 269.
    */
   clampSeek?: (seconds: number) => number;
   /** A seek from the controls was held back to the point watched. */

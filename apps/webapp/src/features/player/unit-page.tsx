@@ -296,7 +296,7 @@ function partsOf(blocks: readonly PageBlock[]): PageBlock[][] {
 
 /**
  * What a page still asks before it can be finished, for the player's footer.
- * DECISIONS 267.
+ * DECISIONS 268.
  */
 export type PageReadiness =
   { ready: true } | { ready: false; kind: "watch" | "end" | "time"; hint: string };
@@ -353,7 +353,7 @@ export type UnitPageProps = {
  * **Finishing.** A page is ready to finish when its end has been seen, it
  * has been open for its minimum time, *and* every video or audio block with a
  * required percentage has been played through that far — the last two being
- * what the API checks (DECISIONS 267). The end is a sentinel after the last
+ * what the API checks (DECISIONS 268). The end is a sentinel after the last
  * part, watched with an IntersectionObserver. A page that finishes on reaching
  * its end then finishes by itself; one finished by hand — one that leads with
  * an embed — waits for Mark complete, which stays greyed out until then. What
@@ -506,7 +506,7 @@ export function UnitPage({
         const free = !isMustWatch(block) || played.has(block.id);
         const common = {
           // A must-watch block resumes no further on than was watched: a place
-          // saved after a skip (before DECISIONS 268) is not one to skip to.
+          // saved after a skip (before DECISIONS 269) is not one to skip to.
           resumeAt: free ? asked : Math.min(asked, credited),
           watchedFrom: credited,
           alreadyComplete: played.has(block.id),

@@ -125,7 +125,7 @@ export function LessonPlayer({
 
   /*
    * The first write for a lesson is its opening, and its minimum time is
-   * counted from it on the server (DECISIONS 267). Once per lesson shown; a
+   * counted from it on the server (DECISIONS 268). Once per lesson shown; a
    * locked one is not opened.
    */
   const { mutate: recordOpening } = useRecordProgress(courseSlug);
@@ -308,7 +308,7 @@ export function LessonPlayer({
 
   function renderUnit() {
     if (unit.isLocked || content === null) {
-      // DECISIONS 266: the lesson's content is not sent until it opens.
+      // DECISIONS 267: the lesson's content is not sent until it opens.
       return (
         <EmptyState
           illustration={
@@ -636,7 +636,7 @@ export function LessonPlayer({
           ) : (
             // Greyed out until the page has had what it asks: read to the end,
             // open long enough, its must-watch videos watched. The server
-            // refuses a finish without them anyway. DECISIONS 267.
+            // refuses a finish without them anyway. DECISIONS 268.
             <Button
               variant="secondary"
               className={cn("flex-1 sm:flex-none", footerHint && "sm:mr-auto")}

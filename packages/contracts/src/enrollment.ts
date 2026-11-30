@@ -27,7 +27,7 @@ export const UnitProgressSchema = z.object({
   /**
    * How much of each video or audio block the server has credited as watched,
    * by block id: what "watched 90%" is checked against, and how far ahead a
-   * must-watch block may be skipped to. DECISIONS 267.
+   * must-watch block may be skipped to. DECISIONS 268.
    */
   blockWatched: z.record(z.string(), z.number().nonnegative()),
   completedAt: IsoDateTimeSchema.nullable(),

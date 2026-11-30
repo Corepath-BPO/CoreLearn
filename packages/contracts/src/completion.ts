@@ -3,12 +3,12 @@ import type { AudioBlock, VideoBlock } from "./page";
 /**
  * What it takes to finish a lesson, and which lessons are open — the rules
  * the API enforces and the player shows, in one place so they cannot drift.
- * DECISIONS 266–268.
+ * DECISIONS 267–269.
  */
 
 /**
  * How long a page has to be open before it can be finished: half the lesson's
- * estimate, and never more than two minutes. DECISIONS 240, 267.
+ * estimate, and never more than two minutes. DECISIONS 240, 268.
  *
  * A short page fits on screen, so its end is "reached" the moment it opens,
  * and a one-page PDF the same — Next, Next, Next finished a course of them in
@@ -22,7 +22,7 @@ export function minimumReadSeconds(estimatedMinutes: number): number {
 /**
  * The fastest a recording plays in the player, and so the most watched time
  * one second of real time can be worth. Watching at 2× is still watching all
- * of it; claiming a ten-minute video in a single request is not. DECISIONS 267.
+ * of it; claiming a ten-minute video in a single request is not. DECISIONS 268.
  */
 export const MAX_PLAYBACK_RATE = 2;
 
@@ -53,7 +53,7 @@ export function requiredWatchSeconds(
 
 /**
  * Whether a block is one a learner may not skip ahead in: one with a part
- * that has to be watched. DECISIONS 268.
+ * that has to be watched. DECISIONS 269.
  */
 export function isMustWatch(block: Pick<VideoBlock | AudioBlock, "requiredPercent">) {
   return block.requiredPercent !== null;
@@ -62,7 +62,7 @@ export function isMustWatch(block: Pick<VideoBlock | AudioBlock, "requiredPercen
 /**
  * The most watched time the server will credit for one report: what real
  * time since the last credit allows, at the fastest speed the player offers.
- * DECISIONS 267.
+ * DECISIONS 268.
  */
 export function creditableWatchSeconds(input: {
   /** Credited so far, for this block. */
@@ -88,7 +88,7 @@ export function creditableWatchSeconds(input: {
  * A lesson is open when every lesson before it is finished, or when it is
  * finished itself: a lesson somebody has done stays open to look back at,
  * even when an author has since put a new one in front of it. Everything
- * else after the first unfinished lesson waits. DECISIONS 266.
+ * else after the first unfinished lesson waits. DECISIONS 267.
  *
  * `orderedUnitIds` is the course's lessons as a learner sees them, in order:
  * without the ones still being written (DECISIONS 233), which are not there

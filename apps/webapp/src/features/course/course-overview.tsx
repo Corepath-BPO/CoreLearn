@@ -138,7 +138,7 @@ export function CourseOverview({ slug }: { slug: string }) {
             {detail.certificateTemplateId ? (
               <Fact icon={Certificate}>Certificate on completion</Fact>
             ) : null}
-            {/* So a locked lesson below is not a surprise. DECISIONS 266. */}
+            {/* So a locked lesson below is not a surprise. DECISIONS 267. */}
             {detail.lessonsInOrder ? (
               <Fact icon={ListNumbers}>Lessons open in order</Fact>
             ) : null}

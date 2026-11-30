@@ -231,7 +231,7 @@ export class CoursesService {
 
     // The rail a learner on the course sees leaves out lessons still being
     // written, and shows the ones not open yet as locked; an author previewing
-    // it sees everything, open. DECISIONS 233, 266.
+    // it sees everything, open. DECISIONS 233, 267.
     const [unready, locks] = enrollment
       ? await this.prisma.transaction(async (tx) => [
           await unreadyUnitIds(tx, [course.id]),

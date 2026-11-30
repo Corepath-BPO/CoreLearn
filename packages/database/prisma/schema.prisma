@@ -512,7 +512,7 @@ model Course {
   certificateTemplateId String?        @map("certificate_template_id")
   dueInDays             Int?           @map("due_in_days")
   /// Each lesson opens only once every lesson before it is finished. Off
-  /// unless an author turns it on. DECISIONS 266.
+  /// unless an author turns it on. DECISIONS 267.
   lessonsInOrder        Boolean        @default(false) @map("lessons_in_order")
 
   createdAt DateTime @default(now()) @map("created_at")
@@ -839,7 +839,7 @@ model UnitProgress {
   blockPositions  Json               @default("{}") @map("block_positions")
   /// How much of each video or audio block the server has credited as
   /// watched, by block id, in seconds of the recording. Never more than real
-  /// time allows (DECISIONS 267), and what a block's required percent is
+  /// time allows (DECISIONS 268), and what a block's required percent is
   /// checked against.
   blockWatched    Json               @default("{}") @map("block_watched")
   /// When watched time was last credited: the clock the next credit is

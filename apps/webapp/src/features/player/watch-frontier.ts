@@ -1,6 +1,6 @@
 /**
  * The decisions behind `useWatchFrontier`, without a media element, so they
- * can be tested. DECISIONS 267–268.
+ * can be tested. DECISIONS 268–269.
  */
 
 /** How far past the frontier still counts as at it: time updates are coarse. */
