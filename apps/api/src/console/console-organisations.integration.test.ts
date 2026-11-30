@@ -602,6 +602,16 @@ describe("who owns and runs an organisation", () => {
         where: { tenantId: fixture.tenantId, email: "rescue@fixture.example" },
       }),
     ).toBe(2);
+    // Only the newest link still works (DECISIONS 266).
+    expect(
+      await fixture.owner.invite.count({
+        where: {
+          tenantId: fixture.tenantId,
+          email: "rescue@fixture.example",
+          expiresAt: { gt: new Date() },
+        },
+      }),
+    ).toBe(1);
 
     await fixture.owner.user.deleteMany({ where: { email: "rescue@fixture.example" } });
   });

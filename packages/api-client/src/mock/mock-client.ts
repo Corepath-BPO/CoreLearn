@@ -2964,6 +2964,24 @@ export class MockApiClient implements ApiClient {
       this.#commit();
       return updated;
     },
+
+    // Nothing to send in the mock; the refusals are the API's.
+    resendInvitation: async (userId) => {
+      await this.#settle();
+      const existing = this.#store.users.find((u) => u.id === userId);
+      if (!existing) throw notFound("That person");
+      if (existing.status === "ACTIVE") {
+        throw notAllowedError(
+          "They have already accepted their invitation. If they cannot get in, they can reset their password from the sign-in page.",
+        );
+      }
+      if (existing.status === "DEACTIVATED") {
+        throw notAllowedError(
+          "They are deactivated, so there is no invitation to send. Reactivate them first.",
+        );
+      }
+      return UserSchema.parse(existing);
+    },
   };
 
   readonly groups: ApiClient["groups"] = {

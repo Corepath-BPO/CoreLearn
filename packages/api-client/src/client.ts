@@ -327,6 +327,8 @@ export interface ApiClient {
     seats(): Promise<Seats>;
     deactivate(userId: string): Promise<User>;
     reactivate(userId: string): Promise<User>;
+    /** A fresh link for somebody who has not accepted yet; their older links stop working. */
+    resendInvitation(userId: string): Promise<User>;
   };
 
   readonly groups: {

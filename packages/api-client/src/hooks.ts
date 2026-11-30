@@ -1278,6 +1278,28 @@ export function useInviteUsers(): UseMutationResult<
 }
 
 /**
+ * Sends somebody who has not accepted a fresh invitation. Nothing on screen
+ * changes — they are still Invited — so there is nothing to fetch again.
+ */
+export function useResendInvitation(): UseMutationResult<User, Error, string> {
+  const api = useApiClient();
+  return useMutation({
+    mutationFn: (userId: string) => api.users.resendInvitation(userId),
+  });
+}
+
+/**
+ * The same for several people, one after another. Somebody sent one a few
+ * minutes ago is a refusal, not a failure: the others still go.
+ */
+export function useResendInvitations(): UseMutationResult<BulkResult, Error, string[]> {
+  const api = useApiClient();
+  return useMutation({
+    mutationFn: (userIds) => eachOf(userIds, (id) => api.users.resendInvitation(id)),
+  });
+}
+
+/**
  * Deactivating and reactivating, as one hook.
  *
  * They are the same edit in opposite directions and invalidate the same

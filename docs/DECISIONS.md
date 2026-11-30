@@ -5687,3 +5687,36 @@ rule and not the screen's.
 **Consequence.** Signing in as a user is not here: it is M32's decision. A person in two
 organisations is two rows. Reactivating from the console is held to the organisation's
 limit on people like any other.
+
+---
+
+## 266 — An invitation can be sent again, and only the newest link works
+
+**Context.** An organisation's Users page listed people as Invited with no way to send
+them the email again — when it went to junk, was deleted, or ran out after fourteen
+days. Only CoreLearn's staff could, from the console (DECISIONS 264).
+
+**Decision.** Whoever can invite people (`user:invite`) can send an Invited person a fresh
+invitation, from their row on the Users page, from their own page, or several at once
+by ticking rows on the Users page and choosing Resend invites:
+`POST /users/:userId/resend-invitation`, once per person, one after another, as the other
+bulk actions do (DECISIONS 217). The bulk action only sends to people still Invited and
+says how many of those ticked it left out. It is a new invitation with a new link, good for
+fourteen days from now, from the person who pressed the button, in the role the person
+holds now. Every earlier link of theirs stops working at once, here and when staff resend
+from the console, so the newest email is the only one that does anything: a person holding
+two live links could accept one and later reset their password through the other, and an
+older email still in the queue would otherwise go out after the new one.
+
+It keeps to the organisation's allowed email domains, like the first invitation. Somebody
+who has accepted, or is deactivated, has nothing to resend. And it waits five minutes after
+the last invitation to that person: every invitation leaves from CoreLearn's one address,
+whose reputation every organisation shares, to an inbox that has not agreed to anything.
+That wait is the limit that matters, since only people already invited can be sent one,
+so the route has no throttle of its own beyond the API's general one; a tighter one would
+refuse a bulk resend part-way through. The refusals name nobody, so a bulk resend's summary
+puts everybody refused for the same reason into one sentence.
+
+**Consequence.** No activity-feed line, since that would need a new `ActivityAction` and a
+migration; the invitation row (who sent it, when) and the email delivery log are the
+record.
