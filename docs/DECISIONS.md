@@ -5687,3 +5687,30 @@ rule and not the screen's.
 **Consequence.** Signing in as a user is not here: it is M32's decision. A person in two
 organisations is two rows. Reactivating from the console is held to the organisation's
 limit on people like any other.
+
+---
+
+## 266 — An invitation can be sent again, and only the newest link works
+
+**Context.** An organisation's Users page listed people as Invited with no way to send
+them the email again — when it went to junk, was deleted, or ran out after fourteen
+days. Only CoreLearn's staff could, from the console (DECISIONS 264).
+
+**Decision.** Whoever can invite people (`user:invite`) can send an Invited person a fresh
+invitation, from their row on the Users page or from their own page:
+`POST /users/:userId/resend-invitation`. It is a new invitation with a new link, good for
+fourteen days from now, from the person who pressed the button, in the role the person
+holds now. Every earlier link of theirs stops working at once, here and when staff resend
+from the console, so the newest email is the only one that does anything: a person holding
+two live links could accept one and later reset their password through the other, and an
+older email still in the queue would otherwise go out after the new one.
+
+It keeps to the organisation's allowed email domains, like the first invitation. Somebody
+who has accepted, or is deactivated, has nothing to resend. And it waits five minutes after
+the last invitation to that person, with the route throttled to twenty a minute: every
+invitation leaves from CoreLearn's one address, whose reputation every organisation shares,
+to an inbox that has not agreed to anything.
+
+**Consequence.** No activity-feed line, since that would need a new `ActivityAction` and a
+migration; the invitation row (who sent it, when) and the email delivery log are the
+record. There is no bulk resend yet.

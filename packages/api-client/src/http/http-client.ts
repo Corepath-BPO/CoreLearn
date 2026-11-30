@@ -601,6 +601,11 @@ export class HttpApiClient implements ApiClient {
       this.#http.request(UserSchema, `/users/${encode(userId)}/reactivate`, {
         method: "POST",
       }),
+
+    resendInvitation: (userId: string) =>
+      this.#http.request(UserSchema, `/users/${encode(userId)}/resend-invitation`, {
+        method: "POST",
+      }),
   };
 
   readonly groups: ApiClient["groups"] = {

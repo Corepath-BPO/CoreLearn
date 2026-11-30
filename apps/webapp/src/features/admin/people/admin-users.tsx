@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import {
+  Check,
   EnvelopeSimple,
   GraduationCap,
+  PaperPlaneTilt,
   Prohibit,
   UserPlus,
   UsersThree,
@@ -14,6 +16,7 @@ import {
   useGroups,
   useInviteUsers,
   useOrganisationSettings,
+  useResendInvitation,
   useSeats,
   useSession,
   useSetGroupMembers,
@@ -264,6 +267,10 @@ function InviteDialog({
  * one: the row you meant and the row above it look identical in a table, and
  * locking the wrong person out of their compliance training is not a mistake
  * worth making fast.
+ *
+ * Somebody still Invited can be sent their invitation again from their row.
+ * Once sent, the button says so and stays pressed: the API refuses another
+ * for a few minutes anyway (DECISIONS 266).
  */
 export function AdminUsers() {
   const [role, setRole] = useState(ALL);
@@ -291,6 +298,9 @@ export function AdminUsers() {
     clear: () => void;
   } | null>(null);
   const deactivateUsers = useDeactivateUsers();
+  const resend = useResendInvitation();
+  const [resentIds, setResentIds] = useState<ReadonlySet<string>>(new Set());
+  const [resentTo, setResentTo] = useState<string | null>(null);
 
   const columns = useMemo<DataTableColumn<User>[]>(
     () => [
@@ -360,37 +370,77 @@ export function AdminUsers() {
         id: "actions",
         header: "",
         cell: ({ row }) => {
-          // Not on your own row: the API refuses it, and an organisation whose
-          // only administrator deactivated themselves has nobody to undo it.
-          if (row.original.id === myId) return null;
-          // The owner is nobody's to deactivate, and another administrator only
-          // the owner's — the API says the same, this just does not offer it.
-          if (row.original.id === ownerId) return null;
-          if (row.original.role === "ADMIN" && !viewerIsOwner) return null;
-          const active = row.original.status !== "DEACTIVATED";
+          const person = row.original;
+          const canResend = person.status === "INVITED";
+          /*
+           * Not on your own row: the API refuses it, and an organisation whose
+           * only administrator deactivated themselves has nobody to undo it.
+           * The owner is nobody's to deactivate, and another administrator
+           * only the owner's — the API says the same, this just does not
+           * offer it.
+           */
+          const canSetActive =
+            person.id !== myId &&
+            person.id !== ownerId &&
+            (person.role !== "ADMIN" || viewerIsOwner);
+          if (!canResend && !canSetActive) return null;
+
+          const active = person.status !== "DEACTIVATED";
+          const sending = resend.isPending && resend.variables === person.id;
+          const sent = resentIds.has(person.id);
           return (
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={setActive.isPending}
-              onClick={() => {
-                setActive.mutate({ userId: row.original.id, active: !active });
-              }}
-            >
-              {active ? (
-                <>
-                  <Prohibit weight={ICON_WEIGHT} aria-hidden />
-                  Deactivate
-                </>
-              ) : (
-                "Reactivate"
-              )}
-            </Button>
+            // Right-aligned, so Deactivate stays in one column whether or not
+            // the row also offers to resend.
+            <div className="flex items-center justify-end gap-1">
+              {canResend ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={resend.isPending || sent}
+                  onClick={() => {
+                    setResentTo(null);
+                    resend.mutate(person.id, {
+                      onSuccess: () => {
+                        setResentIds((current) => new Set(current).add(person.id));
+                        setResentTo(person.email);
+                      },
+                    });
+                  }}
+                >
+                  {sent ? (
+                    <Check weight={ICON_WEIGHT} aria-hidden />
+                  ) : (
+                    <PaperPlaneTilt weight={ICON_WEIGHT} aria-hidden />
+                  )}
+                  {sending ? "Sending…" : sent ? "Sent" : "Resend invite"}
+                  <span className="sr-only"> to {person.email}</span>
+                </Button>
+              ) : null}
+              {canSetActive ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={setActive.isPending}
+                  onClick={() => {
+                    setActive.mutate({ userId: person.id, active: !active });
+                  }}
+                >
+                  {active ? (
+                    <>
+                      <Prohibit weight={ICON_WEIGHT} aria-hidden />
+                      Deactivate
+                    </>
+                  ) : (
+                    "Reactivate"
+                  )}
+                </Button>
+              ) : null}
+            </div>
           );
         },
       },
     ],
-    [setActive, myId, ownerId, viewerIsOwner],
+    [setActive, resend, resentIds, myId, ownerId, viewerIsOwner],
   );
 
   const filtered = role !== ALL || status !== ALL || groupId !== ALL;
@@ -419,6 +469,19 @@ export function AdminUsers() {
           {setActive.error.message}
         </p>
       ) : null}
+
+      {resend.error ? (
+        <p role="alert" className="pb-4 text-sm text-destructive">
+          {resend.error.message}
+        </p>
+      ) : null}
+
+      {/* Always there, so a screen reader is listening before it fills. */}
+      <p role="status" className="text-sm [&:not(:empty)]:pb-4">
+        {resentTo
+          ? `A new invitation is on its way to ${resentTo}. The link in any earlier one no longer works.`
+          : null}
+      </p>
 
       <DataTable
         columns={columns}

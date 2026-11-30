@@ -8,6 +8,7 @@ import {
   UserDetailSchema,
   type InviteUsersRequest,
   type Paginated,
+  type Role,
   type Seats,
   type User,
   type UserDetail,
@@ -32,6 +33,7 @@ import { RequestContext } from "../tenancy/request-context.js";
 
 const INVITE_VALID_DAYS = 14;
 const DAY_MS = 86_400_000;
+const RESEND_COOL_DOWN_MS = 5 * 60_000;
 
 @Injectable()
 export class UsersService {
@@ -244,29 +246,12 @@ export class UsersService {
             });
           }
 
-          /*
-           * A hash of a token nobody will ever see. The column is unique and
-           * required, and the real link is minted by the job that sends the
-           * email, which replaces this hash with its own — so the token that
-           * works is never in the queue, never in a log, and never anywhere
-           * but the invitee's inbox (DECISIONS 182).
-           */
-          const placeholder = randomBytes(32).toString("base64url");
-
-          const invite = await tx.invite.create({
-            data: {
-              tenantId: session.tenantId,
-              email,
-              role: input.role,
-              invitedById: session.userId,
-              tokenHash: sha256(placeholder),
-              expiresAt: new Date(now.getTime() + INVITE_VALID_DAYS * DAY_MS),
-            },
-            select: { id: true },
+          await this.issueInvitation(tx, {
+            tenantId: session.tenantId,
+            invitedById: session.userId,
+            user: { id: user.id, email, role: input.role },
+            now,
           });
-
-          // Queued in this transaction: no invitation without its email.
-          await this.notify.invitation(tx, { id: invite.id, userId: user.id });
           invitedIds.push(user.id);
         }
 
@@ -288,6 +273,83 @@ export class UsersService {
       },
       { timeoutMs: 60_000 },
     );
+  }
+
+  /**
+   * Sends somebody who has not accepted yet a fresh invitation: a new link,
+   * good for another fourteen days from now.
+   *
+   * Every earlier link of theirs stops working, so the newest email is the
+   * only one that does anything. Otherwise a person holding two links could
+   * accept one and later set a new password through the other, and an older
+   * email still waiting in the queue would go out after this one.
+   * DECISIONS 266.
+   */
+  async resendInvitation(userId: string): Promise<User> {
+    const session = this.context.requireSession();
+    const now = new Date();
+
+    return this.prisma.transaction(async (tx) => {
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        select: USER_SELECT,
+      });
+
+      if (!user) throw notFound("That person");
+      if (user.status === "ACTIVE") {
+        throw notAllowed(
+          `${user.email} has already accepted their invitation. If they cannot get in, they can reset their password from the sign-in page.`,
+        );
+      }
+      if (user.status === "DEACTIVATED") {
+        throw notAllowed(
+          "They are deactivated, so there is no invitation to send. Reactivate them first.",
+        );
+      }
+
+      // The organisation's rule about who it invites holds for a second
+      // invitation as much as for the first.
+      const { allowedEmailDomains } = await tx.tenant.findUniqueOrThrow({
+        where: { id: session.tenantId },
+        select: { allowedEmailDomains: true },
+      });
+      if (!emailDomainAllowed(user.email, allowedEmailDomains)) {
+        throw notAllowed(
+          `Invitations here only go to ${allowedEmailDomains.map((d) => `@${d}`).join(", ")} addresses, and ${user.email} is not one. Change the allowed domains in Settings to send it.`,
+        );
+      }
+
+      /*
+       * A few minutes between invitations to the same person. Mail takes a
+       * moment, a button pressed twice is easy, and every invitation goes out
+       * from CoreLearn's one address — whose reputation every organisation
+       * shares — to an inbox that has not agreed to anything yet.
+       */
+      const latest = await tx.invite.findFirst({
+        where: { email: user.email },
+        orderBy: { createdAt: "desc" },
+        select: { createdAt: true },
+      });
+      if (latest && now.getTime() - latest.createdAt.getTime() < RESEND_COOL_DOWN_MS) {
+        throw notAllowed(
+          `An invitation went to ${user.email} only a few minutes ago. Give it a little longer to arrive, and ask them to look in their junk folder, before sending another.`,
+        );
+      }
+
+      await tx.invite.updateMany({
+        where: { email: user.email, acceptedAt: null, expiresAt: { gt: now } },
+        data: { expiresAt: now },
+      });
+
+      await this.issueInvitation(tx, {
+        tenantId: session.tenantId,
+        invitedById: session.userId,
+        user: { id: user.id, email: user.email, role: user.role },
+        now,
+      });
+
+      return toUser(user);
+    });
   }
 
   /**
@@ -401,6 +463,41 @@ export class UsersService {
     const session = this.context.requireSession();
     const seats = await this.prisma.transaction((tx) => seatsOf(tx, session.tenantId));
     return SeatsSchema.parse({ limit: seats.limit, used: seats.used });
+  }
+
+  /** One invitation and its email, for a person whose row already exists. */
+  private async issueInvitation(
+    tx: Prisma.TransactionClient,
+    input: {
+      tenantId: string;
+      invitedById: string;
+      user: { id: string; email: string; role: Role };
+      now: Date;
+    },
+  ): Promise<void> {
+    /*
+     * A hash of a token nobody will ever see. The column is unique and
+     * required, and the real link is minted by the job that sends the email,
+     * which replaces this hash with its own — so the token that works is
+     * never in the queue, never in a log, and never anywhere but the
+     * invitee's inbox (DECISIONS 182).
+     */
+    const placeholder = randomBytes(32).toString("base64url");
+
+    const invite = await tx.invite.create({
+      data: {
+        tenantId: input.tenantId,
+        email: input.user.email,
+        role: input.user.role,
+        invitedById: input.invitedById,
+        tokenHash: sha256(placeholder),
+        expiresAt: new Date(input.now.getTime() + INVITE_VALID_DAYS * DAY_MS),
+      },
+      select: { id: true },
+    });
+
+    // Queued in this transaction: no invitation without its email.
+    await this.notify.invitation(tx, { id: invite.id, userId: input.user.id });
   }
 }
 

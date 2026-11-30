@@ -5,10 +5,13 @@ import { useState } from "react";
 import {
   ArrowCounterClockwise,
   ArrowLeft,
+  Check,
+  PaperPlaneTilt,
   Prohibit,
   SealCheck,
 } from "@phosphor-icons/react/dist/ssr";
 import {
+  useResendInvitation,
   useResetProgress,
   useSession,
   useSetUserActive,
@@ -136,6 +139,7 @@ export function UserDetailView({ userId }: { userId: string }) {
   const user = useUser(userId);
   const session = useSession();
   const setActive = useSetUserActive();
+  const resend = useResendInvitation();
 
   if (user.isPending) return <DetailSkeleton />;
 
@@ -170,21 +174,47 @@ export function UserDetailView({ userId }: { userId: string }) {
         }
         actions={
           isSelf ? undefined : (
-            <Button
-              variant="outline"
-              disabled={setActive.isPending}
-              onClick={() => {
-                setActive.mutate({ userId, active: !active });
-              }}
-            >
-              {active ? <Prohibit weight={ICON_WEIGHT} aria-hidden /> : null}
-              {setActive.isPending ? "Saving…" : active ? "Deactivate" : "Reactivate"}
-            </Button>
+            <>
+              {data.status === "INVITED" ? (
+                <Button
+                  variant="outline"
+                  // Once is enough: the API refuses another for a few minutes.
+                  disabled={resend.isPending || resend.isSuccess}
+                  onClick={() => {
+                    resend.mutate(userId);
+                  }}
+                >
+                  {resend.isSuccess ? (
+                    <Check weight={ICON_WEIGHT} aria-hidden />
+                  ) : (
+                    <PaperPlaneTilt weight={ICON_WEIGHT} aria-hidden />
+                  )}
+                  {resend.isPending
+                    ? "Sending…"
+                    : resend.isSuccess
+                      ? "Invite sent"
+                      : "Resend invite"}
+                </Button>
+              ) : null}
+              <Button
+                variant="outline"
+                disabled={setActive.isPending}
+                onClick={() => {
+                  setActive.mutate({ userId, active: !active });
+                }}
+              >
+                {active ? <Prohibit weight={ICON_WEIGHT} aria-hidden /> : null}
+                {setActive.isPending ? "Saving…" : active ? "Deactivate" : "Reactivate"}
+              </Button>
+            </>
           )
         }
         below={
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="outline">{person.role.toLowerCase()}</Badge>
+            {data.status === "INVITED" ? (
+              <Badge variant="secondary">Invited, not yet accepted</Badge>
+            ) : null}
             {!active ? <Badge variant="destructive">Deactivated</Badge> : null}
             {data.groupNames.map((name) => (
               <Badge key={name} variant="secondary">
@@ -252,6 +282,12 @@ export function UserDetailView({ userId }: { userId: string }) {
       {setActive.error ? (
         <p role="alert" className="pt-4 text-sm text-destructive">
           {setActive.error.message}
+        </p>
+      ) : null}
+
+      {resend.error ? (
+        <p role="alert" className="pt-4 text-sm text-destructive">
+          {resend.error.message}
         </p>
       ) : null}
     </>

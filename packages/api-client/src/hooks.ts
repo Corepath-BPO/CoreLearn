@@ -1278,6 +1278,17 @@ export function useInviteUsers(): UseMutationResult<
 }
 
 /**
+ * Sends somebody who has not accepted a fresh invitation. Nothing on screen
+ * changes — they are still Invited — so there is nothing to fetch again.
+ */
+export function useResendInvitation(): UseMutationResult<User, Error, string> {
+  const api = useApiClient();
+  return useMutation({
+    mutationFn: (userId: string) => api.users.resendInvitation(userId),
+  });
+}
+
+/**
  * Deactivating and reactivating, as one hook.
  *
  * They are the same edit in opposite directions and invalidate the same
