@@ -107,6 +107,8 @@ export class AuthoringService {
           description: "",
           coverImageUrl: null,
           category: input.category,
+          stage: input.stage ?? null,
+          level: input.level ?? null,
           // Always a draft. A course that appeared in the catalogue the moment
           // somebody typed a title would be a course published by accident.
           status: "DRAFT",
@@ -163,6 +165,9 @@ export class AuthoringService {
             ? {}
             : { description: sanitizeRichText(input.description) }),
           ...(input.category === undefined ? {} : { category: input.category }),
+          // Null clears either. DECISIONS 272.
+          ...(input.stage === undefined ? {} : { stage: input.stage }),
+          ...(input.level === undefined ? {} : { level: input.level }),
           ...(input.coverImageUrl === undefined
             ? {}
             : { coverImageUrl: input.coverImageUrl }),

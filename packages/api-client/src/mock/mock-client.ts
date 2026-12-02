@@ -1058,6 +1058,8 @@ export class MockApiClient implements ApiClient {
       }
       if (params?.status) list = list.filter((c) => c.status === params.status);
       if (params?.category) list = list.filter((c) => c.category === params.category);
+      if (params?.stage) list = list.filter((c) => c.stage === params.stage);
+      if (params?.level) list = list.filter((c) => c.level === params.level);
       if (params?.instructorId) {
         list = list.filter((c) => c.instructorIds.includes(params.instructorId!));
       }
@@ -1108,6 +1110,17 @@ export class MockApiClient implements ApiClient {
       await this.#settle();
       if (this.#emptyMode) return [];
       return [...new Set(this.#store.courses.map((c) => c.category))].sort();
+    },
+
+    stagesAndLevels: async () => {
+      await this.#settle();
+      const courses = this.#emptyMode ? [] : this.#store.courses;
+      const inUse = (values: (string | null)[]) =>
+        [...new Set(values.filter((value): value is string => value !== null))].sort();
+      return {
+        stages: inUse(courses.map((c) => c.stage)),
+        levels: inUse(courses.map((c) => c.level)),
+      };
     },
 
     bySlug: async (slug) => {
@@ -1187,6 +1200,8 @@ export class MockApiClient implements ApiClient {
         description: "",
         coverImageUrl: null,
         category: input.category,
+        stage: input.stage ?? null,
+        level: input.level ?? null,
         status: "DRAFT",
         visibility: "ASSIGNED_ONLY",
         estimatedMinutes: 0,

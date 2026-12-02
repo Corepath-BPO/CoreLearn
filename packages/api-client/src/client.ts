@@ -19,6 +19,7 @@ import type {
   SurveyResults,
   CourseListParams,
   CourseOutline,
+  CourseStagesAndLevels,
   CourseSummary,
   CreateCourseRequest,
   CursorParams,
@@ -160,6 +161,8 @@ export interface ApiClient {
     categories(): Promise<string[]>;
     /** Every category any course uses, drafts and hidden ones included. Admin. */
     allCategories(): Promise<string[]>;
+    /** Every stage and level any course uses, drafts included. Admin. DECISIONS 272. */
+    stagesAndLevels(): Promise<CourseStagesAndLevels>;
     bySlug(slug: string): Promise<CourseDetail>;
     /** The admin side works in ids; slugs are a learner-facing thing. */
     byId(courseId: string): Promise<CourseDetail>;

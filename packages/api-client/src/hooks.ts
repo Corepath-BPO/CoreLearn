@@ -23,6 +23,7 @@ import type {
   Course,
   CourseDeleteCheck,
   CourseDetail,
+  CourseStagesAndLevels,
   SubmitSurveyRequest,
   SurveyResults,
   CourseListParams,
@@ -316,6 +317,15 @@ export function useAllCourseCategories(): UseQueryResult<string[]> {
   return useQuery({
     queryKey: queryKeys.courses.allCategories(),
     queryFn: () => api.courses.allCategories(),
+  });
+}
+
+/** Every stage and level in use, drafts included — for the admin’s filters and suggestions. */
+export function useCourseStagesAndLevels(): UseQueryResult<CourseStagesAndLevels> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.courses.stagesAndLevels(),
+    queryFn: () => api.courses.stagesAndLevels(),
   });
 }
 
@@ -1006,8 +1016,9 @@ export function useCreateCourse(): UseMutationResult<Course, Error, CreateCourse
       await Promise.all(
         [
           [QUERY_KEY_ROOT, "courses", "list"],
-          // A new course can bring a new category with it.
+          // A new course can bring a new category, stage or level with it.
           queryKeys.courses.categories(),
+          queryKeys.courses.stagesAndLevels(),
         ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
       );
     },
@@ -1030,6 +1041,7 @@ export function useUpdateCourse(
           [QUERY_KEY_ROOT, "courses", "list"],
           [QUERY_KEY_ROOT, "courses", "detail"],
           queryKeys.courses.categories(),
+          queryKeys.courses.stagesAndLevels(),
         ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
       );
     },

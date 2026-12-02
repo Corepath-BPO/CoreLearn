@@ -180,6 +180,39 @@ export const SUGGESTED_COURSE_CATEGORIES = [
   "Wellbeing",
 ] as const;
 
+/**
+ * Where in an employee's development journey a course belongs, in journey
+ * order. Suggestions only, like categories: a stage is free text, and an
+ * organisation's own sort after these. DECISIONS 272.
+ */
+export const SUGGESTED_COURSE_STAGES = [
+  "Entry",
+  "First 30 Days",
+  "First 60 Days",
+  "First 90 Days",
+  "4–6 Months",
+] as const;
+
+/**
+ * The employee's career level a course is for — not the points ladder's
+ * Level, which is something a learner earns. Suggestions only. DECISIONS 272.
+ */
+export const SUGGESTED_COURSE_LEVELS = ["Probationary", "Regular"] as const;
+
+/** What a stage or a level can be, once it is set. */
+export const CourseLabelSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(60, "Keep it under 60 characters.");
+
+/** Every stage and level any course here uses, for the admin's filters and suggestions. */
+export const CourseStagesAndLevelsSchema = z.object({
+  stages: z.array(z.string().min(1)),
+  levels: z.array(z.string().min(1)),
+});
+export type CourseStagesAndLevels = z.infer<typeof CourseStagesAndLevelsSchema>;
+
 export const CourseSchema = z.object({
   id: IdSchema,
   tenantId: IdSchema,
@@ -191,6 +224,10 @@ export const CourseSchema = z.object({
   /** A web address, or an uploaded image: `/api/v1/files/<id>`. */
   coverImageUrl: AssetPathSchema.nullable(),
   category: z.string().min(1),
+  /** Where in the employee's journey it belongs: "Entry". Null when not set. */
+  stage: z.string().min(1).nullable(),
+  /** The career level it is for: "Probationary". Null when not set. */
+  level: z.string().min(1).nullable(),
   status: CourseStatusSchema,
   visibility: CourseVisibilitySchema,
   /** Auto-summed from unit estimates; never entered by hand. */
@@ -223,6 +260,8 @@ export const CourseSummarySchema = CourseSchema.pick({
   summary: true,
   coverImageUrl: true,
   category: true,
+  stage: true,
+  level: true,
   status: true,
   visibility: true,
   estimatedMinutes: true,

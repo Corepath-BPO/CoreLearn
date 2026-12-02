@@ -260,6 +260,8 @@ async function main(): Promise<void> {
       description: course.description,
       coverImageUrl: course.coverImageUrl,
       category: course.category,
+      stage: course.stage,
+      level: course.level,
       status: course.status,
       visibility: course.visibility,
       estimatedMinutes: course.estimatedMinutes,

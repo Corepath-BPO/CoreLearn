@@ -2,7 +2,7 @@
 
 import { useEffect, useImperativeHandle, useState, type Ref } from "react";
 import { Trash } from "@phosphor-icons/react/dist/ssr";
-import { useUpdateCourse } from "@corelearn/api-client";
+import { useCourseStagesAndLevels, useUpdateCourse } from "@corelearn/api-client";
 import {
   COURSE_SUMMARY_PLACEHOLDER,
   FILE_RULES,
@@ -29,6 +29,12 @@ import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 
 import { CategoryField } from "@/features/admin/builder/category-field";
 import { InstructorsField } from "@/features/admin/builder/instructors-field";
+import {
+  labelOrNull,
+  levelOptions,
+  stageOptions,
+} from "@/features/admin/builder/stage-level-options";
+import { SuggestionField } from "@/features/admin/builder/suggestion-field";
 import type { EditorHandle } from "@/features/admin/builder/unit-editor";
 import { CertificatePicker } from "@/features/admin/delivery/certificate-picker";
 import { UploadButton } from "@/features/files/upload-button";
@@ -68,6 +74,7 @@ export function CourseSettings({
   onDirtyChange: (dirty: boolean) => void;
 }) {
   const updateCourse = useUpdateCourse(course.id);
+  const stagesAndLevels = useCourseStagesAndLevels();
 
   // The stand-in a new course is created with is shown as an empty box, not
   // as a summary somebody wrote — which is what it looked like.
@@ -79,6 +86,8 @@ export function CourseSettings({
     summary: storedSummary,
     description: course.description,
     category: course.category,
+    stage: course.stage ?? "",
+    level: course.level ?? "",
     coverImageUrl: course.coverImageUrl ?? "",
     visibility: course.visibility,
     completionRule: course.completionRule,
@@ -94,6 +103,8 @@ export function CourseSettings({
     form.summary !== storedSummary ||
     form.description !== course.description ||
     form.category !== course.category ||
+    labelOrNull(form.stage) !== course.stage ||
+    labelOrNull(form.level) !== course.level ||
     form.coverImageUrl !== (course.coverImageUrl ?? "") ||
     form.visibility !== course.visibility ||
     form.completionRule !== course.completionRule ||
@@ -127,6 +138,9 @@ export function CourseSettings({
       summary: form.summary.trim() === "" ? undefined : form.summary.trim(),
       description: form.description,
       category: form.category.trim(),
+      // Blank is none. DECISIONS 272.
+      stage: labelOrNull(form.stage),
+      level: labelOrNull(form.level),
       coverImageUrl: form.coverImageUrl === "" ? null : form.coverImageUrl,
       visibility: form.visibility,
       completionRule: form.completionRule,
@@ -257,19 +271,55 @@ export function CourseSettings({
           </div>
         </div>
 
-        <div className="max-w-64">
-          <Label htmlFor="course-category">Category</Label>
-          <CategoryField
-            id="course-category"
-            value={form.category}
-            known={categories}
-            onChange={(value) => {
-              set("category", value);
-            }}
-          />
-          {form.category.trim().length === 0 ? (
-            <p className="pt-1.5 text-sm text-destructive">Give the course a category.</p>
-          ) : null}
+        <div>
+          <div className="grid max-w-3xl gap-4 sm:grid-cols-3">
+            <div>
+              <Label htmlFor="course-category">Category</Label>
+              <CategoryField
+                id="course-category"
+                value={form.category}
+                known={categories}
+                onChange={(value) => {
+                  set("category", value);
+                }}
+              />
+              {form.category.trim().length === 0 ? (
+                <p className="pt-1.5 text-sm text-destructive">
+                  Give the course a category.
+                </p>
+              ) : null}
+            </div>
+
+            <div>
+              <Label htmlFor="course-stage">Stage</Label>
+              <SuggestionField
+                id="course-stage"
+                value={form.stage}
+                options={stageOptions(stagesAndLevels.data?.stages ?? [])}
+                placeholder="Optional"
+                onChange={(value) => {
+                  set("stage", value);
+                }}
+              />
+            </div>
+
+            <div>
+              <Label htmlFor="course-level">Level</Label>
+              <SuggestionField
+                id="course-level"
+                value={form.level}
+                options={levelOptions(stagesAndLevels.data?.levels ?? [])}
+                placeholder="Optional"
+                onChange={(value) => {
+                  set("level", value);
+                }}
+              />
+            </div>
+          </div>
+          <p className="pt-2 text-sm text-muted-foreground">
+            Stage is where in someone&apos;s development it belongs; level is the career
+            level it is for. Both show in the courses list, and you can filter by them.
+          </p>
         </div>
       </section>
 

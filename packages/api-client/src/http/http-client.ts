@@ -12,6 +12,7 @@ import {
   type SubmitSurveyRequest,
   CourseOutlineSchema,
   CourseSchema,
+  CourseStagesAndLevelsSchema,
   CourseSummarySchema,
   CourseCompletionSchema,
   AdminDashboardSchema,
@@ -206,6 +207,8 @@ export class HttpApiClient implements ApiClient {
     categories: () => this.#http.request(z.array(z.string()), "/courses/categories"),
     allCategories: () =>
       this.#http.request(z.array(z.string()), "/courses/categories/all"),
+    stagesAndLevels: () =>
+      this.#http.request(CourseStagesAndLevelsSchema, "/courses/stages-and-levels"),
 
     bySlug: (slug: string) =>
       this.#http.request(CourseDetailSchema, `/courses/${encode(slug)}`),

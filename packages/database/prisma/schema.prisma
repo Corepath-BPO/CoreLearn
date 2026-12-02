@@ -497,6 +497,12 @@ model Course {
   description   String  @default("")
   coverImageUrl String? @map("cover_image_url")
   category      String
+  /// Where in an employee's development journey it belongs ("Entry"), and the
+  /// career level it is for ("Probationary"). Free text with suggestions, like
+  /// category; null when nobody has set one. `level` is not the points
+  /// ladder's Level. DECISIONS 272.
+  stage         String?
+  level         String?
 
   status     CourseStatus
   visibility CourseVisibility

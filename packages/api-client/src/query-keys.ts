@@ -52,6 +52,7 @@ export const queryKeys = {
       [QUERY_KEY_ROOT, "courses", "catalog", params ?? {}] as const,
     categories: () => [QUERY_KEY_ROOT, "courses", "categories"] as const,
     allCategories: () => [QUERY_KEY_ROOT, "courses", "categories", "all"] as const,
+    stagesAndLevels: () => [QUERY_KEY_ROOT, "courses", "stages-and-levels"] as const,
     detail: (slug: string) => [QUERY_KEY_ROOT, "courses", "detail", slug] as const,
     byId: (courseId: string) => [QUERY_KEY_ROOT, "courses", "by-id", courseId] as const,
     outline: (courseId: string) =>

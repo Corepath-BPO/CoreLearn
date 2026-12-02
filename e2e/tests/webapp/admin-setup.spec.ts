@@ -53,6 +53,45 @@ test("a course can be created in a category nobody has used yet", async ({ page 
   await expect(page.getByLabel("Category")).toHaveValue("Warehouse");
 });
 
+test("a course's stage and level are kept, shown in the list, and filter it", async ({
+  page,
+}) => {
+  await page.goto("/admin/courses");
+  await page.getByRole("button", { name: "New course" }).first().click();
+
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Title").fill("Induction and Orientation");
+  await dialog.getByLabel("Category").fill("Onboarding");
+  await dialog.getByLabel("Stage").fill("Entry");
+  await dialog.getByLabel("Level").fill("Probationary");
+  await dialog.getByRole("button", { name: "Create and open" }).click();
+
+  await expect(
+    page.getByRole("heading", { name: "Induction and Orientation" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(page.getByLabel("Stage")).toHaveValue("Entry");
+  await expect(page.getByLabel("Level")).toHaveValue("Probationary");
+
+  // Within the app, not page.goto: the mock's courses live in the page.
+  await page.getByRole("link", { name: "All courses" }).click();
+  // The list pages at ten, and a new course is not necessarily on the first.
+  await page.getByPlaceholder("Search courses").fill("Induction");
+  const row = page.getByRole("row", { name: /Induction and Orientation/ });
+  await expect(row).toContainText("Entry");
+  await expect(row).toContainText("Probationary");
+
+  // Two of the seed's courses are at entry too; "Data Privacy Basics" is in
+  // its first 30 days, so the filter leaves it out.
+  await page.getByPlaceholder("Search courses").fill("");
+  await page.getByLabel("Stage").click();
+  await page.getByRole("option", { name: "Entry", exact: true }).click();
+  await expect(page.locator("tbody tr")).toHaveCount(3);
+  await expect(row).toBeVisible();
+  await expect(page.getByRole("link", { name: "New Hire Onboarding" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Data Privacy Basics" })).toHaveCount(0);
+});
+
 test("a certificate template is made, and a course awards it", async ({ page }) => {
   await page.goto("/admin/certificates");
   await page.getByRole("link", { name: "New template" }).click();
