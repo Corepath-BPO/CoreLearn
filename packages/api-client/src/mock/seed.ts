@@ -687,6 +687,8 @@ export function buildSeed(): MockStore {
         description: seedCourse.description,
         coverImageUrl: null,
         category: seedCourse.category,
+        stage: seedCourse.stage ?? null,
+        level: seedCourse.level ?? null,
         status: seedCourse.status,
         visibility: seedCourse.visibility,
         estimatedMinutes,

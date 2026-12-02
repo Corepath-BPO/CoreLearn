@@ -17,7 +17,7 @@ import {
   UnitTypeSchema,
   UserStatusSchema,
 } from "./enums";
-import { CompletionCriteriaSchema, UnitContentSchema } from "./course";
+import { CompletionCriteriaSchema, CourseLabelSchema, UnitContentSchema } from "./course";
 import { CertificateDesignSchema, CertificateSchema } from "./enrollment";
 import { TenantSettingsSchema, TimeZoneSchema, UserSummarySchema } from "./org";
 import { ASSIGNMENT_FILE_EXTENSIONS, QuestionSchema } from "./assessment";
@@ -40,6 +40,8 @@ export const CourseListParamsSchema = CursorParamsSchema.extend({
   search: z.string().optional(),
   status: CourseStatusSchema.optional(),
   category: z.string().optional(),
+  stage: z.string().optional(),
+  level: z.string().optional(),
   instructorId: IdSchema.optional(),
   sort: z.enum(["updated", "title", "enrolled"]).optional(),
 });
@@ -90,6 +92,9 @@ export type GradingQueueParams = z.infer<typeof GradingQueueParamsSchema>;
 export const CreateCourseRequestSchema = z.object({
   title: z.string().min(1, "Give the course a title"),
   category: z.string().min(1, "Pick a category"),
+  /** Optional, and null or left out for none. DECISIONS 272. */
+  stage: CourseLabelSchema.nullable().optional(),
+  level: CourseLabelSchema.nullable().optional(),
   /** Blank, or seeded from a template. */
   templateId: IdSchema.nullable(),
 });
@@ -202,6 +207,9 @@ export const UpdateCourseRequestSchema = z.object({
   summary: z.string().optional(),
   description: z.string().optional(),
   category: z.string().min(1).optional(),
+  /** Null clears it. DECISIONS 272. */
+  stage: CourseLabelSchema.nullable().optional(),
+  level: CourseLabelSchema.nullable().optional(),
   /** An uploaded cover's address, or any image address; null takes it down. */
   coverImageUrl: AssetPathSchema.nullable().optional(),
   visibility: z.enum(["CATALOG", "ASSIGNED_ONLY"]).optional(),

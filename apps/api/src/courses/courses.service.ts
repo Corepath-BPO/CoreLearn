@@ -6,6 +6,7 @@ import {
   type CourseDetail,
   type CourseListParams,
   type CourseOutline,
+  type CourseStagesAndLevels,
   type CourseSummary,
   type Paginated,
 } from "@corelearn/contracts";
@@ -52,6 +53,8 @@ export class CoursesService {
     const where: Prisma.CourseWhereInput = {
       ...(params.status ? { status: params.status } : {}),
       ...(params.category ? { category: params.category } : {}),
+      ...(params.stage ? { stage: params.stage } : {}),
+      ...(params.level ? { level: params.level } : {}),
       ...(params.instructorId
         ? { instructors: { some: { userId: params.instructorId } } }
         : {}),
@@ -128,6 +131,33 @@ export class CoursesService {
     });
 
     return rows.map((row) => row.category);
+  }
+
+  /**
+   * Every stage and every level any course here uses, drafts included, for
+   * the same reason as `allCategories`. Alphabetical: the journey order of
+   * the suggested ones is the screen's business. DECISIONS 272.
+   */
+  async stagesAndLevels(): Promise<CourseStagesAndLevels> {
+    const [stages, levels] = await Promise.all([
+      this.prisma.scoped.course.findMany({
+        where: { stage: { not: null } },
+        select: { stage: true },
+        distinct: ["stage"],
+        orderBy: { stage: "asc" },
+      }),
+      this.prisma.scoped.course.findMany({
+        where: { level: { not: null } },
+        select: { level: true },
+        distinct: ["level"],
+        orderBy: { level: "asc" },
+      }),
+    ]);
+
+    return {
+      stages: stages.flatMap((row) => (row.stage === null ? [] : [row.stage])),
+      levels: levels.flatMap((row) => (row.level === null ? [] : [row.level])),
+    };
   }
 
   /** Learner-facing: slugs are what appear in a learner's address bar. */

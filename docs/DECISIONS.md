@@ -5898,3 +5898,50 @@ finished, with no change to the data. A learner stuck on one opens it again. Wha
 watched is already credited, so they only wait out the page's minimum time.
 Two tabs on the same lesson can still send reports at once; the server does not lock
 the row, and that case is rare enough to leave.
+
+## 272 — A course has a stage and a level, typed or picked like its category
+
+**Context.** Corepath's HR lists its learning programme as a table: Stage, Level,
+Duration, Subject/Functional Area, Course Title, Brief Overview, Intended Learning
+Outcomes, Intended Learners, Competency Developed and Delivery Method. Three of those
+are already a course's: subject area is its category, the title is its title and the
+overview is its summary. The user asked for Stage and Level on courses, as columns in the
+courses list. Stage is where in an employee's development a course belongs ("Entry",
+"First 30 Days", "First 60 Days", "First 90 Days", "4–6 Months"). Level is the career
+level it is for: every course in the table is "Probationary".
+
+**Decision.** The user chose:
+
+- **Stage and Level only.** Duration, outcomes, intended learners, competency and
+  delivery method stay out for now.
+- **Free text with suggestions, like the category**, not a fixed list each organisation
+  manages. Both are optional: `courses.stage` and `courses.level` are nullable text, and
+  every existing course starts with neither. Migration
+  `20261203090000_course_stage_and_level`; nothing backfilled.
+- **The file's courses are not created.** Authors fill the fields in.
+
+How it works:
+
+- The admin Courses table has Stage and Level columns, and a filter for each beside
+  status and category. A course without one shows a dash, which a screen reader reads as
+  "Not set", and sorts last whichever way the column is sorted.
+- The New course dialog and the course's Settings have both fields. A blank box is
+  none; the API refuses a blank string, because null is how to clear one.
+- Suggestions are the organisation's own values plus `SUGGESTED_COURSE_STAGES` (the
+  file's five) and `SUGGESTED_COURSE_LEVELS` ("Probationary", and "Regular", which the
+  file implies: the probation ends in regularisation). An organisation's own spelling
+  replaces a suggestion's, matched without case.
+- **Sorting follows the journey, not the alphabet.** The suggested values sort in the
+  order they are listed, and an organisation's own come after them, alphabetically. Free
+  text still gets "Entry" before "First 30 Days" and "4–6 Months" last, in the column,
+  the filter and the suggestions.
+- `GET /courses/stages-and-levels` lists every stage and level in use, drafts included,
+  behind the same permissions as the categories' list.
+- **`level` is not the points ladder's Level** (the `levels` table a learner climbs).
+  They share a word, and the field's comments say which is which.
+- The organisation export includes both.
+
+**Consequence.** Learners do not see either yet: the catalogue, course page and reports
+are unchanged. A fixed, ordered list per organisation would need a settings screen and
+a migration from whatever free text is in use by then. The fields the file has and a
+course does not are a separate change, if wanted.

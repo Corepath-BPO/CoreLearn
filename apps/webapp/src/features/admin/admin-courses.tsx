@@ -8,6 +8,7 @@ import {
   useAdminCourses,
   useAllCourseCategories,
   useArchiveCourses,
+  useCourseStagesAndLevels,
   useCreateCourse,
   useDeleteCourses,
 } from "@corelearn/api-client";
@@ -49,6 +50,14 @@ import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { formatDuration, formatShortDate } from "@corelearn/ui/lib/format";
 
 import { CategoryField } from "@/features/admin/builder/category-field";
+import {
+  compareLevels,
+  compareStages,
+  labelOrNull,
+  levelOptions,
+  stageOptions,
+} from "@/features/admin/builder/stage-level-options";
+import { SuggestionField } from "@/features/admin/builder/suggestion-field";
 import { BulkActionDialog } from "@/features/admin/bulk-action-dialog";
 import {
   CourseActionDialog,
@@ -76,7 +85,8 @@ const STATUS_LABEL: Record<CourseStatus, string> = {
 /**
  * The new-course dialog.
  *
- * Two fields, because a course is created to be edited — asking for a summary,
+ * Title and category, and an optional stage and level, because a course is
+ * created to be edited — asking for a summary,
  * a visibility and a due date up front is asking someone to guess at answers
  * before they have written the thing. Everything else has a default the
  * builder can change.
@@ -85,16 +95,23 @@ function NewCourseDialog({
   open,
   onOpenChange,
   categories,
+  stages,
+  levels,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   categories: readonly string[];
+  /** Stages and levels this organisation already uses. DECISIONS 272. */
+  stages: readonly string[];
+  levels: readonly string[];
 }) {
   const router = useRouter();
   const href = useAreaHref();
   const createCourse = useCreateCourse();
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("");
+  const [stage, setStage] = useState("");
+  const [level, setLevel] = useState("");
 
   const canSubmit = title.trim().length > 0 && category.trim().length > 0;
 
@@ -114,7 +131,13 @@ function NewCourseDialog({
             event.preventDefault();
             if (!canSubmit) return;
             createCourse.mutate(
-              { title: title.trim(), category: category.trim(), templateId: null },
+              {
+                title: title.trim(),
+                category: category.trim(),
+                stage: labelOrNull(stage),
+                level: labelOrNull(level),
+                templateId: null,
+              },
               {
                 onSuccess: (course) => {
                   onOpenChange(false);
@@ -146,6 +169,29 @@ function NewCourseDialog({
               known={categories}
               onChange={setCategory}
             />
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <Label htmlFor="new-course-stage">Stage</Label>
+              <SuggestionField
+                id="new-course-stage"
+                value={stage}
+                options={stageOptions(stages)}
+                placeholder="Optional"
+                onChange={setStage}
+              />
+            </div>
+            <div>
+              <Label htmlFor="new-course-level">Level</Label>
+              <SuggestionField
+                id="new-course-level"
+                value={level}
+                options={levelOptions(levels)}
+                placeholder="Optional"
+                onChange={setLevel}
+              />
+            </div>
           </div>
 
           {createCourse.error ? (
@@ -188,6 +234,8 @@ export function AdminCourses() {
   // straight to them.
   const [status, setStatus] = useFilterParam("status", CourseStatusSchema.options, ALL);
   const [category, setCategory] = useState(ALL);
+  const [stage, setStage] = useState(ALL);
+  const [level, setLevel] = useState(ALL);
   const [creating, setCreating] = useState(false);
   const [acting, setActing] = useState<{
     course: CourseSummary;
@@ -206,6 +254,8 @@ export function AdminCourses() {
   const params: CourseListParams = {
     ...(status === ALL ? {} : { status: status as CourseStatus }),
     ...(category === ALL ? {} : { category }),
+    ...(stage === ALL ? {} : { stage }),
+    ...(level === ALL ? {} : { level }),
     limit: 100,
   };
 
@@ -214,6 +264,16 @@ export function AdminCourses() {
   // catalogue's, which left a draft-only category out of the filter.
   const categories = useAllCourseCategories();
   const knownCategories = categories.data ?? [];
+  // In journey order: "Entry" before "First 30 Days". DECISIONS 272.
+  const stagesAndLevels = useCourseStagesAndLevels();
+  const knownStages = useMemo(
+    () => [...(stagesAndLevels.data?.stages ?? [])].sort(compareStages),
+    [stagesAndLevels.data],
+  );
+  const knownLevels = useMemo(
+    () => [...(stagesAndLevels.data?.levels ?? [])].sort(compareLevels),
+    [stagesAndLevels.data],
+  );
 
   const columns = useMemo<DataTableColumn<CourseSummary>[]>(
     () => [
@@ -241,6 +301,26 @@ export function AdminCourses() {
         ),
       },
       { id: "category", accessorKey: "category", header: "Category" },
+      {
+        // Undefined rather than null, so a course without one sorts last
+        // whichever way the column is sorted. DECISIONS 272.
+        id: "stage",
+        accessorFn: (row) => row.stage ?? undefined,
+        header: "Stage",
+        sortUndefined: "last",
+        sortFn: (a, b, columnId) =>
+          compareStages(a.getValue<string>(columnId), b.getValue<string>(columnId)),
+        cell: ({ row }) => <NotSet value={row.original.stage} />,
+      },
+      {
+        id: "level",
+        accessorFn: (row) => row.level ?? undefined,
+        header: "Level",
+        sortUndefined: "last",
+        sortFn: (a, b, columnId) =>
+          compareLevels(a.getValue<string>(columnId), b.getValue<string>(columnId)),
+        cell: ({ row }) => <NotSet value={row.original.level} />,
+      },
       {
         id: "unitCount",
         accessorKey: "unitCount",
@@ -285,7 +365,7 @@ export function AdminCourses() {
     [href],
   );
 
-  const filtered = status !== ALL || category !== ALL;
+  const filtered = status !== ALL || category !== ALL || stage !== ALL || level !== ALL;
 
   return (
     <>
@@ -390,6 +470,40 @@ export function AdminCourses() {
                 ))}
               </SelectContent>
             </Select>
+
+            <Label htmlFor="course-stage" className="sr-only">
+              Stage
+            </Label>
+            <Select value={stage} onValueChange={setStage}>
+              <SelectTrigger id="course-stage" className="w-40">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>All stages</SelectItem>
+                {knownStages.map((name) => (
+                  <SelectItem key={name} value={name}>
+                    {name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Label htmlFor="course-level" className="sr-only">
+              Level
+            </Label>
+            <Select value={level} onValueChange={setLevel}>
+              <SelectTrigger id="course-level" className="w-40">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>All levels</SelectItem>
+                {knownLevels.map((name) => (
+                  <SelectItem key={name} value={name}>
+                    {name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </>
         }
         emptyState={
@@ -398,12 +512,14 @@ export function AdminCourses() {
               size="sm"
               illustration={<NoResultsIllustration size={72} />}
               title="No courses match those filters"
-              body="Try another status or category."
+              body="Try another status, category, stage or level."
               action={
                 <Button
                   onClick={() => {
                     setStatus(ALL);
                     setCategory(ALL);
+                    setStage(ALL);
+                    setLevel(ALL);
                   }}
                 >
                   Clear the filters
@@ -443,6 +559,8 @@ export function AdminCourses() {
         open={creating}
         onOpenChange={setCreating}
         categories={knownCategories}
+        stages={knownStages}
+        levels={knownLevels}
       />
 
       {bulk ? (
@@ -465,6 +583,17 @@ export function AdminCourses() {
         }}
       />
     </>
+  );
+}
+
+/** A stage or level, or a dash that a screen reader hears as "Not set". */
+function NotSet({ value }: { value: string | null }) {
+  if (value !== null) return <>{value}</>;
+  return (
+    <span className="text-muted-foreground">
+      <span aria-hidden>—</span>
+      <span className="sr-only">Not set</span>
+    </span>
   );
 }
 

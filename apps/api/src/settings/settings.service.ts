@@ -240,6 +240,8 @@ export class SettingsService {
           slug: true,
           status: true,
           category: true,
+          stage: true,
+          level: true,
           visibility: true,
           summary: true,
           sections: {

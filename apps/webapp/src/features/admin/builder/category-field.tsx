@@ -1,8 +1,7 @@
 "use client";
 
-import { Input } from "@corelearn/ui/components/input";
-
 import { categoryOptions } from "@/features/admin/builder/category-options";
+import { SuggestionField } from "@/features/admin/builder/suggestion-field";
 
 /**
  * A course's category: one of the organisation's own, a suggestion, or
@@ -11,8 +10,7 @@ import { categoryOptions } from "@/features/admin/builder/category-options";
  * Free text with suggestions rather than a fixed list, because a new
  * organisation has no categories yet — a select built from the ones in use
  * offered nothing at all, and with nothing to choose there was no first
- * course. The browser's own suggestion list keeps it a plain text box for a
- * keyboard and a screen reader.
+ * course.
  */
 export function CategoryField({
   id,
@@ -26,27 +24,12 @@ export function CategoryField({
   known: readonly string[];
   onChange: (next: string) => void;
 }) {
-  const listId = `${id}-suggestions`;
-  const options = categoryOptions(known);
-
   return (
-    <>
-      <Input
-        id={id}
-        list={listId}
-        value={value}
-        autoComplete="off"
-        placeholder="Choose or type one"
-        className="mt-2"
-        onChange={(event) => {
-          onChange(event.target.value);
-        }}
-      />
-      <datalist id={listId}>
-        {options.map((name) => (
-          <option key={name} value={name} />
-        ))}
-      </datalist>
-    </>
+    <SuggestionField
+      id={id}
+      value={value}
+      options={categoryOptions(known)}
+      onChange={onChange}
+    />
   );
 }

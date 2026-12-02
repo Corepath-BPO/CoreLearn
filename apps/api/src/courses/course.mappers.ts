@@ -38,6 +38,8 @@ export const COURSE_SELECT = {
   description: true,
   coverImageUrl: true,
   category: true,
+  stage: true,
+  level: true,
   status: true,
   visibility: true,
   estimatedMinutes: true,
@@ -59,6 +61,8 @@ export const COURSE_SUMMARY_SELECT = {
   summary: true,
   coverImageUrl: true,
   category: true,
+  stage: true,
+  level: true,
   status: true,
   visibility: true,
   estimatedMinutes: true,
@@ -76,6 +80,8 @@ type CourseRow = {
   description: string;
   coverImageUrl: string | null;
   category: string;
+  stage: string | null;
+  level: string | null;
   status: Course["status"];
   visibility: Course["visibility"];
   estimatedMinutes: number;
@@ -100,6 +106,8 @@ export function toCourse(row: CourseRow): Course {
     description: row.description,
     coverImageUrl: row.coverImageUrl,
     category: row.category,
+    stage: row.stage,
+    level: row.level,
     status: row.status,
     visibility: row.visibility,
     estimatedMinutes: row.estimatedMinutes,
@@ -123,6 +131,8 @@ type CourseSummaryRow = Pick<
   | "summary"
   | "coverImageUrl"
   | "category"
+  | "stage"
+  | "level"
   | "status"
   | "visibility"
   | "estimatedMinutes"
@@ -139,6 +149,8 @@ export function toCourseSummary(row: CourseSummaryRow): CourseSummary {
     summary: row.summary,
     coverImageUrl: row.coverImageUrl,
     category: row.category,
+    stage: row.stage,
+    level: row.level,
     status: row.status,
     visibility: row.visibility,
     estimatedMinutes: row.estimatedMinutes,

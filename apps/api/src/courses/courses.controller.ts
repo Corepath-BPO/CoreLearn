@@ -18,6 +18,7 @@ import {
   type CourseDetail,
   type CourseListParams,
   type CourseOutline,
+  type CourseStagesAndLevels,
   type CourseSummary,
   type CreateCourseRequest,
   type Paginated,
@@ -71,6 +72,13 @@ export class CoursesController {
   @Get("categories/all")
   allCategories(): Promise<string[]> {
     return this.courses.allCategories();
+  }
+
+  /** Every stage and level in use, drafts included, behind the same permissions. DECISIONS 272. */
+  @RequirePermission("course:create", "course:edit", "course:publish", "course:delete")
+  @Get("stages-and-levels")
+  stagesAndLevels(): Promise<CourseStagesAndLevels> {
+    return this.courses.stagesAndLevels();
   }
 
   /*
