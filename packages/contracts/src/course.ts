@@ -194,10 +194,38 @@ export const SUGGESTED_COURSE_STAGES = [
 ] as const;
 
 /**
- * The employee's career level a course is for — not the points ladder's
- * Level, which is something a learner earns. Suggestions only. DECISIONS 272.
+ * How far along a course is meant for, as learners see it: a tag on its card
+ * and its page, and a filter in the catalogue. Suggestions only, in the order
+ * they sort; an organisation's own come after them. Not the points ladder's
+ * Level, which is something a learner earns. DECISIONS 272, 277.
  */
-export const SUGGESTED_COURSE_LEVELS = ["Probationary", "Regular"] as const;
+export const SUGGESTED_COURSE_LEVELS = [
+  "Beginner",
+  "Intermediate",
+  "Advanced",
+  "Level 1",
+  "Level 2",
+  "Level 3",
+] as const;
+
+const LEVEL_STEPS = new Map<string, 1 | 2 | 3>([
+  ["beginner", 1],
+  ["intermediate", 2],
+  ["advanced", 3],
+  ["level 1", 1],
+  ["level 2", 2],
+  ["level 3", 3],
+]);
+
+/**
+ * How many of a level tag's three bars a level fills: one for Beginner or
+ * Level 1, three for Advanced or Level 3. Null for a level an organisation
+ * typed itself, which shows its name alone, because there is no telling
+ * where "Senior" sits. Matched without case. DECISIONS 277.
+ */
+export function courseLevelSteps(level: string): 1 | 2 | 3 | null {
+  return LEVEL_STEPS.get(level.trim().toLowerCase()) ?? null;
+}
 
 /** What a stage or a level can be, once it is set. */
 export const CourseLabelSchema = z
@@ -226,7 +254,7 @@ export const CourseSchema = z.object({
   category: z.string().min(1),
   /** Where in the employee's journey it belongs: "Entry". Null when not set. */
   stage: z.string().min(1).nullable(),
-  /** The career level it is for: "Probationary". Null when not set. */
+  /** How far along it is meant for: "Beginner". Learners see it. Null when not set. */
   level: z.string().min(1).nullable(),
   status: CourseStatusSchema,
   visibility: CourseVisibilitySchema,

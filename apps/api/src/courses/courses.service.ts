@@ -86,6 +86,7 @@ export class CoursesService {
       status: "PUBLISHED",
       visibility: "CATALOG",
       ...(params.category ? { category: params.category } : {}),
+      ...(params.level ? { level: params.level } : {}),
       ...(params.hasCertificate === true ? { certificateTemplateId: { not: null } } : {}),
       ...(params.hasCertificate === false ? { certificateTemplateId: null } : {}),
       ...durationFilter(params.duration),
@@ -116,6 +117,22 @@ export class CoursesService {
     });
 
     return rows.map((row) => row.category);
+  }
+
+  /**
+   * The catalogue's Level filter: the levels its courses use, and no others,
+   * so picking one never finds nothing. Alphabetical, like `stagesAndLevels`;
+   * the screen puts the suggested ones first. DECISIONS 277.
+   */
+  async catalogLevels(): Promise<string[]> {
+    const rows = await this.prisma.scoped.course.findMany({
+      where: { status: "PUBLISHED", visibility: "CATALOG", level: { not: null } },
+      select: { level: true },
+      distinct: ["level"],
+      orderBy: { level: "asc" },
+    });
+
+    return rows.flatMap((row) => (row.level === null ? [] : [row.level]));
   }
 
   /**

@@ -34,11 +34,7 @@ import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { cn } from "@corelearn/ui/lib/utils";
 
 import { CategoryField } from "@/features/admin/builder/category-field";
-import {
-  labelOrNull,
-  levelOptions,
-  stageOptions,
-} from "@/features/admin/builder/stage-level-options";
+import { labelOrNull, levelOptions, stageOptions } from "@/lib/course-labels";
 import { SuggestionField } from "@/features/admin/builder/suggestion-field";
 import type { EditorHandle } from "@/features/admin/builder/unit-editor";
 import { UploadButton } from "@/features/files/upload-button";
@@ -326,51 +322,59 @@ export function CourseHome({
           </div>
 
           <div className="space-y-5 p-5">
-            <div className="grid gap-4 sm:grid-cols-3">
-              <div>
-                <Label
-                  htmlFor="course-category"
-                  className="text-xs text-muted-foreground"
-                >
-                  Category
-                </Label>
-                <CategoryField
-                  id="course-category"
-                  value={form.category}
-                  known={categories}
-                  onChange={(value) => {
-                    set("category", value);
-                  }}
-                />
+            <div className="space-y-2">
+              <div className="grid gap-4 sm:grid-cols-3">
+                <div>
+                  <Label
+                    htmlFor="course-category"
+                    className="text-xs text-muted-foreground"
+                  >
+                    Category
+                  </Label>
+                  <CategoryField
+                    id="course-category"
+                    value={form.category}
+                    known={categories}
+                    onChange={(value) => {
+                      set("category", value);
+                    }}
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="course-stage" className="text-xs text-muted-foreground">
+                    Stage
+                  </Label>
+                  <SuggestionField
+                    id="course-stage"
+                    value={form.stage}
+                    options={stageOptions(stagesAndLevels.data?.stages ?? [])}
+                    placeholder="Optional"
+                    onChange={(value) => {
+                      set("stage", value);
+                    }}
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="course-level" className="text-xs text-muted-foreground">
+                    Level
+                  </Label>
+                  <SuggestionField
+                    id="course-level"
+                    value={form.level}
+                    options={levelOptions(stagesAndLevels.data?.levels ?? [])}
+                    placeholder="Optional"
+                    onChange={(value) => {
+                      set("level", value);
+                    }}
+                  />
+                </div>
               </div>
-              <div>
-                <Label htmlFor="course-stage" className="text-xs text-muted-foreground">
-                  Stage
-                </Label>
-                <SuggestionField
-                  id="course-stage"
-                  value={form.stage}
-                  options={stageOptions(stagesAndLevels.data?.stages ?? [])}
-                  placeholder="Optional"
-                  onChange={(value) => {
-                    set("stage", value);
-                  }}
-                />
-              </div>
-              <div>
-                <Label htmlFor="course-level" className="text-xs text-muted-foreground">
-                  Level
-                </Label>
-                <SuggestionField
-                  id="course-level"
-                  value={form.level}
-                  options={levelOptions(stagesAndLevels.data?.levels ?? [])}
-                  placeholder="Optional"
-                  onChange={(value) => {
-                    set("level", value);
-                  }}
-                />
-              </div>
+              {/* Level went from the admin's to everybody's; say so where it is
+                set. DECISIONS 277. */}
+              <p className="text-[13px] text-muted-foreground">
+                Learners see the level on the course and can filter the catalog by it.
+                They don’t see the stage.
+              </p>
             </div>
 
             <div>

@@ -53,6 +53,8 @@ export const CatalogParamsSchema = CursorParamsSchema.extend({
   /** Duration buckets the catalog filters offer. */
   duration: z.enum(["under-15", "15-45", "45-plus"]).optional(),
   hasCertificate: z.boolean().optional(),
+  /** A course's level, exactly as it is written. DECISIONS 277. */
+  level: z.string().optional(),
 });
 export type CatalogParams = z.infer<typeof CatalogParamsSchema>;
 

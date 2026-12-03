@@ -205,6 +205,9 @@ export class HttpApiClient implements ApiClient {
         query: toQuery(params),
       }),
 
+    catalogLevels: () =>
+      this.#http.request(z.array(z.string()), "/courses/catalog/levels"),
+
     categories: () => this.#http.request(z.array(z.string()), "/courses/categories"),
     allCategories: () =>
       this.#http.request(z.array(z.string()), "/courses/categories/all"),

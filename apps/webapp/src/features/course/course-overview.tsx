@@ -22,6 +22,7 @@ import type { CourseOutline, OutlineUnit } from "@corelearn/contracts";
 import { Button } from "@corelearn/ui/components/button";
 import { DueBadge } from "@corelearn/ui/components/due-badge";
 import { EmptyState } from "@corelearn/ui/components/empty-state";
+import { LevelTag } from "@corelearn/ui/components/level-tag";
 import { Skeleton } from "@corelearn/ui/components/skeleton";
 import { UnitStatusIcon } from "@corelearn/ui/components/unit-status-icon";
 import { ErrorIllustration } from "@corelearn/ui/components/illustrations";
@@ -213,6 +214,7 @@ export function CourseOverview({ slug }: { slug: string }) {
           </nav>
           <div className="flex flex-wrap items-center gap-2">
             <Pill>{detail.category}</Pill>
+            {detail.level ? <LevelTag level={detail.level} /> : null}
             {enrolled && enrolled.enrollment.source !== "SELF" ? (
               <Pill tone="green">Assigned to you</Pill>
             ) : null}

@@ -6,9 +6,9 @@ import {
   labelOrNull,
   levelOptions,
   stageOptions,
-} from "@/features/admin/builder/stage-level-options";
+} from "@/lib/course-labels";
 
-/** A course's stage and level. DECISIONS 272. */
+/** A course's stage and level. DECISIONS 272, 277. */
 
 describe("compareStages", () => {
   it("puts the suggested stages in journey order, not the alphabet's", () => {
@@ -30,12 +30,12 @@ describe("compareStages", () => {
 });
 
 describe("compareLevels", () => {
-  it("puts Probationary before Regular", () => {
-    expect(["Senior", "Regular", "Probationary"].sort(compareLevels)).toEqual([
-      "Probationary",
-      "Regular",
-      "Senior",
-    ]);
+  it("puts the words before the numbers, each in order, and an organisation's own last", () => {
+    expect(
+      ["Senior", "Level 2", "Advanced", "level 1", "Beginner", "Intermediate"].sort(
+        compareLevels,
+      ),
+    ).toEqual(["Beginner", "Intermediate", "Advanced", "level 1", "Level 2", "Senior"]);
   });
 });
 
@@ -48,7 +48,26 @@ describe("stageOptions and levelOptions", () => {
       "First 90 Days",
       "4–6 Months",
     ]);
-    expect(levelOptions([])).toEqual(["Probationary", "Regular"]);
+    expect(levelOptions([])).toEqual([
+      "Beginner",
+      "Intermediate",
+      "Advanced",
+      "Level 1",
+      "Level 2",
+      "Level 3",
+    ]);
+  });
+
+  it("keep a level the organisation already uses, after the suggestions", () => {
+    expect(levelOptions(["Probationary", "Beginner"])).toEqual([
+      "Beginner",
+      "Intermediate",
+      "Advanced",
+      "Level 1",
+      "Level 2",
+      "Level 3",
+      "Probationary",
+    ]);
   });
 
   it("keep the organisation's own spelling instead of a suggestion's", () => {

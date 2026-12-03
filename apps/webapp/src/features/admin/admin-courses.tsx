@@ -56,7 +56,7 @@ import {
   labelOrNull,
   levelOptions,
   stageOptions,
-} from "@/features/admin/builder/stage-level-options";
+} from "@/lib/course-labels";
 import { SuggestionField } from "@/features/admin/builder/suggestion-field";
 import { BulkActionDialog } from "@/features/admin/bulk-action-dialog";
 import {

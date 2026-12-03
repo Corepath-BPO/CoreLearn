@@ -1082,6 +1082,7 @@ export class MockApiClient implements ApiClient {
         );
       }
       if (params?.category) list = list.filter((c) => c.category === params.category);
+      if (params?.level) list = list.filter((c) => c.level === params.level);
       if (params?.hasCertificate)
         list = list.filter((c) => c.certificateTemplateId !== null);
       if (params?.duration) {
@@ -1096,6 +1097,15 @@ export class MockApiClient implements ApiClient {
 
       const page = this.#page(list, params?.limit ?? 20);
       return { ...page, items: page.items.map((c) => CourseSummarySchema.parse(c)) };
+    },
+
+    catalogLevels: async () => {
+      await this.#settle();
+      if (this.#emptyMode) return [];
+      const levels = this.#store.courses
+        .filter((c) => c.status === "PUBLISHED" && c.visibility === "CATALOG")
+        .flatMap((c) => (c.level === null ? [] : [c.level]));
+      return [...new Set(levels)].sort();
     },
 
     categories: async () => {

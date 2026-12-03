@@ -79,6 +79,41 @@ test("the course home shows what is ahead before anything starts", async ({ page
   await expect(page).toHaveURL(/\/learn\/handling-difficult-conversations\//);
 });
 
+test("the catalog tags each course with its level, and filters by it", async ({
+  page,
+}) => {
+  await page.goto("/catalog");
+  const tile = (title: string) => page.getByRole("listitem").filter({ hasText: title });
+  await expect(tile("Leading Your First Team")).toContainText("Level: Advanced");
+  // A course without a level has no tag.
+  await expect(tile("Writing Clear Internal Emails")).not.toContainText("Level:");
+
+  // Only the levels the catalog's courses use, the suggested ones in their
+  // order rather than the alphabet's. DECISIONS 277.
+  await page.getByLabel("Level", { exact: true }).click();
+  await expect(page.getByRole("option")).toHaveText([
+    "Any level",
+    "Beginner",
+    "Intermediate",
+    "Advanced",
+  ]);
+  await page.getByRole("option", { name: "Intermediate" }).click();
+
+  await expect(page.getByText("2 courses", { exact: true })).toBeVisible();
+  await expect(tile("Handling Difficult Conversations")).toBeVisible();
+  await expect(tile("Giving Feedback That Lands")).toBeVisible();
+  await expect(tile("Leading Your First Team")).toHaveCount(0);
+
+  // The course page says it too, beside the category.
+  await tile("Handling Difficult Conversations")
+    .getByRole("link", { name: "Details" })
+    .click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Handling Difficult Conversations",
+  );
+  await expect(page.getByRole("main")).toContainText("Level: Intermediate");
+});
+
 test("the player's keyboard shortcuts can be switched off", async ({ page }) => {
   await page.goto(
     "/learn/workplace-safety-essentials/unt_workplace-safety-essentials_1_1",

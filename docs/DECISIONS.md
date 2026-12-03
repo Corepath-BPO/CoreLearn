@@ -6115,3 +6115,47 @@ and an author sees the screens a learner will page through. A lesson's kind can 
 longer be picked from the Add menu, only its first part when it is opened. Old lessons
 open on their parts with no change. The instructor course's builder lessons and the
 explainer video's builder scenes describe the old screens and need redoing.
+
+## 277 — A course's level is a tag learners see, and the catalogue filters by it
+
+**Context.** 272 added a Level to courses as the career level a course is for
+("Probationary", "Regular"), seen only in the admin's list. The user meant something
+else: how far along a course is meant for, the way a course is "Level 1" or "Beginner",
+shown to the people choosing it.
+
+**Decision.** The user chose:
+
+- **On the course, optional**, as before. Lessons don't get one.
+- **Still typed or picked**, with new suggestions in this order: Beginner, Intermediate,
+  Advanced, Level 1, Level 2, Level 3 (`SUGGESTED_COURSE_LEVELS`). Levels an organisation
+  already uses follow them, alphabetically, so nothing typed under 272 goes missing.
+- **Learners see it and filter by it.** Approved on a Design canvas first.
+- **Stage is unchanged**: the journey, for the people who build courses.
+
+How it works:
+
+- **The tag.** `LevelTag` (packages/ui) is a pill with the level's name and three rising
+  bars: Beginner and Level 1 fill one, Intermediate and Level 2 two, Advanced and Level 3
+  three (`courseLevelSteps`, matched without case). A level an organisation typed itself
+  shows its name alone, because there is no telling where it sits. A screen reader hears
+  "Level: Beginner"; the bars are hidden from it.
+- **Where it shows.** On the cover of each catalogue card, top left, and beside the
+  category on the course page. A course without a level shows nothing. My learning,
+  learning paths and the home page don't show it yet.
+- **The catalogue's Level filter** comes after Length and lists only the levels its
+  published, catalogue-visible courses use, from `GET /courses/catalog/levels`, sorted
+  like the admin's (`compareLevels`, now in `apps/webapp/src/lib/course-labels.ts`). The
+  filter is left out while no catalogue course has a level. The route has two segments so
+  that it cannot hide a course whose slug is "levels", as `catalog` and `categories`
+  already hide theirs.
+- **The builder says who sees what.** Under Category, Stage and Level on the course home:
+  "Learners see the level on the course and can filter the catalog by it. They don't see
+  the stage."
+- Saving a course now refreshes the catalogue's cached pages and levels too.
+- The demo organisation's courses use Beginner, Intermediate and Advanced, and one
+  catalogue course has none.
+
+**Consequence.** Nothing moves in the database: the column, its migration and the admin
+list stay as 272 left them. A course already set to "Probationary" or "Regular" keeps
+that value, and learners now see it, until somebody changes it. The suggestions no
+longer offer those two, but an organisation that used them still gets them in its list.

@@ -62,6 +62,15 @@ export class CoursesController {
     return this.courses.catalog(params);
   }
 
+  /**
+   * The levels the catalogue's courses use, for its Level filter. Two
+   * segments, so no course's slug can be shadowed by it. DECISIONS 277.
+   */
+  @Get("catalog/levels")
+  catalogLevels(): Promise<string[]> {
+    return this.courses.catalogLevels();
+  }
+
   @Get("categories")
   categories(): Promise<string[]> {
     return this.courses.categories();
