@@ -113,3 +113,35 @@ test("the player is usable at 375 wide", async ({ page }) => {
 
   await expectNoAxeViolations(page);
 });
+
+test("a data table short of room keeps its select boxes clear", async ({ page }) => {
+  await freshData(page);
+  await signInAs(page, "ADMIN");
+  await page.goto("/admin/courses");
+  // The rows rather than aria-busy: the column under test only appears once
+  // the table knows what can be done with them.
+  await expect(
+    page.getByRole("checkbox", { name: "Select all rows on this page" }),
+  ).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(
+    page.getByRole("checkbox", { name: /^Select (?!all)/ }).first(),
+  ).toBeVisible();
+  await expect(page.locator("[aria-busy]")).toHaveCount(0);
+
+  // Text a little wider than it renders here, as CI's fonts render it. The
+  // table runs out of room and squeezes the one column that can give, the
+  // select boxes, which once left the first sort button 8px from their centre
+  // where WCAG 2.5.8 wants 12. It failed on CI and passed everywhere else.
+  await page.addStyleTag({ content: "table { letter-spacing: 0.04em; }" });
+  const squeezed = await page
+    .locator("table")
+    .evaluate(
+      (table) =>
+        table.getBoundingClientRect().width > (table.parentElement?.clientWidth ?? 0),
+    );
+  expect(squeezed, "the table should be short of room").toBe(true);
+
+  await expectNoAxeViolations(page);
+});

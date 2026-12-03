@@ -85,7 +85,8 @@ layout is left for its own canvas. DECISIONS 273–275.
 - **Course home.** `course-overview.tsx` is rebuilt around progress and modules, with
   `outline-progress.ts` for the module numbers. The learner home's Continue goes there.
 - **Percentages.** `ProgressBar` has `showPercent`; course cards use it. Paths use
-  `usePathDetails` and `path-progress.ts`, and finishing a lesson refreshes them.
+  `usePathDetails` and `path-progress.ts`, and finishing a lesson refreshes them. My
+  learning gains a Learning paths section (`path-ring-card.tsx`).
 
 ### Verified
 
@@ -102,6 +103,9 @@ layout is left for its own canvas. DECISIONS 273–275.
   found and fixed three things: a heading repeating the title above its own lead, a
   video taller than the room between header and footer, and a near-white frame round an
   unloaded video in the dark theme.
+- Compared screen by screen with the approved canvas after the pull request opened. Three
+  gaps were closed: My learning's Learning paths section and 0% on its course cards, the
+  watched share under a video, and the Module complete header.
 
 ### Known gaps
 

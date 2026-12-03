@@ -2,8 +2,17 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import type { EnrollmentStatus, MyLearningParams } from "@corelearn/contracts";
-import { useCourseCategories, useMyLearning } from "@corelearn/api-client";
+import type {
+  EnrollmentStatus,
+  MyLearningParams,
+  PathDetail,
+} from "@corelearn/contracts";
+import {
+  useCourseCategories,
+  useMyLearning,
+  usePathDetails,
+  usePaths,
+} from "@corelearn/api-client";
 
 import { Button } from "@corelearn/ui/components/button";
 import { CourseCard } from "@corelearn/ui/components/course-card";
@@ -24,6 +33,8 @@ import {
 } from "@corelearn/ui/components/illustrations";
 
 import { HomeError } from "@/features/home/home-error";
+import { PathRingCard } from "@/features/paths/path-ring-card";
+import { pathPercent } from "@/features/paths/path-progress";
 import { toDate } from "@/lib/dates";
 
 type Tab = "IN_PROGRESS" | "NOT_STARTED" | "COMPLETED";
@@ -51,6 +62,11 @@ const ALL_CATEGORIES = "__all__";
  * still the thing you have to finish — so the tab filters on the API status
  * and the OVERDUE rows are folded in rather than hidden behind a fourth tab
  * nobody would think to click.
+ *
+ * Paths sit under the courses, each under the tab its percentage puts it in,
+ * but only paths with a course this person is on: My learning is what is
+ * theirs, and the Paths page is where every path is. They have no category,
+ * so a category filter hides them. DECISIONS 275.
  */
 export function MyLearning() {
   const [tab, setTab] = useState<Tab>("IN_PROGRESS");
@@ -101,6 +117,26 @@ export function MyLearning() {
   }, [learning.data]);
 
   const filtering = category !== ALL_CATEGORIES;
+
+  const paths = usePaths();
+  const pathDetails = usePathDetails((paths.data ?? []).map((path) => path.slug));
+  const mine = new Set((learning.data?.items ?? []).map((item) => item.course.id));
+  const shownPaths = filtering
+    ? []
+    : pathDetails
+        .map((query) => query.data)
+        .filter((path): path is PathDetail => path !== undefined)
+        .filter((path) => path.steps.some((step) => mine.has(step.course.id)))
+        .map((path) => ({ path, percent: pathPercent(path) }))
+        .filter(({ percent }) =>
+          tab === "COMPLETED"
+            ? percent === 100
+            : tab === "NOT_STARTED"
+              ? percent === 0
+              : percent > 0 && percent < 100,
+        )
+        .sort((a, b) => b.percent - a.percent)
+        .map(({ path }) => path);
 
   return (
     <>
@@ -164,111 +200,133 @@ export function MyLearning() {
         }
       />
 
-      <div className="pt-6">
-        {learning.isPending ? (
-          <div className="space-y-2" aria-busy>
-            {[0, 1, 2, 3].map((row) => (
-              <Skeleton key={row} className="h-20 w-full rounded-card" />
-            ))}
-          </div>
-        ) : learning.error ? (
-          <HomeError error={learning.error} onRetry={() => void learning.refetch()} />
-        ) : items.length === 0 ? (
-          filtering ? (
-            <EmptyState
-              illustration={<NoResultsIllustration />}
-              title="Nothing in that category"
-              body="Clear the category filter to see the rest of your learning."
-              action={
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    setCategory(ALL_CATEGORIES);
-                  }}
-                >
-                  Clear filter
-                </Button>
-              }
-            />
-          ) : (
-            <EmptyState
-              illustration={<NoCoursesIllustration />}
-              title={
-                tab === "COMPLETED"
-                  ? "Nothing finished yet"
-                  : tab === "NOT_STARTED"
-                    ? "Nothing waiting to be started"
-                    : "Nothing in progress"
-              }
-              body={
-                tab === "COMPLETED"
-                  ? "Courses you finish will collect here, with their certificates."
-                  : "Browse the catalog to pick something up."
-              }
-              action={
-                tab === "COMPLETED" ? undefined : (
-                  <Button asChild>
-                    <Link href="/catalog">Browse catalog</Link>
+      <div className="flex flex-col gap-10 pt-6">
+        <section aria-labelledby={shownPaths.length > 0 ? "courses-heading" : undefined}>
+          {shownPaths.length > 0 ? (
+            <h2 id="courses-heading" className="pb-4 font-display text-2xl font-semibold">
+              Courses
+            </h2>
+          ) : null}
+          {learning.isPending ? (
+            <div className="space-y-2" aria-busy>
+              {[0, 1, 2, 3].map((row) => (
+                <Skeleton key={row} className="h-20 w-full rounded-card" />
+              ))}
+            </div>
+          ) : learning.error ? (
+            <HomeError error={learning.error} onRetry={() => void learning.refetch()} />
+          ) : items.length === 0 ? (
+            filtering ? (
+              <EmptyState
+                illustration={<NoResultsIllustration />}
+                title="Nothing in that category"
+                body="Clear the category filter to see the rest of your learning."
+                action={
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setCategory(ALL_CATEGORIES);
+                    }}
+                  >
+                    Clear filter
                   </Button>
-                )
-              }
-            />
-          )
-        ) : view === "list" ? (
-          <ul className="space-y-2">
-            {items.map((item) => (
-              <li key={item.enrollment.id}>
-                <CourseCard
-                  variant="row"
-                  course={{
-                    title: item.course.title,
-                    category: item.course.category,
-                    progressPercent: item.enrollment.progressPercent,
-                    minutesRemaining: item.enrollment.minutesRemaining,
-                    totalMinutes: item.course.estimatedMinutes,
-                    due: toDate(item.enrollment.dueAt),
-                    completed: item.enrollment.status === "COMPLETED",
-                  }}
-                  action={
-                    <Button size="sm" variant="outline" asChild>
-                      <Link href={`/courses/${item.course.slug}` as never}>
-                        {item.enrollment.status === "COMPLETED"
-                          ? "Review"
-                          : item.enrollment.progressPercent > 0
-                            ? "Resume"
-                            : "Start"}
-                      </Link>
+                }
+              />
+            ) : (
+              <EmptyState
+                illustration={<NoCoursesIllustration />}
+                title={
+                  tab === "COMPLETED"
+                    ? "Nothing finished yet"
+                    : tab === "NOT_STARTED"
+                      ? "Nothing waiting to be started"
+                      : "Nothing in progress"
+                }
+                body={
+                  tab === "COMPLETED"
+                    ? "Courses you finish will collect here, with their certificates."
+                    : "Browse the catalog to pick something up."
+                }
+                action={
+                  tab === "COMPLETED" ? undefined : (
+                    <Button asChild>
+                      <Link href="/catalog">Browse catalog</Link>
                     </Button>
-                  }
-                />
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {items.map((item) => (
-              <li key={item.enrollment.id}>
-                <Link
-                  href={`/courses/${item.course.slug}` as never}
-                  className="block h-full rounded-card"
-                >
+                  )
+                }
+              />
+            )
+          ) : view === "list" ? (
+            <ul className="space-y-2">
+              {items.map((item) => (
+                <li key={item.enrollment.id}>
                   <CourseCard
-                    className="h-full"
+                    variant="row"
                     course={{
                       title: item.course.title,
                       category: item.course.category,
-                      totalMinutes: item.course.estimatedMinutes,
                       progressPercent: item.enrollment.progressPercent,
                       minutesRemaining: item.enrollment.minutesRemaining,
+                      totalMinutes: item.course.estimatedMinutes,
                       due: toDate(item.enrollment.dueAt),
                       completed: item.enrollment.status === "COMPLETED",
                     }}
+                    action={
+                      <Button size="sm" variant="outline" asChild>
+                        <Link href={`/courses/${item.course.slug}` as never}>
+                          {item.enrollment.status === "COMPLETED"
+                            ? "Review"
+                            : item.enrollment.progressPercent > 0
+                              ? "Resume"
+                              : "Start"}
+                        </Link>
+                      </Button>
+                    }
                   />
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {items.map((item) => (
+                <li key={item.enrollment.id}>
+                  <Link
+                    href={`/courses/${item.course.slug}` as never}
+                    className="block h-full rounded-card"
+                  >
+                    <CourseCard
+                      className="h-full"
+                      course={{
+                        title: item.course.title,
+                        category: item.course.category,
+                        totalMinutes: item.course.estimatedMinutes,
+                        progressPercent: item.enrollment.progressPercent,
+                        minutesRemaining: item.enrollment.minutesRemaining,
+                        due: toDate(item.enrollment.dueAt),
+                        completed: item.enrollment.status === "COMPLETED",
+                      }}
+                    />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        {shownPaths.length > 0 ? (
+          <section aria-labelledby="paths-heading">
+            <h2 id="paths-heading" className="pb-4 font-display text-2xl font-semibold">
+              Learning paths
+            </h2>
+            <ul className="grid gap-4 lg:grid-cols-2">
+              {shownPaths.map((path) => (
+                <li key={path.id}>
+                  <PathRingCard path={path} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
       </div>
     </>
   );
