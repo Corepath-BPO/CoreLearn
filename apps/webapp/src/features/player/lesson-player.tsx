@@ -2,20 +2,17 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  ArrowDown,
-  ArrowLeft,
   CaretLeft,
   CaretRight,
   CheckCircle,
-  Clock,
   Keyboard,
+  ListBullets,
   Lock,
   NotePencil,
   PencilSimple,
   PlayCircle,
-  TextColumns,
   Warning,
   X,
 } from "@phosphor-icons/react/dist/ssr";
@@ -27,11 +24,15 @@ import {
   useRecordProgress,
   useSession,
 } from "@corelearn/api-client";
-import { minimumReadSeconds, toId, type CourseCompletion } from "@corelearn/contracts";
+import {
+  toId,
+  type CourseCompletion,
+  type CourseOutline,
+  type PlayerUnit,
+} from "@corelearn/contracts";
 
 import { Button } from "@corelearn/ui/components/button";
 import { EmptyState } from "@corelearn/ui/components/empty-state";
-import { ProgressBar } from "@corelearn/ui/components/progress-bar";
 import { Skeleton } from "@corelearn/ui/components/skeleton";
 import { PLAYER_SHORTCUTS, ShortcutSheet } from "@corelearn/ui/components/shortcut-sheet";
 import {
@@ -42,18 +43,23 @@ import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { cn } from "@corelearn/ui/lib/utils";
 
 import { AssignmentUnit } from "@/features/assignment/assignment-unit";
+import {
+  lessonTotals,
+  moduleIndexOf,
+  modulesOf,
+} from "@/features/course/outline-progress";
 import { CourseCompleteDialog } from "@/features/player/course-complete-dialog";
+import { gatesOf, partWith, partsOf } from "@/features/player/lesson-parts";
+import { ModuleComplete } from "@/features/player/module-complete";
 import { NotesDrawer } from "@/features/player/notes-drawer";
 import { PlayerOutline } from "@/features/player/player-outline";
-import { UnitPage, type PageReadiness } from "@/features/player/unit-page";
+import { SurveyUnit } from "@/features/player/survey-unit";
+import { UnitPage, type PartReadiness } from "@/features/player/unit-page";
+import { usePlayerShortcuts } from "@/features/player/use-player-shortcuts";
 import { useUnitProgressReporter } from "@/features/player/use-unit-progress";
 import { QuizUnit } from "@/features/quiz/quiz-unit";
-import { SurveyUnit } from "@/features/player/survey-unit";
-import { usePlayerShortcuts } from "@/features/player/use-player-shortcuts";
 import { workAreaFor } from "@/lib/navigation";
 import { useStoredFlag } from "@/lib/use-stored-flag";
-
-const FOCUS_KEY = "corelearn.player.focus";
 
 /**
  * Off by choice, not by default.
@@ -65,13 +71,33 @@ const FOCUS_KEY = "corelearn.player.focus";
  */
 const SHORTCUTS_OFF_KEY = "corelearn.player.shortcutsOff";
 
+/** Where a learner got to in a lesson, so leaving halfway comes back there. */
+function partKey(enrollmentId: string, unitId: string): string {
+  return `corelearn.player.part.${enrollmentId}.${unitId}`;
+}
+
+function storedPart(key: string): number | null {
+  try {
+    const value = Number(window.localStorage.getItem(key));
+    return Number.isInteger(value) && value > 0 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
 function PlayerSkeleton() {
   return (
-    <div className="grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)]" aria-busy>
-      <Skeleton className="hidden h-96 rounded-card lg:block" />
-      <div className="space-y-4">
-        <Skeleton className="h-8 w-2/3" />
-        <Skeleton className="aspect-video w-full rounded-card" />
+    <div className="flex min-h-dvh flex-col" aria-busy>
+      <div className="h-16 border-b border-border" />
+      <div className="border-b border-border bg-card">
+        <div className="mx-auto max-w-260 space-y-5 px-4 pt-14 pb-12 sm:px-8">
+          <Skeleton className="h-7 w-64" />
+          <Skeleton className="h-14 w-3/4" />
+          <Skeleton className="h-6 w-2/3" />
+        </div>
+      </div>
+      <div className="mx-auto w-full max-w-260 space-y-4 px-4 pt-11 sm:px-8">
+        <Skeleton className="h-32 w-full rounded-hero" />
         <Skeleton className="h-4 w-full" />
       </div>
     </div>
@@ -85,38 +111,260 @@ export function LessonPlayer({
   courseSlug: string;
   unitId: string;
 }) {
+  const player = usePlayerUnit(courseSlug, unitId);
+
+  if (player.isPending) return <PlayerSkeleton />;
+
+  if (player.error) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center px-4">
+        <EmptyState
+          illustration={<ErrorIllustration />}
+          title="This lesson could not load"
+          body={player.error.message}
+          action={<Button onClick={() => void player.refetch()}>Try again</Button>}
+          secondaryAction={
+            <Button variant="outline" asChild>
+              <Link href={`/courses/${courseSlug}` as never}>Back to the course</Link>
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
+
+  if (!player.data) return null;
+
+  // One screen per lesson: its part, its drawers and what it has said about
+  // itself all start again with the next one.
+  return (
+    <LessonScreen
+      key={unitId}
+      courseSlug={courseSlug}
+      unitId={unitId}
+      data={player.data}
+    />
+  );
+}
+
+/** A panel over the lesson, from one side, closed by Escape or a click outside. */
+function Drawer({
+  side,
+  label,
+  onClose,
+  children,
+  footer,
+}: {
+  side: "left" | "right";
+  label: string;
+  onClose: () => void;
+  children: ReactNode;
+  footer?: ReactNode;
+}) {
+  const closeRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    closeRef.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      // Back to whatever opened it.
+      opener?.focus({ preventScroll: true });
+    };
+  }, [onClose]);
+
+  return (
+    <div className="fixed inset-0 z-50">
+      <button
+        type="button"
+        tabIndex={-1}
+        className={cn(
+          "absolute inset-0 size-full cursor-default",
+          side === "left" ? "bg-black/60" : "bg-black/45",
+        )}
+        aria-label={`Close ${label.toLowerCase()}`}
+        onClick={onClose}
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={label}
+        className={cn(
+          "absolute inset-y-0 flex flex-col border-border bg-card shadow-overlay",
+          side === "left"
+            ? "left-0 w-105 max-w-[88vw] border-r"
+            : "right-0 w-100 max-w-[90vw] border-l",
+        )}
+      >
+        <div className="flex min-h-16 items-center justify-between border-b border-border pr-3 pl-5">
+          <p className="font-display text-[19px] font-semibold">{label}</p>
+          <Button
+            ref={closeRef}
+            variant="ghost"
+            size="icon"
+            onClick={onClose}
+            aria-label={`Close ${label.toLowerCase()}`}
+          >
+            <X />
+          </Button>
+        </div>
+        {children}
+        {footer}
+      </div>
+    </div>
+  );
+}
+
+/** The course's progress bar, one piece per module, each as wide as its lessons. */
+function ModuleBar({
+  outline,
+  current,
+}: {
+  outline: CourseOutline;
+  /** The module on screen, 0-based. */
+  current: number;
+}) {
+  const modules = modulesOf(outline);
+  const totals = lessonTotals(outline);
+  return (
+    <div
+      role="progressbar"
+      aria-label="Course progress, one piece per module"
+      aria-valuemin={0}
+      aria-valuemax={totals.total}
+      aria-valuenow={totals.done}
+      aria-valuetext={`${String(totals.done)} of ${String(totals.total)} lessons done, ${String(totals.percent)}%`}
+      className="flex gap-1"
+    >
+      {modules.map((entry, index) => (
+        <div
+          key={entry.id}
+          title={`Module ${String(entry.number)}: ${entry.title} · ${String(entry.percent)}%`}
+          style={{ flex: `${String(Math.max(1, entry.total))} 1 0` }}
+          className={cn(
+            "h-1.5 overflow-hidden rounded-full",
+            index === current ? "bg-input/50" : "bg-muted",
+          )}
+        >
+          <div
+            className="h-1.5 bg-primary"
+            style={{ width: `${String(entry.percent)}%` }}
+          />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function LessonScreen({
+  courseSlug,
+  unitId,
+  data,
+}: {
+  courseSlug: string;
+  unitId: string;
+  data: PlayerUnit;
+}) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const session = useSession();
-  const player = usePlayerUnit(courseSlug, unitId);
-  const courseId = player.data?.courseId ?? "";
-  const outline = useCourseOutline(courseId);
+  const outline = useCourseOutline(data.courseId);
   const completeUnit = useCompleteUnit(courseSlug);
 
-  const [focusMode, setFocusMode] = useStoredFlag(FOCUS_KEY);
   const [shortcutsOff, setShortcutsOff] = useStoredFlag(SHORTCUTS_OFF_KEY);
   const [notesOpen, setNotesOpen] = useState(false);
-  const [outlineOpen, setOutlineOpen] = useState(false);
+  const [contentsOpen, setContentsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [noteFocusSignal, setNoteFocusSignal] = useState(0);
   const [position, setPosition] = useState(0);
   const [completion, setCompletion] = useState<CourseCompletion | null>(null);
-  // What the page still asks before it can be finished, for this lesson only:
-  // a report from the last lesson's page is not this one's.
+  // What the page last said about whether its part lets the learner go on,
+  // and which part that was.
   const [readiness, setReadiness] = useState<{
-    unitId: string;
-    value: PageReadiness;
+    part: number;
+    value: PartReadiness;
   } | null>(null);
-  const onReadiness = useCallback(
-    (value: PageReadiness) => {
-      setReadiness({ unitId, value });
+  const onReadiness = useCallback((value: PartReadiness, at: number) => {
+    setReadiness({ part: at, value });
+  }, []);
+  const [moduleDone, setModuleDone] = useState(false);
+  const moduleTitleRef = useRef<HTMLHeadingElement | null>(null);
+
+  const {
+    unit,
+    enrollment,
+    progress,
+    courseTitle,
+    sectionTitle,
+    index,
+    totalUnits,
+    unlockAfter,
+  } = data;
+  // Null while the lesson is locked: it has not been sent.
+  const content = unit.content;
+  // Somebody who builds courses, on one they are not enrolled on: they see
+  // what learners get, and nothing they do is recorded. DECISIONS 200.
+  const preview = enrollment === null;
+  // Empty in a preview, which turns every write below into nothing.
+  const enrollmentId = enrollment?.id ?? "";
+  const isComplete = progress?.status === "COMPLETED";
+  const page = content?.type === "PAGE" && !unit.isLocked ? content : null;
+  const parts = useMemo(() => (page ? partsOf(page.blocks) : []), [page]);
+  const partCount = Math.max(1, parts.length);
+  const lessonLabel = `Lesson ${String(index + 1)} of ${String(totalUnits)}`;
+
+  // A note is timestamped on a page with one video or audio block: with two,
+  // a time alone would not say which one it was in.
+  const mediaBlocks =
+    page?.blocks.filter((block) => block.kind === "VIDEO" || block.kind === "AUDIO") ??
+    [];
+  const timeline = mediaBlocks.length === 1 ? mediaBlocks[0] : undefined;
+  // `?t=` is how a timestamped note links back to its moment.
+  const seconds = Number(searchParams.get("t"));
+  const seekTo =
+    timeline && Number.isFinite(seconds) && seconds > 0
+      ? { blockId: timeline.id, seconds }
+      : null;
+
+  /*
+   * Which part opens: the one a timestamped note points into; the last one
+   * when Previous came back from the lesson after; where the learner left a
+   * lesson they had not finished; otherwise the first.
+   */
+  const [part, setPart] = useState(() => {
+    const last = partCount - 1;
+    if (seekTo) {
+      const at = partWith(parts, seekTo.blockId);
+      if (at >= 0) return at;
+    }
+    if (searchParams.get("part") === "last") return last;
+    if (isComplete || preview || !page) return 0;
+    return Math.min(last, storedPart(partKey(enrollmentId, unitId)) ?? 0);
+  });
+  const onLastPart = part >= partCount - 1;
+
+  useEffect(() => {
+    if (preview || !page) return;
+    try {
+      window.localStorage.setItem(partKey(enrollmentId, unitId), String(part));
+    } catch {
+      // Private browsing with storage off: the lesson just opens at the start.
+    }
+  }, [enrollmentId, page, part, preview, unitId]);
+
+  const goToPart = useCallback(
+    (target: number) => {
+      setPart(Math.min(partCount - 1, Math.max(0, target)));
+      window.scrollTo({ top: 0 });
     },
-    [unitId],
+    [partCount],
   );
 
-  // Empty in a preview, which turns every write below into nothing.
-  const enrollmentId = player.data?.enrollment?.id ?? "";
-  const lessonOpen = player.data !== undefined && !player.data.unit.isLocked;
+  const lessonOpen = !unit.isLocked;
   const { reportPosition, settle } = useUnitProgressReporter({
     courseSlug,
     enrollmentId,
@@ -124,31 +372,27 @@ export function LessonPlayer({
   });
 
   /*
-   * The first write for a lesson is its opening, and its minimum time is
-   * counted from it on the server (DECISIONS 268). Once per lesson shown; a
-   * locked one is not opened.
+   * The first write for a lesson is its opening: watched time is credited no
+   * faster than the clock allows from it (DECISIONS 268). Once per lesson
+   * shown; a locked one is not opened.
    */
   const { mutate: recordOpening } = useRecordProgress(courseSlug);
-  const opened = useRef<string | null>(null);
+  const opened = useRef(false);
   useEffect(() => {
-    if (!enrollmentId || !lessonOpen || opened.current === unitId) return;
-    opened.current = unitId;
+    if (!enrollmentId || !lessonOpen || opened.current) return;
+    opened.current = true;
     recordOpening({ enrollmentId: toId(enrollmentId), unitId: toId(unitId) });
   }, [enrollmentId, lessonOpen, recordOpening, unitId]);
 
   const onPosition = useCallback(
-    (blockId: string, seconds: number, watched: number) => {
-      setPosition(seconds);
-      if (enrollmentId) reportPosition(seconds, blockId, watched);
+    (blockId: string, at: number, watched: number) => {
+      setPosition(at);
+      if (enrollmentId) reportPosition(at, blockId, watched);
     },
     [enrollmentId, reportPosition],
   );
 
-  const { mutate: complete, reset: resetCompletion } = completeUnit;
-  // A refusal belongs to the lesson it was for, not the next one opened.
-  useEffect(() => {
-    resetCompletion();
-  }, [resetCompletion, unitId]);
+  const { mutate: complete } = completeUnit;
   const onComplete = useCallback(() => {
     if (!enrollmentId) return;
     // The last of what was watched goes first, so the server is asked about
@@ -166,22 +410,96 @@ export function LessonPlayer({
     });
   }, [complete, enrollmentId, settle, unitId]);
 
-  const previousId = player.data?.previousUnitId ?? null;
-  const nextId = player.data?.nextUnitId ?? null;
-  // On a course whose lessons open in order, Next waits for this one.
-  const nextLocked = player.data?.nextUnitLocked ?? false;
+  const previousId = data.previousUnitId;
+  const nextId = data.nextUnitId;
+  // On a course whose lessons open in order, Next lesson waits for this one.
+  const nextLocked = data.nextUnitLocked;
 
   // The next lesson is nearly always where someone goes, and the player is a
   // full route change, so fetching it now turns that into an instant one —
   // unless it is still locked, when there is nothing in it to fetch.
   usePrefetchPlayerUnit(courseSlug, nextLocked ? null : nextId);
 
-  const goTo = useCallback(
-    (target: string | null) => {
-      if (target) router.push(`/learn/${courseSlug}/${target}` as never);
+  const goToLesson = useCallback(
+    (target: string | null, atEnd = false) => {
+      if (target) {
+        router.push(
+          `/learn/${courseSlug}/${target}${atEnd ? "?part=last" : ""}` as never,
+        );
+      }
     },
     [courseSlug, router],
   );
+
+  const outlineData = outline.data;
+  const moduleIndex = outlineData ? moduleIndexOf(outlineData, unitId) : -1;
+  const nextModuleIndex =
+    outlineData && nextId ? moduleIndexOf(outlineData, nextId) : moduleIndex;
+  // Next lesson crosses into the next module: the Module complete screen
+  // comes between, once this lesson is done. Not in a preview, where nothing is.
+  const crossesModule =
+    !preview && isComplete && moduleIndex >= 0 && nextModuleIndex > moduleIndex;
+
+  // Whether the part on screen lets the learner go on. Until the page has
+  // said so for this part, a part with a must-watch video is taken to be
+  // waiting for it — so a quick second press of Next cannot skip one.
+  const said = readiness?.part === part ? readiness.value : null;
+  const partReady =
+    preview || !page ? true : said ? said.ready : gatesOf(parts[part]).length === 0;
+  const waitingHint = !partReady && said && !said.ready ? said.hint : null;
+
+  const earnsCompletion =
+    unit.completionCriteria.kind === "PASSED_QUIZ" ||
+    unit.completionCriteria.kind === "SUBMITTED";
+  // A completion the server refused says why, in the footer, until the next try.
+  const refusal = completeUnit.isError ? completeUnit.error.message : null;
+
+  const canGoBack = part > 0 || previousId !== null;
+  const goBack = useCallback(() => {
+    if (moduleDone) {
+      setModuleDone(false);
+      return;
+    }
+    if (part > 0) goToPart(part - 1);
+    else goToLesson(previousId, true);
+  }, [goToLesson, goToPart, moduleDone, part, previousId]);
+
+  const canGoOn =
+    !unit.isLocked && partReady && (!onLastPart || nextId === null || !nextLocked);
+  const goOn = useCallback(() => {
+    if (moduleDone) {
+      goToLesson(nextId);
+      return;
+    }
+    if (!onLastPart) {
+      goToPart(part + 1);
+      return;
+    }
+    if (nextId === null) {
+      router.push(`/courses/${courseSlug}` as never);
+      return;
+    }
+    if (crossesModule) {
+      setModuleDone(true);
+      window.scrollTo({ top: 0 });
+      return;
+    }
+    goToLesson(nextId);
+  }, [
+    courseSlug,
+    crossesModule,
+    goToLesson,
+    goToPart,
+    moduleDone,
+    nextId,
+    onLastPart,
+    part,
+    router,
+  ]);
+
+  useEffect(() => {
+    if (moduleDone) moduleTitleRef.current?.focus({ preventScroll: true });
+  }, [moduleDone]);
 
   const togglePlay = useCallback(() => {
     // `hls-video` is a custom element that keeps its <video> in shadow DOM, so
@@ -193,7 +511,7 @@ export function LessonPlayer({
       .filter((node) => "paused" in node)
       .map((node) => node as unknown as HTMLMediaElement & Element);
 
-    // A page can hold several. The one playing is the one to pause; failing
+    // A part can hold several. The one playing is the one to pause; failing
     // that, the first one on screen is the one somebody is looking at.
     const playing = media.find((item) => !item.paused);
     if (playing) {
@@ -207,150 +525,120 @@ export function LessonPlayer({
     void (onScreen ?? media[0])?.play();
   }, []);
 
+  const drawerOpen = contentsOpen || notesOpen;
   usePlayerShortcuts(
     useMemo(
       () => ({
         onPrevious: () => {
-          goTo(previousId);
+          if (canGoBack || moduleDone) goBack();
         },
         onNext: () => {
-          if (!nextLocked) goTo(nextId);
+          if (canGoOn || moduleDone) goOn();
         },
         onTogglePlay: togglePlay,
         onNewNote: () => {
+          setContentsOpen(false);
           setNotesOpen(true);
           setNoteFocusSignal((signal) => signal + 1);
-        },
-        onToggleFocus: () => {
-          setFocusMode(!focusMode);
         },
         onShowShortcuts: () => {
           setShortcutsOpen(true);
         },
       }),
-      [focusMode, goTo, nextId, nextLocked, previousId, setFocusMode, togglePlay],
+      [canGoBack, canGoOn, goBack, goOn, moduleDone, togglePlay],
     ),
-    !player.isPending && !shortcutsOff,
+    !shortcutsOff && !drawerOpen,
   );
 
-  if (player.isPending) return <PlayerSkeleton />;
+  const closeContents = useCallback(() => {
+    setContentsOpen(false);
+  }, []);
+  const closeNotes = useCallback(() => {
+    setNotesOpen(false);
+  }, []);
 
-  if (player.error) {
-    return (
-      <EmptyState
-        illustration={<ErrorIllustration />}
-        title="This lesson could not load"
-        body={player.error.message}
-        action={<Button onClick={() => void player.refetch()}>Try again</Button>}
-        secondaryAction={
-          <Button variant="outline" asChild>
-            <Link href={`/courses/${courseSlug}` as never}>Back to the course</Link>
-          </Button>
-        }
-      />
-    );
-  }
-
-  if (!player.data) return null;
-
-  const {
-    unit,
-    enrollment,
-    progress,
-    courseTitle,
-    sectionTitle,
-    index,
-    totalUnits,
-    unlockAfter,
-  } = player.data;
-  // Null while the lesson is locked: it has not been sent.
-  const content = unit.content;
-  // Somebody who builds courses, on one they are not enrolled on: they see
-  // what learners get, and nothing they do is recorded. DECISIONS 200.
-  const preview = enrollment === null;
   // An instructor's builder is in the instructor area. DECISIONS 216.
-  const builderHref = `/${workAreaFor(session.data?.user.role ?? "ADMIN")}/courses/${courseId}`;
-  const isComplete = progress?.status === "COMPLETED";
-  const earnsCompletion =
-    unit.completionCriteria.kind === "PASSED_QUIZ" ||
-    unit.completionCriteria.kind === "SUBMITTED";
-  // A note is timestamped on a page with one video or audio block: with two,
-  // a time alone would not say which one it was in.
-  const mediaBlocks =
-    content?.type === "PAGE"
-      ? content.blocks.filter((block) => block.kind === "VIDEO" || block.kind === "AUDIO")
-      : [];
-  const timeline = mediaBlocks.length === 1 ? mediaBlocks[0] : undefined;
-  const hasTimeline = timeline !== undefined;
-
-  // `?t=` is how a timestamped note links back to its moment.
-  const seconds = Number(searchParams.get("t"));
-  const seekTo =
-    timeline && Number.isFinite(seconds) && seconds > 0
-      ? { blockId: timeline.id, seconds }
-      : null;
-
-  // What the page still asks, if it is this lesson's page and has said.
-  const pageReadiness =
-    content?.type === "PAGE" && readiness?.unitId === unit.id ? readiness.value : null;
-  const waiting = pageReadiness !== null && !pageReadiness.ready ? pageReadiness : null;
-  // A completion the server refused says why, in the footer, until the next try.
-  const refusal = completeUnit.isError ? completeUnit.error.message : null;
-  const footerHint =
-    isComplete || preview || unit.isLocked ? null : (refusal ?? waiting?.hint);
-  const HintIcon = refusal
-    ? Warning
-    : waiting?.kind === "watch"
-      ? PlayCircle
-      : waiting?.kind === "time"
-        ? Clock
-        : ArrowDown;
+  const builderHref = `/${workAreaFor(session.data?.user.role ?? "ADMIN")}/courses/${data.courseId}`;
+  const hereLabel =
+    partCount > 1
+      ? `You are here · part ${String(part + 1)} of ${String(partCount)}`
+      : "You are here";
 
   function renderUnit() {
     if (unit.isLocked || content === null) {
       // DECISIONS 267: the lesson's content is not sent until it opens.
       return (
-        <EmptyState
-          illustration={
-            <span className="flex size-18 items-center justify-center rounded-full bg-muted">
-              <Lock size={34} weight={ICON_WEIGHT} className="text-muted-foreground" />
-            </span>
-          }
-          title="This lesson is still locked"
-          body={
-            unlockAfter
-              ? `Lessons in this course open one after another. Finish "${unlockAfter.title}" first, then each lesson after it.`
-              : "Lessons in this course open one after another. Finish the ones before it first."
-          }
-          action={
-            unlockAfter ? (
-              <Button asChild>
-                <Link href={`/learn/${courseSlug}/${unlockAfter.unitId}` as never}>
-                  Go to {unlockAfter.title}
-                </Link>
-              </Button>
-            ) : (
-              <Button asChild>
-                <Link href={`/courses/${courseSlug}` as never}>See the outline</Link>
-              </Button>
-            )
-          }
-          secondaryAction={
-            unlockAfter ? (
-              <Button variant="outline" asChild>
-                <Link href={`/courses/${courseSlug}` as never}>See the outline</Link>
-              </Button>
-            ) : undefined
-          }
+        <div className="flex flex-1 items-center justify-center px-4 py-12">
+          <EmptyState
+            illustration={
+              <span className="flex size-18 items-center justify-center rounded-full bg-muted">
+                <Lock size={34} weight={ICON_WEIGHT} className="text-muted-foreground" />
+              </span>
+            }
+            title="This lesson is still locked"
+            body={
+              unlockAfter
+                ? `Lessons in this course open one after another. Finish "${unlockAfter.title}" first, then each lesson after it.`
+                : "Lessons in this course open one after another. Finish the ones before it first."
+            }
+            action={
+              unlockAfter ? (
+                <Button asChild>
+                  <Link href={`/learn/${courseSlug}/${unlockAfter.unitId}` as never}>
+                    Go to {unlockAfter.title}
+                  </Link>
+                </Button>
+              ) : (
+                <Button asChild>
+                  <Link href={`/courses/${courseSlug}` as never}>See the course</Link>
+                </Button>
+              )
+            }
+            secondaryAction={
+              unlockAfter ? (
+                <Button variant="outline" asChild>
+                  <Link href={`/courses/${courseSlug}` as never}>See the course</Link>
+                </Button>
+              ) : undefined
+            }
+          />
+        </div>
+      );
+    }
+
+    if (content.type === "PAGE") {
+      return (
+        <UnitPage
+          content={content}
+          parts={parts}
+          part={part}
+          title={unit.title}
+          lessonLabel={lessonLabel}
+          estimatedMinutes={unit.estimatedMinutes}
+          completionCriteria={unit.completionCriteria}
+          blockPositions={progress?.blockPositions ?? {}}
+          blockWatched={progress?.blockWatched ?? {}}
+          seekTo={seekTo}
+          alreadyComplete={isComplete}
+          preview={preview}
+          onPosition={onPosition}
+          onComplete={onComplete}
+          onGoToPart={goToPart}
+          onReadiness={onReadiness}
         />
       );
     }
+
+    const kind = { QUIZ: "Quiz", ASSIGNMENT: "Assignment", SURVEY: "Survey" }[
+      content.type
+    ];
+    let body: ReactNode;
 
     // A preview attempt would be saved against the person previewing, and a
     // preview hand-in would land in the marking queue.
     if (preview && (content.type === "QUIZ" || content.type === "ASSIGNMENT")) {
       const isQuiz = content.type === "QUIZ";
-      return (
+      body = (
         <EmptyState
           illustration={<NoCoursesIllustration size={72} />}
           title={
@@ -370,91 +658,115 @@ export function LessonPlayer({
           }
         />
       );
+    } else if (content.type === "QUIZ") {
+      body = (
+        <QuizUnit
+          quizId={content.quizId}
+          unitComplete={isComplete}
+          onPassed={onComplete}
+          hasNext={nextId !== null}
+          onContinue={() => {
+            if (nextId) goToLesson(nextId);
+            else router.push(`/courses/${courseSlug}` as never);
+          }}
+        />
+      );
+    } else if (content.type === "ASSIGNMENT") {
+      body = (
+        <AssignmentUnit
+          assignmentId={content.assignmentId}
+          unitComplete={isComplete}
+          onSubmitted={onComplete}
+        />
+      );
+    } else {
+      body = (
+        <SurveyUnit
+          unitId={unit.id}
+          content={content}
+          unitComplete={isComplete}
+          preview={preview}
+          onSubmitted={onComplete}
+        />
+      );
     }
 
-    switch (content.type) {
-      case "PAGE":
-        return (
-          <UnitPage
-            // A different lesson is a different page: its parts, its videos'
-            // places and what has been played all start again.
-            key={unit.id}
-            content={content}
-            title={unit.title}
-            completionCriteria={unit.completionCriteria}
-            minimumSeconds={minimumReadSeconds(unit.estimatedMinutes)}
-            blockPositions={progress?.blockPositions ?? {}}
-            blockWatched={progress?.blockWatched ?? {}}
-            seekTo={seekTo}
-            alreadyComplete={isComplete}
-            showTranscript={!focusMode}
-            onPosition={onPosition}
-            onComplete={onComplete}
-            onReadiness={onReadiness}
-          />
-        );
-      case "QUIZ":
-        return (
-          <QuizUnit
-            quizId={content.quizId}
-            unitComplete={isComplete}
-            onPassed={onComplete}
-            hasNext={nextId !== null}
-            onContinue={() => {
-              if (nextId) goTo(nextId);
-              else router.push(`/courses/${courseSlug}` as never);
-            }}
-          />
-        );
-      case "ASSIGNMENT":
-        return (
-          <AssignmentUnit
-            assignmentId={content.assignmentId}
-            unitComplete={isComplete}
-            onSubmitted={onComplete}
-          />
-        );
-      case "SURVEY":
-        return (
-          <SurveyUnit
-            key={unit.id}
-            unitId={unit.id}
-            content={content}
-            unitComplete={isComplete}
-            preview={preview}
-            onSubmitted={onComplete}
-          />
-        );
-    }
+    return (
+      <div className="mx-auto flex w-full max-w-260 flex-col gap-6 px-4 pt-8 pb-14 sm:px-8 sm:pt-10">
+        <div className="flex flex-col gap-0.5">
+          <p className="text-sm text-muted-foreground">
+            <span className="font-semibold text-foreground">{lessonLabel}</span> · {kind}
+          </p>
+          <h1 className="font-display text-[clamp(1.5rem,3vw,1.875rem)] leading-tight font-semibold tracking-[-0.01em] text-balance">
+            {unit.title}
+          </h1>
+        </div>
+        {body}
+      </div>
+    );
   }
+
+  // What the footer says between its buttons, most pressing first.
+  let status: {
+    text: string;
+    tone: "warn" | "wait" | "done" | "plain";
+    alert?: boolean;
+  } | null;
+  if (unit.isLocked) status = { text: "Locked", tone: "plain" };
+  else if (refusal) status = { text: refusal, tone: "warn", alert: true };
+  else if (waitingHint) status = { text: waitingHint, tone: "wait" };
+  else if (onLastPart && isComplete) status = { text: "Lesson complete", tone: "done" };
+  else if (onLastPart && completeUnit.isPending)
+    status = { text: "Saving your progress…", tone: "plain" };
+  else if (earnsCompletion && !isComplete && !preview)
+    status = {
+      text:
+        unit.completionCriteria.kind === "PASSED_QUIZ"
+          ? "Pass the quiz to finish this lesson"
+          : "Hand your work in to finish this lesson",
+      tone: "plain",
+    };
+  else if (partCount > 1)
+    status = { text: `Part ${String(part + 1)} of ${String(partCount)}`, tone: "plain" };
+  else status = { text: lessonLabel, tone: "plain" };
+
+  const StatusIcon =
+    status.tone === "warn"
+      ? Warning
+      : status.tone === "wait"
+        ? PlayCircle
+        : status.tone === "done"
+          ? CheckCircle
+          : null;
+
+  const nextLabel = !onLastPart
+    ? "Next"
+    : nextId === null
+      ? "Course home"
+      : "Next lesson";
+  const totals = outlineData ? lessonTotals(outlineData) : null;
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="sticky top-0 z-30 border-b border-border bg-background/90 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-400 items-center gap-3 px-4">
-          <Button variant="ghost" size="sm" asChild>
-            <Link href={`/courses/${courseSlug}` as never}>
-              <ArrowLeft weight={ICON_WEIGHT} />
-              <span className="hidden sm:inline">{courseTitle}</span>
-              <span className="sm:hidden">Back</span>
+      <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur">
+        <div className="flex min-h-16 items-center gap-4 px-3 py-2 sm:px-6">
+          <div className="flex min-w-0 flex-1 basis-0">
+            <Link
+              href={`/courses/${courseSlug}` as never}
+              aria-label="Course home"
+              className="inline-flex min-h-11 items-center gap-2 rounded-control px-1 font-semibold hover:text-primary-strong focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+            >
+              <X size={20} weight="bold" aria-hidden className="shrink-0" />
+              <span className="hidden truncate sm:inline">Course home</span>
             </Link>
-          </Button>
+          </div>
 
-          {enrollment ? (
-            <div className="mx-auto hidden max-w-sm flex-1 md:block">
-              <ProgressBar
-                size="sm"
-                value={enrollment.progressPercent}
-                label={`${courseTitle} progress`}
-                minutesRemaining={enrollment.minutesRemaining}
-              />
-            </div>
-          ) : (
-            <div className="mx-auto flex min-w-0 items-center gap-2 text-sm">
+          {preview ? (
+            <div className="flex min-w-0 items-center gap-2 text-sm">
               <span className="shrink-0 rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning-foreground">
                 Preview
               </span>
-              <span className="hidden truncate text-muted-foreground md:inline">
+              <span className="hidden truncate text-muted-foreground lg:inline">
                 What learners see. Nothing you do here is recorded.
               </span>
               <Button variant="ghost" size="sm" asChild className="shrink-0">
@@ -465,61 +777,66 @@ export function LessonPlayer({
                 </Link>
               </Button>
             </div>
+          ) : (
+            <div className="flex min-w-30 flex-[0_1_32.5rem] flex-col gap-1.5">
+              <p className="truncate text-center text-[13px] text-muted-foreground">
+                {outlineData && moduleIndex >= 0 ? (
+                  <span className="font-semibold text-foreground">
+                    Module {moduleIndex + 1} of {outlineData.sections.length}
+                  </span>
+                ) : null}
+                {outlineData && moduleIndex >= 0 ? " · " : null}
+                {sectionTitle}
+              </p>
+              {outlineData ? (
+                <ModuleBar outline={outlineData} current={moduleIndex} />
+              ) : (
+                <div className="h-1.5 rounded-full bg-muted" aria-hidden />
+              )}
+            </div>
           )}
 
           {/*
-            Every one of these keeps its name when its label goes.
-            The labels are hidden below `sm` to fit a phone, which left three
-            icon-only buttons with no accessible name at all — axe called it,
-            correctly, critical. The `aria-label` always contains whatever text
-            is on screen at any width, so SC 2.5.3 holds as the labels come and
-            go.
+            Every one of these keeps its name when its label goes. The labels
+            are hidden below `sm` to fit a phone, and the `aria-label` always
+            contains whatever text is on screen at any width, so SC 2.5.3
+            holds as the labels come and go.
           */}
-          <div className="ml-auto flex items-center gap-1">
+          <div className="flex min-w-0 flex-1 basis-0 items-center justify-end gap-1">
             <Button
-              variant="ghost"
-              size="sm"
-              aria-label="Outline"
-              className="lg:hidden"
+              variant={contentsOpen ? "secondary" : "ghost"}
+              aria-label="Contents"
+              aria-expanded={contentsOpen}
+              className="px-2.5 font-semibold sm:px-3"
               onClick={() => {
-                setOutlineOpen(true);
+                setNotesOpen(false);
+                setContentsOpen(true);
               }}
             >
-              <TextColumns weight={ICON_WEIGHT} />
-              <span className="hidden sm:inline">Outline</span>
+              <ListBullets weight={ICON_WEIGHT} />
+              <span className="hidden sm:inline">Contents</span>
             </Button>
             <Button
               variant={notesOpen ? "secondary" : "ghost"}
-              size="sm"
               aria-label="Notes"
+              aria-expanded={notesOpen}
+              className="px-2.5 font-semibold sm:px-3"
               onClick={() => {
+                setContentsOpen(false);
                 setNotesOpen((open) => !open);
               }}
-              aria-pressed={notesOpen}
             >
               <NotePencil weight={ICON_WEIGHT} />
               <span className="hidden sm:inline">Notes</span>
             </Button>
-            <Button
-              variant={focusMode ? "secondary" : "ghost"}
-              size="sm"
-              aria-label="Focus"
-              onClick={() => {
-                setFocusMode(!focusMode);
-              }}
-              aria-pressed={focusMode}
-            >
-              <span className="hidden sm:inline">Focus</span>
-              <span className="sm:hidden">F</span>
-            </Button>
-
             {/* A visible way in, because the switch that turns the shortcuts
                 off lives on this sheet — and reaching it only by pressing "?"
                 would strand anyone who had just used it. */}
             <Button
               variant="ghost"
-              size="icon-sm"
+              size="icon"
               aria-label="Keyboard shortcuts"
+              className="hidden text-muted-foreground sm:inline-flex"
               onClick={() => {
                 setShortcutsOpen(true);
               }}
@@ -530,215 +847,168 @@ export function LessonPlayer({
         </div>
       </header>
 
-      <div
-        className={cn(
-          "mx-auto grid w-full max-w-400 flex-1 gap-6 px-4 py-6",
-          !focusMode && "lg:grid-cols-[260px_minmax(0,1fr)]",
-          !focusMode && notesOpen && "xl:grid-cols-[260px_minmax(0,1fr)_320px]",
-          focusMode && notesOpen && "xl:grid-cols-[minmax(0,1fr)_320px]",
-        )}
-      >
-        {!focusMode ? (
-          <aside className="hidden lg:block">
-            {outline.data ? (
+      {moduleDone && outlineData ? (
+        <ModuleComplete
+          outline={outlineData}
+          finished={moduleIndex}
+          courseSlug={courseSlug}
+          titleRef={moduleTitleRef}
+          onStartNext={() => {
+            goToLesson(nextId);
+          }}
+        />
+      ) : (
+        <main className="flex flex-1 flex-col">{renderUnit()}</main>
+      )}
+
+      {moduleDone ? null : (
+        <footer className="sticky bottom-0 z-20 border-t border-border bg-background/95 backdrop-blur">
+          {/*
+            One row from sm up: Previous, where the learner is (or what is
+            holding them), Next. On a phone the middle takes a row of its own
+            above the buttons, because it is the reason Next is greyed out.
+            One element either way, so a screen reader hears it once.
+          */}
+          <div className="mx-auto flex max-w-300 flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-3 sm:min-h-19 sm:flex-nowrap sm:px-6">
+            <Button
+              variant="outline"
+              size="lg"
+              className="px-4"
+              aria-label={part > 0 ? "Previous part" : "Previous lesson"}
+              onClick={goBack}
+              disabled={!canGoBack}
+            >
+              <CaretLeft weight="bold" />
+              Previous
+            </Button>
+
+            <div className="order-first flex basis-full flex-col items-center gap-1.5 text-center sm:order-none sm:basis-auto">
+              {partCount > 1 ? (
+                <div aria-hidden className="flex gap-1.5">
+                  {parts.map((entry, partIndex) => (
+                    <span
+                      key={entry.blocks[0]?.id ?? partIndex}
+                      className={cn(
+                        "h-1.5 w-7 rounded-full",
+                        partIndex <= part ? "bg-primary" : "bg-border",
+                      )}
+                    />
+                  ))}
+                </div>
+              ) : null}
+              <p
+                id="lesson-status"
+                role={status.alert ? "alert" : "status"}
+                className={cn(
+                  "flex items-center justify-center gap-2 text-sm text-pretty",
+                  status.tone === "warn" && "text-warning-foreground",
+                  status.tone === "wait" && "text-warning-foreground",
+                  status.tone === "done" && "font-semibold text-primary-strong",
+                  status.tone === "plain" && "text-muted-foreground",
+                )}
+              >
+                {StatusIcon ? (
+                  <StatusIcon
+                    size={16}
+                    weight={status.tone === "done" ? "fill" : ICON_WEIGHT}
+                    aria-hidden
+                    className="shrink-0"
+                  />
+                ) : unit.isLocked ? (
+                  <Lock size={16} weight={ICON_WEIGHT} aria-hidden className="shrink-0" />
+                ) : null}
+                {status.text}
+              </p>
+            </div>
+
+            <Button
+              size="lg"
+              // Greyed rather than green while it waits: a locked door, not a way on.
+              variant={canGoOn ? "default" : "secondary"}
+              className={cn("px-5 font-bold", !canGoOn && "font-semibold")}
+              onClick={goOn}
+              disabled={!canGoOn}
+              aria-label={canGoOn ? undefined : `${nextLabel}, locked`}
+              aria-describedby={canGoOn ? undefined : "lesson-status"}
+            >
+              {canGoOn ? null : <Lock weight={ICON_WEIGHT} aria-hidden />}
+              {nextLabel}
+              {canGoOn ? <CaretRight weight="bold" /> : null}
+            </Button>
+          </div>
+        </footer>
+      )}
+
+      {contentsOpen ? (
+        <Drawer
+          side="left"
+          label="Contents"
+          onClose={closeContents}
+          footer={
+            <div className="border-t border-border px-5 py-3.5">
+              <Link
+                href={`/courses/${courseSlug}` as never}
+                className="inline-flex min-h-11 items-center gap-2 font-semibold text-primary-strong hover:underline"
+              >
+                Go to the course home
+                <CaretRight weight="bold" aria-hidden />
+              </Link>
+            </div>
+          }
+        >
+          <div className="flex flex-col gap-2 border-b border-border px-5 py-4.5">
+            <span className="font-semibold">{courseTitle}</span>
+            {totals ? (
+              <>
+                <div
+                  className="h-1.5 overflow-hidden rounded-full bg-muted"
+                  role="progressbar"
+                  aria-label={`${courseTitle} progress`}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={totals.percent}
+                >
+                  <div
+                    className="h-1.5 bg-primary"
+                    style={{ width: `${String(totals.percent)}%` }}
+                  />
+                </div>
+                <span className="text-[13px] text-muted-foreground">
+                  {totals.percent}% · {totals.done} of {totals.total} lessons done
+                </span>
+              </>
+            ) : null}
+          </div>
+          <div className="flex-1 overflow-y-auto px-3 pt-3 pb-5">
+            {outlineData ? (
               <PlayerOutline
-                outline={outline.data}
+                outline={outlineData}
                 courseSlug={courseSlug}
                 currentUnitId={unitId}
+                hereLabel={hereLabel}
+                onNavigate={closeContents}
               />
             ) : (
               <div className="space-y-2" aria-busy>
                 {[0, 1, 2, 3, 4].map((row) => (
-                  <Skeleton key={row} className="h-11 w-full" />
+                  <Skeleton key={row} className="h-12 w-full" />
                 ))}
               </div>
             )}
-          </aside>
-        ) : null}
-
-        <main className="min-w-0">
-          <p className="text-sm text-muted-foreground">
-            {sectionTitle} · Lesson {index + 1} of {totalUnits}
-          </p>
-          <h1 className="mt-1 pb-5 font-display text-2xl text-balance">{unit.title}</h1>
-          {renderUnit()}
-        </main>
-
-        {notesOpen ? (
-          <aside className="hidden rounded-card border border-border bg-card xl:block">
-            <NotesDrawer
-              unitId={unitId}
-              currentPosition={hasTimeline ? position : null}
-              focusSignal={noteFocusSignal}
-            />
-          </aside>
-        ) : null}
-      </div>
-
-      {/* Sticky on phones, where the footer would otherwise be a scroll away. */}
-      <footer className="sticky bottom-0 border-t border-border bg-background/90 backdrop-blur">
-        {/*
-          One row from sm up: Previous, what is left with Mark complete beside
-          it, Next. On a phone what is left takes a row of its own above the
-          buttons, because it is the reason the buttons are greyed out — it
-          used to be hidden there. One element either way, so a screen reader
-          hears it once.
-        */}
-        <div className="mx-auto flex max-w-400 flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3 sm:min-h-16 sm:flex-nowrap sm:py-2.5">
-          <Button
-            variant="outline"
-            aria-label="Previous lesson"
-            onClick={() => {
-              goTo(previousId);
-            }}
-            disabled={!previousId}
-          >
-            <CaretLeft weight={ICON_WEIGHT} />
-            <span className="hidden sm:inline">Previous</span>
-          </Button>
-
-          {footerHint ? (
-            <p
-              id="lesson-finish-hint"
-              role={refusal ? "alert" : "status"}
-              className={cn(
-                "order-first flex basis-full items-center justify-center gap-2 text-center text-sm text-pretty sm:order-none sm:ml-auto sm:basis-auto sm:text-left",
-                refusal ? "text-warning-foreground" : "text-muted-foreground",
-              )}
-            >
-              <HintIcon size={18} weight={ICON_WEIGHT} aria-hidden className="shrink-0" />
-              {footerHint}
-            </p>
-          ) : null}
-
-          {unit.isLocked ? (
-            <span className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Lock size={16} weight={ICON_WEIGHT} aria-hidden />
-              Locked
-            </span>
-          ) : preview ? (
-            <span className="hidden text-sm text-muted-foreground sm:inline">
-              Lessons are not marked complete in a preview
-            </span>
-          ) : isComplete ? (
-            <span className="flex items-center gap-2 text-sm font-medium text-primary-strong">
-              <CheckCircle size={18} weight="fill" aria-hidden />
-              Completed
-            </span>
-          ) : earnsCompletion ? (
-            // Passing the quiz or handing the work in is what finishes these,
-            // so a button claiming otherwise would be a lie you could click.
-            <span className="hidden text-sm text-muted-foreground sm:inline">
-              {unit.completionCriteria.kind === "PASSED_QUIZ"
-                ? "Pass the quiz to finish this lesson"
-                : "Hand your work in to finish this lesson"}
-            </span>
-          ) : (
-            // Greyed out until the page has had what it asks: read to the end,
-            // open long enough, its must-watch videos watched. The server
-            // refuses a finish without them anyway. DECISIONS 268.
-            <Button
-              variant="secondary"
-              className={cn("flex-1 sm:flex-none", footerHint && "sm:mr-auto")}
-              onClick={onComplete}
-              disabled={completeUnit.isPending || pageReadiness?.ready !== true}
-              aria-describedby={footerHint ? "lesson-finish-hint" : undefined}
-            >
-              {completeUnit.isPending ? "Saving…" : "Mark complete"}
-            </Button>
-          )}
-
-          <Button
-            // Greyed rather than green while it waits: a locked door, not a way on.
-            variant={nextLocked ? "secondary" : "default"}
-            onClick={() => {
-              goTo(nextId);
-            }}
-            disabled={!nextId || nextLocked}
-            aria-label={nextLocked ? "Next lesson, locked" : undefined}
-            aria-describedby={nextLocked && footerHint ? "lesson-finish-hint" : undefined}
-          >
-            {nextLocked ? <Lock weight={ICON_WEIGHT} aria-hidden /> : null}
-            <span className="hidden sm:inline">Next lesson</span>
-            <span className="sm:hidden">Next</span>
-            {nextLocked ? null : <CaretRight weight={ICON_WEIGHT} />}
-          </Button>
-        </div>
-      </footer>
-
-      {/* Outline as a drawer on small screens. */}
-      {outlineOpen ? (
-        <div className="fixed inset-0 z-50 lg:hidden">
-          <button
-            type="button"
-            className="absolute inset-0 bg-foreground/30"
-            aria-label="Close the outline"
-            onClick={() => {
-              setOutlineOpen(false);
-            }}
-          />
-          <div className="absolute inset-y-0 left-0 flex w-80 max-w-[85vw] flex-col bg-card shadow-overlay">
-            <div className="flex h-14 items-center justify-between border-b border-border px-3">
-              <p className="font-medium">Course outline</p>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                onClick={() => {
-                  setOutlineOpen(false);
-                }}
-                aria-label="Close the outline"
-              >
-                <X />
-              </Button>
-            </div>
-            <div className="flex-1 overflow-y-auto p-3">
-              {outline.data ? (
-                <PlayerOutline
-                  outline={outline.data}
-                  courseSlug={courseSlug}
-                  currentUnitId={unitId}
-                  onNavigate={() => {
-                    setOutlineOpen(false);
-                  }}
-                />
-              ) : null}
-            </div>
           </div>
-        </div>
+        </Drawer>
       ) : null}
 
-      {/* Notes as a drawer below xl, where there is no room for a third column. */}
       {notesOpen ? (
-        <div className="fixed inset-0 z-50 xl:hidden">
-          <button
-            type="button"
-            className="absolute inset-0 bg-foreground/30"
-            aria-label="Close notes"
-            onClick={() => {
-              setNotesOpen(false);
-            }}
-          />
-          <div className="absolute inset-y-0 right-0 flex w-96 max-w-[90vw] flex-col bg-card shadow-overlay">
-            <div className="flex h-14 items-center justify-between border-b border-border px-3">
-              <p className="font-medium">Notes</p>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                onClick={() => {
-                  setNotesOpen(false);
-                }}
-                aria-label="Close notes"
-              >
-                <X />
-              </Button>
-            </div>
+        <Drawer side="right" label="Notes" onClose={closeNotes}>
+          <div className="min-h-0 flex-1">
             <NotesDrawer
               unitId={unitId}
-              currentPosition={hasTimeline ? position : null}
+              currentPosition={timeline ? position : null}
               focusSignal={noteFocusSignal}
             />
           </div>
-        </div>
+        </Drawer>
       ) : null}
 
       <ShortcutSheet

@@ -1,17 +1,30 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowDown,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import {
+  ArrowRight,
+  Browser,
   CaretLeft,
   CaretRight,
   CheckSquare,
-  Info,
-  Lightbulb,
+  Clock,
+  DownloadSimple,
+  FilePdf,
+  FileText,
+  Headphones,
+  Play,
   Square,
+  VideoCamera,
 } from "@phosphor-icons/react/dist/ssr";
 import {
-  isMustWatch,
   requiredWatchSeconds,
   timedBlocksOf,
   type AudioBlock,
@@ -20,11 +33,13 @@ import {
   type ListBlock,
   type PageBlock,
   type PageContent,
+  type PdfBlock,
   type TextBlock,
   type VideoBlock,
 } from "@corelearn/contracts";
 
 import { Button } from "@corelearn/ui/components/button";
+import { formatDuration } from "@corelearn/ui/lib/format";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { cn } from "@corelearn/ui/lib/utils";
 
@@ -35,51 +50,42 @@ import {
   ProcessView,
   TabsView,
 } from "@/features/player/interactive-blocks";
+import {
+  PART_LABEL,
+  gatesOf,
+  partTitle,
+  type LessonPart,
+  type PartKind,
+} from "@/features/player/lesson-parts";
 import { Html } from "@/features/player/page-html";
 import { PracticeQuestion } from "@/features/player/practice-question";
+import {
+  Callout,
+  ShapedText,
+  StepCards,
+  TermCards,
+} from "@/features/player/reading-blocks";
+import { leadOf, plainTermsOf } from "@/features/player/text-shapes";
 import { UnitAudio } from "@/features/player/unit-audio";
 import { UnitEmbed } from "@/features/player/unit-embed";
 import { UnitPdf } from "@/features/player/unit-pdf";
 import { UnitVideo } from "@/features/player/unit-video";
-import { formatClock } from "@/features/player/use-watch-frontier";
 
-function TextView({ block }: { block: TextBlock }) {
+function TextView({ block, html }: { block: TextBlock; html?: string }) {
+  const body = html ?? block.html;
   switch (block.style) {
     case "PLAIN":
-      return <Html html={block.html} />;
+      return <ShapedText html={body} />;
     case "TWO_COLUMN":
-      return <Html html={block.html} className="max-w-none md:columns-2 md:gap-10" />;
+      return <Html html={body} className="max-w-none md:columns-2 md:gap-10" />;
     case "NOTE":
-    case "TIP": {
-      const Icon = block.style === "NOTE" ? Info : Lightbulb;
-      return (
-        <aside
-          className={cn(
-            "flex gap-3 rounded-card border p-5",
-            block.style === "NOTE"
-              ? "border-border bg-muted"
-              : "border-primary/30 bg-primary-soft",
-          )}
-        >
-          <Icon
-            size={20}
-            weight={ICON_WEIGHT}
-            aria-hidden
-            className={cn(
-              "mt-1 shrink-0",
-              block.style === "TIP" ? "text-primary-strong" : "text-muted-foreground",
-            )}
-          />
-          <span className="sr-only">{block.style === "NOTE" ? "Note: " : "Tip: "}</span>
-          <Html html={block.html} />
-        </aside>
-      );
-    }
+    case "TIP":
+      return <Callout tone={block.style} html={body} />;
     case "QUOTE":
       return (
         <blockquote className="border-l-2 border-primary pl-6">
           <Html
-            html={block.html}
+            html={body}
             className="font-display text-2xl leading-snug text-balance [&_p]:my-2"
           />
         </blockquote>
@@ -132,6 +138,13 @@ function ListView({ block }: { block: ListBlock }) {
       </ul>
     );
   }
+
+  // Numbered steps, and term-and-meaning lists, as cards. DECISIONS 274.
+  if (block.style === "NUMBERED" && block.items.length > 1) {
+    return <StepCards items={[...block.items]} asHtml={false} />;
+  }
+  const terms = block.style === "BULLETED" ? plainTermsOf(block.items) : null;
+  if (terms) return <TermCards items={terms} asHtml={false} />;
 
   const List = block.style === "NUMBERED" ? "ol" : "ul";
   return (
@@ -284,45 +297,197 @@ function ImageView({ block }: { block: ImageBlock }) {
   }
 }
 
-/** The page cut into parts at each Continue. */
-function partsOf(blocks: readonly PageBlock[]): PageBlock[][] {
-  const parts: PageBlock[][] = [[]];
-  for (const block of blocks) {
-    parts.at(-1)?.push(block);
-    if (block.kind === "CONTINUE") parts.push([]);
-  }
-  return parts.filter((part) => part.length > 0);
-}
-
 /**
- * What a page still asks before it can be finished, for the player's footer.
- * DECISIONS 268.
+ * Whether the part on screen lets the learner go on, for the player's footer.
+ * Only a must-watch video or recording holds anyone back: text and PDFs go
+ * on at once. DECISIONS 273.
  */
-export type PageReadiness =
-  { ready: true } | { ready: false; kind: "watch" | "end" | "time"; hint: string };
+export type PartReadiness = { ready: true } | { ready: false; hint: string };
 
-/** "nearly all", "half": how the builder names the share, said to a learner. */
-function shareOf(percent: number | null): string {
-  if (percent === 100) return "all";
-  if (percent === 90) return "nearly all";
-  if (percent === 50) return "half";
-  return `${String(percent)}%`;
+function percentOf(watched: number, block: VideoBlock | AudioBlock): number {
+  return Math.floor(
+    (Math.min(watched, block.durationSeconds) / block.durationSeconds) * 100,
+  );
 }
 
 function watchHint(block: VideoBlock | AudioBlock, watched: number): string {
   const verb = block.kind === "VIDEO" ? "Watch" : "Listen to";
   const noun = block.kind === "VIDEO" ? "video" : "recording";
-  return `${verb} ${shareOf(block.requiredPercent)} of the ${noun} to finish: ${formatClock(
-    Math.min(watched, requiredWatchSeconds(block)),
-  )} of ${formatClock(requiredWatchSeconds(block))}`;
+  const required = block.requiredPercent ?? 0;
+  const toGo = Math.max(1, required - percentOf(watched, block));
+  return `${verb} ${String(required)}% of the ${noun} to go on · ${String(toGo)}% to go`;
+}
+
+const PART_ICON: Record<PartKind, typeof FileText> = {
+  reading: FileText,
+  video: VideoCamera,
+  audio: Headphones,
+  pdf: FilePdf,
+  embed: Browser,
+};
+
+/** A small rounded label, in the band above a part's title. */
+function Chip({
+  children,
+  tone = "plain",
+}: {
+  children: ReactNode;
+  tone?: "plain" | "lesson" | "watch";
+}) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[13px] font-semibold",
+        tone === "lesson" && "bg-primary-soft font-bold text-primary-strong",
+        tone === "watch" && "bg-warning-soft text-warning-foreground",
+        tone === "plain" && "border border-border bg-muted",
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+/** Where a part's title goes, so changing part can move focus to it. */
+type TitleRef = RefObject<HTMLHeadingElement | null>;
+
+/**
+ * The band at the top of a reading or PDF part: where it is in the course,
+ * the lesson's title, and the text's opening paragraph set large.
+ */
+function PartBand({
+  chips,
+  title,
+  titleRef,
+  lead,
+  aside,
+}: {
+  chips: ReactNode;
+  title: string;
+  titleRef: TitleRef;
+  lead?: string | null;
+  aside?: ReactNode;
+}) {
+  return (
+    <section className="border-b border-border bg-card">
+      <div className="mx-auto flex w-full max-w-260 flex-wrap items-end justify-between gap-x-8 gap-y-5 px-4 pt-12 pb-10 sm:px-8 sm:pt-14 sm:pb-12">
+        <div className="flex min-w-0 flex-[999_1_30rem] flex-col gap-5">
+          <div className="flex flex-wrap gap-2">{chips}</div>
+          <h1
+            ref={titleRef}
+            tabIndex={-1}
+            className="max-w-205 font-display text-[clamp(2.25rem,5vw,3.625rem)] leading-[1.04] font-semibold tracking-[-0.025em] text-balance outline-none"
+          >
+            {title}
+          </h1>
+          {lead ? (
+            <div
+              className="max-w-180 text-xl leading-[1.55] text-pretty text-foreground/80 sm:text-[22px] [&_strong]:text-foreground"
+              dangerouslySetInnerHTML={{ __html: lead }}
+            />
+          ) : null}
+        </div>
+        {aside}
+      </div>
+    </section>
+  );
+}
+
+/** The top of a video, recording or embed part: compact, so it fits above the fold. */
+function PartHeading({
+  label,
+  title,
+  titleRef,
+  badge,
+}: {
+  label: ReactNode;
+  title: string;
+  titleRef: TitleRef;
+  badge?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <p className="text-sm text-muted-foreground">{label}</p>
+        <h1
+          ref={titleRef}
+          tabIndex={-1}
+          className="font-display text-[clamp(1.5rem,3vw,1.875rem)] leading-tight font-semibold tracking-[-0.01em] text-balance outline-none"
+        >
+          {title}
+        </h1>
+      </div>
+      {badge}
+    </div>
+  );
+}
+
+/** The file a PDF part shows, by name when its address has one. */
+function fileNameOf(url: string): string | null {
+  const last = url.split(/[?#]/)[0]?.split("/").at(-1) ?? "";
+  try {
+    const name = decodeURIComponent(last);
+    return /\.pdf$/i.test(name) ? name : null;
+  } catch {
+    return null;
+  }
+}
+
+function PdfFileCard({ block }: { block: PdfBlock }) {
+  const name = fileNameOf(block.fileUrl);
+  return (
+    <div className="flex w-full max-w-110 flex-[1_1_20rem] items-center gap-3.5 rounded-hero border border-border bg-background p-3.5">
+      <span
+        aria-hidden
+        className="flex h-16 w-13 shrink-0 items-center justify-center rounded-lg border border-destructive/40 bg-destructive/15 text-destructive"
+      >
+        <FilePdf size={26} weight={ICON_WEIGHT} />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate font-semibold">{name ?? "PDF document"}</span>
+        <span className="text-[13px] text-muted-foreground">
+          {block.pageCount} {block.pageCount === 1 ? "page" : "pages"} · opens right here
+        </span>
+      </span>
+      {block.downloadable ? (
+        <Button variant="outline" asChild className="shrink-0">
+          <a href={block.fileUrl} download>
+            <DownloadSimple weight={ICON_WEIGHT} aria-hidden />
+            Download
+          </a>
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Where a video or recording starts, read once, as its part comes on screen.
+ * The place it got to keeps moving while it plays; the players seek to the
+ * place they are given, so handing them each new second would pull them back.
+ */
+function ResumeOnce({
+  at,
+  children,
+}: {
+  at: number;
+  children: (at: number) => ReactNode;
+}) {
+  const [first] = useState(at);
+  return children(first);
 }
 
 export type UnitPageProps = {
   content: PageContent;
+  /** The page cut into its screens (`partsOf`), shared with the player's footer. */
+  parts: readonly LessonPart[];
+  /** The part on screen. */
+  part: number;
   title: string;
+  /** "Lesson 3 of 9". */
+  lessonLabel: string;
+  estimatedMinutes: number;
   completionCriteria: CompletionCriteria;
-  /** See minimumReadSeconds. Zero finishes the page as soon as its end is seen. */
-  minimumSeconds: number;
   /** Where each video or audio block got to last time, by block id. */
   blockPositions: Record<string, number>;
   /** How much of each the server has credited as watched, by block id. */
@@ -334,59 +499,60 @@ export type UnitPageProps = {
    */
   seekTo: { blockId: string; seconds: number } | null;
   alreadyComplete: boolean;
-  showTranscript: boolean;
+  /** Somebody who builds courses, previewing: nothing holds them back. */
+  preview: boolean;
   onPosition: (blockId: string, seconds: number, watched: number) => void;
   onComplete: () => void;
-  /** Whenever what the page still asks changes. */
-  onReadiness?: (readiness: PageReadiness) => void;
+  onGoToPart: (part: number) => void;
+  /** Whenever whether the part on screen lets the learner go on changes. */
+  onReadiness?: (readiness: PartReadiness, part: number) => void;
 };
 
 /**
- * A lesson page: its blocks in order (decision 213).
+ * A lesson page, one part at a time. DECISIONS 273.
  *
- * **Continue.** Each Continue block ends a part; what follows stays out of
- * sight until it is pressed, and the next part is then brought into view. A
- * page somebody has finished opens with every part showing. Which parts were
- * open is not saved — coming back to a page half-read starts it from the top,
- * where the Continue buttons are quick to press again.
+ * **Parts.** The player decides which part is on screen and moves between
+ * them; this draws it. A reading part gets a band with the lesson's title and
+ * its opening paragraph, its text set with cards where the text reads as
+ * cards, and a card pointing to the part after it. A video, recording or embed
+ * gets the screen to itself under a compact heading; a PDF gets the viewer.
  *
- * **Finishing.** A page is ready to finish when its end has been seen, it
- * has been open for its minimum time, *and* every video or audio block with a
- * required percentage has been played through that far — the last two being
- * what the API checks (DECISIONS 268). The end is a sentinel after the last
- * part, watched with an IntersectionObserver. A page that finishes on reaching
- * its end then finishes by itself; one finished by hand — one that leads with
- * an embed — waits for Mark complete, which stays greyed out until then. What
- * is still missing is reported up (`onReadiness`) for the footer to say.
+ * **Going on.** A part with a must-watch video or recording lets the learner
+ * on once that much of it has been played — what the API checks too
+ * (DECISIONS 268). Every other part lets them on at once: there is no timer
+ * and no reading to the end any more.
+ *
+ * **Finishing.** The lesson finishes by itself once its last part is on
+ * screen and everything that has to be watched has been. Mark complete is
+ * gone: reaching the end of the lesson is finishing it.
  */
 export function UnitPage({
   content,
+  parts,
+  part,
   title,
+  lessonLabel,
+  estimatedMinutes,
   completionCriteria,
-  minimumSeconds,
   blockPositions,
   blockWatched,
   seekTo,
   alreadyComplete,
-  showTranscript,
+  preview,
   onPosition,
   onComplete,
+  onGoToPart,
   onReadiness,
 }: UnitPageProps) {
-  const parts = useMemo(() => partsOf(content.blocks), [content.blocks]);
   const timed = useMemo(() => timedBlocksOf(content), [content]);
-  const [openParts, setOpenParts] = useState(alreadyComplete ? parts.length : 1);
-  const [reachedEnd, setReachedEnd] = useState(false);
-  // Open long enough to have been read (minimumReadSeconds). Counted from when
-  // the page appeared, not from when its end did, and a second at a time so
-  // the footer can say how long is left.
-  const [openFor, setOpenFor] = useState(0);
-  const longEnough = alreadyComplete || openFor >= minimumSeconds;
-  // What has been watched of each timed block, live, for the footer.
+  // What has been watched of each timed block, live, for the footer — and so
+  // a video left for the part before it comes back where it was.
   const [watchedNow, setWatchedNow] = useState<Record<string, number>>(blockWatched);
-  const partRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const sentinelRef = useRef<HTMLDivElement>(null);
+  const [positionsNow, setPositionsNow] = useState<Record<string, number>>({});
+  const titleRef = useRef<HTMLHeadingElement | null>(null);
   const completed = useRef(alreadyComplete);
+  const lastPart = Math.max(0, parts.length - 1);
+  const current = parts[Math.min(part, lastPart)];
 
   // A timed block counts as played through if the server already credited it
   // that far, so coming back to a page does not ask for the video again.
@@ -404,86 +570,62 @@ export function UnitPage({
   );
 
   const markPlayed = useCallback((blockId: string) => {
-    setPlayed((current) =>
-      current.has(blockId) ? current : new Set(current).add(blockId),
+    setPlayed((currentSet) =>
+      currentSet.has(blockId) ? currentSet : new Set(currentSet).add(blockId),
     );
   }, []);
 
-  const allOpen = openParts >= parts.length;
-
+  // Changing part moves focus to its title, so a screen reader starts there.
+  const shownPart = useRef(part);
   useEffect(() => {
-    const sentinel = sentinelRef.current;
-    if (!sentinel || !allOpen || reachedEnd) return;
-
-    /*
-     * Anywhere in the window counts, with no margin held back at the bottom.
-     * It used to leave out the bottom tenth, but the player's sticky footer
-     * and its padding keep the end of a page about 90px above the bottom even
-     * when it is scrolled all the way down. In a window taller than about
-     * 900px that is inside the bottom tenth, so the end of any page taller
-     * than the window could never be reached. A video lesson on a large
-     * screen never finished, however much of it was watched. DECISIONS 271.
-     */
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) {
-        setReachedEnd(true);
-        observer.disconnect();
-      }
-    });
-    observer.observe(sentinel);
-    return () => {
-      observer.disconnect();
-    };
-  }, [allOpen, reachedEnd]);
+    if (shownPart.current === part) return;
+    shownPart.current = part;
+    titleRef.current?.focus({ preventScroll: true });
+  }, [part]);
 
   const everythingPlayed = timed.every((block) => played.has(block.id));
+  const unwatchedHere = gatesOf(current).find((block) => !played.has(block.id));
+  // Only reachable by coming back to a lesson half-done: an earlier part's
+  // video still to watch, found from the last one.
+  const unwatchedElsewhere =
+    part >= lastPart ? timed.find((block) => !played.has(block.id)) : undefined;
+  const elsewherePart = unwatchedElsewhere
+    ? parts.findIndex((candidate) =>
+        candidate.blocks.some((block) => block.id === unwatchedElsewhere.id),
+      )
+    : -1;
 
-  useEffect(() => {
-    if (longEnough) return;
-    const timer = window.setInterval(() => {
-      setOpenFor((seconds) => seconds + 1);
-    }, 1000);
-    return () => {
-      window.clearInterval(timer);
-    };
-  }, [longEnough]);
-
-  const unwatched = timed.find((block) => !played.has(block.id));
-  const readiness: PageReadiness = useMemo(() => {
-    if (unwatched) {
+  const readiness: PartReadiness = useMemo(() => {
+    if (unwatchedHere) {
       return {
         ready: false,
-        kind: "watch",
-        hint: watchHint(unwatched, watchedNow[unwatched.id] ?? 0),
+        hint: watchHint(unwatchedHere, watchedNow[unwatchedHere.id] ?? 0),
       };
     }
-    if (!reachedEnd) {
+    if (unwatchedElsewhere && elsewherePart >= 0) {
+      const noun = unwatchedElsewhere.kind === "VIDEO" ? "video" : "recording";
       return {
         ready: false,
-        kind: "end",
-        hint: "Read to the end of the page to finish this lesson",
-      };
-    }
-    if (!longEnough) {
-      return {
-        ready: false,
-        kind: "time",
-        hint: `Keep reading: ${formatClock(minimumSeconds - openFor)} left before you can finish this lesson`,
+        hint: `Part ${String(elsewherePart + 1)} has a ${noun} to finish before this lesson is done`,
       };
     }
     return { ready: true };
-  }, [longEnough, minimumSeconds, openFor, reachedEnd, unwatched, watchedNow]);
+  }, [elsewherePart, unwatchedElsewhere, unwatchedHere, watchedNow]);
+
+  // Said with the part it is about, so a report from the part before is
+  // never taken for this one's.
+  const shownIndex = Math.min(part, lastPart);
+  useEffect(() => {
+    onReadiness?.(preview ? { ready: true } : readiness, shownIndex);
+  }, [onReadiness, preview, readiness, shownIndex]);
 
   useEffect(() => {
-    onReadiness?.(readiness);
-  }, [onReadiness, readiness]);
-
-  useEffect(() => {
-    if (completed.current || completionCriteria.kind !== "REACHED_END") return;
-    if (!reachedEnd || !everythingPlayed || !longEnough) return;
+    if (completed.current || completionCriteria.kind === "PASSED_QUIZ") return;
+    if (completionCriteria.kind === "SUBMITTED") return;
+    if (part < lastPart || !everythingPlayed) return;
     completed.current = true;
     onComplete();
-  }, [completionCriteria.kind, everythingPlayed, longEnough, onComplete, reachedEnd]);
+  }, [completionCriteria.kind, everythingPlayed, lastPart, onComplete, part]);
 
   // Numbered dividers count up through the page, whichever part they are in.
   const dividerNumbers = useMemo(() => {
@@ -496,46 +638,64 @@ export function UnitPage({
     return numbers;
   }, [content.blocks]);
 
-  function renderBlock(block: PageBlock) {
+  function renderMedia(block: VideoBlock | AudioBlock) {
+    const credited = blockWatched[block.id] ?? 0;
+    const asked =
+      positionsNow[block.id] ??
+      (seekTo?.blockId === block.id ? seekTo.seconds : (blockPositions[block.id] ?? 0));
+    const watchedSoFar = Math.max(credited, watchedNow[block.id] ?? 0);
+    const free = block.requiredPercent === null || played.has(block.id);
+    const common = {
+      // A must-watch block resumes no further on than was watched: a place
+      // saved after a skip (before DECISIONS 269) is not one to skip to.
+      resumeAt: free ? asked : Math.min(asked, watchedSoFar),
+      watchedFrom: watchedSoFar,
+      alreadyComplete: played.has(block.id),
+      onPosition: (seconds: number, watched: number) => {
+        // To the second is close enough, and keeps this from redrawing the
+        // page on every frame of a video.
+        setPositionsNow((currentMap) =>
+          Math.abs((currentMap[block.id] ?? -1) - seconds) < 1
+            ? currentMap
+            : { ...currentMap, [block.id]: seconds },
+        );
+        onPosition(block.id, seconds, watched);
+      },
+      onWatched: (watched: number) => {
+        setWatchedNow((currentMap) =>
+          currentMap[block.id] === watched
+            ? currentMap
+            : { ...currentMap, [block.id]: watched },
+        );
+      },
+      onComplete: () => {
+        markPlayed(block.id);
+      },
+    };
+    return (
+      <ResumeOnce at={common.resumeAt}>
+        {(resumeAt) =>
+          block.kind === "VIDEO" ? (
+            <UnitVideo {...common} resumeAt={resumeAt} content={block} showTranscript />
+          ) : (
+            <UnitAudio {...common} resumeAt={resumeAt} content={block} title={title} />
+          )
+        }
+      </ResumeOnce>
+    );
+  }
+
+  function renderBlock(block: PageBlock, textHtml?: string) {
     switch (block.kind) {
       case "TEXT":
-        return <TextView block={block} />;
+        return <TextView block={block} html={textHtml} />;
       case "LIST":
         return <ListView block={block} />;
       case "IMAGE":
         return <ImageView block={block} />;
       case "VIDEO":
-      case "AUDIO": {
-        const asked =
-          seekTo?.blockId === block.id ? seekTo.seconds : (blockPositions[block.id] ?? 0);
-        const credited = blockWatched[block.id] ?? 0;
-        const free = !isMustWatch(block) || played.has(block.id);
-        const common = {
-          // A must-watch block resumes no further on than was watched: a place
-          // saved after a skip (before DECISIONS 269) is not one to skip to.
-          resumeAt: free ? asked : Math.min(asked, credited),
-          watchedFrom: credited,
-          alreadyComplete: played.has(block.id),
-          onPosition: (seconds: number, watched: number) => {
-            onPosition(block.id, seconds, watched);
-          },
-          onWatched: (watched: number) => {
-            setWatchedNow((current) =>
-              current[block.id] === watched
-                ? current
-                : { ...current, [block.id]: watched },
-            );
-          },
-          onComplete: () => {
-            markPlayed(block.id);
-          },
-        };
-        return block.kind === "VIDEO" ? (
-          <UnitVideo {...common} content={block} showTranscript={showTranscript} />
-        ) : (
-          <UnitAudio {...common} content={block} title={title} />
-        );
-      }
+      case "AUDIO":
+        return renderMedia(block);
       case "PDF":
         return <UnitPdf content={block} />;
       case "EMBED":
@@ -570,52 +730,223 @@ export function UnitPage({
     }
   }
 
+  if (!current) return null;
+
+  const index = Math.min(part, lastPart);
+  const partCount = parts.length;
+  const partWord =
+    partCount > 1 ? `Part ${String(index + 1)} of ${String(partCount)} · ` : "";
+  const KindIcon = PART_ICON[current.kind];
+  const next = parts[index + 1];
+
+  const chips = (
+    <>
+      <Chip tone="lesson">{lessonLabel}</Chip>
+      <Chip>
+        <KindIcon
+          size={14}
+          weight={ICON_WEIGHT}
+          aria-hidden
+          className="text-muted-foreground"
+        />
+        {partWord}
+        {PART_LABEL[current.kind]}
+      </Chip>
+      {index === 0 ? (
+        <Chip>
+          <Clock
+            size={14}
+            weight={ICON_WEIGHT}
+            aria-hidden
+            className="text-muted-foreground"
+          />
+          {formatDuration(estimatedMinutes)}
+        </Chip>
+      ) : null}
+    </>
+  );
+
+  const nextCard = next ? (
+    <NextPartCard
+      part={next}
+      number={index + 2}
+      of={partCount}
+      isLast={index + 1 === lastPart}
+      onGo={() => {
+        onGoToPart(index + 1);
+      }}
+    />
+  ) : null;
+
+  if (current.kind === "reading") {
+    // The text's opening paragraph goes in the band, set large, when the part
+    // opens with plain text that opens with a paragraph; a heading repeating
+    // the title the band already shows is dropped first.
+    const [first] = current.blocks;
+    const split =
+      first?.kind === "TEXT" && first.style === "PLAIN"
+        ? leadOf(first.html, title)
+        : null;
+
+    return (
+      <div className="flex flex-1 flex-col">
+        <PartBand
+          chips={chips}
+          title={title}
+          titleRef={titleRef}
+          lead={split?.lead ?? undefined}
+        />
+        <div className="mx-auto flex w-full max-w-260 flex-col gap-8 px-4 pt-11 pb-16 sm:px-8">
+          {current.blocks.map((block, blockIndex) => {
+            if (blockIndex === 0 && split) {
+              return split.rest.trim() ? (
+                <div key={block.id}>{renderBlock(block, split.rest)}</div>
+              ) : null;
+            }
+            return <div key={block.id}>{renderBlock(block)}</div>;
+          })}
+          {nextCard}
+        </div>
+      </div>
+    );
+  }
+
+  if (current.kind === "pdf") {
+    const block = current.blocks[0];
+    if (block?.kind !== "PDF") return null;
+    return (
+      <div className="flex flex-1 flex-col">
+        <PartBand
+          chips={chips}
+          title={title}
+          titleRef={titleRef}
+          aside={<PdfFileCard block={block} />}
+        />
+        <div className="mx-auto w-full max-w-300 px-4 pt-7 pb-10 sm:px-8">
+          <UnitPdf content={block} />
+        </div>
+      </div>
+    );
+  }
+
+  // A video, a recording or an embed: the screen is theirs.
+  const media = current.blocks[0];
+  const mustWatch =
+    (media?.kind === "VIDEO" || media?.kind === "AUDIO") && media.requiredPercent !== null
+      ? media
+      : null;
+
   return (
-    <div className="space-y-10">
-      {parts.slice(0, openParts).map((part, partIndex) => {
-        const last = part.at(-1);
-        const gate = last?.kind === "CONTINUE" ? last : null;
-        const waiting = gate !== null && partIndex === openParts - 1;
-
-        return (
-          <div
-            key={part[0]?.id ?? partIndex}
-            ref={(node) => {
-              partRefs.current[partIndex] = node;
-            }}
-            // Where focus goes when Continue opens this part.
-            tabIndex={-1}
-            className="space-y-8 outline-none"
-          >
-            {part.map((block) => (
-              <div key={block.id}>{renderBlock(block)}</div>
-            ))}
-
-            {waiting ? (
-              <div className="flex justify-center border-t border-border pt-8">
-                <Button
-                  size="lg"
-                  onClick={() => {
-                    setOpenParts((current) => current + 1);
-                    // After the render that adds it: then there is a part to
-                    // scroll to and to move focus into.
-                    window.requestAnimationFrame(() => {
-                      const next = partRefs.current[partIndex + 1];
-                      next?.scrollIntoView({ behavior: "smooth", block: "start" });
-                      next?.focus({ preventScroll: true });
-                    });
-                  }}
-                >
-                  {gate.label}
-                  <ArrowDown weight={ICON_WEIGHT} aria-hidden />
-                </Button>
-              </div>
-            ) : null}
-          </div>
-        );
-      })}
-
-      {allOpen ? <div ref={sentinelRef} aria-hidden className="h-px" /> : null}
+    <div className="flex flex-1 justify-center px-4 pt-8 pb-12 sm:px-8 sm:pt-10">
+      <div
+        className={cn(
+          "flex w-full flex-col gap-5",
+          current.kind === "audio"
+            ? "max-w-3xl"
+            : current.kind === "video"
+              ? // As wide as the window's height lets a 16:9 frame be, with the
+                // header, footer and heading above it, so the whole picture and
+                // its controls are on screen without scrolling.
+                "max-w-[min(75rem,max(36rem,calc((100dvh_-_19rem)_*_16_/_9)))]"
+              : "max-w-300",
+        )}
+      >
+        <PartHeading
+          label={
+            <>
+              <span className="font-semibold text-foreground">{lessonLabel}</span> ·{" "}
+              {partWord}
+              {PART_LABEL[current.kind]}
+            </>
+          }
+          title={title}
+          titleRef={titleRef}
+          badge={
+            mustWatch && !played.has(mustWatch.id) ? (
+              <Chip tone="watch">
+                Must {mustWatch.kind === "VIDEO" ? "watch" : "hear"}{" "}
+                {mustWatch.requiredPercent}% · no skipping ahead
+              </Chip>
+            ) : null
+          }
+        />
+        {current.blocks.map((block) => (
+          <div key={block.id}>{renderBlock(block)}</div>
+        ))}
+        {current.kind === "embed" ? nextCard : null}
+      </div>
     </div>
+  );
+}
+
+/** The card at the end of a part, pointing to the part after it. */
+function NextPartCard({
+  part,
+  number,
+  of,
+  isLast,
+  onGo,
+}: {
+  part: LessonPart;
+  number: number;
+  of: number;
+  isLast: boolean;
+  onGo: () => void;
+}) {
+  const [gate] = gatesOf(part);
+  const first = part.blocks[0];
+  const KindIcon = PART_ICON[part.kind];
+
+  let meta: string = PART_LABEL[part.kind];
+  if (gate) {
+    meta = `${gate.kind === "VIDEO" ? "Watch" : "Listen to"} at least ${String(
+      gate.requiredPercent,
+    )}% to ${isLast ? "finish the lesson" : "go on"}`;
+  } else if (first?.kind === "VIDEO" || first?.kind === "AUDIO") {
+    meta = `${PART_LABEL[part.kind]} · ${formatDuration(Math.max(1, Math.round(first.durationSeconds / 60)))}`;
+  } else if (first?.kind === "PDF") {
+    meta = `PDF · ${String(first.pageCount)} ${first.pageCount === 1 ? "page" : "pages"}`;
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={onGo}
+      className="group flex w-full flex-wrap items-center gap-5 rounded-hero border border-primary/40 bg-primary-soft p-3.5 text-left transition-colors hover:border-primary focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+    >
+      {part.kind === "video" ? (
+        <span
+          aria-hidden
+          className="flex aspect-video w-44 shrink-0 items-center justify-center rounded-card border border-border bg-[#0b0d09]"
+        >
+          <span className="flex size-10 items-center justify-center rounded-full bg-primary text-primary-foreground">
+            <Play size={16} weight="fill" />
+          </span>
+        </span>
+      ) : (
+        <span
+          aria-hidden
+          className="flex size-16 shrink-0 items-center justify-center rounded-card border border-border bg-card text-primary-strong"
+        >
+          <KindIcon size={28} weight={ICON_WEIGHT} />
+        </span>
+      )}
+      <span className="flex min-w-0 flex-[1_1_16rem] flex-col gap-0.5">
+        <span className="text-[13px] font-bold text-primary-strong">
+          Next in this lesson · Part {number} of {of}
+        </span>
+        <span className="font-display text-[21px] font-semibold">{partTitle(part)}</span>
+        <span className="text-sm text-muted-foreground">{meta}</span>
+      </span>
+      <span className="ml-auto inline-flex shrink-0 items-center gap-1.5 px-2 font-bold text-primary-strong">
+        Go to it
+        <ArrowRight
+          size={18}
+          weight="bold"
+          aria-hidden
+          className="transition-transform group-hover:translate-x-0.5"
+        />
+      </span>
+    </button>
   );
 }

@@ -8,7 +8,6 @@ import {
   firstUnfinishedUnitId,
   isMustWatch,
   lockedUnitIds,
-  minimumReadSeconds,
   requiredWatchSeconds,
 } from "./completion";
 
@@ -47,19 +46,6 @@ describe("firstUnfinishedUnitId", () => {
 
   it("is null once every lesson is finished", () => {
     expect(firstUnfinishedUnitId(["a"], new Set(["a"]))).toBeNull();
-  });
-});
-
-describe("minimumReadSeconds", () => {
-  it("is half the estimate, at most two minutes", () => {
-    expect(minimumReadSeconds(1)).toBe(30);
-    expect(minimumReadSeconds(3)).toBe(90);
-    expect(minimumReadSeconds(4)).toBe(120);
-    expect(minimumReadSeconds(45)).toBe(120);
-  });
-
-  it("is never negative", () => {
-    expect(minimumReadSeconds(-3)).toBe(0);
   });
 });
 

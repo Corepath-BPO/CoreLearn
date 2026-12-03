@@ -58,11 +58,9 @@ import {
   newSurvey,
   surveyAnswersProblem,
   tallySurvey,
-  COMPLETION_CLOCK_SLACK_SECONDS,
   creditableWatchSeconds,
   firstUnfinishedUnitId,
   lockedUnitIds,
-  minimumReadSeconds,
   requiredWatchSeconds,
   timedBlocksOf,
   FILE_RULES,
@@ -1893,7 +1891,9 @@ export class MockApiClient implements ApiClient {
       if (progress.status === "NOT_STARTED") progress.status = "IN_PROGRESS";
 
       if (input.completed && progress.status !== "COMPLETED") {
-        if (page && unit) {
+        // Only what has to be watched; a page has no minimum time any more.
+        // DECISIONS 273.
+        if (page) {
           for (const timed of timedBlocksOf(page)) {
             if ((progress.blockWatched[timed.id] ?? 0) < requiredWatchSeconds(timed)) {
               throw notAllowedError(
@@ -1902,13 +1902,6 @@ export class MockApiClient implements ApiClient {
                 )}% of the ${timed.kind === "VIDEO" ? "video" : "recording"} counts as done.`,
               );
             }
-          }
-          const minimum = minimumReadSeconds(unit.estimatedMinutes);
-          const open = (now - clock.openedAt) / 1000;
-          if (open + COMPLETION_CLOCK_SLACK_SECONDS < minimum) {
-            throw notAllowedError(
-              `Give this page a little longer: it can be finished in ${String(Math.ceil(minimum - open))} seconds.`,
-            );
           }
         }
         progress.status = "COMPLETED";

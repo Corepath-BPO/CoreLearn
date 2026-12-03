@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import {
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
   type UseMutationResult,
@@ -410,6 +411,8 @@ function completionKeys(courseSlug: string) {
     queryKeys.courses.detail(courseSlug),
     [QUERY_KEY_ROOT, "courses", "outline"],
     [QUERY_KEY_ROOT, "progress"],
+    // A course's progress is a share of every path it is on.
+    [QUERY_KEY_ROOT, "paths", "detail"],
   ];
 }
 
@@ -649,6 +652,21 @@ export function usePath(slug: string): UseQueryResult<PathDetail> {
     queryKey: queryKeys.paths.detail(slug),
     queryFn: () => api.paths.bySlug(slug),
     enabled: slug.length > 0,
+  });
+}
+
+/**
+ * Several paths' journeys at once, for the percentage on each card of the
+ * paths list. Each is the same query the path's own page uses, so opening one
+ * afterwards is instant. DECISIONS 275.
+ */
+export function usePathDetails(slugs: readonly string[]): UseQueryResult<PathDetail>[] {
+  const api = useApiClient();
+  return useQueries({
+    queries: slugs.map((slug) => ({
+      queryKey: queryKeys.paths.detail(slug),
+      queryFn: () => api.paths.bySlug(slug),
+    })),
   });
 }
 

@@ -5945,3 +5945,118 @@ How it works:
 are unchanged. A fixed, ordered list per organisation would need a settings screen and
 a migration from whatever free text is in use by then. The fields the file has and a
 course does not are a separate change, if wanted.
+
+## 273 — A lesson is shown a part at a time, and only a must-watch recording holds Next
+
+**Context.** The learner screen was a sidebar of every lesson with the lesson on the
+right, scrolled as one long page. The user wanted the learner to see the course first and
+then nothing but the lesson, full screen. They also wanted each section of a lesson on a
+screen of its own, with Next held only by a video's watch share ("for those text
+sections we can just click next ... no need for timer"). PDFs were to open in a viewer
+built in. The ten screens were approved on a design canvas first. The course builder's
+layout is left for a later canvas.
+
+**Decision.** Words, as on the canvas: a course has **modules** (sections), a module has
+**lessons** (units), and a lesson has **parts**.
+
+- **Parts come from the blocks the author already writes.** Each video, audio, PDF and
+  embed block is a part of its own. A Continue block ends a part and is not shown.
+  Everything else between them (text, lists, images, dividers, callouts) is one reading
+  part. A part with nothing but dividers is dropped, and a lesson always has at least one
+  part. Nothing is stored; `lesson-parts.ts` works them out each time, so every existing
+  lesson already has parts.
+- **The player is full screen.** The header has Course home, the module ("Module 2 of 4
+  · title") over a bar with a piece per module, and Contents, Notes and Keyboard. The
+  lesson list moved into a Contents drawer, and notes into a Notes drawer. Focus mode
+  and its F shortcut went with the sidebar they hid. The footer has Previous, the part
+  dots and what is holding the learner, and Next. A video part is only as wide as the
+  window's height allows, so the whole picture and its controls are on screen at once.
+- **Next.** On a reading, PDF or embed part, Next works at once. On a part with a
+  must-watch video or recording, Next is greyed out with a lock until the block's
+  `requiredPercent` has been watched ("Watch 90% of the video to go on · 72% to go").
+  Previous and Next walk the parts, then on into the next or previous lesson. Going back
+  into a lesson opens its last part. J and K do the same.
+- **No timer, and no reading to the end.** The minimum reading time of 268 and the
+  read-to-the-end marker are gone from the player, the mock and the API
+  (`minimumReadSeconds` is deleted). The server still refuses a finish while a
+  must-watch block has not been credited as watched (268), and still credits watching
+  no faster than real time.
+- **A lesson finishes by itself** when the learner is on its last part and every
+  must-watch block in it has been watched. Mark complete is gone; embeds (`MANUAL`)
+  finish the same way. Quizzes, assignments and surveys finish as before.
+- **Where the learner was.** The part is kept per enrolment and lesson in the browser, so
+  a lesson reopens where it was left unless it is finished. A link to a moment in a video
+  (`?t=`) opens the part that holds it.
+- **Module complete.** Finishing a module's last lesson shows a Module complete screen
+  before the next module: how many modules are done, what the next one holds, and Start
+  Module N or Back to the course home.
+
+**Consequence.** This supersedes 268's minimum time and 271's end-of-page rule; 268's
+watch credit and 269's no-skipping are unchanged. A page could now be finished by
+paging through it without reading, which the user chose: reading cannot be proved, and
+the timer only annoyed people who were reading. Long pages written before this stay one
+reading part until their author adds a Continue block where they want a break.
+
+## 274 — Plain lesson text takes on a shape when it is written like one
+
+**Context.** The user asked to "fancy a bit" the text and document sections. Authors write
+in a plain editor, and asking them to pick layouts for every paragraph would slow them
+down for little.
+
+**Decision.** The player reads the shape the author already wrote and draws it:
+
+- **A reading part opens with a band**: chips for the lesson, the part ("Part 2 of 3 ·
+  Reading") and the minutes, the lesson's title, and the text's first paragraph as a
+  lead. Text that opens by repeating the title as a heading has that heading dropped, so
+  the title is not shown twice, and the paragraph after it is the lead.
+- **Terms.** A bulleted list where every item starts with a bold term and a dash or colon
+  ("**Hazard** — anything that could hurt someone") becomes numbered term cards. Plain
+  list blocks written "Term — text" do the same.
+- **Steps.** A numbered list of two or more items, with no start number and no list inside
+  it, becomes step cards joined by a line.
+- **Callouts.** The Note style is a blue "Good to know" box, and Tip a green one.
+- **What is next.** A reading part ends with a card naming the next part of the lesson.
+- **Documents.** A PDF part shows its file and page count above a viewer built in: page
+  thumbnails, zoom from 50% to 200%, fit width, full screen, and page by page. A
+  downloadable PDF keeps its Download button, and one that will not open offers the
+  download instead.
+
+Anything else is drawn as it was written. The shapes are worked out from the sanitised
+HTML in `text-shapes.ts`. Nothing new is stored, and the editor is unchanged.
+
+**Consequence.** Existing lessons look better with no work from their authors. Authors who
+want cards have to write lists in the shape above. A list that only nearly fits stays a
+list, because a wrong guess would look worse than none.
+
+## 275 — Progress is a percentage everywhere, and a course opens on its home
+
+**Context.** The user asked for "a progress bar with percentage on each courses or learning
+path too". The course page also had to be where a learner sees what is ahead before
+starting (273).
+
+**Decision.**
+
+- **The course home is first.** Continue and Start on the learner's home, My learning
+  and paths go to `/courses/<slug>`, not straight into the player. It shows the course
+  (modules, lessons, total time, certificate), the learner's progress as a big
+  percentage with "x of y lessons done", and the button that carries on (Start course,
+  Continue lesson or Review course). Below are the modules as foldable cards, each with
+  its lessons, minutes and its own percentage. On a phone, the percentage and the button
+  sit in a bar at the bottom.
+- **`ProgressBar` can show its percentage** (`showPercent`): the number above the bar,
+  with the time left beside it. Course cards in every layout show it once a course is
+  started, and the row layout puts "N%" in its line.
+- **Paths.** A path's percentage is the average of its courses' percentages, with a
+  finished course counted as 100. Each course counts the same, whatever its length, so it
+  agrees with "2 of 4 courses done" beside it. It never rounds up to 100 while a course
+  is unfinished. The paths list shows a ring with the percentage, a short bar per
+  course and the time left. The path page shows the ring beside "x of y courses done",
+  and each started step shows its own percentage.
+- The paths list loads each path's detail (`usePathDetails`) rather than adding progress
+  to the list endpoint: there are only ever a few paths, and the path page then opens
+  from cache. Finishing a lesson refreshes paths' details along with the course.
+
+**Consequence.** Percentages replace 2-of-3 wording only where both fit; the words stay
+beside the numbers for anyone who does not read rings. A course with many lessons moves
+by small steps, which is accurate. Changing the paths list endpoint later would remove
+the extra requests.

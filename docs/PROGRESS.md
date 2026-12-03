@@ -39,9 +39,76 @@ Updated at the end of every milestone.
 | M30 | Console control foundation | ✅ Complete — awaiting review |
 | M31 | Organisation management    | ✅ Complete — awaiting review |
 | —   | Lessons in order           | ✅ Complete — awaiting review |
+| —   | The learner flow           | ✅ Complete — awaiting review |
 
 M22 to M26 and the front door were reported in their pull requests (#10 to #18) rather than
 here; their decisions are DECISIONS 207–217.
+
+---
+
+## — The learner flow ✅
+
+The learner side, redesigned at the user's request: the course first, then each lesson
+full screen and a part at a time. Next waits only for a must-watch video's share, PDFs
+open in a viewer built in, text sections have more shape, and courses and paths show a
+percentage. Ten screens were approved on a design canvas first. The course builder's
+layout is left for its own canvas. DECISIONS 273–275.
+
+### Exit criteria
+
+| Criterion                                                | Result                                                                                  |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| The course opens on a preview of its modules and lessons | ✅ course home: modules, lessons, time, certificate, foldable module cards (275)        |
+| A lesson is full screen, with no sidebar                 | ✅ header with module bar; lessons in a Contents drawer, notes in a Notes drawer (273)  |
+| Each part of a lesson is its own screen                  | ✅ parts from the blocks: each video, audio, PDF and embed alone, Continue splits (273) |
+| A video's Next waits for the instructor's share          | ✅ greyed with a lock and "Watch 90% of the video to go on · N% to go"                  |
+| Text and PDF parts need no timer                         | ✅ minimum reading time and read-to-the-end removed from player, mock and API           |
+| PDFs open in a viewer built in                           | ✅ thumbnails, zoom 50–200%, fit width, full screen, page by page (274)                 |
+| Text sections look finished                              | ✅ part band with lead, term cards, step cards, Good to know callout, next-part card    |
+| Courses and paths show a percentage                      | ✅ `ProgressBar showPercent`, course cards, the course home, path rings and steps (275) |
+
+### What changed
+
+- **Contracts, API and mock.** `minimumReadSeconds` is deleted, and `assertCompletable`
+  checks only must-watch blocks against `block_watched`. No migration: `opened_at` stays
+  as the watch-credit clock.
+- **Player.** `lesson-parts.ts` splits a page into parts. `lesson-player.tsx` is the
+  full-screen player: parts and their dots, Previous and Next across parts and lessons,
+  the part kept in the browser, the Contents and Notes drawers, and the Module complete
+  screen (`module-complete.tsx`). `unit-page.tsx` draws one part and reports whether
+  Next may go on. A lesson finishes by itself on its last part; Mark complete and focus
+  mode are gone.
+- **Text.** `text-shapes.ts` finds terms, steps and a lead in the sanitised HTML, and
+  `reading-blocks.tsx` draws them.
+- **PDF.** `pdf-viewer.tsx` is a new viewer on react-pdf. It asks only for pages the file
+  has, whatever the block's page count says.
+- **Course home.** `course-overview.tsx` is rebuilt around progress and modules, with
+  `outline-progress.ts` for the module numbers. The learner home's Continue goes there.
+- **Percentages.** `ProgressBar` has `showPercent`; course cards use it. Paths use
+  `usePathDetails` and `path-progress.ts`, and finishing a lesson refreshes them.
+
+### Verified
+
+- Unit tests: webapp 219 (parts, text shapes, path percentages are new), contracts 105,
+  api-client 112, ui 434. API 664 against a scratch database migrated to main.
+- E2E against the mock: 88 passed. New: the course home preview, reading lets you on
+  while a video holds Next, and the PDF viewer, which caught a crash on a PDF with fewer
+  pages than its block claimed. The one failure, the certificate check's
+  `getByText("CoreLearn")` matching two lines, is in a page this change does not touch.
+- Checked in the browser against the mock, at 1440×900 and 375×812: the course home, a
+  reading lesson that finishes on opening, a recording and a video that hold Next, a
+  three-part lesson (term cards, Good to know, step cards, next-part card, video, PDF
+  viewer), the Contents drawer, Module complete, the paths list and a path page. It
+  found and fixed three things: a heading repeating the title above its own lead, a
+  video taller than the room between header and footer, and a near-white frame round an
+  unloaded video in the dark theme.
+
+### Known gaps
+
+- The course builder's layout, which the user wants rearranged, needs its own canvas.
+- Long pages written before this are one reading part until an author adds Continue
+  blocks.
+- The paths list loads each path's detail, a request per path.
 
 ---
 
