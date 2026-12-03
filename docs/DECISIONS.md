@@ -6060,3 +6060,50 @@ starting (273).
 beside the numbers for anyone who does not read rings. A course with many lessons moves
 by small steps, which is accurate. Changing the paths list endpoint later would remove
 the extra requests.
+
+## 276 — A course is planned in one list, and a lesson is built a part at a time
+
+**Context.** The user found four things wrong with building a course: too many steps to
+start one, a lesson's parts could not be seen while editing it, a lesson's type was
+asked for and then its blocks were picked again, and how much of a video had to be
+watched was buried at the bottom of the block. Nine screens were drawn on a design
+canvas and approved before any code ("Approved, build it"). The user chose "outline
+first" for a new course and "part by part" for a lesson.
+
+**Decision.**
+
+- **The outline is planned in one list.** Creating a course opens `?view=outline`: modules
+  with their lessons as lines to type, each a lesson, quiz, assignment or survey. Enter
+  adds the next line. One request, `POST /sections/outline`, builds or changes the whole
+  outline in a transaction: it renames, reorders, moves lessons between modules, makes
+  the new ones and deletes what the list leaves out. Deleting asks first, in the screen,
+  and the endpoint refuses another course's ids and the same id twice. New lessons are
+  made empty (the placeholder of 061), so the publish checklist still catches
+  them. "Skip, I will add as I go" leaves the course as it was.
+- **A lesson is one kind.** The Add menu offers Lesson, Quiz, Assignment, Survey and
+  Module. An empty lesson opens asking "What does this lesson start with?": reading,
+  video, PDF, audio or embed. That choice is its first part, not a type it keeps: the
+  stored type still follows what it leads with (213).
+- **The editor shows parts, as learners get them (273).** A strip at the top lists the
+  parts, and each part is a card with its number, kind, the watch share for a video or
+  recording, Join with the part before, move and delete. A reading part holds blocks,
+  with "Split here" between them and its own Add bar; video, PDF, audio and embed are a
+  part each. "New part" goes between cards. Parts are worked out from the blocks
+  (`part-blocks.ts`, mirroring the player's `partsOf`), and Continue blocks are written
+  only between two reading parts, so nothing new is stored and block ids are kept.
+- **The watch share is a pill on the part.** "Next opens at 90% watched" opens a short
+  choice: straight away, half, nearly all, all of it, or a typed percentage. The card
+  says what learners will read under the video. The value is the block's
+  `requiredPercent` as before (269, 271).
+- **Course home replaces Overview.** The builder opens on the page learners see before
+  they start, edited in place: cover, category, stage, level, title, summary, the four
+  worked-out numbers, About this course and the modules, with the publish checklist
+  beside it. Settings keeps who can find it, what finishing means, order, due date,
+  certificate and who teaches it, and saves only those fields.
+- **Words.** "Section" is "Module" wherever an author reads it.
+
+**Consequence.** A course's skeleton takes one screen instead of a menu trip per lesson,
+and an author sees the screens a learner will page through. A lesson's kind can no
+longer be picked from the Add menu, only its first part when it is opened. Old lessons
+open on their parts with no change. The instructor course's builder lessons and the
+explainer video's builder scenes describe the old screens and need redoing.

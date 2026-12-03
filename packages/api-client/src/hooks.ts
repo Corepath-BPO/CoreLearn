@@ -33,6 +33,7 @@ import type {
   CreateCourseRequest,
   CreateNoteRequest,
   CreateUnitRequest,
+  PlanOutlineRequest,
   EnrolledCourse,
   Enrollment,
   EnrollmentListParams,
@@ -931,6 +932,14 @@ export function useReorderSections(courseId: string) {
   const api = useApiClient();
   return useAuthoringMutation(courseId, (sectionIds: string[]) =>
     api.sections.reorder({ courseId: toId(courseId), sectionIds: sectionIds.map(toId) }),
+  );
+}
+
+/** The outline planner's one call. DECISIONS 276. */
+export function usePlanOutline(courseId: string) {
+  const api = useApiClient();
+  return useAuthoringMutation(courseId, (modules: PlanOutlineRequest["modules"]) =>
+    api.sections.plan({ courseId: toId(courseId), modules }),
   );
 }
 

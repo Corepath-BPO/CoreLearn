@@ -12,6 +12,7 @@ import { z } from "zod";
 import {
   CreateSectionRequestSchema,
   CreateUnitRequestSchema,
+  PlanOutlineRequestSchema,
   ReorderSectionsRequestSchema,
   ReorderUnitsRequestSchema,
   UpdateAssignmentBriefRequestSchema,
@@ -19,6 +20,7 @@ import {
   type CourseDetail,
   type CreateSectionRequest,
   type CreateUnitRequest,
+  type PlanOutlineRequest,
   type ReorderSectionsRequest,
   type ReorderUnitsRequest,
   type UpdateAssignmentBriefRequest,
@@ -29,7 +31,7 @@ import { RequirePermission } from "../auth/auth.decorators.js";
 import { zodBody } from "../common/zod.pipe.js";
 import { AuthoringService } from "./authoring.service.js";
 
-const RenameSchema = z.object({ title: z.string().min(1, "Give the section a title") });
+const RenameSchema = z.object({ title: z.string().min(1, "Give the module a title") });
 type Rename = z.infer<typeof RenameSchema>;
 
 /**
@@ -65,6 +67,16 @@ export class AuthoringController {
     @Body(zodBody(ReorderSectionsRequestSchema)) body: ReorderSectionsRequest,
   ): Promise<CourseDetail> {
     return this.authoring.reorderSections(body);
+  }
+
+  /** The whole outline in one call: made, renamed, moved, removed. DECISIONS 276. */
+  @RequirePermission("course:edit", "course:create")
+  @Post("sections/outline")
+  @HttpCode(HttpStatus.OK)
+  planOutline(
+    @Body(zodBody(PlanOutlineRequestSchema)) body: PlanOutlineRequest,
+  ): Promise<CourseDetail> {
+    return this.authoring.planOutline(body);
   }
 
   @RequirePermission("course:edit", "course:create")

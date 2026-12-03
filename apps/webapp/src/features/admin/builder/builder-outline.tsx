@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import {
   ArrowsDownUp,
   DotsThree,
+  ListDashes,
   PencilSimple,
   Plus,
   Question,
@@ -17,7 +18,7 @@ import {
   useReorderSections,
   useReorderUnits,
 } from "@corelearn/api-client";
-import { toId, type CourseDetail, type Unit, type UnitType } from "@corelearn/contracts";
+import { toId, type CourseDetail, type Unit } from "@corelearn/contracts";
 
 import { Button } from "@corelearn/ui/components/button";
 import {
@@ -40,32 +41,30 @@ import { formatUnitCount } from "@corelearn/ui/lib/format";
 import { cn } from "@corelearn/ui/lib/utils";
 
 import { allUnits, type UnitView } from "@/features/admin/builder/builder-selection";
-import {
-  newUnitTitle,
-  UNIT_GROUPS,
-  UNIT_ICONS,
-  UNIT_LABELS,
-} from "@/features/admin/builder/unit-icons";
+import { isUnstartedPage } from "@/features/admin/builder/part-blocks";
+import { ADD_KINDS, UNIT_ICONS, UNIT_LABELS } from "@/features/admin/builder/unit-icons";
+
+type AddKind = (typeof ADD_KINDS)[number];
 
 /**
  * Adding a lesson, and handing back the one that was added.
  *
  * The mutation answers with the whole course (decision 059), so the new
  * lesson is whichever id was not there before. The builder opens it, the way
- * picking "Video" and then hunting the outline for "New video" never did.
+ * picking a kind and then hunting the outline for "New lesson" never did.
  *
  * The promise from `mutateAsync`, not `mutate`'s onSuccess: "Add to this
- * section" sits under an empty section, so the lesson it adds can make the
+ * module" sits under an empty module, so the lesson it adds can make the
  * button itself go away — and `mutate`'s callbacks are dropped once the
  * component that called it has unmounted. The new lesson then stayed shut.
  */
 function useAddUnit(course: CourseDetail, onAdded: (unit: Unit) => void) {
   const createUnit = useCreateUnit(course.id);
 
-  function add(sectionId: string, type: UnitType) {
+  function add(sectionId: string, kind: AddKind) {
     const before = new Set(allUnits(course).map((unit) => unit.id));
     createUnit
-      .mutateAsync({ sectionId: toId(sectionId), title: newUnitTitle(type), type })
+      .mutateAsync({ sectionId: toId(sectionId), title: kind.title, type: kind.type })
       .then((next) => {
         const added = allUnits(next).find((unit) => !before.has(unit.id));
         if (added) onAdded(added);
@@ -77,42 +76,44 @@ function useAddUnit(course: CourseDetail, onAdded: (unit: Unit) => void) {
   return { add, pending: createUnit.isPending, error: createUnit.error };
 }
 
-/** The seven kinds, grouped into reading and doing. Shared by both Add menus. */
-function UnitTypeItems({ onPick }: { onPick: (type: UnitType) => void }) {
+/**
+ * Lesson, quiz, assignment or survey, each with a line on what it is. Shared
+ * by both Add menus. What a lesson starts with — reading, a video, a PDF — is
+ * picked inside it, as its first part. DECISIONS 276.
+ */
+function AddKindItems({ onPick }: { onPick: (kind: AddKind) => void }) {
   return (
-    <>
-      {UNIT_GROUPS.map((group, index) => (
-        <DropdownMenuGroup key={group.label}>
-          {index > 0 ? <DropdownMenuSeparator /> : null}
-          <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-            {group.label}
-          </DropdownMenuLabel>
-          {group.types.map((type) => {
-            const Icon = UNIT_ICONS[type];
-            return (
-              <DropdownMenuItem
-                key={type}
-                onSelect={() => {
-                  onPick(type);
-                }}
-              >
-                <Icon weight={ICON_WEIGHT} aria-hidden />
-                {UNIT_LABELS[type]}
-              </DropdownMenuItem>
-            );
-          })}
-        </DropdownMenuGroup>
-      ))}
-    </>
+    <DropdownMenuGroup>
+      {ADD_KINDS.map((kind) => {
+        const Icon = kind.icon;
+        return (
+          <DropdownMenuItem
+            key={kind.type}
+            className="items-start py-2"
+            onSelect={() => {
+              onPick(kind);
+            }}
+          >
+            <Icon weight={ICON_WEIGHT} aria-hidden className="mt-0.5" />
+            <span className="flex flex-col gap-0.5">
+              <span className="font-medium">{kind.label}</span>
+              <span className="text-xs text-pretty text-muted-foreground">
+                {kind.line}
+              </span>
+            </span>
+          </DropdownMenuItem>
+        );
+      })}
+    </DropdownMenuGroup>
   );
 }
 
 /**
  * The one Add button at the top of the outline.
  *
- * A lesson goes into the section you are working in — the open lesson's — or
+ * A lesson goes into the module you are working in — the open lesson's — or
  * the last one when nothing is open, and the menu says which before you pick.
- * In a course with no sections yet, picking a lesson makes "Section 1" first,
+ * In a course with no modules yet, picking a lesson makes "Module 1" first,
  * rather than offering a choice that would fail.
  */
 export function BuilderAddMenu({
@@ -121,7 +122,7 @@ export function BuilderAddMenu({
   onAdded,
 }: {
   course: CourseDetail;
-  /** The open lesson's section, if a lesson is open. */
+  /** The open lesson's module, if a lesson is open. */
   activeSectionId: string | null;
   onAdded: (unit: Unit) => void;
 }) {
@@ -134,18 +135,18 @@ export function BuilderAddMenu({
   const pending = addUnit.pending || createSection.isPending;
 
   function addSection() {
-    createSection.mutate(`Section ${String(course.sections.length + 1)}`);
+    createSection.mutate(`Module ${String(course.sections.length + 1)}`);
   }
 
-  function addLesson(type: UnitType) {
+  function addLesson(kind: AddKind) {
     if (target) {
-      addUnit.add(target.id, type);
+      addUnit.add(target.id, kind);
       return;
     }
-    createSection.mutate("Section 1", {
+    createSection.mutate("Module 1", {
       onSuccess: (next) => {
         const first = next.sections[0];
-        if (first) addUnit.add(first.id, type);
+        if (first) addUnit.add(first.id, kind);
       },
     });
   }
@@ -158,23 +159,28 @@ export function BuilderAddMenu({
           {pending ? "Adding…" : "Add"}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-64">
+      <DropdownMenuContent align="start" className="w-72">
         <DropdownMenuLabel className="text-pretty">
-          {target ? `Adds to “${target.title}”` : "Adds to a new Section 1"}
+          {target ? `Adds to “${target.title}”` : "Adds to a new Module 1"}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <UnitTypeItems onPick={addLesson} />
+        <AddKindItems onPick={addLesson} />
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={addSection}>
-          <Plus weight={ICON_WEIGHT} aria-hidden />
-          Section
+        <DropdownMenuItem className="items-start py-2" onSelect={addSection}>
+          <ListDashes weight={ICON_WEIGHT} aria-hidden className="mt-0.5" />
+          <span className="flex flex-col gap-0.5">
+            <span className="font-medium">Module</span>
+            <span className="text-xs text-muted-foreground">
+              A new chapter, after the last one
+            </span>
+          </span>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
-/** "Add to this section", under a section that is empty or being worked in. */
+/** "Add to this module", under a module that is empty or being worked in. */
 function AddToSection({
   course,
   sectionId,
@@ -196,13 +202,13 @@ function AddToSection({
           disabled={addUnit.pending}
         >
           <Plus weight={ICON_WEIGHT} aria-hidden />
-          {addUnit.pending ? "Adding…" : "Add to this section"}
+          {addUnit.pending ? "Adding…" : "Add to this module"}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-56">
-        <UnitTypeItems
-          onPick={(type) => {
-            addUnit.add(sectionId, type);
+      <DropdownMenuContent align="start" className="w-72">
+        <AddKindItems
+          onPick={(kind) => {
+            addUnit.add(sectionId, kind);
           }}
         />
       </DropdownMenuContent>
@@ -215,21 +221,27 @@ function AddToSection({
  *
  * One line per lesson so a whole course fits in view, and the lesson that is
  * open stays lit as you move between them. Drag moves lessons inside a
- * section and between sections, and moves whole sections. Everything a drag
- * can do is also in a menu, because dnd-kit's keyboard sensor cannot cross
+ * module and between modules, and moves whole modules. Everything a drag can
+ * do is also in a menu, because dnd-kit's keyboard sensor cannot cross
  * containers and "use a mouse" is not an acceptable answer to that.
+ *
+ * A module is stored as a section; the builder calls it what learners see it
+ * called. DECISIONS 276.
  */
 export function BuilderOutline({
   course,
   selectedUnitId,
   problemUnitIds,
   onSelectUnit,
+  onPlanOutline,
 }: {
   course: CourseDetail;
   selectedUnitId: string | null;
   problemUnitIds: ReadonlySet<string>;
   /** Opens a lesson, or for a quiz one of its two views. */
   onSelectUnit: (unit: Unit, view?: UnitView) => void;
+  /** Opens the outline planner; null while it is the page that is open. */
+  onPlanOutline: (() => void) | null;
 }) {
   const courseId = course.id;
   const createSection = useCreateSection(courseId);
@@ -241,7 +253,7 @@ export function BuilderOutline({
   const [confirmingSection, setConfirmingSection] = useState<string | null>(null);
 
   /*
-   * "Rename" in a section's menu starts the same inline edit as clicking its
+   * "Rename" in a module's menu starts the same inline edit as clicking its
    * title. It waits for the menu to finish closing, because the menu hands
    * focus back to its button as it closes — which would blur the new input
    * and end the edit before anybody typed.
@@ -274,21 +286,22 @@ export function BuilderOutline({
     return (
       <div className="rounded-control border border-dashed border-border px-4 py-6 text-center">
         <p className="text-sm font-medium">Nothing in this course yet</p>
-        <p className="pt-1 pb-3 text-sm text-pretty text-muted-foreground">
-          Start with a section — a chapter heading learners will see — then add lessons to
-          it.
-        </p>
-        <Button
-          id="add-first-section"
-          size="sm"
-          disabled={createSection.isPending}
-          onClick={() => {
-            createSection.mutate("Section 1");
-          }}
-        >
-          <Plus weight={ICON_WEIGHT} aria-hidden />
-          {createSection.isPending ? "Adding…" : "Add the first section"}
-        </Button>
+        {onPlanOutline === null ? (
+          <p className="pt-1 text-sm text-pretty text-muted-foreground">
+            The modules and lessons you are typing appear here once they are built.
+          </p>
+        ) : (
+          <>
+            <p className="pt-1 pb-3 text-sm text-pretty text-muted-foreground">
+              Type the modules and the lessons in each in one list, then fill the lessons
+              in one at a time.
+            </p>
+            <Button id="add-first-section" size="sm" onClick={onPlanOutline}>
+              <ListDashes weight={ICON_WEIGHT} aria-hidden />
+              Plan the outline
+            </Button>
+          </>
+        )}
       </div>
     );
   }
@@ -327,7 +340,7 @@ export function BuilderOutline({
                     else titleHandles.current.delete(sectionId);
                   }}
                   value={section.title}
-                  label={`Section ${String(index + 1)} title`}
+                  label={`Module ${String(index + 1)} title`}
                   className="-ml-1 w-full px-1 py-0.5"
                   textClassName="text-sm font-medium"
                   onValueChange={(title) => {
@@ -407,7 +420,7 @@ export function BuilderOutline({
                     }}
                   >
                     <Trash weight={ICON_WEIGHT} aria-hidden />
-                    Delete section
+                    Delete module
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -417,6 +430,7 @@ export function BuilderOutline({
         renderItem={(unit, handle) => {
           const Icon = UNIT_ICONS[unit.type];
           const flagged = problemUnitIds.has(unit.id);
+          const unstarted = unit.content.type === "PAGE" && isUnstartedPage(unit.content);
           const selected = unit.id === selectedUnitId;
           const section = sectionOf(unit.sectionId);
 
@@ -449,7 +463,12 @@ export function BuilderOutline({
                   {unit.title}
                 </span>
                 <span className="sr-only">{` (${UNIT_LABELS[unit.type]})`}</span>
-                {flagged ? (
+                {unstarted ? (
+                  <span className="ml-auto shrink-0 text-xs text-muted-foreground">
+                    Empty
+                  </span>
+                ) : null}
+                {flagged && !unstarted ? (
                   <>
                     <span
                       aria-hidden
@@ -506,7 +525,7 @@ export function BuilderOutline({
                   {course.sections.length > 1 ? (
                     <>
                       <DropdownMenuSeparator />
-                      <DropdownMenuLabel>Move to section</DropdownMenuLabel>
+                      <DropdownMenuLabel>Move to module</DropdownMenuLabel>
                       {course.sections
                         .filter((candidate) => candidate.id !== section?.id)
                         .map((candidate) => (
@@ -538,7 +557,7 @@ export function BuilderOutline({
             />
           </div>
         )}
-        // Only under the section being worked in: on every section it would
+        // Only under the module being worked in: on every module it would
         // put a line of "Add" between each chapter, and the Add button at the
         // top already reaches all of them.
         renderGroupBody={(sectionId) =>
@@ -562,11 +581,11 @@ export function BuilderOutline({
           className="w-full justify-start text-muted-foreground"
           disabled={createSection.isPending}
           onClick={() => {
-            createSection.mutate(`Section ${String(course.sections.length + 1)}`);
+            createSection.mutate(`Module ${String(course.sections.length + 1)}`);
           }}
         >
           <Plus weight={ICON_WEIGHT} aria-hidden />
-          {createSection.isPending ? "Adding…" : "Add a section"}
+          {createSection.isPending ? "Adding…" : "Add a module"}
         </Button>
 
         {(reorderUnits.error ?? reorderSections.error) ? (
@@ -578,7 +597,7 @@ export function BuilderOutline({
 
       <ConfirmDialog
         open={confirmingSection !== null}
-        title={`Delete “${deleting?.title ?? "this section"}”?`}
+        title={`Delete “${deleting?.title ?? "this module"}”?`}
         body={
           deletingLessons === 0
             ? "It has no lessons, so nothing else goes with it."
@@ -586,7 +605,7 @@ export function BuilderOutline({
               ? "Its one lesson goes with it, along with everyone’s progress on it. This cannot be undone."
               : `Its ${formatUnitCount(deletingLessons)} go with it, along with everyone’s progress on them. This cannot be undone.`
         }
-        confirmLabel="Delete section"
+        confirmLabel="Delete module"
         pendingLabel="Deleting…"
         pending={removeSection.isPending}
         error={removeSection.error?.message ?? null}

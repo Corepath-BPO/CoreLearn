@@ -78,6 +78,7 @@ import {
   type QuizAnswer,
   type RecordProgressRequest,
   type RedeemHandoffRequest,
+  type PlanOutlineRequest,
   type ReorderSectionsRequest,
   type ReorderUnitsRequest,
   type ReportRange,
@@ -290,6 +291,12 @@ export class HttpApiClient implements ApiClient {
 
     reorder: (input: ReorderSectionsRequest) =>
       this.#http.request(CourseDetailSchema, "/sections/reorder", {
+        method: "POST",
+        body: input,
+      }),
+
+    plan: (input: PlanOutlineRequest) =>
+      this.#http.request(CourseDetailSchema, "/sections/outline", {
         method: "POST",
         body: input,
       }),

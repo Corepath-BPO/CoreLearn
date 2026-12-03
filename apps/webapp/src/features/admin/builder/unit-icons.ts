@@ -1,4 +1,5 @@
 import {
+  BookOpenText,
   ChatCircleText,
   ClipboardText,
   FilePdf,
@@ -8,7 +9,7 @@ import {
   TextAlignLeft,
   VideoCamera,
 } from "@phosphor-icons/react/dist/ssr";
-import type { UnitType } from "@corelearn/contracts";
+import type { PlannedUnitType, UnitType } from "@corelearn/contracts";
 import type { PhosphorIcon } from "@corelearn/ui/lib/icon";
 
 /** One place where a unit type becomes an icon and a word. */
@@ -34,37 +35,62 @@ export const UNIT_LABELS: Record<UnitType, string> = {
   SURVEY: "Survey",
 };
 
-/**
- * What a lesson is called the moment it is added: "New reading", "New PDF".
- * Lower-cased after "New" except where the word is an abbreviation, which is
- * how "New pdf" came about.
- */
-export function newUnitTitle(type: UnitType): string {
-  const label = UNIT_LABELS[type];
-  return `New ${label === label.toUpperCase() ? label : label.toLowerCase()}`;
+/** What the builder calls a lesson of a type, in its header and the planner. */
+export function lessonKind(type: UnitType): "Lesson" | "Quiz" | "Assignment" | "Survey" {
+  switch (type) {
+    case "QUIZ":
+      return "Quiz";
+    case "ASSIGNMENT":
+      return "Assignment";
+    case "SURVEY":
+      return "Survey";
+    case "TEXT":
+    case "VIDEO":
+    case "PDF":
+    case "AUDIO":
+    case "EMBED":
+      return "Lesson";
+  }
 }
 
-/** The order the "add a lesson" menu offers them in — commonest first. */
-export const UNIT_TYPES: UnitType[] = [
-  "TEXT",
-  "VIDEO",
-  "QUIZ",
-  "PDF",
-  "AUDIO",
-  "ASSIGNMENT",
-  "SURVEY",
-  "EMBED",
-];
-
 /**
- * The same eight, split the way the builder's Add menu shows them: things a
- * learner reads or watches, and things they do. Eight in one list made a quiz
- * look like another kind of page.
+ * The four things Add makes, each with what it is and the title it starts
+ * with. A lesson is made of parts, picked inside it, so a video is no longer
+ * a kind of lesson of its own. DECISIONS 276.
  */
-export const UNIT_GROUPS: { label: string; types: UnitType[] }[] = [
+export const ADD_KINDS: {
+  type: PlannedUnitType;
+  label: string;
+  line: string;
+  title: string;
+  icon: PhosphorIcon;
+}[] = [
   {
-    label: "Something to read or watch",
-    types: ["TEXT", "VIDEO", "PDF", "AUDIO", "EMBED"],
+    type: "TEXT",
+    label: "Lesson",
+    line: "Made of parts: reading, video, PDF, audio or embed.",
+    title: "New lesson",
+    icon: BookOpenText,
   },
-  { label: "Something to do", types: ["QUIZ", "ASSIGNMENT", "SURVEY"] },
+  {
+    type: "QUIZ",
+    label: "Quiz",
+    line: "Questions with a pass mark.",
+    title: "New quiz",
+    icon: Question,
+  },
+  {
+    type: "ASSIGNMENT",
+    label: "Assignment",
+    line: "Work learners hand in for you to mark.",
+    title: "New assignment",
+    icon: ClipboardText,
+  },
+  {
+    type: "SURVEY",
+    label: "Survey",
+    line: "Ratings, choices or written answers.",
+    title: "New survey",
+    icon: ChatCircleText,
+  },
 ];

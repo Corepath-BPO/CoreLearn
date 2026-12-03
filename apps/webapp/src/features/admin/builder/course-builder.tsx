@@ -7,17 +7,14 @@ import { flushSync } from "react-dom";
 import {
   Archive,
   ArrowLeft,
-  ArrowRight,
   ArrowSquareOut,
   CaretDown,
   CaretUp,
-  CheckCircle,
   DotsThree,
   GearSix,
   House,
-  Info,
+  ListDashes,
   Trash,
-  Warning,
 } from "@phosphor-icons/react/dist/ssr";
 import {
   useAdminCourse,
@@ -45,17 +42,13 @@ import { PageHeader } from "@corelearn/ui/components/page-header";
 import { SegmentedControl } from "@corelearn/ui/components/segmented-control";
 import { Skeleton } from "@corelearn/ui/components/skeleton";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
-import {
-  formatDuration,
-  formatRelativeDay,
-  formatUnitCount,
-} from "@corelearn/ui/lib/format";
+import { formatDuration, formatQuantity } from "@corelearn/ui/lib/format";
 import { cn } from "@corelearn/ui/lib/utils";
 
 import { HomeError } from "@/features/home/home-error";
 import { BuilderAddMenu, BuilderOutline } from "@/features/admin/builder/builder-outline";
 import {
-  OVERVIEW,
+  HOME,
   allUnits,
   defaultView,
   queryFromSelection,
@@ -64,7 +57,10 @@ import {
   type BuilderSelection,
   type UnitView,
 } from "@/features/admin/builder/builder-selection";
+import { CourseHome } from "@/features/admin/builder/course-home";
 import { CourseSettings } from "@/features/admin/builder/course-settings";
+import { OutlinePlanner } from "@/features/admin/builder/outline-planner";
+import { editorPartsOf, isUnstartedPage } from "@/features/admin/builder/part-blocks";
 import {
   CourseActionDialog,
   useCourseActionRights,
@@ -73,7 +69,7 @@ import {
 import { useAreaHref } from "@/lib/area";
 import { QuizEditor } from "@/features/admin/builder/quiz-editor";
 import { SurveyResults } from "@/features/admin/builder/survey-results";
-import { UNIT_LABELS } from "@/features/admin/builder/unit-icons";
+import { lessonKind } from "@/features/admin/builder/unit-icons";
 import { UnitEditor, type EditorHandle } from "@/features/admin/builder/unit-editor";
 
 const STATUS_TONE: Record<CourseStatus, "default" | "secondary" | "outline"> = {
@@ -101,193 +97,21 @@ function BuilderSkeleton() {
   );
 }
 
-/** The course in six lines, so nobody has to open Settings to check one. */
-function CourseAtAGlance({
-  course,
-  onOpenSettings,
-}: {
-  course: CourseDetail;
-  onOpenSettings: () => void;
-}) {
-  const rows = [
-    {
-      label: "Lessons",
-      value:
-        course.unitCount === 0
-          ? "None yet"
-          : `${formatUnitCount(course.unitCount)} in ${String(course.sections.length)} ${
-              course.sections.length === 1 ? "section" : "sections"
-            }`,
-    },
-    {
-      label: "Length",
-      value: course.estimatedMinutes > 0 ? formatDuration(course.estimatedMinutes) : "—",
-    },
-    { label: "Category", value: course.category },
-    {
-      label: "Who can take it",
-      value:
-        course.visibility === "CATALOG"
-          ? "Anyone, from the catalogue"
-          : "Only people it is assigned to",
-    },
-    {
-      label: "Certificate",
-      value: course.certificateTemplateId === null ? "None" : "Awarded on finishing",
-    },
-    { label: "Last changed", value: formatRelativeDay(new Date(course.updatedAt)) },
-  ];
-
-  return (
-    <section
-      aria-labelledby="at-a-glance"
-      // Left out below lg, as 202 had it: above the outline there, it pushes
-      // the lessons a screen down, and Settings says the same things.
-      className="hidden rounded-card border border-border bg-card p-4 lg:block"
-    >
-      <div className="flex items-center justify-between gap-2 pb-2">
-        <h2 id="at-a-glance" className="font-medium">
-          This course
-        </h2>
-        <Button variant="ghost" size="sm" className="-mr-2" onClick={onOpenSettings}>
-          Edit settings
-        </Button>
-      </div>
-      <dl className="divide-y divide-border text-sm">
-        {rows.map((row) => (
-          <div key={row.label} className="flex justify-between gap-4 py-2">
-            <dt className="text-muted-foreground">{row.label}</dt>
-            <dd className="text-right font-medium">{row.value}</dd>
-          </div>
-        ))}
-      </dl>
-    </section>
-  );
-}
-
-/** What each kind of issue's button says; where it goes is the builder's to decide. */
-const FIX_LABELS: Record<PublishIssue["code"], string> = {
-  NO_SUMMARY: "Write it",
-  NO_COVER_IMAGE: "Add one",
-  EMPTY_SECTION: "Show me",
-  EMPTY_UNIT: "Open the lesson",
-  QUIZ_WITHOUT_CORRECT_ANSWER: "Open the quiz",
-};
-
-/**
- * The pre-publish checklist.
- *
- * Blocking items first, because a warning read before a blocker wastes the
- * reader's attention on the thing that was not stopping them. Each item says
- * what is wrong in the author's own terms rather than naming a rule.
- */
-function PublishPanel({
-  courseId,
-  onFix,
-}: {
-  courseId: string;
-  /** Takes the author to the thing that needs fixing. */
-  onFix: (issue: PublishIssue) => void;
-}) {
-  const check = usePublishCheck(courseId);
-
-  if (check.isPending) return <Skeleton className="h-28 w-full rounded-card" />;
-  if (!check.data) return null;
-
-  const { issues, canPublish } = check.data;
-  const blocking = issues.filter((issue) => issue.blocking);
-  const warnings = issues.filter((issue) => !issue.blocking);
-
-  if (issues.length === 0) {
-    return (
-      <div className="flex items-start gap-3 rounded-card border border-primary bg-primary-soft p-4">
-        <CheckCircle
-          size={20}
-          weight="fill"
-          aria-hidden
-          className="mt-0.5 shrink-0 text-primary-strong"
-        />
-        <div>
-          <p className="font-medium">Ready to publish</p>
-          <p className="pt-0.5 text-sm text-muted-foreground">
-            Nothing on the checklist. Publishing makes it visible to learners.
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div
-      className={cn(
-        "rounded-card border p-4",
-        canPublish
-          ? "border-border bg-card"
-          : "border-warning-foreground/30 bg-warning-soft",
-      )}
-    >
-      <p className="pb-3 font-medium">
-        {canPublish
-          ? `${String(warnings.length)} thing${warnings.length === 1 ? "" : "s"} worth fixing`
-          : `${String(blocking.length)} thing${blocking.length === 1 ? "" : "s"} to fix before publishing`}
-      </p>
-
-      <ul className="space-y-2">
-        {[...blocking, ...warnings].map((issue) => (
-          <li
-            key={`${issue.code}-${issue.unitId ?? issue.sectionId ?? "course"}`}
-            className="flex gap-3"
-          >
-            <span
-              aria-hidden
-              className={cn(
-                "mt-0.5 shrink-0",
-                issue.blocking ? "text-warning-foreground" : "text-muted-foreground",
-              )}
-            >
-              {issue.blocking ? (
-                <Warning size={16} weight={ICON_WEIGHT} />
-              ) : (
-                <Info size={16} weight={ICON_WEIGHT} />
-              )}
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="text-sm text-pretty">
-                {issue.message}
-                {!issue.blocking ? (
-                  <span className="text-muted-foreground">{" Not blocking."}</span>
-                ) : null}
-              </p>
-              <button
-                type="button"
-                className="mt-1 inline-flex items-center gap-1 text-sm font-medium text-primary-strong underline-offset-4 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-                onClick={() => {
-                  onFix(issue);
-                }}
-              >
-                {FIX_LABELS[issue.code]}
-                <ArrowRight size={14} weight={ICON_WEIGHT} aria-hidden />
-              </button>
-            </div>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-/** One entry in the outline's short list above the lessons: Overview, Settings. */
+/** One entry in the short list above the lessons: Course home, Outline, Settings. */
 function PaneLink({
   icon: Icon,
   label,
   current,
   note,
+  quiet = false,
   onSelect,
 }: {
   icon: typeof House;
   label: string;
   current: boolean;
   note?: string | undefined;
+  /** A note that only says what the page is for, not that something is wrong. */
+  quiet?: boolean;
   onSelect: () => void;
 }) {
   return (
@@ -305,7 +129,12 @@ function PaneLink({
       <Icon size={18} weight={current ? "fill" : ICON_WEIGHT} aria-hidden />
       {label}
       {note ? (
-        <span className="ml-auto text-xs font-normal text-warning-foreground">
+        <span
+          className={cn(
+            "ml-auto text-xs font-normal",
+            quiet ? "text-muted-foreground" : "text-warning-foreground",
+          )}
+        >
           {note}
         </span>
       ) : null}
@@ -329,9 +158,20 @@ function LessonHeader({
   const index = units.findIndex((candidate) => candidate.id === unit.id);
   const previous = index > 0 ? units[index - 1] : undefined;
   const next = units[index + 1];
-  const section = course.sections.find((candidate) => candidate.id === unit.sectionId);
+  const sectionIndex = course.sections.findIndex(
+    (candidate) => candidate.id === unit.sectionId,
+  );
+  const section = course.sections[sectionIndex];
   const inSection =
     section?.units.findIndex((candidate) => candidate.id === unit.id) ?? 0;
+  // A lesson is made of parts (DECISIONS 273); the header says how many, so
+  // the strip below is not the first place the author learns it.
+  const parts =
+    unit.content.type !== "PAGE"
+      ? null
+      : isUnstartedPage(unit.content)
+        ? "No parts yet"
+        : formatQuantity(editorPartsOf(unit.content.blocks).length, "part");
 
   function open(target: Unit) {
     onSelect({ kind: "unit", unitId: target.id, view: defaultView(target) });
@@ -341,8 +181,8 @@ function LessonHeader({
     <header className="space-y-4 border-b border-border pb-5">
       <div className="flex flex-wrap items-center gap-2">
         <p className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
-          {section ? `${section.title} · ` : ""}lesson {inSection + 1} of{" "}
-          {section?.units.length ?? 1}
+          {section ? `Module ${String(sectionIndex + 1)} · ${section.title} · ` : ""}
+          lesson {inSection + 1} of {section?.units.length ?? 1}
         </p>
         <Button
           variant="outline"
@@ -383,7 +223,9 @@ function LessonHeader({
       <div>
         <h1 className="font-display text-3xl text-balance">{unit.title}</h1>
         <p className="pt-1 text-sm text-muted-foreground">
-          {UNIT_LABELS[unit.type]} · {formatDuration(unit.estimatedMinutes)}
+          {[lessonKind(unit.type), parts, formatDuration(unit.estimatedMinutes)]
+            .filter((part) => part !== null)
+            .join(" · ")}
         </p>
       </div>
 
@@ -422,12 +264,12 @@ function LessonHeader({
  * The course builder.
  *
  * Two panes, the way an author works (decision 211): the outline pinned on
- * the left, always in view, and on the right whatever is open — the course's
- * overview and publish checklist, its settings, or one lesson with the page's
- * width to be written in. Opening the next lesson is one click in the outline
+ * the left, always in view, and on the right whatever is open — the course
+ * home with its publish checklist, the outline planner, its settings, or one
+ * lesson with the page's width to be written in (DECISIONS 276). Opening the next lesson is one click in the outline
  * rather than closing a drawer and opening another.
  *
- * What is open is kept in the address (`?lesson=…`, `?view=settings`), with
+ * What is open is kept in the address (`?lesson=…`, `?view=outline`), with
  * `replaceState`, so a refresh or a shared link opens the same lesson and Back
  * still leaves the builder rather than stepping through every lesson visited.
  *
@@ -481,12 +323,11 @@ export function CourseBuilder({
     (issue) => issue.blocking,
   ).length;
 
-  // A lesson deleted from under the selection falls back to the overview.
+  // A lesson deleted from under the selection falls back to the course home.
   const asked = chosen ?? selectionFromQuery(initialQuery, data);
   const openUnit =
     asked.kind === "unit" ? units.find((unit) => unit.id === asked.unitId) : undefined;
-  const selection: BuilderSelection =
-    asked.kind === "unit" && !openUnit ? OVERVIEW : asked;
+  const selection: BuilderSelection = asked.kind === "unit" && !openUnit ? HOME : asked;
 
   /** Opens something, without asking. */
   function go(next: BuilderSelection) {
@@ -549,20 +390,23 @@ export function CourseBuilder({
     }, 1600);
   }
 
-  /** Where each checklist button goes: the field, the section, or the lesson. */
+  /** Where each checklist button goes: the field, the module, or the lesson. */
   function goToFix(issue: PublishIssue) {
     switch (issue.code) {
+      // Both on the course home, where the checklist is: no page change.
       case "NO_SUMMARY":
-        reveal({ kind: "settings" }, "course-summary");
+        reveal(HOME, "course-summary");
         return;
       case "NO_COVER_IMAGE":
-        reveal({ kind: "settings" }, "course-cover-field");
+        reveal(HOME, "course-cover-field");
         return;
       case "EMPTY_SECTION":
-        reveal(
-          selection,
-          issue.sectionId ? `section-${issue.sectionId}` : "add-first-section",
-        );
+        // A course with no modules at all is planned, not hunted for.
+        if (!issue.sectionId) {
+          select({ kind: "outline" });
+          return;
+        }
+        reveal(selection, `section-${issue.sectionId}`);
         return;
       case "EMPTY_UNIT":
       case "QUIZ_WITHOUT_CORRECT_ANSWER": {
@@ -577,14 +421,14 @@ export function CourseBuilder({
     }
   }
 
-  /** After a delete: the next lesson, else the one before, else the overview. */
+  /** After a delete: the next lesson, else the one before, else the course home. */
   function afterDeleting(unitId: string) {
     const index = units.findIndex((unit) => unit.id === unitId);
     const neighbour = units[index + 1] ?? units[index - 1];
     go(
       neighbour
         ? { kind: "unit", unitId: neighbour.id, view: defaultView(neighbour) }
-        : OVERVIEW,
+        : HOME,
     );
   }
 
@@ -598,15 +442,15 @@ export function CourseBuilder({
     <>
       {/*
         One column below lg: the outline on its own, and whatever is opened
-        from it in its place, with a way back. The overview is the exception —
-        its checklist sits above the outline, as it did before.
+        from it in its place, with a way back. The course home is the
+        exception — the outline sits under it, as it did under the overview.
       */}
       <div className="grid items-start gap-6 lg:grid-cols-[17rem_minmax(0,1fr)] xl:grid-cols-[19rem_minmax(0,1fr)]">
         <aside
           aria-label="Course outline and pages"
           className={cn(
             "order-last flex-col rounded-card border border-border bg-card lg:sticky lg:top-[5.5rem] lg:order-first lg:flex lg:max-h-[calc(100dvh-7rem)]",
-            selection.kind === "overview" ? "flex" : "hidden",
+            selection.kind === "home" ? "flex" : "hidden",
           )}
         >
           <div className="space-y-3 border-b border-border p-3">
@@ -711,11 +555,21 @@ export function CourseBuilder({
           >
             <PaneLink
               icon={House}
-              label="Overview"
-              current={selection.kind === "overview"}
+              label="Course home"
+              current={selection.kind === "home"}
               note={blockingCount > 0 ? `${String(blockingCount)} to fix` : undefined}
               onSelect={() => {
-                select(OVERVIEW);
+                select(HOME);
+              }}
+            />
+            <PaneLink
+              icon={ListDashes}
+              label="Outline"
+              current={selection.kind === "outline"}
+              note="plan it in one list"
+              quiet
+              onSelect={() => {
+                select({ kind: "outline" });
               }}
             />
             <PaneLink
@@ -734,30 +588,37 @@ export function CourseBuilder({
               selectedUnitId={openUnit?.id ?? null}
               problemUnitIds={problemUnitIds}
               onSelectUnit={selectUnit}
+              onPlanOutline={
+                selection.kind === "outline"
+                  ? null
+                  : () => {
+                      select({ kind: "outline" });
+                    }
+              }
             />
           </div>
         </aside>
 
         <div className="min-w-0">
-          {selection.kind !== "overview" ? (
+          {selection.kind !== "home" ? (
             <Button
               variant="ghost"
               size="sm"
               className="mb-3 -ml-3 lg:hidden"
               onClick={() => {
-                select(OVERVIEW);
+                select(HOME);
               }}
             >
               <ArrowLeft weight={ICON_WEIGHT} />
-              Outline
+              Course home
             </Button>
           ) : null}
 
-          {selection.kind === "overview" ? (
+          {selection.kind === "home" ? (
             <div className="space-y-6">
               <PageHeader
-                title={data.title}
-                description={data.summary}
+                title="Course home"
+                description="The page learners see before they start. Change anything on it right here."
                 actions={
                   <Button variant="ghost" size="sm" asChild>
                     <a
@@ -771,30 +632,47 @@ export function CourseBuilder({
                   </Button>
                 }
               />
-              <div className="grid items-start gap-4 xl:grid-cols-2">
-                <PublishPanel courseId={courseId} onFix={goToFix} />
-                <CourseAtAGlance
-                  course={data}
-                  onOpenSettings={() => {
-                    select({ kind: "settings" });
-                  }}
-                />
-              </div>
+              <CourseHome
+                course={data}
+                categories={categories.data ?? [data.category]}
+                handle={editor}
+                onDirtyChange={setDirty}
+                onFix={goToFix}
+                onPlanOutline={() => {
+                  select({ kind: "outline" });
+                }}
+              />
             </div>
+          ) : null}
+
+          {selection.kind === "outline" ? (
+            <OutlinePlanner
+              course={data}
+              handle={editor}
+              onDirtyChange={setDirty}
+              onDone={(built, firstNewUnitId) => {
+                // Looked up in the course as built: this render's copy has
+                // not got it yet.
+                const first = allUnits(built).find((unit) => unit.id === firstNewUnitId);
+                go(
+                  first
+                    ? { kind: "unit", unitId: first.id, view: defaultView(first) }
+                    : HOME,
+                );
+              }}
+              onSkip={() => {
+                go(HOME);
+              }}
+            />
           ) : null}
 
           {selection.kind === "settings" ? (
             <div className="space-y-6">
               <PageHeader
                 title="Settings"
-                description="What the course is, who can take it, and what finishing it means."
+                description="Who can take it, what finishing it means, and who teaches it."
               />
-              <CourseSettings
-                course={data}
-                categories={categories.data ?? [data.category]}
-                handle={editor}
-                onDirtyChange={setDirty}
-              />
+              <CourseSettings course={data} handle={editor} onDirtyChange={setDirty} />
             </div>
           ) : null}
 
@@ -841,7 +719,11 @@ export function CourseBuilder({
         body={
           selection.kind === "settings"
             ? "The course settings have changes you have not saved."
-            : `“${openUnit?.title ?? "This lesson"}” has changes you have not saved.`
+            : selection.kind === "home"
+              ? "The course home has changes you have not saved."
+              : selection.kind === "outline"
+                ? "The outline has changes you have not built yet."
+                : `“${openUnit?.title ?? "This lesson"}” has changes you have not saved.`
         }
         tone="default"
         confirmLabel="Save them"

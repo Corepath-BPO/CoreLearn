@@ -89,7 +89,7 @@ const STATUS_LABEL: Record<CourseStatus, string> = {
  * created to be edited — asking for a summary,
  * a visibility and a due date up front is asking someone to guess at answers
  * before they have written the thing. Everything else has a default the
- * builder can change.
+ * builder can change. It opens on planning the outline (DECISIONS 276).
  */
 function NewCourseDialog({
   open,
@@ -142,7 +142,8 @@ function NewCourseDialog({
                 onSuccess: (course) => {
                   onOpenChange(false);
                   setTitle("");
-                  router.push(href(`/courses/${course.id}`));
+                  // Straight to planning the outline. DECISIONS 276.
+                  router.push(href(`/courses/${course.id}?view=outline`));
                 },
               },
             );
@@ -211,7 +212,7 @@ function NewCourseDialog({
               Cancel
             </Button>
             <Button type="submit" disabled={!canSubmit || createCourse.isPending}>
-              {createCourse.isPending ? "Creating…" : "Create and open"}
+              {createCourse.isPending ? "Creating…" : "Create and plan the outline"}
             </Button>
           </DialogFooter>
         </form>

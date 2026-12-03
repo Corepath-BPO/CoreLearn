@@ -65,7 +65,7 @@ test("leaving a half-edited lesson asks first", async ({ page }) => {
     .getByRole("textbox", { name: "Title", exact: true })
     .fill("Something else entirely");
 
-  await page.getByRole("button", { name: /^Overview/ }).click();
+  await page.getByRole("button", { name: /^Course home/ }).click();
   const question = page.getByRole("alertdialog", { name: "Save your changes first?" });
   await expect(question).toBeVisible();
 
@@ -76,7 +76,7 @@ test("leaving a half-edited lesson asks first", async ({ page }) => {
     "Something else entirely",
   );
 
-  await page.getByRole("button", { name: /^Overview/ }).click();
+  await page.getByRole("button", { name: /^Course home/ }).click();
   await question.getByRole("button", { name: "Throw them away" }).click();
   await expect(question).toBeHidden();
   await expect(
@@ -102,16 +102,122 @@ test("saving from the question carries on to where you were going", async ({ pag
   await expect(lessonRow(page, "briefings, done well")).toBeVisible();
 });
 
-test("a lesson opens as soon as it is added", async ({ page }) => {
+/**
+ * DECISIONS 276: a lesson is one kind on the Add menu, and opens asking what
+ * it starts with. Picking is the first part, not a type it is stuck with.
+ */
+test("a lesson opens as soon as it is added, asking what it starts with", async ({
+  page,
+}) => {
   await page.goto("/admin/courses/crs_workplace-safety-essentials");
 
   await page.getByRole("button", { name: "Add", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Video" }).click();
+  await page.getByRole("menuitem", { name: /^Lesson/ }).click();
 
-  await expect(page.getByRole("heading", { level: 1, name: "New video" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "New lesson" })).toBeVisible();
   await expect(
-    page.getByRole("button", { name: /^New video \(video\)/i }),
+    page.getByRole("button", { name: /^New lesson \(reading\)/i }),
   ).toHaveAttribute("aria-current", "true");
+
+  const starter = page.getByRole("region", { name: "What does this lesson start with?" });
+  await starter.getByRole("button", { name: /^Video/ }).click();
+  await expect(starter).toBeHidden();
+  await expect(
+    page.getByRole("heading", { level: 3, name: "Part 1 · Video" }),
+  ).toBeVisible();
+});
+
+/**
+ * DECISIONS 276: a new course is planned in one list and built in one go, and
+ * a lesson is put together a part at a time — each part a screen learners
+ * page through, with how much of a video has to be watched on the part.
+ */
+test("a course is planned in one list, then a lesson built part by part", async ({
+  page,
+}) => {
+  await page.goto("/admin/courses");
+  await page.getByRole("button", { name: "New course" }).first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Title").fill("Forklift refresher");
+  await dialog.getByLabel("Category").fill("Warehouse");
+  await dialog.getByRole("button", { name: "Create and plan the outline" }).click();
+
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Plan the outline" }),
+  ).toBeVisible();
+  await page
+    .getByRole("textbox", { name: "Module 1", exact: true })
+    .fill("Before you drive");
+  await page.getByRole("textbox", { name: "Lesson 1 title" }).fill("Daily checks");
+  // Enter is the next line, the way a list is typed.
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("textbox", { name: "Lesson 2 title" })).toBeFocused();
+  await page.keyboard.type("Check yourself");
+  await page.getByRole("combobox", { name: "What lesson 2 is" }).click();
+  await page.getByRole("option", { name: "Quiz" }).click();
+  await expect(page.getByText("1 module, 1 lesson and 1 quiz.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Build 2 lessons and open the first" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Daily checks" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /^Check yourself \(quiz\)/i }),
+  ).toBeVisible();
+
+  // An empty lesson asks what it starts with, once.
+  await page
+    .getByRole("region", { name: "What does this lesson start with?" })
+    .getByRole("button", { name: /^Video/ })
+    .click();
+  await expect(
+    page.getByRole("heading", { level: 3, name: "Part 1 · Video" }),
+  ).toBeVisible();
+
+  // How much has to be watched is on the part, in the learner's words.
+  const share = page.getByRole("button", { name: "Next opens at 90% watched" });
+  await expect(share).toBeVisible();
+  await expect(page.getByText("Watch 90% of the video to go on.")).toBeVisible();
+  await share.click();
+  await page.getByRole("radio", { name: /^Straight away/ }).click();
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("button", { name: "Next opens straight away" }),
+  ).toBeVisible();
+  await expect(page.getByText("Next works straight away.")).toBeVisible();
+
+  // A reading part after it, then split in two.
+  await page.getByRole("button", { name: "New part", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Reading/ }).click();
+  await expect(
+    page.getByRole("heading", { level: 3, name: "Part 2 · Reading" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Add list to part 2" }).click();
+  await page.getByRole("button", { name: "Split here: the rest becomes part 3" }).click();
+  await expect(
+    page.getByRole("heading", { level: 3, name: "Part 3 · Reading" }),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole("navigation", { name: "Parts, in the order learners see them" })
+      .getByRole("button"),
+  ).toHaveCount(3);
+
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText(/^Saved$/)).toBeVisible();
+
+  // The parts are what was stored, not only what was on the screen. Left and
+  // opened again in the app, not reloaded: the mock's new course lives in
+  // the page. Its first part is a video now, so that is what it is listed as.
+  await page.getByRole("button", { name: /^Course home/ }).click();
+  await page.getByRole("button", { name: /^Daily checks \(video\)/i }).click();
+  await expect(
+    page.getByRole("heading", { level: 3, name: "Part 3 · Reading" }),
+  ).toBeVisible();
+  await expect(page.getByText(/^Lesson · 3 parts/)).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Next opens straight away" }),
+  ).toBeVisible();
 });
 
 /** Decision 215: a course nobody has been enrolled on can be deleted. */
@@ -121,8 +227,8 @@ test("a course nobody has taken can be deleted from the list", async ({ page }) 
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Title").fill("Throwaway draft");
   await dialog.getByLabel("Category").fill("Compliance");
-  await dialog.getByRole("button", { name: "Create and open" }).click();
-  await expect(page.getByRole("heading", { name: "Throwaway draft" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Create and plan the outline" }).click();
+  await expect(page.getByRole("heading", { name: "Plan the outline" })).toBeVisible();
 
   await page.getByRole("link", { name: "All courses" }).click();
   // The list pages at ten, and a new course is not necessarily on the first.

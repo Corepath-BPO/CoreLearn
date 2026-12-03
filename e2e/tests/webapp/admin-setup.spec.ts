@@ -46,10 +46,18 @@ test("a course can be created in a category nobody has used yet", async ({ page 
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Title").fill("Loading bay basics");
   await dialog.getByLabel("Category").fill("Warehouse");
-  await dialog.getByRole("button", { name: "Create and open" }).click();
+  await dialog.getByRole("button", { name: "Create and plan the outline" }).click();
 
-  await expect(page.getByRole("heading", { name: "Loading bay basics" })).toBeVisible();
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  // A new course opens on its outline; skipping it lands on the course home,
+  // where what the course is gets changed. DECISIONS 276.
+  await expect(page.getByRole("heading", { name: "Plan the outline" })).toBeVisible();
+  await page.getByRole("button", { name: "Skip, I will add as I go" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Course home" }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Title", { exact: true })).toHaveValue(
+    "Loading bay basics",
+  );
   await expect(page.getByLabel("Category")).toHaveValue("Warehouse");
 });
 
@@ -64,12 +72,10 @@ test("a course's stage and level are kept, shown in the list, and filter it", as
   await dialog.getByLabel("Category").fill("Onboarding");
   await dialog.getByLabel("Stage").fill("Entry");
   await dialog.getByLabel("Level").fill("Probationary");
-  await dialog.getByRole("button", { name: "Create and open" }).click();
+  await dialog.getByRole("button", { name: "Create and plan the outline" }).click();
 
-  await expect(
-    page.getByRole("heading", { name: "Induction and Orientation" }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Plan the outline" })).toBeVisible();
+  await page.getByRole("button", { name: /^Course home/ }).click();
   await expect(page.getByLabel("Stage")).toHaveValue("Entry");
   await expect(page.getByLabel("Level")).toHaveValue("Probationary");
 
@@ -129,29 +135,29 @@ test("a certificate template is made, and a course awards it", async ({ page }) 
   await expect(page.getByLabel("Certificate")).toContainText("Forklift licence");
 });
 
-test("deleting a section asks in a dialog, where it can be seen", async ({ page }) => {
+test("deleting a module asks in a dialog, where it can be seen", async ({ page }) => {
   await page.goto("/admin/courses/crs_workplace-safety-essentials");
-  await page.getByRole("button", { name: "Add a section" }).click();
-  const added = page.getByRole("button", { name: /^Actions for Section \d+$/ }).last();
+  await page.getByRole("button", { name: "Add a module" }).click();
+  const added = page.getByRole("button", { name: /^Actions for Module \d+$/ }).last();
   const name = ((await added.getAttribute("aria-label")) ?? "").replace(
     "Actions for ",
     "",
   );
 
   await added.click();
-  await page.getByRole("menuitem", { name: "Delete section" }).click();
+  await page.getByRole("menuitem", { name: "Delete module" }).click();
   const dialog = page.getByRole("alertdialog", { name: `Delete “${name}”?` });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText("It has no lessons");
 
-  // Keeping it closes the question and leaves the section where it was.
+  // Keeping it closes the question and leaves the module where it was.
   await dialog.getByRole("button", { name: "Keep it" }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByRole("button", { name: `Actions for ${name}` })).toBeVisible();
 
   await page.getByRole("button", { name: `Actions for ${name}` }).click();
-  await page.getByRole("menuitem", { name: "Delete section" }).click();
-  await dialog.getByRole("button", { name: "Delete section" }).click();
+  await page.getByRole("menuitem", { name: "Delete module" }).click();
+  await dialog.getByRole("button", { name: "Delete module" }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByRole("button", { name: `Actions for ${name}` })).toHaveCount(0);
 });
