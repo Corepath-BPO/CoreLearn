@@ -50,6 +50,8 @@ export const queryKeys = {
       [QUERY_KEY_ROOT, "courses", "list", params ?? {}] as const,
     catalog: (params?: CatalogParams) =>
       [QUERY_KEY_ROOT, "courses", "catalog", params ?? {}] as const,
+    /** Under the catalogue's key, so whatever refreshes the catalogue refreshes this. */
+    catalogLevels: () => [QUERY_KEY_ROOT, "courses", "catalog", "levels"] as const,
     categories: () => [QUERY_KEY_ROOT, "courses", "categories"] as const,
     allCategories: () => [QUERY_KEY_ROOT, "courses", "categories", "all"] as const,
     stagesAndLevels: () => [QUERY_KEY_ROOT, "courses", "stages-and-levels"] as const,

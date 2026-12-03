@@ -70,7 +70,7 @@ export type SeedCourse = {
   title: string;
   slug: string;
   category: string;
-  /** Where in the employee’s journey, and the career level it is for. DECISIONS 272. */
+  /** Where in the employee’s journey, and how far along it is meant for. DECISIONS 272, 277. */
   stage?: string;
   level?: string;
   summary: string;
@@ -96,7 +96,7 @@ export const SEED_COURSES: readonly SeedCourse[] = [
     slug: "new-hire-onboarding",
     category: "Onboarding",
     stage: "Entry",
-    level: "Probationary",
+    level: "Beginner",
     summary:
       "What Northwind does, who does it, and where to find things in your first week.",
     description: p(
@@ -237,7 +237,7 @@ export const SEED_COURSES: readonly SeedCourse[] = [
     slug: "workplace-safety-essentials",
     category: "Safety",
     stage: "Entry",
-    level: "Probationary",
+    level: "Beginner",
     summary:
       "The hazards you will actually meet on a Northwind site, and what to do about them.",
     description: p(
@@ -404,7 +404,7 @@ export const SEED_COURSES: readonly SeedCourse[] = [
     slug: "data-privacy-basics",
     category: "Compliance",
     stage: "First 30 Days",
-    level: "Probationary",
+    level: "Beginner",
     summary:
       "What counts as personal data, what you can do with it, and who to tell when it goes wrong.",
     description: p(
@@ -531,7 +531,7 @@ export const SEED_COURSES: readonly SeedCourse[] = [
     slug: "handling-difficult-conversations",
     category: "Customer Service",
     stage: "4–6 Months",
-    level: "Probationary",
+    level: "Intermediate",
     summary:
       "How to open a hard conversation, stay in it, and finish with something agreed.",
     description: p(
@@ -638,7 +638,7 @@ export const SEED_COURSES: readonly SeedCourse[] = [
     title: "Leading Your First Team",
     slug: "leading-your-first-team",
     category: "Leadership",
-    level: "Regular",
+    level: "Advanced",
     summary: "The shift from doing the work to being responsible for it.",
     description: p(
       "For new and about-to-be managers. Take it before your first direct report starts.",
@@ -745,6 +745,7 @@ export const SEED_COURSES: readonly SeedCourse[] = [
     title: "Spreadsheets for Everyday Work",
     slug: "spreadsheets-for-everyday-work",
     category: "Software Skills",
+    level: "Beginner",
     summary: "The dozen things that cover almost everything most people need.",
     description: p(
       "No prior experience assumed. Practical, and you can stop after any lesson.",
@@ -1021,7 +1022,7 @@ export const SEED_COURSES: readonly SeedCourse[] = [
     slug: "serving-customers-on-the-phone",
     category: "Customer Service",
     stage: "First 60 Days",
-    level: "Probationary",
+    level: "Beginner",
     summary: "Opening, holding, escalating, and closing a call people do not dread.",
     description: p("For the service desk and anyone covering it."),
     visibility: "CATALOG",
@@ -1121,6 +1122,7 @@ export const SEED_COURSES: readonly SeedCourse[] = [
     title: "Giving Feedback That Lands",
     slug: "giving-feedback-that-lands",
     category: "Leadership",
+    level: "Intermediate",
     summary: "Specific, timely, and about the work.",
     description: p("Short course. Useful whether or not you manage anyone."),
     visibility: "CATALOG",
@@ -1294,7 +1296,7 @@ export const SEED_COURSES: readonly SeedCourse[] = [
     slug: "your-first-30-days-at-northwind",
     category: "Onboarding",
     stage: "First 30 Days",
-    level: "Probationary",
+    level: "Beginner",
     summary: "A draft follow-on to onboarding, covering weeks two to four.",
     description: p("Still being written. Not yet assigned to anyone."),
     visibility: "ASSIGNED_ONLY",

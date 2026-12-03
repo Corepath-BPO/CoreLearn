@@ -2,11 +2,12 @@ import { SUGGESTED_COURSE_LEVELS, SUGGESTED_COURSE_STAGES } from "@corelearn/con
 
 /**
  * A course's stage and level: what the fields suggest, and the order they
- * sort in. DECISIONS 272.
+ * sort in, in the admin's list and the catalogue's Level filter alike.
+ * DECISIONS 272, 277.
  *
  * Both are free text, but the suggested ones have an order that is not the
- * alphabet's — "Entry" comes before "First 30 Days", and "4–6 Months" after
- * "First 90 Days" — so they sort in the order they are suggested, and an
+ * alphabet's — "Entry" comes before "First 30 Days", "Beginner" before
+ * "Advanced" — so they sort in the order they are suggested, and an
  * organisation's own come after them, alphabetically. Matched without case,
  * so "entry" typed by hand still sorts first.
  */

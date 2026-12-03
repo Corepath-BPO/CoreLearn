@@ -304,6 +304,16 @@ export function useCatalog(
   });
 }
 
+/** The levels the catalogue's courses use, for its Level filter. DECISIONS 277. */
+export function useCatalogLevels(): UseQueryResult<string[]> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.courses.catalogLevels(),
+    queryFn: () => api.courses.catalogLevels(),
+    staleTime: 10 * 60_000,
+  });
+}
+
 export function useCourseCategories(): UseQueryResult<string[]> {
   const api = useApiClient();
   return useQuery({
@@ -1067,6 +1077,9 @@ export function useUpdateCourse(
           queryKeys.courses.publishCheck(courseId),
           [QUERY_KEY_ROOT, "courses", "list"],
           [QUERY_KEY_ROOT, "courses", "detail"],
+          // A published course's level is on its catalogue card and in the
+          // catalogue's Level filter. DECISIONS 277.
+          [QUERY_KEY_ROOT, "courses", "catalog"],
           queryKeys.courses.categories(),
           queryKeys.courses.stagesAndLevels(),
         ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),

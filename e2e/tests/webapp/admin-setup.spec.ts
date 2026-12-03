@@ -71,13 +71,13 @@ test("a course's stage and level are kept, shown in the list, and filter it", as
   await dialog.getByLabel("Title").fill("Induction and Orientation");
   await dialog.getByLabel("Category").fill("Onboarding");
   await dialog.getByLabel("Stage").fill("Entry");
-  await dialog.getByLabel("Level").fill("Probationary");
+  await dialog.getByLabel("Level").fill("Beginner");
   await dialog.getByRole("button", { name: "Create and plan the outline" }).click();
 
   await expect(page.getByRole("heading", { name: "Plan the outline" })).toBeVisible();
   await page.getByRole("button", { name: /^Course home/ }).click();
   await expect(page.getByLabel("Stage")).toHaveValue("Entry");
-  await expect(page.getByLabel("Level")).toHaveValue("Probationary");
+  await expect(page.getByLabel("Level")).toHaveValue("Beginner");
 
   // Within the app, not page.goto: the mock's courses live in the page.
   await page.getByRole("link", { name: "All courses" }).click();
@@ -85,7 +85,7 @@ test("a course's stage and level are kept, shown in the list, and filter it", as
   await page.getByPlaceholder("Search courses").fill("Induction");
   const row = page.getByRole("row", { name: /Induction and Orientation/ });
   await expect(row).toContainText("Entry");
-  await expect(row).toContainText("Probationary");
+  await expect(row).toContainText("Beginner");
 
   // Two of the seed's courses are at entry too; "Data Privacy Basics" is in
   // its first 30 days, so the filter leaves it out.

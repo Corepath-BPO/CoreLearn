@@ -5,11 +5,14 @@ import { cn } from "@corelearn/ui/lib/utils";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { formatDuration, formatTimeLeft } from "@corelearn/ui/lib/format";
 import { DueBadge } from "@corelearn/ui/components/due-badge";
+import { LevelTag } from "@corelearn/ui/components/level-tag";
 import { ProgressBar } from "@corelearn/ui/components/progress-bar";
 
 export type CourseCardCourse = {
   readonly title: string;
   readonly category?: string;
+  /** Shown as a tag on the cover of the `grid` card. DECISIONS 277. */
+  readonly level?: string | null;
   readonly coverImageUrl?: string;
   /** 0-100. */
   readonly progressPercent?: number;
@@ -197,11 +200,20 @@ export function CourseCard({
         className,
       )}
     >
-      {coverImageUrl ? (
-        <img src={coverImageUrl} alt="" className="h-32 w-full object-cover" />
-      ) : (
-        <CoverFallback title={title} className="h-32 w-full" />
-      )}
+      <div className="relative">
+        {coverImageUrl ? (
+          <img src={coverImageUrl} alt="" className="h-32 w-full object-cover" />
+        ) : (
+          <CoverFallback title={title} className="h-32 w-full" />
+        )}
+        {course.level ? (
+          <LevelTag
+            level={course.level}
+            variant="overlay"
+            className="absolute top-2.5 left-2.5"
+          />
+        ) : null}
+      </div>
 
       <div className="flex flex-1 flex-col gap-3 p-4">
         <div className="min-w-0 flex-1">

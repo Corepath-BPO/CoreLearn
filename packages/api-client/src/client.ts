@@ -158,6 +158,8 @@ export interface ApiClient {
   readonly courses: {
     list(params?: CourseListParams): Promise<Paginated<CourseSummary>>;
     catalog(params?: CatalogParams): Promise<Paginated<CourseSummary>>;
+    /** The levels the catalogue's courses use, for its Level filter. DECISIONS 277. */
+    catalogLevels(): Promise<string[]>;
     /** The catalogue's: published, catalogue-visible courses only. */
     categories(): Promise<string[]>;
     /** Every category any course uses, drafts and hidden ones included. Admin. */

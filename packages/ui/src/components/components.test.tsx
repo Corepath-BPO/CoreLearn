@@ -10,6 +10,7 @@ import { BadgeMedal } from "./badge-medal";
 import { DueBadge } from "./due-badge";
 import { EmptyState } from "./empty-state";
 import { KbdHint } from "./kbd-hint";
+import { LevelTag } from "./level-tag";
 import { ProgressBar } from "./progress-bar";
 import { ProgressRing } from "./progress-ring";
 import { initialsOf, OrgInitials } from "./org-initials";
@@ -36,6 +37,25 @@ describe("ProgressBar", () => {
   it("clamps values that fall outside the range", () => {
     render(<ProgressBar value={140} label="Progress" />);
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100");
+  });
+});
+
+describe("LevelTag", () => {
+  it("says it is the level, and fills as many bars as the level is high", () => {
+    const { container } = render(<LevelTag level="Intermediate" />);
+    expect(container).toHaveTextContent("Level: Intermediate");
+    expect(container.querySelectorAll("rect.fill-primary")).toHaveLength(2);
+  });
+
+  it("matches a suggested level whatever its case", () => {
+    const { container } = render(<LevelTag level="level 3" />);
+    expect(container.querySelectorAll("rect.fill-primary")).toHaveLength(3);
+  });
+
+  it("shows an organisation's own level by name alone, with no bars", () => {
+    const { container } = render(<LevelTag level="Senior" />);
+    expect(container).toHaveTextContent("Level: Senior");
+    expect(container.querySelector("svg")).toBeNull();
   });
 });
 

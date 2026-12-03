@@ -3,7 +3,12 @@
 import Link from "next/link";
 import { useDeferredValue, useState } from "react";
 import { MagnifyingGlass, SealCheck, X } from "@phosphor-icons/react/dist/ssr";
-import { useCatalog, useCourseCategories, useSelfEnrol } from "@corelearn/api-client";
+import {
+  useCatalog,
+  useCatalogLevels,
+  useCourseCategories,
+  useSelfEnrol,
+} from "@corelearn/api-client";
 import type { CatalogParams, CourseSummary } from "@corelearn/contracts";
 
 import { Badge } from "@corelearn/ui/components/badge";
@@ -27,6 +32,7 @@ import {
 } from "@corelearn/ui/components/illustrations";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { HomeError } from "@/features/home/home-error";
+import { compareLevels } from "@/lib/course-labels";
 
 const ALL = "__all__";
 
@@ -68,6 +74,7 @@ function CatalogTile({ course }: { course: CourseSummary }) {
         course={{
           title: course.title,
           category: course.category,
+          level: course.level,
           ...(course.coverImageUrl === null
             ? {}
             : { coverImageUrl: course.coverImageUrl }),
@@ -134,6 +141,7 @@ export function Catalog() {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState(ALL);
   const [duration, setDuration] = useState(ALL);
+  const [level, setLevel] = useState(ALL);
   const [certificateOnly, setCertificateOnly] = useState(false);
 
   const deferredSearch = useDeferredValue(search);
@@ -143,19 +151,28 @@ export function Catalog() {
     ...(duration === ALL
       ? {}
       : { duration: duration as NonNullable<CatalogParams["duration"]> }),
+    ...(level === ALL ? {} : { level }),
     ...(certificateOnly ? { hasCertificate: true } : {}),
   };
 
   const catalog = useCatalog(params);
   const categories = useCourseCategories();
+  // Only the levels the catalogue's courses use, the suggested ones in their
+  // order: picking one never finds nothing. DECISIONS 277.
+  const levels = [...(useCatalogLevels().data ?? [])].sort(compareLevels);
 
   const filtered =
-    category !== ALL || duration !== ALL || certificateOnly || search.trim().length > 0;
+    category !== ALL ||
+    duration !== ALL ||
+    level !== ALL ||
+    certificateOnly ||
+    search.trim().length > 0;
 
   function clearFilters() {
     setSearch("");
     setCategory(ALL);
     setDuration(ALL);
+    setLevel(ALL);
     setCertificateOnly(false);
   }
 
@@ -228,6 +245,29 @@ export function Catalog() {
               </Select>
             </div>
 
+            {/* A filter with nothing to pick from is left out, until some
+                course in the catalogue has a level. */}
+            {levels.length > 0 || level !== ALL ? (
+              <div>
+                <Label htmlFor="catalog-level" className="sr-only">
+                  Level
+                </Label>
+                <Select value={level} onValueChange={setLevel}>
+                  <SelectTrigger id="catalog-level" className="w-40">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ALL}>Any level</SelectItem>
+                    {levels.map((name) => (
+                      <SelectItem key={name} value={name}>
+                        {name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
+
             <Button
               variant={certificateOnly ? "secondary" : "outline"}
               aria-pressed={certificateOnly}
@@ -262,7 +302,7 @@ export function Catalog() {
           <EmptyState
             illustration={<NoResultsIllustration />}
             title="Nothing matches those filters"
-            body="Try a shorter search, or widen the length and category."
+            body="Try a shorter search, or widen the length, category and level."
             action={<Button onClick={clearFilters}>Clear the filters</Button>}
           />
         ) : (
