@@ -57,6 +57,17 @@ import {
 } from "@corelearn/ui/components/table";
 
 /**
+ * Room to the right of the 16px select boxes. They are under WCAG 2.5.8's
+ * 24px, so they pass on spacing: nothing else may start within 12px of their
+ * centre. The column asks for w-10, but a table short of room squeezes it to
+ * its content (8px padding and the box), which puts the next header's sort
+ * button 8px from the centre. Fonts that render a little wider, like CI's,
+ * are enough to do that. The margin keeps the column at least 32px wide,
+ * whatever the fonts, which leaves 16px.
+ */
+const SELECT_CLEARANCE = "mr-2";
+
+/**
  * The feature set every CoreLearn table gets. Built once, outside the
  * component, as TanStack v9 recommends — it is static configuration, not
  * state, and rebuilding it per render would throw away memoisation.
@@ -271,6 +282,7 @@ export function DataTable<TData extends RowData>({
                 {bulkActions ? (
                   <TableHead className="w-10">
                     <Checkbox
+                      className={SELECT_CLEARANCE}
                       checked={table.getIsAllPageRowsSelected()}
                       onCheckedChange={(value) => {
                         table.toggleAllPageRowsSelected(Boolean(value));
@@ -331,7 +343,9 @@ export function DataTable<TData extends RowData>({
                 <TableRow key={`skeleton-${String(index)}`} className={rowHeight}>
                   {bulkActions ? (
                     <TableCell>
-                      <Skeleton className="size-4 rounded-control" />
+                      <Skeleton
+                        className={cn("size-4 rounded-control", SELECT_CLEARANCE)}
+                      />
                     </TableCell>
                   ) : null}
                   {columns.map((_column, columnIndex) => (
@@ -379,6 +393,7 @@ export function DataTable<TData extends RowData>({
                   {bulkActions ? (
                     <TableCell>
                       <Checkbox
+                        className={SELECT_CLEARANCE}
                         checked={row.getIsSelected()}
                         onCheckedChange={(value) => {
                           row.toggleSelected(Boolean(value));
