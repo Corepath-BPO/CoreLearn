@@ -499,7 +499,7 @@ export class MockApiClient implements ApiClient {
 
   #sectionById(sectionId: string): Section {
     const section = this.#store.sections.find((item) => item.id === sectionId);
-    if (!section) throw notFound("That section");
+    if (!section) throw notFound("That module");
     return section;
   }
 
@@ -1476,6 +1476,113 @@ export class MockApiClient implements ApiClient {
         if (section) this.#replaceSection({ ...section, order });
       });
       return this.#resyncCourse(input.courseId);
+    },
+
+    // As the API's planOutline. DECISIONS 276.
+    plan: async (input) => {
+      await this.#settle();
+      const { courseId } = input;
+      this.#courseById(courseId);
+
+      const existing = this.#sectionsFor(courseId);
+      const sectionById = new Map(
+        existing.map((section) => [section.id as string, section]),
+      );
+      const unitById = new Map(
+        existing
+          .flatMap((section) => section.units)
+          .map((unit) => [unit.id as string, unit]),
+      );
+      const keptSections = input.modules.flatMap((module) =>
+        module.id === null ? [] : [module.id as string],
+      );
+      const keptUnits = input.modules.flatMap((module) =>
+        module.lessons.flatMap((lesson) =>
+          lesson.id === null ? [] : [lesson.id as string],
+        ),
+      );
+      if (keptSections.some((id) => !sectionById.has(id))) {
+        throw notFound("One of those modules");
+      }
+      if (keptUnits.some((id) => !unitById.has(id))) {
+        throw notFound("One of those lessons");
+      }
+      if (
+        new Set(keptSections).size !== keptSections.length ||
+        new Set(keptUnits).size !== keptUnits.length
+      ) {
+        throw new ApiClientError(
+          {
+            code: "NOT_ALLOWED",
+            message: "The outline names a module or a lesson twice.",
+          },
+          422,
+        );
+      }
+
+      const kept = new Set(keptUnits);
+      for (const unit of unitById.values()) {
+        if (!kept.has(unit.id)) this.#detachUnit(unit);
+      }
+
+      const stamp = String(Date.now());
+      let made = 0;
+      const planned: Section[] = input.modules.map((module, order) => {
+        const sectionId = module.id ?? `sec_${stamp}_${String((made += 1))}`;
+        const units = module.lessons.map((lesson, unitOrder) => {
+          const before = lesson.id === null ? undefined : unitById.get(lesson.id);
+          if (before) {
+            return UnitSchema.parse({
+              ...before,
+              sectionId,
+              order: unitOrder,
+              title: lesson.title,
+            });
+          }
+          const unitId = `unt_${stamp}_${String((made += 1))}`;
+          const seeded = this.#placeholderUnit(lesson.type, unitId);
+          return UnitSchema.parse({
+            id: unitId,
+            sectionId,
+            title: lesson.title,
+            order: unitOrder,
+            type: lesson.type,
+            estimatedMinutes: seeded.estimatedMinutes,
+            content: seeded.content,
+            completionCriteria: seeded.completionCriteria,
+            isLocked: false,
+          });
+        });
+        const section = module.id === null ? undefined : sectionById.get(module.id);
+        return SectionSchema.parse({
+          ...(section ?? {}),
+          id: sectionId,
+          courseId,
+          title: module.title,
+          order,
+          units,
+        });
+      });
+
+      this.#store.sections = [
+        ...this.#store.sections.filter((section) => section.courseId !== courseId),
+        ...planned,
+      ];
+
+      // A quiz's and an assignment's title is its lesson's. DECISIONS 235, 237.
+      const titles = new Map(
+        planned.flatMap((section) => section.units).map((unit) => [unit.id, unit.title]),
+      );
+      this.#store.quizzes = this.#store.quizzes.map((quiz) => {
+        const title = titles.get(quiz.unitId);
+        return title === undefined ? quiz : { ...quiz, title };
+      });
+      this.#store.assignments = this.#store.assignments.map((assignment) => {
+        const title = titles.get(assignment.unitId);
+        return title === undefined ? assignment : { ...assignment, title };
+      });
+
+      return this.#resyncCourse(courseId);
     },
   };
 

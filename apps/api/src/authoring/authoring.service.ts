@@ -14,6 +14,7 @@ import {
   type CreateCourseRequest,
   type CreateSectionRequest,
   type CreateUnitRequest,
+  type PlanOutlineRequest,
   type PublishCheck,
   type PublishIssue,
   type ReorderSectionsRequest,
@@ -22,6 +23,7 @@ import {
   type PracticeQuestion,
   type ReorderUnitsRequest,
   type UnitContent,
+  type UnitType,
   type UpdateCourseRequest,
   type UpdateAssignmentBriefRequest,
   type UpdateUnitRequest,
@@ -295,7 +297,7 @@ export class AuthoringService {
     if (course.sections.length === 0) {
       issues.push({
         code: "EMPTY_SECTION",
-        message: "This course has no sections yet.",
+        message: "This course has no modules yet.",
         unitId: null,
         blocking: true,
       });
@@ -546,101 +548,270 @@ export class AuthoringService {
         select: { order: true },
       });
 
-      const order = last === null ? 0 : last.order + 1;
-      const tenantId = this.context.tenantId();
-
-      if (input.type === "SURVEY") {
-        // Its questions are its content, as a page's blocks are. DECISIONS 217.
-        await tx.unit.create({
-          data: {
-            sectionId: input.sectionId,
-            tenantId,
-            title: input.title,
-            order,
-            type: "SURVEY",
-            estimatedMinutes: SURVEY_UNIT_MINUTES,
-            content: newSurvey(randomUUID()),
-            completionCriteria: { kind: "SUBMITTED" },
-          },
-        });
-      } else if (input.type === "QUIZ" || input.type === "ASSIGNMENT") {
-        /*
-         * These two point at a row rather than carrying their content, so two
-         * rows have to be created and each needs the other's id.
-         *
-         * The id is generated here rather than letting the database allocate
-         * it, which breaks the circle: the unit can be written with its
-         * content already correct, and the quiz or assignment is then created
-         * with the id the unit is pointing at. The alternative — write the
-         * unit with a placeholder and update it afterwards — would leave a row
-         * that does not parse as UnitContent, briefly, and "briefly" is doing
-         * a lot of work in a system with concurrent readers.
-         */
-        const referencedId = randomUUID();
-
-        const unit = await tx.unit.create({
-          data: {
-            sectionId: input.sectionId,
-            tenantId,
-            title: input.title,
-            order,
-            type: input.type,
-            estimatedMinutes:
-              input.type === "QUIZ" ? QUIZ_UNIT_MINUTES : ASSIGNMENT_UNIT_MINUTES,
-            content:
-              input.type === "QUIZ"
-                ? { type: "QUIZ", quizId: referencedId }
-                : { type: "ASSIGNMENT", assignmentId: referencedId },
-            completionCriteria:
-              input.type === "QUIZ" ? { kind: "PASSED_QUIZ" } : { kind: "SUBMITTED" },
-          },
-          select: { id: true },
-        });
-
-        // Titled as the lesson is, from the start: the two are one name.
-        // DECISIONS 235, 237.
-        if (input.type === "QUIZ") {
-          await tx.quiz.create({
-            data: {
-              ...NEW_QUIZ,
-              title: input.title,
-              id: referencedId,
-              unitId: unit.id,
-              tenantId,
-            },
-          });
-        } else {
-          await tx.assignment.create({
-            data: {
-              ...NEW_ASSIGNMENT,
-              title: input.title,
-              acceptedFileTypes: [...NEW_ASSIGNMENT.acceptedFileTypes],
-              id: referencedId,
-              unitId: unit.id,
-              tenantId,
-            },
-          });
-        }
-      } else {
-        const seed = placeholderFor(input.type);
-
-        await tx.unit.create({
-          data: {
-            sectionId: input.sectionId,
-            tenantId,
-            title: input.title,
-            order,
-            type: input.type,
-            estimatedMinutes: seed.estimatedMinutes,
-            content: seed.content,
-            completionCriteria: seed.completionCriteria,
-          },
-        });
-      }
+      await this.insertUnit(tx, {
+        sectionId: input.sectionId,
+        title: input.title,
+        type: input.type,
+        order: last === null ? 0 : last.order + 1,
+      });
 
       await this.recalc.recompute(tx, section.courseId);
       return this.load(tx, section.courseId);
     });
+  }
+
+  /**
+   * The whole outline in one go: modules and lessons made, renamed, moved and
+   * removed so the course holds what the list says, in its order. DECISIONS 276.
+   *
+   * One transaction, so a planner's "Build 9 lessons" either builds all nine
+   * or none — nine separate calls could stop at five and leave the author to
+   * work out which.
+   */
+  async planOutline(input: PlanOutlineRequest): Promise<CourseDetail> {
+    return this.prisma.transaction(async (tx) => {
+      const { courseId } = input;
+      await this.assertCanEdit(tx, courseId);
+
+      const sections = await tx.section.findMany({
+        where: { courseId },
+        orderBy: { order: "asc" },
+        select: { id: true },
+      });
+      const units = await tx.unit.findMany({
+        where: { section: { courseId } },
+        select: { id: true, type: true },
+      });
+
+      const sectionIds = new Set(sections.map((row) => row.id));
+      const unitTypes = new Map(units.map((row) => [row.id, row.type]));
+      const keptSections = input.modules.flatMap((module) =>
+        module.id === null ? [] : [module.id as string],
+      );
+      const keptUnits = input.modules.flatMap((module) =>
+        module.lessons.flatMap((lesson) =>
+          lesson.id === null ? [] : [lesson.id as string],
+        ),
+      );
+
+      // Only this course's modules and lessons, and each of them once.
+      if (keptSections.some((id) => !sectionIds.has(id))) {
+        throw notFound("One of those modules");
+      }
+      if (keptUnits.some((id) => !unitTypes.has(id))) {
+        throw notFound("One of those lessons");
+      }
+      if (
+        new Set(keptSections).size !== keptSections.length ||
+        new Set(keptUnits).size !== keptUnits.length
+      ) {
+        throw notAllowed("The outline names a module or a lesson twice.");
+      }
+
+      // Lessons left out go first, with everyone's progress on them.
+      const keptUnitSet = new Set(keptUnits);
+      const goneUnits = units
+        .filter((row) => !keptUnitSet.has(row.id))
+        .map((row) => row.id);
+      if (goneUnits.length > 0) {
+        await tx.unit.deleteMany({ where: { id: { in: goneUnits } } });
+      }
+
+      /*
+       * Every position is moved out of the way before any is written, as the
+       * reorders do: `@@unique([courseId, order])` and `@@unique([sectionId,
+       * order])` would otherwise trip over a module or lesson that has not
+       * moved yet. Negative numbers are outside anything else in use.
+       */
+      for (const [index, row] of sections.entries()) {
+        await tx.section.update({ where: { id: row.id }, data: { order: -(index + 1) } });
+      }
+
+      const tenantId = this.context.tenantId();
+      const moduleIds: string[] = [];
+      for (const [index, module] of input.modules.entries()) {
+        if (module.id !== null) {
+          moduleIds.push(module.id);
+          continue;
+        }
+        const created = await tx.section.create({
+          data: {
+            courseId,
+            tenantId,
+            title: module.title,
+            order: -(sections.length + index + 1),
+          },
+          select: { id: true },
+        });
+        moduleIds.push(created.id);
+      }
+
+      // Lessons that stay are moved to their module, still out of the way.
+      let parked = 0;
+      for (const [moduleIndex, module] of input.modules.entries()) {
+        for (const lesson of module.lessons) {
+          if (lesson.id === null) continue;
+          parked += 1;
+          await tx.unit.update({
+            where: { id: lesson.id },
+            data: { sectionId: moduleIds[moduleIndex], order: -parked },
+          });
+        }
+      }
+
+      // Modules left out are empty of anything kept by now.
+      const keptSectionSet = new Set(keptSections);
+      const goneSections = sections
+        .filter((row) => !keptSectionSet.has(row.id))
+        .map((row) => row.id);
+      if (goneSections.length > 0) {
+        await tx.section.deleteMany({ where: { id: { in: goneSections } } });
+      }
+
+      for (const [moduleIndex, module] of input.modules.entries()) {
+        // One id was pushed per module above, in order.
+        const sectionId = moduleIds[moduleIndex]!;
+        await tx.section.update({
+          where: { id: sectionId },
+          data: { order: moduleIndex, title: module.title },
+        });
+
+        for (const [order, lesson] of module.lessons.entries()) {
+          if (lesson.id === null) {
+            await this.insertUnit(tx, {
+              sectionId,
+              title: lesson.title,
+              type: lesson.type,
+              order,
+            });
+            continue;
+          }
+
+          await tx.unit.update({
+            where: { id: lesson.id },
+            data: { order, title: lesson.title },
+          });
+          // A quiz's or an assignment's title is its lesson's. DECISIONS 235, 237.
+          const type = unitTypes.get(lesson.id);
+          if (type === "QUIZ") {
+            await tx.quiz.updateMany({
+              where: { unitId: lesson.id },
+              data: { title: lesson.title },
+            });
+          }
+          if (type === "ASSIGNMENT") {
+            await tx.assignment.updateMany({
+              where: { unitId: lesson.id },
+              data: { title: lesson.title },
+            });
+          }
+        }
+      }
+
+      await this.recalc.recompute(tx, courseId);
+      return this.load(tx, courseId);
+    });
+  }
+
+  /**
+   * One lesson, made with what its type starts with. The caller has checked
+   * the section and picked a free position in it.
+   */
+  private async insertUnit(
+    tx: Prisma.TransactionClient,
+    input: { sectionId: string; title: string; type: UnitType; order: number },
+  ): Promise<void> {
+    const { order } = input;
+    const tenantId = this.context.tenantId();
+
+    if (input.type === "SURVEY") {
+      // Its questions are its content, as a page's blocks are. DECISIONS 217.
+      await tx.unit.create({
+        data: {
+          sectionId: input.sectionId,
+          tenantId,
+          title: input.title,
+          order,
+          type: "SURVEY",
+          estimatedMinutes: SURVEY_UNIT_MINUTES,
+          content: newSurvey(randomUUID()),
+          completionCriteria: { kind: "SUBMITTED" },
+        },
+      });
+    } else if (input.type === "QUIZ" || input.type === "ASSIGNMENT") {
+      /*
+       * These two point at a row rather than carrying their content, so two
+       * rows have to be created and each needs the other's id.
+       *
+       * The id is generated here rather than letting the database allocate
+       * it, which breaks the circle: the unit can be written with its
+       * content already correct, and the quiz or assignment is then created
+       * with the id the unit is pointing at. The alternative — write the
+       * unit with a placeholder and update it afterwards — would leave a row
+       * that does not parse as UnitContent, briefly, and "briefly" is doing
+       * a lot of work in a system with concurrent readers.
+       */
+      const referencedId = randomUUID();
+
+      const unit = await tx.unit.create({
+        data: {
+          sectionId: input.sectionId,
+          tenantId,
+          title: input.title,
+          order,
+          type: input.type,
+          estimatedMinutes:
+            input.type === "QUIZ" ? QUIZ_UNIT_MINUTES : ASSIGNMENT_UNIT_MINUTES,
+          content:
+            input.type === "QUIZ"
+              ? { type: "QUIZ", quizId: referencedId }
+              : { type: "ASSIGNMENT", assignmentId: referencedId },
+          completionCriteria:
+            input.type === "QUIZ" ? { kind: "PASSED_QUIZ" } : { kind: "SUBMITTED" },
+        },
+        select: { id: true },
+      });
+
+      // Titled as the lesson is, from the start: the two are one name.
+      // DECISIONS 235, 237.
+      if (input.type === "QUIZ") {
+        await tx.quiz.create({
+          data: {
+            ...NEW_QUIZ,
+            title: input.title,
+            id: referencedId,
+            unitId: unit.id,
+            tenantId,
+          },
+        });
+      } else {
+        await tx.assignment.create({
+          data: {
+            ...NEW_ASSIGNMENT,
+            title: input.title,
+            acceptedFileTypes: [...NEW_ASSIGNMENT.acceptedFileTypes],
+            id: referencedId,
+            unitId: unit.id,
+            tenantId,
+          },
+        });
+      }
+    } else {
+      const seed = placeholderFor(input.type);
+
+      await tx.unit.create({
+        data: {
+          sectionId: input.sectionId,
+          tenantId,
+          title: input.title,
+          order,
+          type: input.type,
+          estimatedMinutes: seed.estimatedMinutes,
+          content: seed.content,
+          completionCriteria: seed.completionCriteria,
+        },
+      });
+    }
   }
 
   async updateUnit(unitId: string, input: UpdateUnitRequest): Promise<CourseDetail> {
@@ -941,7 +1112,7 @@ export class AuthoringService {
       select: { id: true, courseId: true },
     });
 
-    if (!section) throw notFound("That section");
+    if (!section) throw notFound("That module");
     return section;
   }
 

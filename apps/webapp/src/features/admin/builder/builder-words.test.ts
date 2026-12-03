@@ -1,15 +1,24 @@
 import { describe, expect, it } from "vitest";
 
 import { categoryOptions } from "@/features/admin/builder/category-options";
-import { newUnitTitle } from "@/features/admin/builder/unit-icons";
+import { ADD_KINDS, lessonKind } from "@/features/admin/builder/unit-icons";
 
 /** QA findings #5 and #28: the words the builder offers an author. */
 
-describe("newUnitTitle", () => {
-  it("lower-cases the kind after New, except an abbreviation", () => {
-    expect(newUnitTitle("TEXT")).toBe("New reading");
-    expect(newUnitTitle("VIDEO")).toBe("New video");
-    expect(newUnitTitle("PDF")).toBe("New PDF");
+describe("what Add makes", () => {
+  it("offers a lesson, a quiz, an assignment and a survey, each titled as itself", () => {
+    expect(ADD_KINDS.map((kind) => [kind.label, kind.title])).toEqual([
+      ["Lesson", "New lesson"],
+      ["Quiz", "New quiz"],
+      ["Assignment", "New assignment"],
+      ["Survey", "New survey"],
+    ]);
+  });
+
+  it("calls every page a lesson, whatever it leads with", () => {
+    expect(lessonKind("TEXT")).toBe("Lesson");
+    expect(lessonKind("VIDEO")).toBe("Lesson");
+    expect(lessonKind("QUIZ")).toBe("Quiz");
   });
 });
 

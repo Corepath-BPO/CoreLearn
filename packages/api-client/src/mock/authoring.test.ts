@@ -103,6 +103,72 @@ describe("sections", () => {
   });
 });
 
+describe("planning the outline", () => {
+  it("builds a new course's modules and lessons in one call, as the API does", async () => {
+    const { api } = client();
+    const created = await api.courses.create({
+      title: "Planned course",
+      category: "Onboarding",
+      stage: null,
+      level: null,
+      templateId: null,
+    });
+
+    const course = await api.sections.plan({
+      courseId: toId(created.id),
+      modules: [
+        {
+          id: null,
+          title: "Start",
+          lessons: [
+            { id: null, title: "Welcome", type: "TEXT" },
+            { id: null, title: "Check", type: "QUIZ" },
+          ],
+        },
+        {
+          id: null,
+          title: "Finish",
+          lessons: [{ id: null, title: "Tell us", type: "SURVEY" }],
+        },
+      ],
+    });
+
+    expect(course.sections.map((section) => section.title)).toEqual(["Start", "Finish"]);
+    expect(
+      course.sections.flatMap((section) => section.units.map((unit) => unit.type)),
+    ).toEqual(["TEXT", "QUIZ", "SURVEY"]);
+    expect(new Set(unitIds(course)).size).toBe(3);
+    expect(course.unitCount).toBe(3);
+    expect(course.estimatedMinutes).toBe(summed(course));
+  });
+
+  it("moves, renames and removes what is there, keeping ids", async () => {
+    const { api } = client();
+    const before = await api.courses.byId(SAFETY);
+    const [first, second] = before.sections;
+    const kept = first?.units[0];
+    if (!first || !second || !kept) throw new Error("The seed changed.");
+
+    const after = await api.sections.plan({
+      courseId: toId(SAFETY),
+      modules: [
+        {
+          id: second.id,
+          title: "Second, first now",
+          lessons: [{ id: kept.id, title: "Moved here", type: "TEXT" }],
+        },
+      ],
+    });
+
+    expect(after.sections.map((section) => [section.id, section.title])).toEqual([
+      [second.id, "Second, first now"],
+    ]);
+    expect(unitIds(after)).toEqual([kept.id]);
+    expect(after.sections[0]?.units[0]?.title).toBe("Moved here");
+    expect(after.unitCount).toBe(1);
+  });
+});
+
 describe("units", () => {
   it("keeps the course's unit count and estimate in step", async () => {
     const { api } = client();

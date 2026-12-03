@@ -110,7 +110,7 @@ export type CreateCourseRequest = z.infer<typeof CreateCourseRequestSchema>;
  */
 export const CreateSectionRequestSchema = z.object({
   courseId: IdSchema,
-  title: z.string().min(1, "Give the section a title"),
+  title: z.string().min(1, "Give the module a title"),
 });
 export type CreateSectionRequest = z.infer<typeof CreateSectionRequestSchema>;
 
@@ -182,6 +182,46 @@ export const ReorderUnitsRequestSchema = z.object({
   unitIds: z.array(IdSchema),
 });
 export type ReorderUnitsRequest = z.infer<typeof ReorderUnitsRequestSchema>;
+
+/**
+ * What a lesson planned in the outline becomes. A lesson is a page, made
+ * with one text block until its first part is picked; the other three open
+ * in editors of their own. DECISIONS 276.
+ */
+export const PLANNED_UNIT_TYPES = ["TEXT", "QUIZ", "ASSIGNMENT", "SURVEY"] as const;
+export type PlannedUnitType = (typeof PLANNED_UNIT_TYPES)[number];
+
+export const PlannedLessonSchema = z.object({
+  /** A lesson the course already has, or null for one to make. */
+  id: IdSchema.nullable(),
+  title: z.string().trim().min(1, "Give every lesson a title").max(200),
+  /** Only read for a new lesson: an existing one stays what it is. */
+  type: z.enum(PLANNED_UNIT_TYPES),
+});
+export type PlannedLesson = z.infer<typeof PlannedLessonSchema>;
+
+export const PlannedModuleSchema = z.object({
+  /** A module (section) the course already has, or null for one to make. */
+  id: IdSchema.nullable(),
+  title: z.string().trim().min(1, "Give every module a title").max(200),
+  lessons: z.array(PlannedLessonSchema).max(100),
+});
+export type PlannedModule = z.infer<typeof PlannedModuleSchema>;
+
+/**
+ * The whole outline, typed in one list: modules in order, each with its
+ * lessons in order. DECISIONS 276.
+ *
+ * It says what the course holds afterwards, as the reorder requests do, so one
+ * call makes, renames, moves and removes. A module or lesson the course has
+ * and the list leaves out is deleted, with everyone's progress on it, so the
+ * planner asks before sending a list that leaves any out.
+ */
+export const PlanOutlineRequestSchema = z.object({
+  courseId: IdSchema,
+  modules: z.array(PlannedModuleSchema).max(50),
+});
+export type PlanOutlineRequest = z.infer<typeof PlanOutlineRequestSchema>;
 
 /**
  * Replaces a quiz's questions wholesale.

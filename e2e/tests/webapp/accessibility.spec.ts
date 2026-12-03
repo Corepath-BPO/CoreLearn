@@ -40,6 +40,16 @@ const SCREENS: { path: string; as: Persona; name: string }[] = [
     path: "/admin/courses/crs_workplace-safety-essentials",
     as: "ADMIN",
   },
+  {
+    name: "the outline planner",
+    path: "/admin/courses/crs_workplace-safety-essentials?view=outline",
+    as: "ADMIN",
+  },
+  {
+    name: "a lesson's parts in the builder",
+    path: "/admin/courses/crs_workplace-safety-essentials?lesson=unt_workplace-safety-essentials_1_1",
+    as: "ADMIN",
+  },
   { name: "the people table", path: "/admin/users", as: "ADMIN" },
   { name: "the grading queue", path: "/admin/grading", as: "ADMIN" },
   { name: "reports", path: "/admin/reports", as: "ADMIN" },

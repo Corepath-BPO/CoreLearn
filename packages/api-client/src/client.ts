@@ -66,6 +66,7 @@ import type {
   QuestionResult,
   QuizAttempt,
   QuizForLearner,
+  PlanOutlineRequest,
   ReorderSectionsRequest,
   ReorderUnitsRequest,
   SaveQuizRequest,
@@ -191,6 +192,11 @@ export interface ApiClient {
     rename(sectionId: string, title: string): Promise<CourseDetail>;
     remove(sectionId: string): Promise<CourseDetail>;
     reorder(input: ReorderSectionsRequest): Promise<CourseDetail>;
+    /**
+     * The whole outline in one call: modules and lessons made, renamed,
+     * moved and removed to match the list. DECISIONS 276.
+     */
+    plan(input: PlanOutlineRequest): Promise<CourseDetail>;
   };
 
   readonly units: {

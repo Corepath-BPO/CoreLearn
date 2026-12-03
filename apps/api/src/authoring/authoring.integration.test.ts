@@ -451,6 +451,221 @@ describe("the outline", () => {
   });
 });
 
+/** Planning the outline in one list. DECISIONS 276. */
+describe("planning the outline", () => {
+  let courseId: string;
+
+  beforeEach(async () => {
+    courseId = await newCourse(cleo);
+  });
+
+  const plan = (cookie: string, modules: unknown[]) =>
+    api()
+      .post("/api/v1/sections/outline")
+      .set("Cookie", cookie)
+      .send({ courseId, modules });
+
+  it("builds every module and lesson in one call, each kind as it starts", async () => {
+    const response = await plan(cleo, [
+      {
+        id: null,
+        title: "Getting started",
+        lessons: [
+          { id: null, title: "Welcome", type: "TEXT" },
+          { id: null, title: "Check yourself", type: "QUIZ" },
+        ],
+      },
+      {
+        id: null,
+        title: "Doing the work",
+        lessons: [
+          { id: null, title: "Hand in a plan", type: "ASSIGNMENT" },
+          { id: null, title: "How did it go?", type: "SURVEY" },
+        ],
+      },
+    ]).expect(200);
+
+    const course = CourseDetailSchema.parse(response.body);
+    expect(course.sections.map((section) => section.title)).toEqual([
+      "Getting started",
+      "Doing the work",
+    ]);
+    expect(
+      course.sections.flatMap((section) =>
+        section.units.map((unit) => [unit.title, unit.type, unit.order]),
+      ),
+    ).toEqual([
+      ["Welcome", "TEXT", 0],
+      ["Check yourself", "QUIZ", 1],
+      ["Hand in a plan", "ASSIGNMENT", 0],
+      ["How did it go?", "SURVEY", 1],
+    ]);
+    expect(course.unitCount).toBe(4);
+
+    // The quiz and the assignment are named as their lessons are.
+    const quizUnit = course.sections[0]?.units[1];
+    const quiz = await fixture.owner.quiz.findFirst({ where: { unitId: quizUnit?.id } });
+    expect(quiz?.title).toBe("Check yourself");
+
+    // The new lesson, quiz and assignment are empty, so it cannot be published
+    // yet. A survey starts with a question, so it is not.
+    const check = PublishCheckSchema.parse(
+      (
+        await api()
+          .get(`/api/v1/courses/id/${courseId}/publish-check`)
+          .set("Cookie", cleo)
+          .expect(200)
+      ).body,
+    );
+    const empty = new Set(
+      check.issues
+        .filter((issue) => issue.code === "EMPTY_UNIT")
+        .map((issue) => issue.unitId),
+    );
+    expect(
+      course.sections
+        .flatMap((section) => section.units)
+        .filter((unit) => empty.has(unit.id))
+        .map((unit) => unit.title),
+    ).toEqual(["Welcome", "Check yourself", "Hand in a plan"]);
+    expect(check.canPublish).toBe(false);
+  });
+
+  it("renames, moves and removes what the course already has", async () => {
+    const first = CourseDetailSchema.parse(
+      (
+        await plan(cleo, [
+          {
+            id: null,
+            title: "One",
+            lessons: [
+              { id: null, title: "A", type: "TEXT" },
+              { id: null, title: "B", type: "TEXT" },
+            ],
+          },
+          { id: null, title: "Two", lessons: [{ id: null, title: "C", type: "QUIZ" }] },
+        ]).expect(200)
+      ).body,
+    );
+    const [one, two] = first.sections;
+    const [a, b] = one?.units ?? [];
+    const c = two?.units[0];
+
+    // Two goes first and takes A; B is left out; C is renamed; D is new.
+    const response = await plan(cleo, [
+      {
+        id: two?.id,
+        title: "Two, first now",
+        lessons: [
+          { id: a?.id, title: "A", type: "TEXT" },
+          { id: c?.id, title: "C, renamed", type: "QUIZ" },
+        ],
+      },
+      { id: one?.id, title: "One", lessons: [{ id: null, title: "D", type: "TEXT" }] },
+    ]).expect(200);
+
+    const course = CourseDetailSchema.parse(response.body);
+    expect(course.sections.map((section) => [section.id, section.title])).toEqual([
+      [two?.id, "Two, first now"],
+      [one?.id, "One"],
+    ]);
+    expect(course.sections[0]?.units.map((unit) => [unit.id, unit.title])).toEqual([
+      [a?.id, "A"],
+      [c?.id, "C, renamed"],
+    ]);
+    expect(course.sections[1]?.units.map((unit) => unit.title)).toEqual(["D"]);
+    expect(await fixture.owner.unit.count({ where: { id: b?.id } })).toBe(0);
+
+    const quiz = await fixture.owner.quiz.findFirst({ where: { unitId: c?.id } });
+    expect(quiz?.title).toBe("C, renamed");
+  });
+
+  it("removes a module left out, and its lessons with it", async () => {
+    const first = CourseDetailSchema.parse(
+      (
+        await plan(cleo, [
+          {
+            id: null,
+            title: "Keep",
+            lessons: [{ id: null, title: "Kept", type: "TEXT" }],
+          },
+          {
+            id: null,
+            title: "Drop",
+            lessons: [{ id: null, title: "Gone", type: "TEXT" }],
+          },
+        ]).expect(200)
+      ).body,
+    );
+    const keep = first.sections[0];
+
+    const course = CourseDetailSchema.parse(
+      (
+        await plan(cleo, [
+          {
+            id: keep?.id,
+            title: "Keep",
+            lessons: keep?.units.map((unit) => ({
+              id: unit.id,
+              title: unit.title,
+              type: "TEXT",
+            })),
+          },
+        ]).expect(200)
+      ).body,
+    );
+
+    expect(course.sections.map((section) => section.title)).toEqual(["Keep"]);
+    expect(course.unitCount).toBe(1);
+  });
+
+  it("refuses a lesson from another course", async () => {
+    const otherUnit = await fixture.owner.unit.findFirstOrThrow({
+      where: { section: { courseId: fixture.courseId } },
+      select: { id: true },
+    });
+
+    await plan(cleo, [
+      {
+        id: null,
+        title: "Mine",
+        lessons: [{ id: otherUnit.id, title: "Theirs", type: "TEXT" }],
+      },
+    ]).expect(404);
+
+    // Nothing was made on the way to finding out.
+    expect(await fixture.owner.section.count({ where: { courseId } })).toBe(0);
+  });
+
+  it("refuses a list that names a lesson twice", async () => {
+    const first = CourseDetailSchema.parse(
+      (
+        await plan(cleo, [
+          { id: null, title: "One", lessons: [{ id: null, title: "A", type: "TEXT" }] },
+        ]).expect(200)
+      ).body,
+    );
+    const a = first.sections[0]?.units[0];
+
+    const response = await plan(cleo, [
+      {
+        id: first.sections[0]?.id,
+        title: "One",
+        lessons: [
+          { id: a?.id, title: "A", type: "TEXT" },
+          { id: a?.id, title: "A again", type: "TEXT" },
+        ],
+      },
+    ]).expect(422);
+    expect(response.body.code).toBe("NOT_ALLOWED");
+  });
+
+  it("is only for someone who can edit the course", async () => {
+    await plan(dev, [{ id: null, title: "Sneaking in", lessons: [] }]).expect(403);
+    await plan(learner, [{ id: null, title: "Sneaking in", lessons: [] }]).expect(403);
+  });
+});
+
 /**
  * What an author can store.
  *

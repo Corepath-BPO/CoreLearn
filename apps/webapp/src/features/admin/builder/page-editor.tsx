@@ -5,6 +5,7 @@ import {
   ArrowDown,
   ArrowUp,
   CaretCircleDown,
+  CaretDown,
   Cards,
   ChartBar,
   Copy,
@@ -12,11 +13,13 @@ import {
   FrameCorners,
   ImageSquare,
   ListBullets,
+  Lock,
   MapPin,
   Minus,
   Path,
   Plus,
   Question,
+  Scissors,
   SpeakerHigh,
   Tabs,
   TextAlignLeft,
@@ -53,6 +56,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@corelearn/ui/components/dropdown-menu";
 import { Input } from "@corelearn/ui/components/input";
@@ -70,6 +74,23 @@ import { ICON_WEIGHT, type PhosphorIcon } from "@corelearn/ui/lib/icon";
 import { cn } from "@corelearn/ui/lib/utils";
 
 import { newId } from "@/features/admin/builder/block-id";
+import {
+  READING_BLOCK_KINDS,
+  blocksOfParts,
+  editorPartsOf,
+  insertPart,
+  isSkippedPart,
+  joinWithPrevious,
+  movePart,
+  newPart,
+  removePart,
+  shownAsHint,
+  splitPart,
+  withBlocks,
+  type EditorPart,
+} from "@/features/admin/builder/part-blocks";
+import { WatchShare, learnerLine } from "@/features/admin/builder/watch-share";
+import type { PartKind } from "@/features/player/lesson-parts";
 import { FileAddressField } from "@/features/admin/builder/file-address-field";
 import {
   ChartFields,
@@ -128,8 +149,17 @@ const PRACTICE_TYPES: PracticeQuestion["type"][] = [
  * a field path nobody would recognise.
  */
 export function pageProblem(content: PageContent): string | null {
-  for (const [index, block] of content.blocks.entries()) {
-    const where = `Block ${String(index + 1)}`;
+  const parts = editorPartsOf(content.blocks);
+  const placed = parts.flatMap((part, partIndex) =>
+    part.blocks.map((block, blockIndex) => ({
+      block,
+      where:
+        part.blocks.length === 1
+          ? `Part ${String(partIndex + 1)}`
+          : `Part ${String(partIndex + 1)}, block ${String(blockIndex + 1)}`,
+    })),
+  );
+  for (const { block, where } of placed) {
     switch (block.kind) {
       case "IMAGE":
         if (block.images.some((image) => image.alt.trim() === "")) {
@@ -335,16 +365,83 @@ function styleChoice(block: PageBlock): {
   }
 }
 
+/** A part's icon, in its header, the strip and the New part menu. */
+const PART_ICON: Record<PartKind, PhosphorIcon> = {
+  reading: TextAlignLeft,
+  video: VideoCamera,
+  audio: SpeakerHigh,
+  pdf: FilePdf,
+  embed: FrameCorners,
+};
+
 /**
- * A lesson page's blocks, as the author builds them (decision 213).
+ * The five kinds of part, each with what learners get from it. Shared by
+ * "New part" and the question a new lesson opens on. DECISIONS 276.
+ */
+export const PART_KINDS: { kind: PartKind; label: string; line: string }[] = [
+  {
+    kind: "reading",
+    label: "Reading",
+    line: "Text, lists, pictures and questions on one screen. Next works straight away.",
+  },
+  {
+    kind: "video",
+    label: "Video",
+    line: "One video on its own screen. You choose how much has to be watched.",
+  },
+  { kind: "pdf", label: "PDF", line: "A document in the built-in viewer, page by page." },
+  {
+    kind: "audio",
+    label: "Audio",
+    line: "A recording and its transcript. You choose how much has to be heard.",
+  },
+  {
+    kind: "embed",
+    label: "Embed",
+    line: "A page from another site, on a screen of its own.",
+  },
+];
+
+export { PART_ICON };
+
+const PART_NAME = Object.fromEntries(
+  PART_KINDS.map((entry) => [entry.kind, entry.label]),
+) as Record<PartKind, string>;
+
+/** "Add to this part", in the order the toolbar shows them; the rest under More. */
+const READING_MAIN: PageBlockKind[] = [
+  "TEXT",
+  "LIST",
+  "IMAGE",
+  "QUESTION",
+  "FLASHCARDS",
+  "TABS",
+  "PROCESS",
+];
+const READING_MORE = READING_BLOCK_KINDS.filter((kind) => !READING_MAIN.includes(kind));
+
+/** How much of a part's video or recording has to be played, or null. */
+function shareOf(part: EditorPart): number | null {
+  const [block] = part.blocks;
+  return block?.kind === "VIDEO" || block?.kind === "AUDIO"
+    ? block.requiredPercent
+    : null;
+}
+
+/**
+ * A lesson, part by part, as learners page through it. DECISIONS 276.
  *
- * Each block is a card with its style, its fields, and the moves that apply
- * to it: up, down, duplicate, delete, and add a block below. The toolbar at
- * the end adds to the end. A page needs at least one block, so the last one
- * cannot be deleted.
+ * Each part is a card: a reading part holds the blocks written together on
+ * one screen, with "Add to this part" under them and "Split here" between
+ * them; a video, recording, PDF or embed is a part of its own, with its fields
+ * and, for the first two, how much has to be played. "New part" goes between
+ * parts. The strip at the top is the same parts in a line, as learners will
+ * meet them.
  *
- * The whole page is edited as one draft and handed back on every change; the
- * lesson editor above holds it until Save.
+ * Nothing about parts is stored: every change is written back as the page's
+ * blocks (part-blocks.ts), and typing in a block changes only that block, so
+ * opening a lesson never changes it. The lesson editor above holds the draft
+ * until Save.
  */
 export function PageEditor({
   content,
@@ -354,30 +451,351 @@ export function PageEditor({
   onChange: (next: PageContent) => void;
 }) {
   const [arrived, setArrived] = useState<string | null>(null);
-  const blocks = content.blocks;
+  const parts = editorPartsOf(content.blocks);
+  const onlyBlock = parts.length === 1 && parts[0]?.blocks.length === 1;
 
-  function set(next: PageBlock[]) {
-    onChange({ ...content, blocks: next });
+  function setParts(next: EditorPart[], arrive?: string) {
+    onChange({ ...content, blocks: blocksOfParts(next, newId) });
+    if (arrive !== undefined) setArrived(arrive);
   }
 
-  function insert(at: number, kind: PageBlockKind) {
-    const block = newBlock(kind, newId());
-    set([...blocks.slice(0, at), block, ...blocks.slice(at)]);
-    setArrived(block.id);
+  function setBlock(next: PageBlock) {
+    onChange({
+      ...content,
+      blocks: content.blocks.map((block) => (block.id === next.id ? next : block)),
+    });
+  }
+
+  function addPart(at: number, kind: PartKind) {
+    const part = newPart(kind, newId);
+    setParts(insertPart(parts, at, part), part.blocks[0]?.id);
   }
 
   return (
     <div className="space-y-4">
-      <ol className="space-y-4" aria-label="Blocks on this page">
+      <PartStrip parts={parts} />
+
+      <ol className="space-y-3" aria-label="Parts of this lesson">
+        {parts.map((part, index) => (
+          <li key={part.blocks[0]?.id ?? String(index)} className="space-y-3">
+            <PartCard
+              part={part}
+              index={index}
+              count={parts.length}
+              joinable={part.kind === "reading" && parts[index - 1]?.kind === "reading"}
+              arrived={arrived}
+              onlyBlock={onlyBlock}
+              onBlock={setBlock}
+              onBlocks={(blocks, arrive) => {
+                setParts(withBlocks(parts, index, blocks), arrive);
+              }}
+              onMove={(delta) => {
+                setParts(movePart(parts, index, delta));
+              }}
+              onRemove={() => {
+                setParts(removePart(parts, index));
+              }}
+              onJoin={() => {
+                setParts(joinWithPrevious(parts, index));
+              }}
+              onSplit={(at) => {
+                setParts(splitPart(parts, index, at), part.blocks[at]?.id);
+              }}
+            />
+            <NewPartMenu
+              number={index + 2}
+              last={index === parts.length - 1}
+              onPick={(kind) => {
+                addPart(index + 1, kind);
+              }}
+            />
+          </li>
+        ))}
+      </ol>
+
+      {parts.length === 0 ? (
+        <NewPartMenu
+          number={1}
+          last
+          onPick={(kind) => {
+            addPart(0, kind);
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/** The parts in a line, as learners meet them; each one takes you to its card. */
+function PartStrip({ parts }: { parts: readonly EditorPart[] }) {
+  return (
+    <nav
+      aria-label="Parts, in the order learners see them"
+      className="rounded-card border border-border bg-muted/40 p-3"
+    >
+      <p className="pb-2 text-sm text-muted-foreground">
+        What learners page through, one screen each:
+      </p>
+      <ol className="flex flex-wrap items-center gap-2">
+        {parts.map((part, index) => {
+          const Icon = PART_ICON[part.kind];
+          const share = shareOf(part);
+          const number = String(index + 1);
+          return (
+            <li key={part.blocks[0]?.id ?? number}>
+              <button
+                type="button"
+                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-sm transition-colors duration-150 hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+                onClick={() => {
+                  const card = document.getElementById(`part-${number}`);
+                  card?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  document.getElementById(`part-${number}-heading`)?.focus({
+                    preventScroll: true,
+                  });
+                }}
+              >
+                <span className="text-muted-foreground tabular-nums">{number}</span>
+                <Icon size={14} weight={ICON_WEIGHT} aria-hidden />
+                {PART_NAME[part.kind]}
+                {share !== null ? (
+                  <span className="inline-flex items-center gap-0.5 text-xs text-warning-foreground">
+                    <Lock size={12} weight={ICON_WEIGHT} aria-hidden />
+                    {share === 100 ? "all" : `${String(share)}%`}
+                    <span className="sr-only"> has to be played</span>
+                  </span>
+                ) : null}
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+  );
+}
+
+function PartCard({
+  part,
+  index,
+  count,
+  joinable,
+  arrived,
+  onlyBlock,
+  onBlock,
+  onBlocks,
+  onMove,
+  onRemove,
+  onJoin,
+  onSplit,
+}: {
+  part: EditorPart;
+  index: number;
+  count: number;
+  /** A reading part straight after another, which can be joined back onto it. */
+  joinable: boolean;
+  /** The block just added, to bring into view. */
+  arrived: string | null;
+  /** The page is one block, which cannot go. */
+  onlyBlock: boolean;
+  onBlock: (next: PageBlock) => void;
+  onBlocks: (blocks: PageBlock[], arrive?: string) => void;
+  onMove: (delta: -1 | 1) => void;
+  onRemove: () => void;
+  onJoin: () => void;
+  onSplit: (at: number) => void;
+}) {
+  const ref = useRef<HTMLElement>(null);
+  const number = index + 1;
+  const Icon = PART_ICON[part.kind];
+  const [first] = part.blocks;
+  const timed = first?.kind === "VIDEO" || first?.kind === "AUDIO" ? first : null;
+  const media =
+    part.kind === "video" ? "video" : part.kind === "audio" ? "recording" : null;
+  const isNew = part.kind !== "reading" && arrived !== null && arrived === first?.id;
+
+  // A part just added is brought into view, as a block just added is.
+  useEffect(() => {
+    if (isNew) ref.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [isNew]);
+
+  return (
+    <section
+      ref={ref}
+      id={`part-${String(number)}`}
+      aria-labelledby={`part-${String(number)}-heading`}
+      className={cn(
+        "scroll-mt-24 rounded-card border bg-card",
+        isNew ? "border-primary" : "border-border",
+      )}
+    >
+      <header className="flex flex-wrap items-center gap-x-2 gap-y-2 border-b border-border px-3 py-2">
+        <span
+          aria-hidden
+          className="grid size-7 shrink-0 place-items-center rounded-control bg-primary-soft font-display text-sm text-primary-soft-foreground"
+        >
+          {number}
+        </span>
+        <h3
+          id={`part-${String(number)}-heading`}
+          tabIndex={-1}
+          className="flex items-center gap-2 font-medium focus-visible:outline-none"
+        >
+          <Icon
+            size={18}
+            weight={ICON_WEIGHT}
+            aria-hidden
+            className="text-muted-foreground"
+          />
+          Part {number} · {PART_NAME[part.kind]}
+        </h3>
+        {part.kind === "reading" ? null : (
+          <span className="text-sm text-muted-foreground">its own screen</span>
+        )}
+
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
+          {timed && media ? (
+            <WatchShare
+              id={`share-${timed.id}`}
+              media={media}
+              value={timed.requiredPercent}
+              onChange={(requiredPercent) => {
+                onBlock({ ...timed, requiredPercent });
+              }}
+            />
+          ) : null}
+          {joinable ? (
+            <Button type="button" variant="ghost" size="sm" onClick={onJoin}>
+              Join with part {number - 1}
+            </Button>
+          ) : null}
+          {/* Together, so a narrow screen wraps before them, not between them. */}
+          <div className="flex shrink-0 items-center gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Move part ${String(number)} up`}
+              disabled={index === 0}
+              onClick={() => {
+                onMove(-1);
+              }}
+            >
+              <ArrowUp weight={ICON_WEIGHT} />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Move part ${String(number)} down`}
+              disabled={index === count - 1}
+              onClick={() => {
+                onMove(1);
+              }}
+            >
+              <ArrowDown weight={ICON_WEIGHT} />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={
+                count === 1
+                  ? "A lesson needs at least one part"
+                  : `Delete part ${String(number)}`
+              }
+              title={count === 1 ? "A lesson needs at least one part" : undefined}
+              disabled={count === 1}
+              className="text-destructive hover:text-destructive"
+              onClick={onRemove}
+            >
+              <Trash weight={ICON_WEIGHT} />
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      {isSkippedPart(part) ? (
+        <p className="px-4 pt-3 text-sm text-pretty text-warning-foreground">
+          Learners skip this part: a divider on its own is not a screen. Add something to
+          it, or delete it.
+        </p>
+      ) : null}
+
+      <div className="p-4">
+        {part.kind === "reading" ? (
+          <ReadingPart
+            part={part}
+            number={number}
+            arrived={arrived}
+            onlyBlock={onlyBlock}
+            onBlocks={onBlocks}
+            onSplit={onSplit}
+          />
+        ) : first ? (
+          <div className="space-y-4">
+            <BlockFields
+              block={first}
+              idPrefix={`block-${first.id}`}
+              onChange={onBlock}
+            />
+            {timed && media ? (
+              <p className="text-sm text-pretty text-muted-foreground">
+                What learners see under the {media}:{" "}
+                <span className="font-medium text-foreground">
+                  {learnerLine(timed.requiredPercent, media)}
+                </span>
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+/** A reading part's blocks, with Split here between them and Add under them. */
+function ReadingPart({
+  part,
+  number,
+  arrived,
+  onlyBlock,
+  onBlocks,
+  onSplit,
+}: {
+  part: EditorPart;
+  number: number;
+  arrived: string | null;
+  onlyBlock: boolean;
+  onBlocks: (blocks: PageBlock[], arrive?: string) => void;
+  onSplit: (at: number) => void;
+}) {
+  const blocks = part.blocks;
+
+  function insert(at: number, kind: PageBlockKind) {
+    const block = newBlock(kind, newId());
+    onBlocks([...blocks.slice(0, at), block, ...blocks.slice(at)], block.id);
+  }
+
+  return (
+    <div className="space-y-4">
+      <ol className="space-y-2" aria-label={`Blocks in part ${String(number)}`}>
         {blocks.map((block, index) => (
           <BlockCard
             key={block.id}
             block={block}
             index={index}
             total={blocks.length}
+            partNumber={number}
             justAdded={arrived === block.id}
+            removable={!onlyBlock}
+            onSplitBefore={
+              index === 0
+                ? null
+                : () => {
+                    onSplit(index);
+                  }
+            }
             onChange={(next) => {
-              set(blocks.map((item, at) => (at === index ? next : item)));
+              onBlocks(blocks.map((item, at) => (at === index ? next : item)));
             }}
             onMove={(delta) => {
               const target = index + delta;
@@ -385,7 +803,7 @@ export function PageEditor({
               const next = [...blocks];
               const [moved] = next.splice(index, 1);
               if (moved) next.splice(target, 0, moved);
-              set(next);
+              onBlocks(next);
             }}
             onDuplicate={() => {
               // A copy with its own id, parsed so a nested question keeps
@@ -394,11 +812,13 @@ export function PageEditor({
                 ...structuredClone(block),
                 id: newId(),
               });
-              set([...blocks.slice(0, index + 1), copy, ...blocks.slice(index + 1)]);
-              setArrived(copy.id);
+              onBlocks(
+                [...blocks.slice(0, index + 1), copy, ...blocks.slice(index + 1)],
+                copy.id,
+              );
             }}
             onRemove={() => {
-              set(blocks.filter((_item, at) => at !== index));
+              onBlocks(blocks.filter((_item, at) => at !== index));
             }}
             onAddBelow={(kind) => {
               insert(index + 1, kind);
@@ -407,26 +827,107 @@ export function PageEditor({
         ))}
       </ol>
 
-      <div className="rounded-card border border-dashed border-border p-4">
-        <p className="pb-3 text-sm font-medium">Add a block</p>
+      <div className="rounded-card border border-dashed border-border p-3">
+        <p className="pb-2 text-sm font-medium">Add to this part</p>
         <div className="flex flex-wrap gap-2">
-          {BLOCK_KINDS.map(({ kind, label, icon: Icon }) => (
-            <Button
-              key={kind}
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                insert(blocks.length, kind);
-              }}
-            >
-              <Icon weight={ICON_WEIGHT} aria-hidden />
-              {label}
-            </Button>
-          ))}
+          {READING_MAIN.map((kind) => {
+            const { label, icon: KindIcon } = KIND[kind];
+            return (
+              <Button
+                key={kind}
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-label={`Add ${label.toLowerCase()} to part ${String(number)}`}
+                onClick={() => {
+                  insert(blocks.length, kind);
+                }}
+              >
+                <KindIcon weight={ICON_WEIGHT} aria-hidden />
+                {label}
+              </Button>
+            );
+          })}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" variant="outline" size="sm">
+                More
+                <CaretDown weight={ICON_WEIGHT} aria-hidden />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              {READING_MORE.map((kind) => {
+                const { label, icon: KindIcon } = KIND[kind];
+                return (
+                  <DropdownMenuItem
+                    key={kind}
+                    onSelect={() => {
+                      insert(blocks.length, kind);
+                    }}
+                  >
+                    <KindIcon weight={ICON_WEIGHT} aria-hidden />
+                    {label}
+                  </DropdownMenuItem>
+                );
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
     </div>
+  );
+}
+
+/** "New part" after the last part, "New part here" between two. */
+function NewPartMenu({
+  number,
+  last,
+  onPick,
+}: {
+  /** The number the new part will have. */
+  number: number;
+  last: boolean;
+  onPick: (kind: PartKind) => void;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="border-dashed text-muted-foreground"
+        >
+          <Plus weight={ICON_WEIGHT} aria-hidden />
+          {last ? "New part" : "New part here"}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-80">
+        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
+          Adds part {number}, a screen of its own for learners
+        </DropdownMenuLabel>
+        {PART_KINDS.map((entry) => {
+          const KindIcon = PART_ICON[entry.kind];
+          return (
+            <DropdownMenuItem
+              key={entry.kind}
+              className="items-start py-2"
+              onSelect={() => {
+                onPick(entry.kind);
+              }}
+            >
+              <KindIcon weight={ICON_WEIGHT} aria-hidden className="mt-0.5" />
+              <span className="flex flex-col gap-0.5">
+                <span className="font-medium">{entry.label}</span>
+                <span className="text-xs text-pretty text-muted-foreground">
+                  {entry.line}
+                </span>
+              </span>
+            </DropdownMenuItem>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -434,7 +935,10 @@ function BlockCard({
   block,
   index,
   total,
+  partNumber,
   justAdded,
+  removable,
+  onSplitBefore,
   onChange,
   onMove,
   onDuplicate,
@@ -442,19 +946,26 @@ function BlockCard({
   onAddBelow,
 }: {
   block: PageBlock;
+  /** Its place in its part. */
   index: number;
   total: number;
+  partNumber: number;
   justAdded: boolean;
+  /** False for the page's only block. */
+  removable: boolean;
+  /** "Split here", above every block but a part's first. */
+  onSplitBefore: (() => void) | null;
   onChange: (next: PageBlock) => void;
   onMove: (delta: -1 | 1) => void;
   onDuplicate: () => void;
   onRemove: () => void;
   onAddBelow: (kind: PageBlockKind) => void;
 }) {
-  const ref = useRef<HTMLLIElement>(null);
+  const ref = useRef<HTMLDivElement>(null);
   const { label, icon: Icon } = KIND[block.kind];
   const style = styleChoice(block);
-  const name = `Block ${String(index + 1)}, ${label}`;
+  const name = `Part ${String(partNumber)}, block ${String(index + 1)}, ${label}`;
+  const hint = shownAsHint(block);
 
   // A block just added is brought into view, so adding one at the bottom of a
   // long page does not leave it out of sight.
@@ -463,127 +974,151 @@ function BlockCard({
   }, [justAdded]);
 
   return (
-    <li
-      ref={ref}
-      aria-label={name}
-      className={cn(
-        "rounded-card border bg-card",
-        justAdded ? "border-primary" : "border-border",
-      )}
-    >
-      <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
-        <span className="flex items-center gap-2 text-sm font-medium">
-          <Icon
-            size={18}
-            weight={ICON_WEIGHT}
+    <li aria-label={name} className="space-y-2">
+      {onSplitBefore ? (
+        <button
+          type="button"
+          className="group flex w-full items-center gap-3 rounded-control py-1 text-xs text-muted-foreground transition-colors duration-150 hover:text-primary-strong focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+          onClick={onSplitBefore}
+        >
+          <span
             aria-hidden
-            className="text-muted-foreground"
+            className="h-0 flex-1 border-t border-dashed border-border group-hover:border-primary"
           />
-          {label}
-        </span>
+          <Scissors size={14} weight={ICON_WEIGHT} aria-hidden />
+          Split here: the rest becomes part {partNumber + 1}
+          <span
+            aria-hidden
+            className="h-0 flex-1 border-t border-dashed border-border group-hover:border-primary"
+          />
+        </button>
+      ) : null}
 
-        {style ? (
-          <Select
-            value={style.value}
-            onValueChange={(value) => {
-              onChange(style.apply(value));
-            }}
-          >
-            <SelectTrigger
-              aria-label={`${style.label}, ${name}`}
-              size="sm"
-              className="h-8 w-auto min-w-36"
+      <div
+        ref={ref}
+        className={cn(
+          "rounded-card border bg-background",
+          justAdded ? "border-primary" : "border-border",
+        )}
+      >
+        <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
+          <span className="flex items-center gap-2 text-sm font-medium">
+            <Icon
+              size={18}
+              weight={ICON_WEIGHT}
+              aria-hidden
+              className="text-muted-foreground"
+            />
+            {label}
+          </span>
+
+          {style ? (
+            <Select
+              value={style.value}
+              onValueChange={(value) => {
+                onChange(style.apply(value));
+              }}
             >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {style.options.map(([value, text]) => (
-                <SelectItem key={value} value={value}>
-                  {text}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        ) : null}
-
-        <div className="ml-auto flex items-center gap-0.5">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={`Add a block below ${name}`}
+              <SelectTrigger
+                aria-label={`${style.label}, ${name}`}
+                size="sm"
+                className="h-8 w-auto min-w-36"
               >
-                <Plus weight={ICON_WEIGHT} />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {BLOCK_KINDS.map(({ kind, label: kindLabel, icon: KindIcon }) => (
-                <DropdownMenuItem
-                  key={kind}
-                  onSelect={() => {
-                    onAddBelow(kind);
-                  }}
-                >
-                  <KindIcon weight={ICON_WEIGHT} aria-hidden />
-                  {kindLabel}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Move ${name} up`}
-            disabled={index === 0}
-            onClick={() => {
-              onMove(-1);
-            }}
-          >
-            <ArrowUp weight={ICON_WEIGHT} />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Move ${name} down`}
-            disabled={index === total - 1}
-            onClick={() => {
-              onMove(1);
-            }}
-          >
-            <ArrowDown weight={ICON_WEIGHT} />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Duplicate ${name}`}
-            onClick={onDuplicate}
-          >
-            <Copy weight={ICON_WEIGHT} />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={
-              total === 1 ? "A page needs at least one block" : `Delete ${name}`
-            }
-            title={total === 1 ? "A page needs at least one block" : undefined}
-            disabled={total === 1}
-            className="text-destructive hover:text-destructive"
-            onClick={onRemove}
-          >
-            <Trash weight={ICON_WEIGHT} />
-          </Button>
-        </div>
-      </div>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {style.options.map(([value, text]) => (
+                  <SelectItem key={value} value={value}>
+                    {text}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : null}
 
-      <div className="p-4">
-        <BlockFields block={block} idPrefix={`block-${block.id}`} onChange={onChange} />
+          <div className="ml-auto flex items-center gap-0.5">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`Add a block below ${name}`}
+                >
+                  <Plus weight={ICON_WEIGHT} />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {READING_BLOCK_KINDS.map((kind) => {
+                  const { label: kindLabel, icon: KindIcon } = KIND[kind];
+                  return (
+                    <DropdownMenuItem
+                      key={kind}
+                      onSelect={() => {
+                        onAddBelow(kind);
+                      }}
+                    >
+                      <KindIcon weight={ICON_WEIGHT} aria-hidden />
+                      {kindLabel}
+                    </DropdownMenuItem>
+                  );
+                })}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Move ${name} up`}
+              disabled={index === 0}
+              onClick={() => {
+                onMove(-1);
+              }}
+            >
+              <ArrowUp weight={ICON_WEIGHT} />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Move ${name} down`}
+              disabled={index === total - 1}
+              onClick={() => {
+                onMove(1);
+              }}
+            >
+              <ArrowDown weight={ICON_WEIGHT} />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Duplicate ${name}`}
+              onClick={onDuplicate}
+            >
+              <Copy weight={ICON_WEIGHT} />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={
+                removable ? `Delete ${name}` : "A lesson needs at least one block"
+              }
+              title={removable ? undefined : "A lesson needs at least one block"}
+              disabled={!removable}
+              className="text-destructive hover:text-destructive"
+              onClick={onRemove}
+            >
+              <Trash weight={ICON_WEIGHT} />
+            </Button>
+          </div>
+        </div>
+
+        <div className="space-y-2 p-4">
+          <BlockFields block={block} idPrefix={`block-${block.id}`} onChange={onChange} />
+          {hint ? <p className="text-sm text-primary-soft-foreground">{hint}</p> : null}
+        </div>
       </div>
     </li>
   );
@@ -870,108 +1405,6 @@ function ImageFields({
   );
 }
 
-/** The shares the list offers by name; any other whole percentage is typed. */
-const NAMED_SHARES = [50, 90, 100];
-
-/** Where a share someone starts to type begins, coming from "nothing". */
-const FIRST_TYPED_SHARE = 80;
-
-/**
- * How much of a video or a recording has to be played, as the author picks it:
- * one of the named shares, or a percentage of their own. DECISIONS 269, 271.
- */
-function RequiredField({
-  id,
-  verb,
-  value,
-  onChange,
-}: {
-  id: string;
-  verb: "watched" | "listened to";
-  value: number | null;
-  onChange: (value: number | null) => void;
-}) {
-  // Typing a percentage that happens to be a named one keeps the field open.
-  const [typing, setTyping] = useState(value !== null && !NAMED_SHARES.includes(value));
-  // What is in the box while it is being typed in, which can be half a number.
-  const [draft, setDraft] = useState<string | null>(null);
-  const own = value !== null && (typing || !NAMED_SHARES.includes(value));
-
-  return (
-    <div className="max-w-72">
-      <Label htmlFor={id}>Before the lesson counts as done</Label>
-      <Select
-        value={value === null ? "none" : own ? "own" : String(value)}
-        onValueChange={(next) => {
-          setDraft(null);
-          if (next === "none") {
-            setTyping(false);
-            onChange(null);
-          } else if (next === "own") {
-            setTyping(true);
-            onChange(value ?? FIRST_TYPED_SHARE);
-          } else {
-            setTyping(false);
-            onChange(Number(next));
-          }
-        }}
-      >
-        <SelectTrigger id={id} className="mt-2 w-full">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="none">Nothing has to be {verb}</SelectItem>
-          <SelectItem value="50">Half (50%) has to be {verb}</SelectItem>
-          <SelectItem value="90">Nearly all (90%) has to be {verb}</SelectItem>
-          <SelectItem value="100">All of it has to be {verb}</SelectItem>
-          <SelectItem value="own">A percentage I choose</SelectItem>
-        </SelectContent>
-      </Select>
-      {own ? (
-        <div className="pt-3">
-          <Label htmlFor={`${id}-percent`} className="text-xs text-muted-foreground">
-            Percentage that has to be {verb}
-          </Label>
-          <div className="mt-1 flex items-center gap-2">
-            <Input
-              id={`${id}-percent`}
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={100}
-              step={1}
-              value={draft ?? String(value)}
-              className="w-24"
-              onChange={(event) => {
-                setDraft(event.target.value);
-                const typed = Number(event.target.value);
-                if (Number.isInteger(typed) && typed >= 1 && typed <= 100) {
-                  onChange(typed);
-                }
-              }}
-              onBlur={() => {
-                // Back to what was kept, if what is in the box was not a share.
-                setDraft(null);
-              }}
-            />
-            <span aria-hidden className="text-sm text-muted-foreground">
-              %
-            </span>
-          </div>
-        </div>
-      ) : null}
-      {/* What "has to be" now means for the learner. DECISIONS 269. */}
-      <p className="pt-2 text-sm text-pretty text-muted-foreground">
-        {value === null
-          ? "Learners can skip anywhere in it."
-          : `Learners can go back, but cannot skip ahead until they have ${verb} ${
-              value === 100 ? "all" : `${String(value)}%`
-            } of it.`}
-      </p>
-    </div>
-  );
-}
-
 function VideoFields({
   block,
   idPrefix,
@@ -999,14 +1432,6 @@ function VideoFields({
             }}
           />
         )}
-      />
-      <RequiredField
-        id={`${idPrefix}-required`}
-        verb="watched"
-        value={block.requiredPercent}
-        onChange={(requiredPercent) => {
-          onChange({ ...block, requiredPercent });
-        }}
       />
     </div>
   );
@@ -1060,14 +1485,6 @@ function AudioFields({
           }}
         />
       </div>
-      <RequiredField
-        id={`${idPrefix}-required`}
-        verb="listened to"
-        value={block.requiredPercent}
-        onChange={(requiredPercent) => {
-          onChange({ ...block, requiredPercent });
-        }}
-      />
     </div>
   );
 }

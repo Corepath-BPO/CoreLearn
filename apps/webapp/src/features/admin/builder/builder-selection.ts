@@ -8,13 +8,18 @@ import type { CourseDetail, Unit } from "@corelearn/contracts";
 /** "questions" is a quiz's; "results" is a survey's (DECISIONS 217). */
 export type UnitView = "details" | "questions" | "results";
 
-/** What the builder's main pane is showing. */
+/**
+ * What the builder's main pane is showing: the course home (the learner's
+ * course page, edited in place), the outline planner, the settings, or one
+ * lesson. DECISIONS 276.
+ */
 export type BuilderSelection =
-  | { kind: "overview" }
+  | { kind: "home" }
+  | { kind: "outline" }
   | { kind: "settings" }
   | { kind: "unit"; unitId: string; view: UnitView };
 
-export const OVERVIEW: BuilderSelection = { kind: "overview" };
+export const HOME: BuilderSelection = { kind: "home" };
 
 export function defaultView(unit: Unit): UnitView {
   return unit.content.type === "QUIZ" ? "questions" : "details";
@@ -34,9 +39,10 @@ export function sameSelection(a: BuilderSelection, b: BuilderSelection): boolean
 }
 
 /**
- * The selection a URL asks for: `?view=settings`, `?lesson=<id>`, or
- * `?lesson=<id>&view=details` for a quiz's details. Anything it cannot place
- * — a lesson since deleted, a view that does not exist — is the overview.
+ * The selection a URL asks for: `?view=settings`, `?view=outline`,
+ * `?lesson=<id>`, or `?lesson=<id>&view=details` for a quiz's details.
+ * Anything it cannot place — a lesson since deleted, a view that does not
+ * exist — is the course home.
  */
 export function selectionFromQuery(
   query: { lesson?: string; view?: string },
@@ -44,7 +50,7 @@ export function selectionFromQuery(
 ): BuilderSelection {
   if (query.lesson) {
     const unit = allUnits(course).find((candidate) => candidate.id === query.lesson);
-    if (!unit) return OVERVIEW;
+    if (!unit) return HOME;
     const view =
       (unit.content.type === "QUIZ" &&
         (query.view === "details" || query.view === "questions")) ||
@@ -53,7 +59,9 @@ export function selectionFromQuery(
         : defaultView(unit);
     return { kind: "unit", unitId: unit.id, view };
   }
-  return query.view === "settings" ? { kind: "settings" } : OVERVIEW;
+  if (query.view === "settings") return { kind: "settings" };
+  if (query.view === "outline") return { kind: "outline" };
+  return HOME;
 }
 
 /** The query string for a selection, leaving out whatever is the default. */
@@ -62,7 +70,9 @@ export function queryFromSelection(
   course: CourseDetail,
 ): string {
   const params = new URLSearchParams();
-  if (selection.kind === "settings") params.set("view", "settings");
+  if (selection.kind === "settings" || selection.kind === "outline") {
+    params.set("view", selection.kind);
+  }
   if (selection.kind === "unit") {
     params.set("lesson", selection.unitId);
     const unit = allUnits(course).find((candidate) => candidate.id === selection.unitId);

@@ -22,7 +22,15 @@ import {
   briefProblem,
   type BriefDraft,
 } from "@/features/admin/builder/assignment-brief-editor";
-import { PageEditor, pageProblem } from "@/features/admin/builder/page-editor";
+import {
+  PART_ICON,
+  PART_KINDS,
+  PageEditor,
+  pageProblem,
+} from "@/features/admin/builder/page-editor";
+import { newId } from "@/features/admin/builder/block-id";
+import { isUnstartedPage, newPart } from "@/features/admin/builder/part-blocks";
+import type { PartKind } from "@/features/player/lesson-parts";
 import { SurveyEditor, surveyProblem } from "@/features/admin/builder/survey-editor";
 import { useUnsavedChangesWarning } from "@/lib/use-unsaved-changes";
 
@@ -33,6 +41,60 @@ export type EditorHandle = {
 };
 
 type Draft = { title: string; estimate: number; content: UnitContent };
+
+/**
+ * The question a lesson nobody has started opens on: what its first part is.
+ * DECISIONS 276.
+ *
+ * A planned lesson is made as a page with one text block, which used to open
+ * as an empty editor and a toolbar of fifteen kinds of block. Asking first
+ * means the lesson starts as what the author meant it to be, and the kind of
+ * lesson is never asked for twice.
+ */
+function StarterPicker({ onPick }: { onPick: (kind: PartKind) => void }) {
+  return (
+    <section
+      aria-labelledby="starter-question"
+      className="rounded-card border border-border bg-card p-6"
+    >
+      <h2 id="starter-question" className="font-display text-xl text-balance">
+        What does this lesson start with?
+      </h2>
+      <p className="pt-1 text-sm text-pretty text-muted-foreground">
+        Pick its first part. Each part is a screen of its own for learners, and you can
+        add more parts after this one.
+      </p>
+      <div className="grid gap-3 pt-5 sm:grid-cols-2 2xl:grid-cols-3">
+        {PART_KINDS.map((entry) => {
+          const Icon = PART_ICON[entry.kind];
+          return (
+            <button
+              key={entry.kind}
+              type="button"
+              className="flex items-start gap-3 rounded-card border border-border bg-background p-4 text-left transition-colors duration-150 hover:border-primary hover:bg-primary-soft/40 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+              onClick={() => {
+                onPick(entry.kind);
+              }}
+            >
+              <Icon
+                size={22}
+                weight={ICON_WEIGHT}
+                aria-hidden
+                className="mt-0.5 shrink-0 text-primary"
+              />
+              <span className="flex flex-col gap-1">
+                <span className="font-medium">{entry.label}</span>
+                <span className="text-sm text-pretty text-muted-foreground">
+                  {entry.line}
+                </span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
 
 function draftOf(unit: Unit): Draft {
   return { title: unit.title, estimate: unit.estimatedMinutes, content: unit.content };
@@ -96,6 +158,9 @@ export function UnitEditor({
   const [revision, setRevision] = useState(0);
   const [justSaved, setJustSaved] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  // "Reading" picked for a lesson nobody has started: its text block stays.
+  const [readingChosen, setReadingChosen] = useState(false);
+  const unstarted = content.type === "PAGE" && isUnstartedPage(content) && !readingChosen;
 
   const estimate = Math.max(1, Number(minutes) || 1);
   const lessonDirty =
@@ -213,7 +278,22 @@ export function UnitEditor({
             the other view, so there is nothing below to divide off. */}
         {unit.type === "QUIZ" ? null : <Separator />}
 
-        {content.type === "PAGE" ? (
+        {content.type === "PAGE" && unstarted ? (
+          <StarterPicker
+            onPick={(kind) => {
+              if (kind === "reading") {
+                setReadingChosen(true);
+                return;
+              }
+              // The stand-in text goes: the lesson starts with what was picked,
+              // and its type follows it when it is saved.
+              setContent({ type: "PAGE", blocks: newPart(kind, newId).blocks });
+              setJustSaved(false);
+            }}
+          />
+        ) : null}
+
+        {content.type === "PAGE" && !unstarted ? (
           <PageEditor
             key={revision}
             content={content}

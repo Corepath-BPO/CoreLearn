@@ -40,9 +40,76 @@ Updated at the end of every milestone.
 | M31 | Organisation management    | ✅ Complete — awaiting review |
 | —   | Lessons in order           | ✅ Complete — awaiting review |
 | —   | The learner flow           | ✅ Complete — awaiting review |
+| —   | The builder flow           | ✅ Complete — awaiting review |
 
 M22 to M26 and the front door were reported in their pull requests (#10 to #18) rather than
 here; their decisions are DECISIONS 207–217.
+
+---
+
+## — The builder flow ✅
+
+The course builder, rearranged at the user's request: a new course is planned in one
+list and built in one go, a lesson is put together a part at a time as learners will page
+through it, the watch share sits on the video's part, and the builder opens on the course
+home learners see. Nine screens were approved on a design canvas first. DECISIONS 276.
+
+### Exit criteria
+
+| Criterion                                       | Result                                                                                   |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Starting a course takes fewer steps             | ✅ Create opens the outline planner; one Build makes every module and lesson             |
+| A lesson's parts can be seen while editing it   | ✅ part strip and part cards, numbered as learners meet them; Split here, Join, New part |
+| A lesson's kind is not asked for twice          | ✅ Add offers Lesson; an empty lesson asks what it starts with, which is its first part  |
+| The watch share is where it is felt             | ✅ a pill on the video or recording's part, with the line learners will read under it    |
+| What the course is gets edited where it is seen | ✅ Course home: cover, category, stage, level, title, summary, about, modules, checklist |
+
+### What changed
+
+- **Contracts, API and mock.** `PlanOutlineRequestSchema` and `POST /sections/outline`:
+  `planOutline` renames, reorders, moves, creates and deletes in one transaction,
+  refusing another course's ids and duplicates. `insertUnit` is shared with
+  `createUnit`. The mock does the same. The api-client has `sections.plan` and
+  `usePlanOutline`.
+- **Outline planner.** `outline-plan.ts` turns the typed list into the request and
+  works out what it would delete; `outline-planner.tsx` is the screen.
+- **Parts.** `part-blocks.ts` mirrors the player's `partsOf` and turns parts back into
+  blocks, writing Continue only between two reading parts. `page-editor.tsx` draws the
+  strip and the part cards; `unit-editor.tsx` asks what an empty lesson starts with.
+- **Watch share.** `watch-share.tsx` is the pill and its choices; the field at the foot of
+  the video and audio blocks is gone.
+- **Course home and Settings.** `course-home.tsx` replaces Overview and the at-a-glance
+  card, with the publish checklist beside it. `course-settings.tsx` keeps delivery,
+  certificate and teachers, and sends only those.
+- **Words.** Module for section in the outline, its menus and its dialogs; the Add menu
+  lists Lesson, Quiz, Assignment, Survey and Module, each with a line under it.
+
+### Verified
+
+- Unit tests: webapp 251 (parts and the outline list are new), api-client 114, contracts
+  105, ui 434, database 24. API 670 against a scratch database migrated to main, six of
+  them new for `POST /sections/outline`: every kind built in one call, rename, move and
+  remove, a module left out, another course's lesson refused, duplicates refused, and 403
+  for another instructor and a learner.
+- E2E against the mock: 92 passed, 8 skipped (the API-only ones). New: a course planned in
+  one list and a lesson built part by part; adding a lesson now goes through "What does
+  this lesson start with?"; axe scans of the outline planner and a lesson's parts.
+- Checked in the browser against the real API and the scratch database, at 1440×900 and
+  375×812: a course created, two modules and four lessons planned (one a quiz) and built,
+  Video picked, the watch share changed, a reading part added and split, saved and
+  reloaded with its three parts kept; the summary written on Course home with the
+  checklist going from five to four; a quiz added to a built outline. It found and fixed
+  four things: the kind picker and the chosen watch share looked disabled in the dark
+  theme, the sidebar offered "Plan the outline" while it was open, a new quiz was counted
+  as "1 lesson to make", and on a phone a part's header split its move and delete
+  buttons across two lines.
+
+### Known gaps
+
+- The instructor course's builder lessons (3–6) and the explainer video's builder scenes
+  show the old screens.
+- A lesson's kind can no longer be picked from the Add menu, only its first part once it
+  is open.
 
 ---
 
