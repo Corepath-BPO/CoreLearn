@@ -36,10 +36,10 @@ export type LearningFixture = {
   wrongOptionId: string;
   questionId: string;
   /**
-   * Records a lesson as opened some time ago — an hour, unless told — so
-   * finishing it is not refused for being too soon. The minimum time a page
-   * has to be open (DECISIONS 268) is real time, and tests are not going to
-   * wait it out.
+   * Records a lesson as opened some time ago — an hour, unless told — so the
+   * watched time a report claims is not cut back for arriving too soon. What
+   * a video can be credited with is bounded by real time since the lesson
+   * opened (DECISIONS 268), and tests are not going to wait it out.
    */
   openedAgo: (enrollmentId: string, unitId: string, seconds?: number) => Promise<void>;
   cleanUp: () => Promise<void>;

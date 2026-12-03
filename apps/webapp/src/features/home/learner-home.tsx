@@ -26,9 +26,10 @@ import { toDate } from "@/lib/dates";
  */
 
 function ContinueCard({ item }: { item: EnrolledCourse }) {
-  const resumeHref = item.nextUnitId
-    ? (`/learn/${item.course.slug}/${item.nextUnitId}` as const)
-    : (`/courses/${item.course.slug}` as const);
+  // To the course home, not straight into the player: the shape of the course
+  // and where the learner is in it come first, and its one button goes on to
+  // the exact lesson. DECISIONS 275.
+  const resumeHref = `/courses/${item.course.slug}` as const;
 
   return (
     <CourseCard
@@ -45,7 +46,7 @@ function ContinueCard({ item }: { item: EnrolledCourse }) {
         <Button size="lg" asChild>
           <Link href={resumeHref}>
             <PlayCircle weight={ICON_WEIGHT} />
-            {item.enrollment.progressPercent > 0 ? "Continue lesson" : "Start course"}
+            {item.enrollment.progressPercent > 0 ? "Continue course" : "Start course"}
           </Link>
         </Button>
       }
@@ -167,21 +168,14 @@ export function LearnerHome() {
                   course={{
                     title: item.course.title,
                     category: item.course.category,
+                    progressPercent: item.enrollment.progressPercent,
                     minutesRemaining: item.enrollment.minutesRemaining,
                     due: toDate(item.enrollment.dueAt),
                     completed: item.enrollment.status === "COMPLETED",
                   }}
                   action={
                     <Button size="sm" variant="outline" asChild>
-                      <Link
-                        href={
-                          item.nextUnitId
-                            ? (`/learn/${item.course.slug}/${item.nextUnitId}` as const)
-                            : (`/courses/${item.course.slug}` as const)
-                        }
-                      >
-                        Resume
-                      </Link>
+                      <Link href={`/courses/${item.course.slug}` as const}>Resume</Link>
                     </Button>
                   }
                 />

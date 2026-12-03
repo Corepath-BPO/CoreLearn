@@ -1,14 +1,12 @@
 import { Injectable } from "@nestjs/common";
 import { type Prisma } from "@corelearn/database";
 import {
-  COMPLETION_CLOCK_SLACK_SECONDS,
   CompletionCriteriaSchema,
   CourseCompletionSchema,
   PlayerUnitSchema,
   UnitContentSchema,
   creditableWatchSeconds,
   lockedUnitIds,
-  minimumReadSeconds,
   requiredWatchSeconds,
   timedBlocksOf,
   type CourseCompletion,
@@ -353,8 +351,6 @@ export class ProgressService {
           unit,
           userId: session.userId,
           blockWatched,
-          openedAt,
-          now,
           alreadyDone,
         });
       }
@@ -456,11 +452,11 @@ export class ProgressService {
    * exists on the contract precisely to stop that, and honouring it is the
    * difference between a record of learning and a record of POST requests.
    *
-   * A page, whether it finishes on reaching its end or by Mark complete, needs
-   * two things the server can check (DECISIONS 268): every video and audio
-   * block that has to be played has been credited that far, and the page has
-   * been open for its minimum time. Reaching the end of it is the player's
-   * word: the server cannot see a screen, so it does not pretend to.
+   * A page needs one thing the server can check: every video and audio block
+   * that has to be played has been credited that far (DECISIONS 268). It no
+   * longer has to be open for a minimum time — text and PDF parts go on at
+   * once (DECISIONS 273). Reaching its last part is the player's word: the
+   * server cannot see a screen, so it does not pretend to.
    */
   private async assertCompletable(
     tx: Prisma.TransactionClient,
@@ -468,7 +464,6 @@ export class ProgressService {
       unit: {
         id: string;
         title: string;
-        estimatedMinutes: number;
         content: unknown;
         completionCriteria: unknown;
         quiz: { id: string } | null;
@@ -477,9 +472,6 @@ export class ProgressService {
       userId: string;
       /** Credited watched time by block, including this report's. */
       blockWatched: Record<string, number>;
-      /** When the learner first opened the lesson. */
-      openedAt: Date;
-      now: Date;
       /** Finished already: a second finish changes nothing, so asks nothing. */
       alreadyDone: boolean;
     },
@@ -502,14 +494,6 @@ export class ProgressService {
               )}% of the ${block.kind === "VIDEO" ? "video" : "recording"} counts as done.`,
             );
           }
-        }
-
-        const minimum = minimumReadSeconds(input.unit.estimatedMinutes);
-        const open = (input.now.getTime() - input.openedAt.getTime()) / 1000;
-        if (open + COMPLETION_CLOCK_SLACK_SECONDS < minimum) {
-          throw notAllowed(
-            `Give this page a little longer: it can be finished in ${waitFor(minimum - open)}.`,
-          );
         }
         return;
       }
@@ -618,13 +602,6 @@ export class ProgressService {
       nextCourse: nextCourse === null ? null : toCourseSummary(nextCourse),
     });
   }
-}
-
-/** A short wait, as a learner would say it: "40 seconds", "1:15". */
-function waitFor(seconds: number): string {
-  const whole = Math.max(1, Math.ceil(seconds));
-  if (whole < 60) return `${String(whole)} second${whole === 1 ? "" : "s"}`;
-  return `${String(Math.floor(whole / 60))}:${String(whole % 60).padStart(2, "0")}`;
 }
 
 /**

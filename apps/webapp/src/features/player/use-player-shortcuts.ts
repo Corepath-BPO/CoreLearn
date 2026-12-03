@@ -7,7 +7,6 @@ export type PlayerShortcutHandlers = {
   onNext: () => void;
   onTogglePlay: () => void;
   onNewNote: () => void;
-  onToggleFocus: () => void;
   onShowShortcuts: () => void;
 };
 
@@ -16,8 +15,7 @@ export type PlayerShortcutHandlers = {
  *
  * Everything here is a single unmodified key, which means the handler has to
  * get out of the way whenever someone is typing — otherwise writing the letter
- * "n" in a note would open another note, and "f" would toggle focus mode
- * mid-sentence. Anything with a modifier is left alone so the browser's own
+ * "n" in a note would open another note mid-sentence. Anything with a modifier is left alone so the browser's own
  * shortcuts keep working.
  */
 function isTyping(target: EventTarget | null): boolean {
@@ -45,8 +43,7 @@ function ownsSpace(target: EventTarget | null): boolean {
 }
 
 export function usePlayerShortcuts(handlers: PlayerShortcutHandlers, enabled = true) {
-  const { onPrevious, onNext, onTogglePlay, onNewNote, onToggleFocus, onShowShortcuts } =
-    handlers;
+  const { onPrevious, onNext, onTogglePlay, onNewNote, onShowShortcuts } = handlers;
 
   useEffect(() => {
     if (!enabled) return;
@@ -76,11 +73,6 @@ export function usePlayerShortcuts(handlers: PlayerShortcutHandlers, enabled = t
           event.preventDefault();
           onNewNote();
           break;
-        case "f":
-        case "F":
-          event.preventDefault();
-          onToggleFocus();
-          break;
         case "?":
           event.preventDefault();
           onShowShortcuts();
@@ -94,13 +86,5 @@ export function usePlayerShortcuts(handlers: PlayerShortcutHandlers, enabled = t
     return () => {
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [
-    enabled,
-    onNewNote,
-    onNext,
-    onPrevious,
-    onShowShortcuts,
-    onToggleFocus,
-    onTogglePlay,
-  ]);
+  }, [enabled, onNewNote, onNext, onPrevious, onShowShortcuts, onTogglePlay]);
 }

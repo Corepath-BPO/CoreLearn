@@ -53,10 +53,30 @@ test("my learning leads into the player", async ({ page }) => {
     .click();
   await expect(page).toHaveURL(/\/learn\//);
 
-  // The footer always offers a way on, whether by completing or by moving.
+  // The footer always offers a way on, even when it is waiting to be earned.
   await expect(
-    page.getByRole("button", { name: /mark complete|next unit|next$/i }).first(),
+    page
+      .getByRole("contentinfo")
+      .getByRole("button", { name: /^(next|next lesson|course home)(, locked)?$/i }),
   ).toBeVisible();
+});
+
+test("the course home shows what is ahead before anything starts", async ({ page }) => {
+  // Enrolled, nothing done: the preview is the whole point of this screen.
+  await page.goto("/courses/handling-difficult-conversations");
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Handling Difficult Conversations",
+  );
+  await expect(page.getByRole("heading", { name: "Course content" })).toBeVisible();
+  await expect(page.getByText("Before you start").first()).toBeVisible();
+
+  await page
+    .getByRole("main")
+    .getByRole("link", { name: /start course/i })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/\/learn\/handling-difficult-conversations\//);
 });
 
 test("the player's keyboard shortcuts can be switched off", async ({ page }) => {
@@ -86,26 +106,43 @@ test("the player's keyboard shortcuts can be switched off", async ({ page }) => 
   );
 });
 
-test("the end of a page taller than a large window can be reached", async ({ page }) => {
+test("reading lets you on at once, and a video holds Next until enough is watched", async ({
+  page,
+}) => {
   /*
-   * A full-HD screen's window. The sticky footer and its padding keep a
-   * page's end about 90px above the bottom of the window even when scrolled
-   * all the way down. The player used to count the end only in the top 90% of
-   * the window, so at this height no page taller than the window could be
-   * finished. This one's end stopped at 870px, short of the old 864px line.
-   * DECISIONS 271.
+   * No timer on reading any more: a page is finished the moment it is open,
+   * and Next is there straight away. A video's Next waits for the share the
+   * instructor set, which the seed puts at 90%. DECISIONS 273.
    */
-  await page.setViewportSize({ width: 1920, height: 960 });
-  await page.goto("/learn/data-privacy-basics/unt_data-privacy-basics_1_3");
+  await page.goto(
+    "/learn/handling-difficult-conversations/unt_handling-difficult-conversations_1_1",
+  );
 
-  // Taller than the window, so its end starts out of sight.
-  const readOn = page.getByText("Read to the end of the page to finish this lesson");
-  await expect(readOn).toBeVisible();
+  const footer = page.getByRole("contentinfo");
+  await expect(footer.getByRole("status")).toHaveText("Lesson complete");
+  const nextLesson = footer.getByRole("button", { name: "Next lesson" });
+  await expect(nextLesson).toBeEnabled();
+  await nextLesson.click();
 
-  await page.evaluate(() => {
-    window.scrollTo(0, document.documentElement.scrollHeight);
-  });
-  await expect(readOn).toBeHidden();
+  await expect(page).toHaveURL(/unt_handling-difficult-conversations_1_2$/);
+  await expect(footer.getByRole("status")).toContainText(
+    "Watch 90% of the video to go on",
+  );
+  await expect(
+    footer.getByRole("button", { name: "Next lesson, locked" }),
+  ).toBeDisabled();
+});
+
+test("a PDF opens in the built-in viewer", async ({ page }) => {
+  await page.goto("/learn/fire-safety-and-evacuation/unt_fire-safety-and-evacuation_1_2");
+
+  const viewer = page.getByRole("region", { name: "PDF viewer" });
+  await expect(viewer).toBeVisible();
+  await expect(viewer.getByRole("toolbar", { name: "Zoom" })).toBeVisible();
+
+  // A step up from the ordinary width, and the toolbar says so.
+  await viewer.getByRole("button", { name: "Zoom in" }).click();
+  await expect(viewer.getByRole("toolbar", { name: "Zoom" })).toContainText("125%");
 });
 
 test("a quiz can be sat and scored", async ({ page }) => {

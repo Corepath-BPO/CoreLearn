@@ -3,21 +3,12 @@ import type { AudioBlock, VideoBlock } from "./page";
 /**
  * What it takes to finish a lesson, and which lessons are open — the rules
  * the API enforces and the player shows, in one place so they cannot drift.
- * DECISIONS 267–269.
- */
-
-/**
- * How long a page has to be open before it can be finished: half the lesson's
- * estimate, and never more than two minutes. DECISIONS 240, 268.
+ * DECISIONS 267–269, 273.
  *
- * A short page fits on screen, so its end is "reached" the moment it opens,
- * and a one-page PDF the same — Next, Next, Next finished a course of them in
- * seconds. Mark complete waits for it too now; it used to finish a page at
- * once.
+ * A page has no minimum time any more: text and PDF parts go on at once, and
+ * only what has to be watched holds a learner back (DECISIONS 273, which
+ * drops the minimum time of DECISIONS 240 and 268).
  */
-export function minimumReadSeconds(estimatedMinutes: number): number {
-  return Math.min(120, Math.round((Math.max(0, estimatedMinutes) * 60) / 2));
-}
 
 /**
  * The fastest a recording plays in the player, and so the most watched time

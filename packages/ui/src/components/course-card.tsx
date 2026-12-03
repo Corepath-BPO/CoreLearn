@@ -136,6 +136,7 @@ export function CourseCard({
             <ProgressBar
               value={progressPercent}
               label={`${title} progress`}
+              showPercent
               {...(minutesRemaining !== undefined ? { minutesRemaining } : {})}
             />
             <div className="flex flex-wrap items-center gap-3">
@@ -169,6 +170,11 @@ export function CourseCard({
         <div className="min-w-0 flex-1">
           <p className="truncate font-medium">{title}</p>
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            {progressPercent > 0 || completed ? (
+              <span className="font-semibold text-primary-strong tabular-nums">
+                {completed ? 100 : Math.round(progressPercent)}%
+              </span>
+            ) : null}
             {minutesRemaining !== undefined ? (
               <span className="tabular-nums">{formatTimeLeft(minutesRemaining)}</span>
             ) : totalMinutes !== undefined ? (
@@ -208,11 +214,12 @@ export function CourseCard({
           </p>
         </div>
 
-        {progressPercent > 0 ? (
+        {progressPercent > 0 || completed ? (
           <ProgressBar
             size="sm"
-            value={progressPercent}
+            value={completed ? 100 : progressPercent}
             label={`${title} progress`}
+            showPercent
             {...(minutesRemaining !== undefined ? { minutesRemaining } : {})}
           />
         ) : null}

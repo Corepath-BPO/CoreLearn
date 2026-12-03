@@ -22,8 +22,8 @@ const ASPECT: Record<EmbedBlock["aspectRatio"], string> = {
  * frame reach back out of the sandbox.
  *
  * There is no reliable way to know when someone has finished with a page we
- * do not control, so a lesson page that leads with an embed is finished by
- * hand, with the player's Mark complete.
+ * do not control, so an embed holds nobody back: like a text part, Next goes
+ * on at once (DECISIONS 273).
  */
 export function UnitEmbed({
   content,

@@ -223,6 +223,7 @@ export function MyLearning() {
                   course={{
                     title: item.course.title,
                     category: item.course.category,
+                    progressPercent: item.enrollment.progressPercent,
                     minutesRemaining: item.enrollment.minutesRemaining,
                     totalMinutes: item.course.estimatedMinutes,
                     due: toDate(item.enrollment.dueAt),

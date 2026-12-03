@@ -14,6 +14,7 @@ import type { PathStep } from "@corelearn/contracts";
 import { Button } from "@corelearn/ui/components/button";
 import { PageHeader } from "@corelearn/ui/components/page-header";
 import { ProgressBar } from "@corelearn/ui/components/progress-bar";
+import { ProgressRing } from "@corelearn/ui/components/progress-ring";
 import { Skeleton } from "@corelearn/ui/components/skeleton";
 import { TimeLeft } from "@corelearn/ui/components/time-left";
 import { ICON_WEIGHT, type PhosphorIcon } from "@corelearn/ui/lib/icon";
@@ -21,6 +22,8 @@ import { formatDuration } from "@corelearn/ui/lib/format";
 import { cn } from "@corelearn/ui/lib/utils";
 
 import { HomeError } from "@/features/home/home-error";
+
+import { pathPercent } from "./path-progress";
 
 const STEP_ICON: Record<PathStep["status"], PhosphorIcon> = {
   COMPLETED: CheckCircle,
@@ -110,6 +113,7 @@ function Step({ step, index, total }: { step: PathStep; index: number; total: nu
             <div className="min-w-48 flex-1">
               <ProgressBar
                 size="sm"
+                showPercent
                 value={step.progressPercent}
                 label={`${step.course.title} progress`}
                 minutesRemaining={step.minutesRemaining}
@@ -143,9 +147,10 @@ function Step({ step, index, total }: { step: PathStep; index: number; total: nu
 /**
  * A learning path as the journey through it.
  *
- * Progress is stated in courses finished rather than a percentage, because a
- * path is a countable list of things and "2 of 3 done" is a sentence someone
- * can act on.
+ * Progress is stated both ways: a percentage, so a path reads like every
+ * course and the paths list, and the courses finished, because a path is a
+ * countable list of things and "2 of 3 done" is a sentence someone can act on.
+ * DECISIONS 275.
  */
 export function PathDetailView({ slug }: { slug: string }) {
   const path = usePath(slug);
@@ -165,6 +170,7 @@ export function PathDetailView({ slug }: { slug: string }) {
   const data = path.data;
   const total = data.steps.length;
   const allDone = data.completedCount === total && total > 0;
+  const percent = pathPercent(data);
 
   return (
     <>
@@ -181,11 +187,21 @@ export function PathDetailView({ slug }: { slug: string }) {
         }
         below={
           <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-            <p className="font-medium">
-              {allDone
-                ? "Every course finished"
-                : `${String(data.completedCount)} of ${String(total)} courses done`}
-            </p>
+            <div className="flex items-center gap-3">
+              <ProgressRing
+                value={percent}
+                size={52}
+                strokeWidth={5}
+                label={`${data.title} progress`}
+              >
+                <span className="text-xs font-semibold">{percent}%</span>
+              </ProgressRing>
+              <p className="font-medium">
+                {allDone
+                  ? "Every course finished"
+                  : `${String(data.completedCount)} of ${String(total)} courses done`}
+              </p>
+            </div>
             {!allDone && data.totalMinutesRemaining > 0 ? (
               <p className="text-muted-foreground">
                 {formatDuration(data.totalMinutesRemaining)} left in total

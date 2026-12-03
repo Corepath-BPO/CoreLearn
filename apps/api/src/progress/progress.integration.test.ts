@@ -109,39 +109,9 @@ describe("enrolling yourself", () => {
 });
 
 describe("a unit's own completion rule", () => {
-  it("lets a reading page be finished once it has been open long enough", async () => {
-    // Reaching the end is the player's word; the time it was open is not.
-    await fixture.openedAgo(enrollmentId, fixture.textUnitId);
-    await api()
-      .post("/api/v1/progress/complete")
-      .set("Cookie", ada)
-      .send({ enrollmentId, unitId: fixture.textUnitId, completed: true })
-      .expect(200);
-  });
-
-  it("refuses a page finished the moment it was opened", async () => {
-    // The whole of "Mark complete without reading": the first write for the
-    // lesson is its opening, and its minimum time starts there. DECISIONS 268.
-    const response = await api()
-      .post("/api/v1/progress/complete")
-      .set("Cookie", ada)
-      .send({ enrollmentId, unitId: fixture.textUnitId, completed: true })
-      .expect(422);
-
-    expect(response.body.code).toBe("NOT_ALLOWED");
-    expect(response.body.message).toContain("a little longer");
-  });
-
-  it("counts the minimum time from when the page was first opened", async () => {
-    // Five-minute lesson: half of it, two minutes at most, so 120 seconds.
-    await fixture.openedAgo(enrollmentId, fixture.textUnitId, 60);
-    await api()
-      .post("/api/v1/progress/complete")
-      .set("Cookie", ada)
-      .send({ enrollmentId, unitId: fixture.textUnitId, completed: true })
-      .expect(422);
-
-    await fixture.openedAgo(enrollmentId, fixture.textUnitId, 121);
+  it("lets a reading page be finished the moment it was opened", async () => {
+    // Text parts go on at once: there is no minimum time to wait out any
+    // more. Reaching the last part is the player's word. DECISIONS 273.
     await api()
       .post("/api/v1/progress/complete")
       .set("Cookie", ada)

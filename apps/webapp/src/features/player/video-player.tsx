@@ -228,7 +228,9 @@ export function VideoPlayer({
 
   return (
     <MediaController
-      className={cn("block w-full overflow-hidden rounded-card bg-foreground", className)}
+      // Black in either theme: the dark theme's foreground is near white, which
+      // is no colour for the frame round a picture that has not loaded yet.
+      className={cn("block w-full overflow-hidden rounded-card bg-[#0b0d09]", className)}
     >
       {media}
       <MediaControlBar>
