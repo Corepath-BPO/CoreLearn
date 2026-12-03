@@ -214,7 +214,9 @@ export function CourseCard({
           </p>
         </div>
 
-        {progressPercent > 0 || completed ? (
+        {/* Any course someone is on shows how far along they are, 0% included;
+            a catalog tile has no percentage to give and shows none. */}
+        {course.progressPercent !== undefined || completed ? (
           <ProgressBar
             size="sm"
             value={completed ? 100 : progressPercent}

@@ -5974,6 +5974,8 @@ layout is left for a later canvas.
 - **Next.** On a reading, PDF or embed part, Next works at once. On a part with a
   must-watch video or recording, Next is greyed out with a lock until the block's
   `requiredPercent` has been watched ("Watch 90% of the video to go on · 72% to go").
+  Under the video, the share watched so far sits beside when Next opens ("Watched 18% of
+  the video", "Next opens at 90%").
   Previous and Next walk the parts, then on into the next or previous lesson. Going back
   into a lesson opens its last part. J and K do the same.
 - **No timer, and no reading to the end.** The minimum reading time of 268 and the
@@ -5988,7 +5990,8 @@ layout is left for a later canvas.
   a lesson reopens where it was left unless it is finished. A link to a moment in a video
   (`?t=`) opens the part that holds it.
 - **Module complete.** Finishing a module's last lesson shows a Module complete screen
-  before the next module: how many modules are done, what the next one holds, and Start
+  before the next module, with the header saying how far through the course instead
+  ("3 of 5 lessons done · 13 min to go"): how many modules are done, what the next one holds, and Start
   Module N or Back to the course home.
 
 **Consequence.** This supersedes 268's minimum time and 271's end-of-page rule; 268's
@@ -6044,8 +6047,13 @@ starting (273).
   its lessons, minutes and its own percentage. On a phone, the percentage and the button
   sit in a bar at the bottom.
 - **`ProgressBar` can show its percentage** (`showPercent`): the number above the bar,
-  with the time left beside it. Course cards in every layout show it once a course is
-  started, and the row layout puts "N%" in its line.
+  with the time left beside it. A grid course card shows it for any course someone is
+  on, 0% included; a catalog tile, which has no percentage, shows none. The row layout
+  puts "N%" in its line once a course is started.
+- **My learning has a Learning paths section** under the courses: a large ring with the
+  percentage, a short bar per course and "x of y courses finished". It lists only paths
+  with a course the person is on, each under the tab its percentage puts it in, and
+  hides while a category filter is on, since paths have none.
 - **Paths.** A path's percentage is the average of its courses' percentages, with a
   finished course counted as 100. Each course counts the same, whatever its length, so it
   agrees with "2 of 4 courses done" beside it. It never rounds up to 100 while a course

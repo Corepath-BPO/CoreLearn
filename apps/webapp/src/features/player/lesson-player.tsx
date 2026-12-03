@@ -39,6 +39,7 @@ import {
   ErrorIllustration,
   NoCoursesIllustration,
 } from "@corelearn/ui/components/illustrations";
+import { formatDuration } from "@corelearn/ui/lib/format";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { cn } from "@corelearn/ui/lib/utils";
 
@@ -780,13 +781,26 @@ function LessonScreen({
           ) : (
             <div className="flex min-w-30 flex-[0_1_32.5rem] flex-col gap-1.5">
               <p className="truncate text-center text-[13px] text-muted-foreground">
-                {outlineData && moduleIndex >= 0 ? (
+                {moduleDone && totals ? (
+                  // Between modules there is no lesson to place, so the line
+                  // says how far through the course instead, as on the canvas.
+                  <>
+                    <span className="font-semibold text-foreground">
+                      {totals.done} of {totals.total}{" "}
+                      {totals.total === 1 ? "lesson" : "lessons"} done
+                    </span>
+                    {totals.minutesLeft > 0
+                      ? ` · ${formatDuration(totals.minutesLeft)} to go`
+                      : null}
+                  </>
+                ) : null}
+                {!moduleDone && outlineData && moduleIndex >= 0 ? (
                   <span className="font-semibold text-foreground">
                     Module {moduleIndex + 1} of {outlineData.sections.length}
                   </span>
                 ) : null}
-                {outlineData && moduleIndex >= 0 ? " · " : null}
-                {sectionTitle}
+                {!moduleDone && outlineData && moduleIndex >= 0 ? " · " : null}
+                {moduleDone ? null : sectionTitle}
               </p>
               {outlineData ? (
                 <ModuleBar outline={outlineData} current={moduleIndex} />

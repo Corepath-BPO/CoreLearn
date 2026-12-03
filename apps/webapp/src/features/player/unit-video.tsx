@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowCounterClockwise, Lock } from "@phosphor-icons/react/dist/ssr";
+import { Lock } from "@phosphor-icons/react/dist/ssr";
 import {
   isMustWatch,
   requiredWatchSeconds,
@@ -17,6 +17,7 @@ import { cn } from "@corelearn/ui/lib/utils";
 import { Transcript } from "@/features/player/transcript";
 import { formatClock, useWatchFrontier } from "@/features/player/use-watch-frontier";
 import { VideoPlayer } from "@/features/player/video-player";
+import { WatchedLine } from "@/features/player/watched-line";
 
 export type UnitVideoProps = {
   content: Pick<
@@ -146,25 +147,14 @@ export function UnitVideo({
         </div>
 
         {required > 0 ? (
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
-            {guarded ? (
-              <span className="inline-flex items-center gap-2 text-muted-foreground">
-                <ArrowCounterClockwise size={16} weight={ICON_WEIGHT} aria-hidden />
-                You can rewind, but not skip ahead of what you have watched.
-              </span>
-            ) : (
-              <span />
-            )}
-            <span
-              className={cn(
-                "font-medium tabular-nums",
-                watched >= required && "text-primary-strong",
-              )}
-            >
-              Watched {formatClock(Math.min(watched, content.durationSeconds))} of{" "}
-              {formatClock(content.durationSeconds)}
-            </span>
-          </div>
+          <WatchedLine
+            watched={watched}
+            required={required}
+            durationSeconds={content.durationSeconds}
+            requiredPercent={content.requiredPercent}
+            noun="video"
+            verb="Watched"
+          />
         ) : null}
       </div>
 

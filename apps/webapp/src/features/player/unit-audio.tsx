@@ -1,13 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowCounterClockwise, SpeakerHigh } from "@phosphor-icons/react/dist/ssr";
+import { SpeakerHigh } from "@phosphor-icons/react/dist/ssr";
 import { isMustWatch, requiredWatchSeconds, type AudioBlock } from "@corelearn/contracts";
 
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
-import { cn } from "@corelearn/ui/lib/utils";
 
 import { formatClock, useWatchFrontier } from "@/features/player/use-watch-frontier";
+import { WatchedLine } from "@/features/player/watched-line";
 
 /**
  * An audio block on a lesson page.
@@ -124,31 +124,22 @@ export function UnitAudio({
         <track kind="captions" />
       </audio>
 
+      {putBackTo !== null ? (
+        <p role="status" className="pt-3 text-sm text-warning-foreground">
+          You can skip ahead once you have listened that far. Back to{" "}
+          {formatClock(putBackTo)}.
+        </p>
+      ) : null}
       {required > 0 ? (
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 pt-3 text-sm">
-          {putBackTo !== null ? (
-            <span role="status" className="text-warning-foreground">
-              You can skip ahead once you have listened that far. Back to{" "}
-              {formatClock(putBackTo)}.
-            </span>
-          ) : guarded ? (
-            <span className="inline-flex items-center gap-2 text-muted-foreground">
-              <ArrowCounterClockwise size={16} weight={ICON_WEIGHT} aria-hidden />
-              You can go back, but not skip ahead of what you have listened to.
-            </span>
-          ) : (
-            <span />
-          )}
-          <span
-            className={cn(
-              "font-medium tabular-nums",
-              watched >= required && "text-primary-strong",
-            )}
-          >
-            Listened to {formatClock(Math.min(watched, content.durationSeconds))} of{" "}
-            {formatClock(content.durationSeconds)}
-          </span>
-        </div>
+        <WatchedLine
+          className="pt-3"
+          watched={watched}
+          required={required}
+          durationSeconds={content.durationSeconds}
+          requiredPercent={content.requiredPercent}
+          noun="recording"
+          verb="Listened to"
+        />
       ) : null}
 
       {content.transcript ? (
