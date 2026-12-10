@@ -13,6 +13,7 @@ import { taughtBy } from "../auth/teaching.js";
 import { assertOwnTemplate } from "../certificates/certificates.service.js";
 import { conflict, forbidden, notFound } from "../common/api-error.js";
 import { iso } from "../common/mappers.js";
+import { slugBase } from "../common/slug.js";
 import { COURSE_SUMMARY_SELECT, toCourseSummary } from "../courses/course.mappers.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { CourseFinish } from "../progress/course-finish.service.js";
@@ -317,13 +318,7 @@ export class PathsService {
   }
 
   private async uniqueSlug(tx: Prisma.TransactionClient, title: string): Promise<string> {
-    const base =
-      title
-        .toLowerCase()
-        .normalize("NFKD")
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-+|-+$/g, "")
-        .slice(0, 60) || "path";
+    const base = slugBase(title, "path");
 
     for (let suffix = 0; suffix < 50; suffix += 1) {
       const candidate = suffix === 0 ? base : `${base}-${String(suffix + 1)}`;

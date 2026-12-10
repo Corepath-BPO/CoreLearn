@@ -37,6 +37,7 @@ import {
   validationFailed,
 } from "../common/api-error.js";
 import { sanitizeRichText } from "../common/rich-text.js";
+import { slugBase } from "../common/slug.js";
 import { logActivity } from "../reports/activity-log.js";
 import {
   hasStarterText,
@@ -1247,13 +1248,7 @@ export class AuthoringService {
 
   /** `slugify(title)`, with a counter if that is taken in this organisation. */
   private async uniqueSlug(tx: Prisma.TransactionClient, title: string): Promise<string> {
-    const base =
-      title
-        .toLowerCase()
-        .normalize("NFKD")
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-+|-+$/g, "")
-        .slice(0, 60) || "course";
+    const base = slugBase(title, "course");
 
     for (let suffix = 0; suffix < 50; suffix += 1) {
       const candidate = suffix === 0 ? base : `${base}-${String(suffix + 1)}`;
