@@ -13,15 +13,21 @@ import { plainTermsOf, shapesOf } from "@/features/player/text-shapes";
 /**
  * A lesson's parts, as the builder edits them. DECISIONS 276.
  *
- * Nothing about parts is stored: a page is still one list of blocks, and the
- * player cuts it into parts (`partsOf`, DECISIONS 273). The builder cuts it
- * the same way so the author sees the screens learners will page through, and
- * every change to the parts is written back as blocks:
+ * Nothing about parts is stored: a page is still one list of blocks. Parts
+ * are how the author builds it — one thing at a time, in order — and every
+ * change to them is written back as blocks:
  *
  * - a video, recording, PDF or embed is a part of its own;
- * - two reading parts in a row are kept apart by a Continue block, which the
- *   author never sees as a block — "Split here" makes one, joining removes it;
- * - anything else belongs to the reading part it was written in.
+ * - anything else belongs to the reading part it was written in;
+ * - a Continue block is never seen as a block. It is the part after it
+ *   "starting a new screen".
+ *
+ * Parts are not screens. Learners read a lesson as one page, every part under
+ * the one before, and get a new screen only at a Continue (`partsOf`,
+ * DECISIONS 280). Two reading parts in a row are only two parts because a
+ * Continue is between them — "Split here" makes one, joining removes it — so
+ * the second always starts a screen. Any other part starts one when the
+ * author says so.
  *
  * Blocks keep their ids through every change, because a learner's watch
  * credit is kept against the video's id.
@@ -31,8 +37,9 @@ export type EditorPart = {
   /** What is on the screen, in order. Never a Continue block. */
   blocks: PageBlock[];
   /**
-   * The Continue block that starts this reading part, when one does. Kept so
-   * that writing the parts back out does not mint a new one each time.
+   * The Continue block before this part, when there is one: the part starts a
+   * new screen. Kept so that writing the parts back out does not mint a new
+   * one each time.
    */
   opener: ContinueBlock | null;
 };
@@ -68,10 +75,8 @@ export const READING_BLOCK_KINDS: readonly PageBlockKind[] = [
 ];
 
 /**
- * A page's parts, cut as the player cuts them, with two differences: a reading
- * part that is only a divider is kept (the player skips it, but the author has
- * to be able to see it to remove it), and each part remembers the Continue
- * block that opened it.
+ * A page's parts: each video, recording, PDF and embed, and each run of
+ * anything else. Each part remembers the Continue block before it.
  */
 export function editorPartsOf(blocks: readonly PageBlock[]): EditorPart[] {
   const parts: EditorPart[] = [];
@@ -79,7 +84,8 @@ export function editorPartsOf(blocks: readonly PageBlock[]): EditorPart[] {
   let opener: ContinueBlock | null = null;
 
   const closeReading = () => {
-    if (reading.length > 0) parts.push({ kind: "reading", blocks: reading, opener });
+    if (reading.length === 0) return;
+    parts.push({ kind: "reading", blocks: reading, opener });
     reading = [];
     opener = null;
   };
@@ -93,7 +99,8 @@ export function editorPartsOf(blocks: readonly PageBlock[]): EditorPart[] {
     const own = OWN_PART[block.kind];
     if (own) {
       closeReading();
-      parts.push({ kind: own, blocks: [block], opener: null });
+      parts.push({ kind: own, blocks: [block], opener });
+      opener = null;
       continue;
     }
     reading.push(block);
@@ -103,16 +110,37 @@ export function editorPartsOf(blocks: readonly PageBlock[]): EditorPart[] {
   return parts;
 }
 
-/** Whether learners skip this part: a divider on its own is not a screen. */
-export function isSkippedPart(part: EditorPart): boolean {
-  return (
-    part.kind === "reading" && part.blocks.every((block) => block.kind === "DIVIDER")
-  );
+/**
+ * Whether a part starts a new screen for learners. The first never does: it
+ * is on the lesson's first screen. A reading part after a reading part always
+ * does, or they would be one part.
+ */
+export function startsScreen(parts: readonly EditorPart[], index: number): boolean {
+  const part = parts[index];
+  const before = parts.slice(0, index).findLast((other) => other.blocks.length > 0);
+  if (!part || !before) return false;
+  return part.opener !== null || (part.kind === "reading" && before.kind === "reading");
+}
+
+/** A part made to start a new screen, or to carry on the one before. */
+export function withScreenStart(
+  parts: readonly EditorPart[],
+  index: number,
+  starts: boolean,
+  makeId: () => string,
+): EditorPart[] {
+  return parts.map((part, at) => {
+    if (at !== index) return part;
+    if (!starts) return { ...part, opener: null };
+    if (part.opener) return part;
+    const opener = newBlock("CONTINUE", makeId());
+    return opener.kind === "CONTINUE" ? { ...part, opener } : part;
+  });
 }
 
 /**
- * The parts written back as one list of blocks: a Continue between two reading
- * parts in a row, and nowhere else.
+ * The parts written back as one list of blocks: a Continue before each part
+ * that starts a new screen, and nowhere else.
  */
 export function blocksOfParts(
   parts: readonly EditorPart[],
@@ -121,8 +149,7 @@ export function blocksOfParts(
   const blocks: PageBlock[] = [];
   parts.forEach((part, index) => {
     if (part.blocks.length === 0) return;
-    const before = parts.slice(0, index).findLast((other) => other.blocks.length > 0);
-    if (part.kind === "reading" && before?.kind === "reading") {
+    if (startsScreen(parts, index)) {
       blocks.push(part.opener ?? newBlock("CONTINUE", makeId()));
     }
     blocks.push(...part.blocks);

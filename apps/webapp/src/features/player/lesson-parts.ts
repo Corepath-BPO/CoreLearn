@@ -8,12 +8,15 @@ import {
 import { plainText } from "./text-shapes";
 
 /**
- * A lesson, one screen per part. DECISIONS 273.
+ * A lesson's screens. DECISIONS 273, changed by 280.
  *
- * Every video, recording, PDF and embed is a part of its own, so each gets
- * the whole screen; a Continue block also starts a new part, for authors who
- * want a long read split up. Everything else — text, lists, images, practice
- * questions and the rest — stays together with what it was written beside.
+ * A lesson is one page, read from top to bottom, with its videos, recordings,
+ * PDFs and embeds where the author put them among the text. It becomes more
+ * than one screen only where the author says so, with a Continue block.
+ *
+ * A part's kind is what the screen is given over to. A part that is nothing
+ * but one video, recording, PDF or embed is that kind, and gets the screen to
+ * itself; anything else is a reading part, whatever it has in it.
  */
 export type PartKind = "reading" | "video" | "audio" | "pdf" | "embed";
 
@@ -22,39 +25,42 @@ export type LessonPart = {
   blocks: PageBlock[];
 };
 
-const OWN_PART: Partial<Record<PageBlock["kind"], PartKind>> = {
+const ALONE: Partial<Record<PageBlock["kind"], PartKind>> = {
   VIDEO: "video",
   AUDIO: "audio",
   PDF: "pdf",
   EMBED: "embed",
 };
 
+/** What a run of blocks is, as a screen. */
+function kindOf(blocks: readonly PageBlock[]): PartKind {
+  const [only, ...rest] = blocks.filter((block) => block.kind !== "DIVIDER");
+  return (only && rest.length === 0 ? ALONE[only.kind] : undefined) ?? "reading";
+}
+
 export function partsOf(blocks: readonly PageBlock[]): LessonPart[] {
   const parts: LessonPart[] = [];
-  let reading: PageBlock[] = [];
+  let run: PageBlock[] = [];
 
-  const closeReading = () => {
-    // A divider on its own, left between two videos, is not a screen.
-    if (reading.some((block) => block.kind !== "DIVIDER")) {
-      parts.push({ kind: "reading", blocks: reading });
+  const close = () => {
+    // A divider on its own, left between two Continues, is not a screen.
+    if (run.some((block) => block.kind !== "DIVIDER")) {
+      const kind = kindOf(run);
+      // A screen given over to one thing shows that thing and no rules.
+      parts.push({
+        kind,
+        blocks:
+          kind === "reading" ? run : run.filter((block) => block.kind !== "DIVIDER"),
+      });
     }
-    reading = [];
+    run = [];
   };
 
   for (const block of blocks) {
-    if (block.kind === "CONTINUE") {
-      closeReading();
-      continue;
-    }
-    const own = OWN_PART[block.kind];
-    if (own) {
-      closeReading();
-      parts.push({ kind: own, blocks: [block] });
-      continue;
-    }
-    reading.push(block);
+    if (block.kind === "CONTINUE") close();
+    else run.push(block);
   }
-  closeReading();
+  close();
 
   // A page always has a screen, even one with nothing on it yet.
   return parts.length > 0 ? parts : [{ kind: "reading", blocks: [] }];

@@ -509,13 +509,16 @@ export type UnitPageProps = {
 };
 
 /**
- * A lesson page, one part at a time. DECISIONS 273.
+ * A lesson page, one screen at a time. DECISIONS 273 and 280.
  *
- * **Parts.** The player decides which part is on screen and moves between
- * them; this draws it. A reading part gets a band with the lesson's title and
- * its opening paragraph, its text set with cards where the text reads as
- * cards, and a card pointing to the part after it. A video, recording or embed
- * gets the screen to itself under a compact heading; a PDF gets the viewer.
+ * **Parts.** A lesson is one screen unless its author split it (`partsOf`).
+ * The player decides which part is on screen and moves between them; this
+ * draws it. A reading part gets a band with the lesson's title and its opening
+ * paragraph, then everything in it in order — text set with cards where it
+ * reads as cards, videos, recordings, PDFs and embeds where they were put —
+ * and a card pointing to the part after it. A part that is one video,
+ * recording or embed gets the screen to itself under a compact heading; one
+ * that is a PDF gets the viewer.
  *
  * **Going on.** A part with a must-watch video or recording lets the learner
  * on once that much of it has been played — what the API checks too
