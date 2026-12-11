@@ -6269,8 +6269,9 @@ find their way back out to go on.
 paragraph at 18px. A PDF on a screen of its own loses the band altogether for the
 one-line heading a video has, with its file card beside it, and the viewer takes the
 height the window has left. Until the learner zooms, the page's shape decides how it
-opens: a page wider than tall (a slide) opens whole; a tall page opens at the width it
-has, as before. One page has no thumbnail rail and no page turner. A video on its own
+opens: a page wider than tall (a slide) opens whole; a tall page opens at 100%, its
+ordinary reading width, as it did before decision 280 — at the full width of the taller,
+wider viewer it came out at 150% and more. One page has no thumbnail rail and no page turner. A video on its own
 screen is sized from the room actually left over (15rem of chrome, not 19), and a video
 among text is never wider than lets its whole frame sit between header and footer. A
 video that ends in full screen leaves full screen, so Next is in front of the learner.

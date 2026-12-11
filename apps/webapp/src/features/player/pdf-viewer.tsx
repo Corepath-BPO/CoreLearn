@@ -149,7 +149,8 @@ export default function PdfViewer({
    * Until the learner chooses, the page's shape does. A page wider than it is
    * tall is a slide: it opens whole, because one cut off at the bottom has to
    * be scrolled inside a page that also scrolls. A tall page is a document:
-   * whole, its print is too small to read, so it opens at the width it has.
+   * whole, its print is too small to read, and stretched across a wide window
+   * it is a few words a line, so it opens at its ordinary width, 100%.
    */
   const [zoom, setZoom] = useState<number | "auto" | "page" | "fit">("auto");
   const [viewWidth, setViewWidth] = useState(PAGE_WIDTH + GUTTER);
@@ -201,7 +202,7 @@ export default function PdfViewer({
     aspect && viewHeight > 0
       ? Math.max(160, Math.min(room, Math.floor(viewHeight * aspect)))
       : room;
-  const mode = zoom === "auto" ? (aspect !== null && aspect > 1 ? "page" : "fit") : zoom;
+  const mode = zoom === "auto" ? (aspect !== null && aspect > 1 ? "page" : 100) : zoom;
   const width =
     mode === "fit" ? room : mode === "page" ? whole : Math.round((ordinary * mode) / 100);
   const single = pages <= 1;
