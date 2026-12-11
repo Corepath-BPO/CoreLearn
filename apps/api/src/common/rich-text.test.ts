@@ -48,6 +48,43 @@ describe("what the editor writes", () => {
   });
 });
 
+describe("coloured text", () => {
+  it("keeps a tone the editor offers", () => {
+    const lesson =
+      '<p><span data-tone="red"><strong>Trigger:</strong> added by hand</span> and <span data-tone="blue">noted</span></p>';
+    expect(sanitizeRichText(lesson)).toBe(lesson);
+  });
+
+  it.each([
+    ["a tone it does not offer", '<p><span data-tone="magenta">hi</span> there</p>'],
+    [
+      "a tone that is really a style",
+      '<p><span data-tone="red;position:fixed">hi</span> there</p>',
+    ],
+    ["a span with nothing to say", "<p><span>hi</span> there</p>"],
+    ["a span with a style", '<p><span style="color:red">hi</span> there</p>'],
+    ["a span with a class", '<p><span class="text-destructive">hi</span> there</p>'],
+  ])("unwraps %s and keeps the words", (_name, dirty) => {
+    expect(sanitizeRichText(dirty)).toBe("<p>hi there</p>");
+  });
+
+  it("takes a tone off anything that is not a span", () => {
+    expect(sanitizeRichText('<p data-tone="red">hi</p>')).toBe("<p>hi</p>");
+  });
+
+  it("keeps what is inside a span it unwraps, tones included", () => {
+    expect(
+      sanitizeRichText('<p><span><span data-tone="green">go</span> on</span></p>'),
+    ).toBe('<p><span data-tone="green">go</span> on</p>');
+  });
+
+  it("does not let a span carry an event handler", () => {
+    expect(
+      sanitizeRichText('<p><span data-tone="red" onclick="alert(1)">hi</span></p>'),
+    ).toBe('<p><span data-tone="red">hi</span></p>');
+  });
+});
+
 describe("what it cannot write", () => {
   it.each([
     ["a script element", "<p>hi</p><script>alert(1)</script>", "<p>hi</p>"],

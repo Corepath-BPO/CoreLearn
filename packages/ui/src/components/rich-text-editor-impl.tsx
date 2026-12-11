@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { EditorContent, useEditor, type Editor } from "@tiptap/react";
+import { EditorContent, Mark, useEditor, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 // Placeholder moved into @tiptap/extensions in Tiptap 3; the old
 // @tiptap/extension-placeholder package is published from packages-deprecated.
@@ -15,6 +15,8 @@ import {
   TextHTwo,
   TextItalic,
 } from "@phosphor-icons/react/dist/ssr";
+
+import { TEXT_TONES, type TextTone } from "@corelearn/contracts";
 
 import { cn } from "@corelearn/ui/lib/utils";
 import { ICON_WEIGHT, type PhosphorIcon } from "@corelearn/ui/lib/icon";
@@ -72,11 +74,54 @@ const ACTIONS: readonly ToolbarAction[] = [
   },
 ];
 
+/**
+ * Coloured text: `<span data-tone="red">`, one of a few named colours.
+ *
+ * A mark of our own rather than Tiptap's text-style and colour extensions,
+ * which write a `style` attribute with any colour at all. The API keeps only
+ * a tone it knows on a span, so this writes exactly that (DECISIONS 279).
+ */
+const Tone = Mark.create({
+  name: "tone",
+  addAttributes() {
+    return {
+      tone: {
+        default: null,
+        parseHTML: (element) => element.getAttribute("data-tone"),
+        renderHTML: (attributes) => ({ "data-tone": attributes.tone as string }),
+      },
+    };
+  },
+  parseHTML() {
+    return TEXT_TONES.map((tone) => ({ tag: `span[data-tone="${tone}"]` }));
+  },
+  renderHTML({ HTMLAttributes }) {
+    return ["span", HTMLAttributes, 0];
+  },
+});
+
+/** The swatch and the name read out for each tone, in the order offered. */
+const TONES: readonly { tone: TextTone; label: string; swatch: string }[] = [
+  { tone: "red", label: "Red text", swatch: "bg-tone-red" },
+  { tone: "amber", label: "Amber text", swatch: "bg-tone-amber" },
+  { tone: "green", label: "Green text", swatch: "bg-tone-green" },
+  { tone: "blue", label: "Blue text", swatch: "bg-tone-blue" },
+];
+
+/** The same colour again takes it off; another one replaces it. */
+function toggleTone(editor: Editor, tone: TextTone): void {
+  const chain = editor.chain().focus();
+  if (editor.isActive("tone", { tone })) chain.unsetMark("tone").run();
+  else chain.setMark("tone", { tone }).run();
+}
+
 /** How the document itself is set, inside the editing surface. */
 const PROSE_CLASS = cn(
   "min-h-40 max-w-reading px-4 py-3 text-reading outline-none",
-  "[&_h1]:mt-6 [&_h1]:mb-2 [&_h1]:font-display [&_h1]:text-3xl",
-  "[&_h2]:mt-5 [&_h2]:mb-2 [&_h2]:font-display [&_h2]:text-2xl",
+  // The sizes a learner sees, so a heading is as much of one here as there.
+  "[&_h1]:mt-6 [&_h1]:mb-2 [&_h1]:font-display [&_h1]:text-4xl [&_h1]:font-semibold",
+  "[&_h2]:mt-5 [&_h2]:mb-2 [&_h2]:font-display [&_h2]:text-3xl [&_h2]:font-semibold",
+  "[&_h3]:mt-4 [&_h3]:mb-2 [&_h3]:text-xl [&_h3]:font-semibold",
   "[&_p]:my-3",
   "[&_ul]:my-3 [&_ul]:list-disc [&_ul]:pl-6",
   "[&_ol]:my-3 [&_ol]:list-decimal [&_ol]:pl-6",
@@ -110,7 +155,7 @@ export default function RichTextEditorImpl({
    * comparison and always read fresh, so `onChange` does not belong here.
    */
   const extensions = useMemo(
-    () => [StarterKit, Placeholder.configure({ placeholder })],
+    () => [StarterKit, Tone, Placeholder.configure({ placeholder })],
     [placeholder],
   );
   const editorProps = useMemo(
@@ -161,6 +206,29 @@ export default function RichTextEditorImpl({
                 )}
               >
                 <Icon size={16} weight={ICON_WEIGHT} aria-hidden />
+              </button>
+            );
+          })}
+
+          <span className="mx-1 h-5 w-px bg-border" aria-hidden />
+
+          {TONES.map(({ tone, label: name, swatch }) => {
+            const active = editor.isActive("tone", { tone });
+            return (
+              <button
+                key={tone}
+                type="button"
+                onClick={() => {
+                  toggleTone(editor, tone);
+                }}
+                aria-label={name}
+                aria-pressed={active}
+                className={cn(
+                  "inline-flex size-8 items-center justify-center rounded-control transition-colors duration-150",
+                  active ? "bg-primary-soft" : "hover:bg-muted",
+                )}
+              >
+                <span className={cn("size-4 rounded-full", swatch)} aria-hidden />
               </button>
             );
           })}

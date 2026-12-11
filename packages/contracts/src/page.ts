@@ -31,6 +31,16 @@ import { AssetPathSchema, IdSchema, UrlSchema } from "./primitives";
 const blockBase = { id: IdSchema };
 
 /** Rich text. The HTML is sanitised on the server, like a Reading lesson's was. */
+/**
+ * The colours an author can give a run of text: `<span data-tone="red">`.
+ *
+ * Names, not values. A lesson says "red" and the theme decides which red, so
+ * the same lesson reads on a light page and a dark one, and no lesson can set
+ * a colour the interface did not choose (DECISIONS 279).
+ */
+export const TEXT_TONES = ["red", "amber", "green", "blue"] as const;
+export type TextTone = (typeof TEXT_TONES)[number];
+
 export const TextBlockSchema = z.object({
   ...blockBase,
   kind: z.literal("TEXT"),
