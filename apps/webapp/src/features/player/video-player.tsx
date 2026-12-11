@@ -129,13 +129,25 @@ export function VideoPlayer({
       }
     }
 
+    /*
+     * Full screen hides the lesson's Next button, so a video that has played
+     * to its end hands the screen back: the learner is looking at what to do
+     * next, not at a stopped frame with no way on.
+     */
+    function onEnded() {
+      if (document.fullscreenElement)
+        void document.exitFullscreen().catch(() => undefined);
+    }
+
     // durationchange as well: YouTube and Vimeo learn the length after their
     // player loads, which is not always when metadata is announced.
     video.addEventListener("loadedmetadata", onMetadata);
     video.addEventListener("durationchange", onMetadata);
     video.addEventListener("timeupdate", onTimeUpdate);
     video.addEventListener("ratechange", onRateChange);
+    video.addEventListener("ended", onEnded);
     return () => {
+      video.removeEventListener("ended", onEnded);
       video.removeEventListener("loadedmetadata", onMetadata);
       video.removeEventListener("durationchange", onMetadata);
       video.removeEventListener("timeupdate", onTimeUpdate);

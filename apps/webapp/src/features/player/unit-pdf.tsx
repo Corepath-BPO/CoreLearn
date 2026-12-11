@@ -21,14 +21,17 @@ const PdfViewer = lazy(() => import("@/features/player/pdf-viewer"));
  */
 export function UnitPdf({
   content,
+  fill = false,
 }: {
   content: Pick<PdfBlock, "fileUrl" | "pageCount">;
+  /** The document has the screen to itself: take what the window has left. */
+  fill?: boolean;
 }) {
   return (
     <Suspense
       fallback={<Skeleton className="h-[min(780px,78dvh)] w-full rounded-[20px]" />}
     >
-      <PdfViewer fileUrl={content.fileUrl} pageCount={content.pageCount} />
+      <PdfViewer fileUrl={content.fileUrl} pageCount={content.pageCount} fill={fill} />
     </Suspense>
   );
 }

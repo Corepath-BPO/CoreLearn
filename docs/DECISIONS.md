@@ -6254,3 +6254,26 @@ videos or PDFs become one page for learners the moment this is released, in ever
 organisation; a learner part-way through one keeps their watch credit, which is kept by
 block. The warning about a part that is only a divider is gone: between two videos on
 one page, a divider is now shown.
+
+## 281 — The lesson, not its heading, gets the window
+
+**Context.** On a laptop at 125% scaling a lesson has about 690 pixels of height. The
+player's header and footer take 140 of them, and the band that opens a part — the title
+at up to 58px, with generous space above and below — took another 270. A one-page PDF
+slide opened with its bottom third below the fold, inside a viewer that scrolls inside a
+page that scrolls; a video on a screen of its own was 686 pixels wide on a 1528-pixel
+screen. Full screen is not the answer for either: it hides Next, so the learner has to
+find their way back out to go on.
+
+**Decision.** The band is half the height: the title tops out at 40px, the opening
+paragraph at 18px. A PDF on a screen of its own loses the band altogether for the
+one-line heading a video has, with its file card beside it, and the viewer takes the
+height the window has left. Until the learner zooms, the page's shape decides how it
+opens: a page wider than tall (a slide) opens whole; a tall page opens at the width it
+has, as before. One page has no thumbnail rail and no page turner. A video on its own
+screen is sized from the room actually left over (15rem of chrome, not 19), and a video
+among text is never wider than lets its whole frame sit between header and footer. A
+video that ends in full screen leaves full screen, so Next is in front of the learner.
+
+**Consequence.** Display only; nothing stored changes. The band's large title was part
+of the look approved in 273; it is smaller everywhere, not just for imported courses.
