@@ -1,5 +1,6 @@
 import createDOMPurify from "dompurify";
 import { JSDOM } from "jsdom";
+import { TEXT_TONES } from "@corelearn/contracts";
 
 /**
  * Author-written HTML, made safe to put in a page.
@@ -61,6 +62,7 @@ const ALLOWED_TAGS = [
   "li",
   "hr",
   "a",
+  "span",
 ];
 
 /*
@@ -69,8 +71,15 @@ const ALLOWED_TAGS = [
  * banner in the app's own colours is a phishing page with our URL on it.
  * Tiptap's code blocks carry a `language-*` class; they lose it and keep the
  * code.
+ *
+ * Coloured text is the one piece of dress a lesson is allowed, and it gets it
+ * without either: `data-tone` on a `<span>`, holding one of a handful of
+ * names. The page decides what "red" looks like. A lesson can colour its
+ * words; it still cannot set a background, a size or a position
+ * (DECISIONS 279).
  */
-const ALLOWED_ATTR = ["href", "target", "rel", "start"];
+const ALLOWED_ATTR = ["href", "target", "rel", "start", "data-tone"];
+const TONES: ReadonlySet<string> = new Set(TEXT_TONES);
 
 /*
  * A link that opens a new tab cannot be allowed to reach back into this one.
@@ -82,6 +91,21 @@ purify.addHook("afterSanitizeAttributes", (node) => {
     node.setAttribute("target", "_blank");
     node.setAttribute("rel", "noopener noreferrer nofollow");
   }
+});
+
+/*
+ * A span is only ever a tone. `data-tone` anywhere else goes, a tone that is
+ * not one of ours goes, and a span left with nothing to say is unwrapped, so
+ * what is stored is what the editor writes.
+ */
+purify.addHook("afterSanitizeAttributes", (node) => {
+  if (!node.hasAttribute("data-tone") && node.tagName !== "SPAN") return;
+
+  const tone = node.getAttribute("data-tone");
+  if (node.tagName === "SPAN" && tone !== null && TONES.has(tone)) return;
+
+  node.removeAttribute("data-tone");
+  if (node.tagName === "SPAN") node.replaceWith(...Array.from(node.childNodes));
 });
 
 export function sanitizeRichText(html: string): string {

@@ -82,6 +82,15 @@
   --info-soft: #e4f0f9;
   --info-foreground: #1d5a87;
 
+  /* ---- Coloured lesson text -------------------------------------------- */
+  /* The four colours an author can give words in a lesson. Text on the page
+     and on cards, so each clears 4.5:1 on both. Red is darker than
+     --destructive, which is a fill and sits at 4.4:1 as text. */
+  --tone-red: #b8362d;
+  --tone-amber: #8a4b06;
+  --tone-green: #4a7a25;
+  --tone-blue: #1d5a87;
+
   /* ---- Charts ---------------------------------------------------------- */
   --chart-1: #7bc043;
   --chart-2: #2f7fb8;
@@ -164,6 +173,12 @@
   --info-soft: #0f2838;
   --info-foreground: #8ec5e8;
 
+  /* ---- Coloured lesson text -------------------------------------------- */
+  --tone-red: #ee6f64;
+  --tone-amber: #f0c078;
+  --tone-green: #7bc043;
+  --tone-blue: #8ec5e8;
+
   /* ---- Charts ---------------------------------------------------------- */
   /* Same five hues, lifted to read on a dark card. The blue drops and the
      teal rises so the two do not converge: at the light palette's spacing
@@ -229,6 +244,10 @@
   --color-destructive-foreground: var(--destructive-foreground);
   --color-info-soft: var(--info-soft);
   --color-info-foreground: var(--info-foreground);
+  --color-tone-red: var(--tone-red);
+  --color-tone-amber: var(--tone-amber);
+  --color-tone-green: var(--tone-green);
+  --color-tone-blue: var(--tone-blue);
 
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
@@ -285,6 +304,22 @@
   *::before,
   *::after {
     border-color: var(--color-border);
+  }
+
+  /* Coloured lesson text, wherever a lesson's words are shown: the page, a
+     lesson's opening line, the editor. Here once rather than on each of them,
+     so a new place to show a lesson cannot forget it. */
+  [data-tone="red"] {
+    color: var(--color-tone-red);
+  }
+  [data-tone="amber"] {
+    color: var(--color-tone-amber);
+  }
+  [data-tone="green"] {
+    color: var(--color-tone-green);
+  }
+  [data-tone="blue"] {
+    color: var(--color-tone-blue);
   }
 
   html {

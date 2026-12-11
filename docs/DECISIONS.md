@@ -6181,3 +6181,38 @@ been saved. The three courses that hit this were created under a shorter title a
 renamed, so their slugs are a few characters shorter than the rule would now give; a slug
 is never recomputed on rename, and they stay as they are. Organisation addresses
 (`suggestSlug`) already trimmed after their cut.
+
+## 279 — Lesson text can be coloured by name, and its headings are sized to be headings
+
+**Context.** Seventy-five courses moved in from another LMS and were compared with their
+originals, side by side, as a learner sees them. Two differences were in how CoreLearn
+sets text. Colour was gone: the originals mark warnings and field names in red or blue,
+about four hundred times, and the API's cleaner (decision 079, `sanitizeRichText`) keeps
+no `style` and no `class`, on purpose — a lesson that can style itself can dress up as
+the interface. And headings barely read as headings: in a lesson an `<h2>` was 24px at
+normal weight and an `<h3>` 18px medium, against 18px body text, so a section title was
+the same size as the paragraph under it.
+
+**Decision.** A run of text can carry a _tone_: `<span data-tone="red">`, with `red`,
+`amber`, `green` or `blue` (`TEXT_TONES` in contracts). The name is all a lesson stores.
+The theme decides the colour — `--tone-*`, a light and a dark value each, every one held
+to 4.5:1 on the page and on cards by the theme's contrast test — and one base rule in
+`theme.css` applies it wherever lesson text is shown. The cleaner allows `span` and
+`data-tone` and nothing more: a tone it does not know, a tone on any other element, and a
+span with no tone are removed and the words kept. The editor gets a mark of its own and
+four swatches in the toolbar, rather than Tiptap's colour extension, which writes a
+`style` attribute holding any colour at all.
+
+Headings in a lesson are now 36px, 30px and 20px for `<h1>` to `<h3>`, all semibold, in
+the player and in the editor alike, so the builder shows what the learner gets.
+
+**Why not any colour.** A free colour is a `style` attribute, and brings back what 079
+kept out: white text on a white page, text no one can read in the other theme, a lesson
+in the app's own alert colours. Four names cover what authors use colour for — warning,
+caution, good, note — and stay readable in both themes without the author thinking of it.
+
+**Consequence.** Nothing stored changes; lessons without a tone are untouched, and their
+headings simply get larger. `<span>` in stored HTML is new, so anything that reads lesson
+HTML as text should read `textContent`, as the player's own helpers already do. Imported
+lessons do not gain their colours by this alone: the import has to map each source colour
+to a tone and save the lesson again.
