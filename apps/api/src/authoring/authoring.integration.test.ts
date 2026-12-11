@@ -105,6 +105,26 @@ describe("creating a course", () => {
     expect(course.unitCount).toBe(0);
   });
 
+  it("takes a long title whose address is cut at a hyphen", async () => {
+    // Sixty characters into this title's slug there is a hyphen. Cut there and
+    // left alone, the slug ended in one, and the course was refused on its way
+    // back out: a 500, for a title with nothing wrong with it.
+    const title = "MAINTENANCE PRO_How to Upload Invoices and Track Work Order Status";
+
+    const response = await api()
+      .post("/api/v1/courses")
+      .set("Cookie", cleo)
+      .send({ title, category: "Compliance", templateId: null })
+      .expect(201);
+
+    const course = CourseDetailSchema.parse(response.body);
+
+    expect(course.title).toBe(title);
+    expect(course.slug).toMatch(
+      /^maintenance-pro-how-to-upload-invoices-and-track-work-order(-\d+)?$/,
+    );
+  });
+
   it("makes its author one of its instructors", async () => {
     // Without this an instructor creates a course and immediately cannot edit
     // it, because the ownership rule finds them absent from their own course.

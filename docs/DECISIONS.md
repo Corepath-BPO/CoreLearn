@@ -6159,3 +6159,25 @@ How it works:
 list stay as 272 left them. A course already set to "Probationary" or "Regular" keeps
 that value, and learners now see it, until somebody changes it. The suggestions no
 longer offer those two, but an organisation that used them still gets them in its list.
+
+## 278 — A slug cut at sixty characters is trimmed again
+
+**Context.** Loading eighty courses into an organisation through the API, three could not
+be created: `POST /courses` answered 500, every time, for titles such as "MAINTENANCE
+PRO_How to Upload Invoices and Track Work Order Status". The slug was built by trimming
+the hyphens off each end and then cutting at sixty characters. Sixty characters into each
+of those three slugs there is a hyphen, so the cut left one on the end. `SlugSchema` does
+not allow that, the course was refused when it was read back inside the same transaction
+(`toCourseDetail`), and the transaction rolled back: nothing was saved and the author saw
+"Something went wrong on our side". Learning paths built their slug the same way.
+
+**Decision.** One function, `slugBase` (`apps/api/src/common/slug.ts`), builds the slug for
+courses and for learning paths, and trims the end again after the cut. Nothing else about
+a slug changes: the same sixty characters, the same `-2`, `-3` when one is taken, the same
+"course" or "path" when a title has no letter or digit.
+
+**Consequence.** No existing slug moves, since a slug ending in a hyphen could never have
+been saved. The three courses that hit this were created under a shorter title and
+renamed, so their slugs are a few characters shorter than the rule would now give; a slug
+is never recomputed on rename, and they stay as they are. Organisation addresses
+(`suggestSlug`) already trimmed after their cut.
