@@ -61,8 +61,8 @@ function StarterPicker({ onPick }: { onPick: (kind: PartKind) => void }) {
         What does this lesson start with?
       </h2>
       <p className="pt-1 text-sm text-pretty text-muted-foreground">
-        Pick its first part. Each part is a screen of its own for learners, and you can
-        add more parts after this one.
+        Pick its first part. Learners read a lesson as one page, top to bottom, and you
+        can add more parts after this one.
       </p>
       <div className="grid gap-3 pt-5 sm:grid-cols-2 2xl:grid-cols-3">
         {PART_KINDS.map((entry) => {

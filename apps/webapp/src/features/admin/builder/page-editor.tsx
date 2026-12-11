@@ -79,7 +79,8 @@ import {
   blocksOfParts,
   editorPartsOf,
   insertPart,
-  isSkippedPart,
+  startsScreen,
+  withScreenStart,
   joinWithPrevious,
   movePart,
   newPart,
@@ -382,12 +383,12 @@ export const PART_KINDS: { kind: PartKind; label: string; line: string }[] = [
   {
     kind: "reading",
     label: "Reading",
-    line: "Text, lists, pictures and questions on one screen. Next works straight away.",
+    line: "Text, lists, pictures and questions. Next works straight away.",
   },
   {
     kind: "video",
     label: "Video",
-    line: "One video on its own screen. You choose how much has to be watched.",
+    line: "A video, where you put it in the lesson. You choose how much has to be watched.",
   },
   { kind: "pdf", label: "PDF", line: "A document in the built-in viewer, page by page." },
   {
@@ -398,7 +399,7 @@ export const PART_KINDS: { kind: PartKind; label: string; line: string }[] = [
   {
     kind: "embed",
     label: "Embed",
-    line: "A page from another site, on a screen of its own.",
+    line: "A page from another site, shown in the lesson.",
   },
 ];
 
@@ -483,6 +484,10 @@ export function PageEditor({
               index={index}
               count={parts.length}
               joinable={part.kind === "reading" && parts[index - 1]?.kind === "reading"}
+              newScreen={startsScreen(parts, index)}
+              onNewScreen={(starts) => {
+                setParts(withScreenStart(parts, index, starts, newId));
+              }}
               arrived={arrived}
               onlyBlock={onlyBlock}
               onBlock={setBlock}
@@ -534,7 +539,8 @@ function PartStrip({ parts }: { parts: readonly EditorPart[] }) {
       className="rounded-card border border-border bg-muted/40 p-3"
     >
       <p className="pb-2 text-sm text-muted-foreground">
-        What learners page through, one screen each:
+        The lesson, top to bottom. Learners scroll through it as one page, and get a new
+        screen only where a part starts one:
       </p>
       <ol className="flex flex-wrap items-center gap-2">
         {parts.map((part, index) => {
@@ -578,6 +584,8 @@ function PartCard({
   index,
   count,
   joinable,
+  newScreen,
+  onNewScreen,
   arrived,
   onlyBlock,
   onBlock,
@@ -592,6 +600,9 @@ function PartCard({
   count: number;
   /** A reading part straight after another, which can be joined back onto it. */
   joinable: boolean;
+  /** Whether learners get a new screen at this part. */
+  newScreen: boolean;
+  onNewScreen: (starts: boolean) => void;
   /** The block just added, to bring into view. */
   arrived: string | null;
   /** The page is one block, which cannot go. */
@@ -647,8 +658,25 @@ function PartCard({
           />
           Part {number} · {PART_NAME[part.kind]}
         </h3>
-        {part.kind === "reading" ? null : (
-          <span className="text-sm text-muted-foreground">its own screen</span>
+        {index === 0 ? null : joinable ? (
+          <span className="text-sm text-muted-foreground">starts a new screen</span>
+        ) : (
+          <Button
+            type="button"
+            variant={newScreen ? "secondary" : "ghost"}
+            size="sm"
+            aria-pressed={newScreen}
+            title={
+              newScreen
+                ? "Learners press Next to get to this part. Press to keep it on the same screen as the part before."
+                : "Learners scroll on to this part. Press to put it on a new screen, after Next."
+            }
+            onClick={() => {
+              onNewScreen(!newScreen);
+            }}
+          >
+            {newScreen ? "Starts a new screen" : "Same screen"}
+          </Button>
         )}
 
         <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
@@ -712,13 +740,6 @@ function PartCard({
           </div>
         </div>
       </header>
-
-      {isSkippedPart(part) ? (
-        <p className="px-4 pt-3 text-sm text-pretty text-warning-foreground">
-          Learners skip this part: a divider on its own is not a screen. Add something to
-          it, or delete it.
-        </p>
-      ) : null}
 
       <div className="p-4">
         {part.kind === "reading" ? (
@@ -904,7 +925,7 @@ function NewPartMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-80">
         <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-          Adds part {number}, a screen of its own for learners
+          Adds part {number}, under the part before it
         </DropdownMenuLabel>
         {PART_KINDS.map((entry) => {
           const KindIcon = PART_ICON[entry.kind];
@@ -986,7 +1007,7 @@ function BlockCard({
             className="h-0 flex-1 border-t border-dashed border-border group-hover:border-primary"
           />
           <Scissors size={14} weight={ICON_WEIGHT} aria-hidden />
-          Split here: the rest becomes part {partNumber + 1}
+          Split here: the rest becomes part {partNumber + 1}, on a new screen
           <span
             aria-hidden
             className="h-0 flex-1 border-t border-dashed border-border group-hover:border-primary"

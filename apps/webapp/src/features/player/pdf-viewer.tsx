@@ -142,7 +142,9 @@ export default function PdfViewer({
   const [loadedPages, setLoadedPages] = useState<number | null>(null);
   const pages = loadedPages ?? pageCount;
   const [page, setPage] = useState(1);
-  const [zoom, setZoom] = useState<number | "fit">(100);
+  // Opens filling the width it has, as a document does in any reader; 100% is
+  // a press away.
+  const [zoom, setZoom] = useState<number | "fit">("fit");
   const [viewWidth, setViewWidth] = useState(PAGE_WIDTH + GUTTER);
   const [fullScreen, setFullScreen] = useState(false);
   const stageRef = useRef<HTMLElement>(null);

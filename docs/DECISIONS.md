@@ -6216,3 +6216,41 @@ headings simply get larger. `<span>` in stored HTML is new, so anything that rea
 HTML as text should read `textContent`, as the player's own helpers already do. Imported
 lessons do not gain their colours by this alone: the import has to map each source colour
 to a tone and save the lesson again.
+
+## 280 — A lesson is one page; it splits only where its author splits it
+
+**Context.** Decision 273 gave every video, recording, PDF and embed a screen of its own.
+That reads well for a lesson built as "read this, watch this, read this". It does not for
+a lesson written as a page — a procedure with a short clip under each step — and the
+seventy-five courses brought in from another LMS are all written that way. One of them
+became twenty-nine screens: a heading, Next, a forty-second clip, Next, two lines, Next.
+Its original is one page that scrolls. Side by side, the owner's verdict was that taking a
+course has to work the way the original does.
+
+**Decision.** A lesson is one page, top to bottom, with its videos, recordings, PDFs and
+embeds where the author put them. A new screen starts only at a Continue block
+(`partsOf`). A screen that holds nothing but one video, recording, PDF or embed still
+gets the layout 273 gave it — the frame as large as the window allows, the PDF viewer
+under its file card — so a lesson that _is_ a video looks as it did.
+
+What has to be watched is unchanged (268, 269): a screen lets the learner on once every
+must-watch video and recording on it has been played far enough, and the lesson finishes
+on its last screen once all of them have.
+
+In the builder a lesson is still built a part at a time (276): a part is a video, a
+recording, a PDF, an embed, or a run of everything else. Parts are now how a lesson is
+written, not what a learner pages through. Each part after the first says whether it is
+on the "Same screen" as the one before or "Starts a new screen", and the author can
+change it; that is a Continue block before the part, which is still never shown as a
+block. Two reading parts in a row are two parts only because a Continue is between them,
+so the second always starts a screen. A PDF opens at the width it has, not at 100%.
+
+**Why not a setting per lesson.** It would have kept every existing lesson as it was. But
+it is a second way for the same blocks to behave, in the player, the builder and the API,
+for a difference the author can already state where it matters: put a split there.
+
+**Consequence.** Nothing stored changes. Lessons already published that mixed text with
+videos or PDFs become one page for learners the moment this is released, in every
+organisation; a learner part-way through one keeps their watch credit, which is kept by
+block. The warning about a part that is only a divider is gone: between two videos on
+one page, a divider is now shown.

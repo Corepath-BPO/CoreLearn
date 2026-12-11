@@ -42,20 +42,22 @@ const carryOn = (id: string): PageBlock => ({
 const ids = (blocks: readonly PageBlock[]) => blocks.map((block) => block.id);
 
 describe("partsOf", () => {
-  it("gives every video and PDF a screen of its own", () => {
+  it("keeps a lesson on one screen, videos and PDFs where they were put", () => {
     const parts = partsOf([text("a"), text("b"), video("v"), text("c"), pdf("p")]);
-    expect(parts.map((part) => part.kind)).toEqual([
-      "reading",
-      "video",
-      "reading",
-      "pdf",
-    ]);
-    expect(parts.map((part) => ids(part.blocks))).toEqual([
-      ["a", "b"],
-      ["v"],
-      ["c"],
-      ["p"],
-    ]);
+    expect(parts.map((part) => part.kind)).toEqual(["reading"]);
+    expect(parts.map((part) => ids(part.blocks))).toEqual([["a", "b", "v", "c", "p"]]);
+  });
+
+  it("gives the screen to a video or PDF that is alone on it", () => {
+    expect(partsOf([video("v")]).map((part) => part.kind)).toEqual(["video"]);
+    const parts = partsOf([text("a"), carryOn("k"), pdf("p"), carryOn("k2"), text("b")]);
+    expect(parts.map((part) => part.kind)).toEqual(["reading", "pdf", "reading"]);
+  });
+
+  it("calls two videos on one screen reading, and keeps both", () => {
+    const [part] = partsOf([video("v1"), video("v2")]);
+    expect(part?.kind).toBe("reading");
+    expect(part && ids(part.blocks)).toEqual(["v1", "v2"]);
   });
 
   it("starts a new part at each Continue, and drops the Continue itself", () => {
@@ -63,9 +65,19 @@ describe("partsOf", () => {
     expect(parts.map((part) => ids(part.blocks))).toEqual([["a"], ["b"]]);
   });
 
-  it("does not make a screen of a divider left between two videos", () => {
-    const parts = partsOf([video("v1"), divider("d"), video("v2"), carryOn("k")]);
-    expect(parts.map((part) => ids(part.blocks))).toEqual([["v1"], ["v2"]]);
+  it("does not make a screen of a divider on its own, or show one beside a lone video", () => {
+    const parts = partsOf([
+      video("v1"),
+      divider("d"),
+      carryOn("k"),
+      divider("d2"),
+      carryOn("k2"),
+      video("v2"),
+    ]);
+    expect(parts.map((part) => [part.kind, ids(part.blocks)])).toEqual([
+      ["video", ["v1"]],
+      ["video", ["v2"]],
+    ]);
   });
 
   it("always has one part, even for an empty page", () => {
@@ -75,8 +87,14 @@ describe("partsOf", () => {
 
 describe("gatesOf", () => {
   it("is the must-watch videos in a part, and only those", () => {
-    const [watch, optional] = partsOf([video("v1"), video("v2", null)]);
-    expect(ids(gatesOf(watch))).toEqual(["v1"]);
+    const [watch, optional] = partsOf([
+      text("a"),
+      video("v1"),
+      video("v3"),
+      carryOn("k"),
+      video("v2", null),
+    ]);
+    expect(ids(gatesOf(watch))).toEqual(["v1", "v3"]);
     expect(gatesOf(optional)).toEqual([]);
     expect(gatesOf(undefined)).toEqual([]);
   });
@@ -84,7 +102,7 @@ describe("gatesOf", () => {
 
 describe("partWith", () => {
   it("finds the part a block is in", () => {
-    const parts = partsOf([text("a"), video("v")]);
+    const parts = partsOf([text("a"), carryOn("k"), text("b"), video("v")]);
     expect(partWith(parts, "v")).toBe(1);
     expect(partWith(parts, "missing")).toBe(-1);
   });
@@ -97,7 +115,7 @@ describe("partTitle", () => {
   });
 
   it("names other parts by what they are", () => {
-    const [watch, reading] = partsOf([video("v"), text("a")]);
+    const [watch, reading] = partsOf([video("v"), carryOn("k"), text("a")]);
     expect(watch && partTitle(watch)).toBe("The video");
     expect(reading && partTitle(reading)).toBe("More to read");
   });
