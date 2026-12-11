@@ -370,19 +370,19 @@ function PartBand({
 }) {
   return (
     <section className="border-b border-border bg-card">
-      <div className="mx-auto flex w-full max-w-260 flex-wrap items-end justify-between gap-x-8 gap-y-5 px-4 pt-12 pb-10 sm:px-8 sm:pt-14 sm:pb-12">
-        <div className="flex min-w-0 flex-[999_1_30rem] flex-col gap-5">
+      <div className="mx-auto flex w-full max-w-260 flex-wrap items-end justify-between gap-x-8 gap-y-4 px-4 pt-6 pb-6 sm:px-8 sm:pt-7 sm:pb-7">
+        <div className="flex min-w-0 flex-[999_1_30rem] flex-col gap-3">
           <div className="flex flex-wrap gap-2">{chips}</div>
           <h1
             ref={titleRef}
             tabIndex={-1}
-            className="max-w-205 font-display text-[clamp(2.25rem,5vw,3.625rem)] leading-[1.04] font-semibold tracking-[-0.025em] text-balance outline-none"
+            className="max-w-205 font-display text-[clamp(1.75rem,3.2vw,2.5rem)] leading-[1.08] font-semibold tracking-[-0.02em] text-balance outline-none"
           >
             {title}
           </h1>
           {lead ? (
             <div
-              className="max-w-180 text-xl leading-[1.55] text-pretty text-foreground/80 sm:text-[22px] [&_strong]:text-foreground"
+              className="max-w-180 text-lg leading-[1.55] text-pretty text-foreground/80 [&_strong]:text-foreground"
               dangerouslySetInnerHTML={{ __html: lead }}
             />
           ) : null}
@@ -406,7 +406,7 @@ function PartHeading({
   badge?: ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
       <div className="flex min-w-0 flex-col gap-0.5">
         <p className="text-sm text-muted-foreground">{label}</p>
         <h1
@@ -436,21 +436,21 @@ function fileNameOf(url: string): string | null {
 function PdfFileCard({ block }: { block: PdfBlock }) {
   const name = fileNameOf(block.fileUrl);
   return (
-    <div className="flex w-full max-w-110 flex-[1_1_20rem] items-center gap-3.5 rounded-hero border border-border bg-background p-3.5">
+    <div className="flex max-w-110 min-w-0 items-center gap-3 rounded-card border border-border bg-card px-3 py-2">
       <span
         aria-hidden
-        className="flex h-16 w-13 shrink-0 items-center justify-center rounded-lg border border-destructive/40 bg-destructive/15 text-destructive"
+        className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-destructive/40 bg-destructive/15 text-destructive"
       >
-        <FilePdf size={26} weight={ICON_WEIGHT} />
+        <FilePdf size={20} weight={ICON_WEIGHT} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate font-semibold">{name ?? "PDF document"}</span>
         <span className="text-[13px] text-muted-foreground">
-          {block.pageCount} {block.pageCount === 1 ? "page" : "pages"} · opens right here
+          {block.pageCount} {block.pageCount === 1 ? "page" : "pages"}
         </span>
       </span>
       {block.downloadable ? (
-        <Button variant="outline" asChild className="shrink-0">
+        <Button variant="outline" size="sm" asChild className="shrink-0">
           <a href={block.fileUrl} download>
             <DownloadSimple weight={ICON_WEIGHT} aria-hidden />
             Download
@@ -806,7 +806,20 @@ export function UnitPage({
                 <div key={block.id}>{renderBlock(block, split.rest)}</div>
               ) : null;
             }
-            return <div key={block.id}>{renderBlock(block)}</div>;
+            return (
+              <div
+                key={block.id}
+                className={
+                  block.kind === "VIDEO"
+                    ? // No wider than lets the whole frame sit between the
+                      // player's header and footer.
+                      "mx-auto w-full max-w-[max(24rem,calc((100dvh_-_11rem)_*_16_/_9))]"
+                    : undefined
+                }
+              >
+                {renderBlock(block)}
+              </div>
+            );
           })}
           {nextCard}
         </div>
@@ -818,16 +831,22 @@ export function UnitPage({
     const block = current.blocks[0];
     if (block?.kind !== "PDF") return null;
     return (
-      <div className="flex flex-1 flex-col">
-        <PartBand
-          chips={chips}
+      // No band: the document is what the screen is for, so the heading is a
+      // line above it and the viewer takes the rest of the window.
+      <div className="mx-auto flex w-full max-w-350 flex-1 flex-col gap-3 px-4 pt-4 pb-6 sm:px-8">
+        <PartHeading
+          label={
+            <>
+              <span className="font-semibold text-foreground">{lessonLabel}</span> ·{" "}
+              {partWord}
+              {PART_LABEL[current.kind]}
+            </>
+          }
           title={title}
           titleRef={titleRef}
-          aside={<PdfFileCard block={block} />}
+          badge={<PdfFileCard block={block} />}
         />
-        <div className="mx-auto w-full max-w-300 px-4 pt-7 pb-10 sm:px-8">
-          <UnitPdf content={block} />
-        </div>
+        <UnitPdf content={block} fill />
       </div>
     );
   }
@@ -840,17 +859,17 @@ export function UnitPage({
       : null;
 
   return (
-    <div className="flex flex-1 justify-center px-4 pt-8 pb-12 sm:px-8 sm:pt-10">
+    <div className="flex flex-1 justify-center px-4 pt-4 pb-8 sm:px-8 sm:pt-5">
       <div
         className={cn(
-          "flex w-full flex-col gap-5",
+          "flex w-full flex-col gap-3",
           current.kind === "audio"
             ? "max-w-3xl"
             : current.kind === "video"
               ? // As wide as the window's height lets a 16:9 frame be, with the
                 // header, footer and heading above it, so the whole picture and
                 // its controls are on screen without scrolling.
-                "max-w-[min(75rem,max(36rem,calc((100dvh_-_19rem)_*_16_/_9)))]"
+                "max-w-[min(100rem,max(36rem,calc((100dvh_-_15rem)_*_16_/_9)))]"
               : "max-w-300",
         )}
       >

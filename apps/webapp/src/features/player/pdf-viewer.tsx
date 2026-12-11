@@ -128,9 +128,12 @@ function Thumb({
 export default function PdfViewer({
   fileUrl,
   pageCount,
+  fill = false,
 }: {
   fileUrl: string;
   pageCount: number;
+  /** On a screen of its own: as tall as the window has room for. */
+  fill?: boolean;
 }) {
   const [error, setError] = useState<string | null>(null);
   /*
@@ -142,10 +145,18 @@ export default function PdfViewer({
   const [loadedPages, setLoadedPages] = useState<number | null>(null);
   const pages = loadedPages ?? pageCount;
   const [page, setPage] = useState(1);
-  // Opens filling the width it has, as a document does in any reader; 100% is
-  // a press away.
-  const [zoom, setZoom] = useState<number | "fit">("fit");
+  /*
+   * Until the learner chooses, the page's shape does. A page wider than it is
+   * tall is a slide: it opens whole, because one cut off at the bottom has to
+   * be scrolled inside a page that also scrolls. A tall page is a document:
+   * whole, its print is too small to read, and stretched across a wide window
+   * it is a few words a line, so it opens at its ordinary width, 100%.
+   */
+  const [zoom, setZoom] = useState<number | "auto" | "page" | "fit">("auto");
   const [viewWidth, setViewWidth] = useState(PAGE_WIDTH + GUTTER);
+  const [viewHeight, setViewHeight] = useState(0);
+  /** The page's width over its height, once it has been drawn. */
+  const [aspect, setAspect] = useState<number | null>(null);
   const [fullScreen, setFullScreen] = useState(false);
   const stageRef = useRef<HTMLElement>(null);
   const viewRef = useRef<HTMLDivElement>(null);
@@ -155,7 +166,9 @@ export default function PdfViewer({
     const node = viewRef.current;
     if (!node) return;
     const observer = new ResizeObserver(([entry]) => {
-      if (entry) setViewWidth(entry.contentRect.width);
+      if (!entry) return;
+      setViewWidth(entry.contentRect.width);
+      setViewHeight(entry.contentRect.height);
     });
     observer.observe(node);
     return () => {
@@ -183,7 +196,16 @@ export default function PdfViewer({
 
   const room = Math.max(160, viewWidth - GUTTER);
   const ordinary = Math.min(PAGE_WIDTH, room);
-  const width = zoom === "fit" ? room : Math.round((ordinary * zoom) / 100);
+  // The widest the page can be with all of it in view; the width it has when
+  // its shape or the room's height is not known yet.
+  const whole =
+    aspect && viewHeight > 0
+      ? Math.max(160, Math.min(room, Math.floor(viewHeight * aspect)))
+      : room;
+  const mode = zoom === "auto" ? (aspect !== null && aspect > 1 ? "page" : 100) : zoom;
+  const width =
+    mode === "fit" ? room : mode === "page" ? whole : Math.round((ordinary * mode) / 100);
+  const single = pages <= 1;
   const shownZoom = Math.round((width / ordinary) * 100);
 
   if (error) {
@@ -213,7 +235,13 @@ export default function PdfViewer({
       aria-label="PDF viewer"
       className={cn(
         "relative flex overflow-hidden border border-border bg-[#0b0d09]",
-        fullScreen ? "h-dvh rounded-none" : "h-[min(780px,78dvh)] rounded-[20px]",
+        fullScreen
+          ? "h-dvh rounded-none"
+          : fill
+            ? // What is left under the player's header, the heading and above
+              // its footer.
+              "h-[max(26rem,calc(100dvh_-_15.5rem))] rounded-[20px]"
+            : "h-[min(780px,78dvh)] rounded-[20px]",
       )}
     >
       <Document
@@ -230,7 +258,11 @@ export default function PdfViewer({
       >
         <nav
           aria-label="Pages"
-          className="hidden w-37 shrink-0 flex-col items-center gap-3.5 overflow-y-auto border-r border-white/5 bg-[#101309] py-4 md:flex"
+          className={cn(
+            "hidden w-37 shrink-0 flex-col items-center gap-3.5 overflow-y-auto border-r border-white/5 bg-[#101309] py-4",
+            // One page has nothing to choose between.
+            !single && "md:flex",
+          )}
         >
           {Array.from({ length: loadedPages ?? 0 }, (_, index) => (
             <Thumb
@@ -244,11 +276,19 @@ export default function PdfViewer({
 
         <div
           ref={viewRef}
-          className="relative flex min-w-0 flex-1 flex-col items-center overflow-auto px-6 pt-9 pb-24"
+          className={cn(
+            "relative flex min-w-0 flex-1 flex-col items-center overflow-auto px-6 pt-5",
+            single ? "pb-5" : "pb-20",
+          )}
         >
           <Page
             pageNumber={page}
             width={width}
+            onLoadSuccess={(loaded) => {
+              if (loaded.originalHeight > 0) {
+                setAspect(loaded.originalWidth / loaded.originalHeight);
+              }
+            }}
             loading={<Skeleton className="aspect-[8.5/11] w-full max-w-2xl" />}
             className="shrink-0 shadow-[0_24px_60px_rgb(0_0_0/0.55)]"
           />
@@ -293,14 +333,14 @@ export default function PdfViewer({
         <span aria-hidden className="mx-1 h-5.5 w-px bg-white/15" />
         <button
           type="button"
-          aria-pressed={zoom === "fit"}
+          aria-pressed={mode === "fit"}
           className={cn(
             TOOL,
             "w-auto px-2.5 text-sm font-semibold",
-            zoom === "fit" && "bg-white/10",
+            mode === "fit" && "bg-white/10",
           )}
           onClick={() => {
-            setZoom(zoom === "fit" ? 100 : "fit");
+            setZoom(mode === "fit" ? "page" : "fit");
           }}
         >
           Fit width
@@ -325,7 +365,10 @@ export default function PdfViewer({
       <div
         role="toolbar"
         aria-label="Pages"
-        className="absolute bottom-5 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border border-white/10 bg-[#1a1e16]/95 p-1 text-[#e8ece3] shadow-overlay md:left-[calc(50%+4.625rem)]"
+        className={cn(
+          "absolute bottom-5 left-1/2 -translate-x-1/2 items-center gap-1 rounded-full border border-white/10 bg-[#1a1e16]/95 p-1 text-[#e8ece3] shadow-overlay md:left-[calc(50%+4.625rem)]",
+          single ? "hidden" : "flex",
+        )}
       >
         <button
           type="button"
