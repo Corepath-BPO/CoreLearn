@@ -6278,3 +6278,24 @@ video that ends in full screen leaves full screen, so Next is in front of the le
 
 **Consequence.** Display only; nothing stored changes. The band's large title was part
 of the look approved in 273; it is smaller everywhere, not just for imported courses.
+
+---
+
+## 282 — The publish checklist opens a lesson at the block still to fill in
+
+**Context.** "Finish this lesson" on the publish checklist opened the lesson at the top.
+On a long page the author then had to hunt for the one part still holding its starter
+words, which the checklist knew about but did not say (COR-2, finding C10).
+
+**Decision.** An `EMPTY_UNIT` issue carries `blockId`, the first block still unfinished
+(`firstUnfinishedBlock`, the same test as `isPlaceholderBlock`). The checklist's button
+opens `?lesson=<id>&block=<block>`, and the page editor treats that block as one just
+added: scrolled to the middle of the window and outlined. A `block` the lesson does not
+have, or one asked for on a view other than the page, is ignored and the lesson opens at
+the top. Starter words in a new list point, an image's description and an embed's
+address are placeholders rather than stored text, and a new rating question stores no
+words for its ends; stored content from before is left as it is, and the check still
+calls those blocks unfinished.
+
+**Consequence.** `blockId` is optional on `PublishIssue`, so an older client ignores it.
+The address can be shared or reloaded and lands on the same block.

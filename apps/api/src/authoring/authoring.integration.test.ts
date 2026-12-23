@@ -549,6 +549,18 @@ describe("planning the outline", () => {
         .map((unit) => unit.title),
     ).toEqual(["Welcome", "Check yourself", "Hand in a plan"]);
     expect(check.canPublish).toBe(false);
+
+    // The unfinished lesson's issue names its block, so the checklist opens
+    // the lesson there. DECISIONS 282.
+    const welcome = course.sections[0]?.units[0];
+    const welcomeBlock =
+      welcome?.content.type === "PAGE" ? welcome.content.blocks[0]?.id : undefined;
+    expect(welcomeBlock).toBeDefined();
+    expect(
+      check.issues.find(
+        (issue) => issue.code === "EMPTY_UNIT" && issue.unitId === welcome?.id,
+      )?.blockId,
+    ).toBe(welcomeBlock);
   });
 
   it("renames, moves and removes what the course already has", async () => {

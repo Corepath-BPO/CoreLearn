@@ -118,12 +118,15 @@ function draftOf(unit: Unit): Draft {
 export function UnitEditor({
   unit,
   courseId,
+  arriveAt,
   handle,
   onDirtyChange,
   onDeleted,
 }: {
   unit: Unit;
   courseId: string;
+  /** A block of the page to open at, from the publish checklist. */
+  arriveAt?: string | undefined;
   handle?: Ref<EditorHandle>;
   /** Told whenever there starts or stops being something to lose. */
   onDirtyChange: (dirty: boolean) => void;
@@ -297,6 +300,7 @@ export function UnitEditor({
           <PageEditor
             key={revision}
             content={content}
+            arriveAt={arriveAt}
             onChange={(next) => {
               // A page that is one video takes about as long as the video;
               // it can still be changed by hand afterwards.

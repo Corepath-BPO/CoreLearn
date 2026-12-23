@@ -278,6 +278,11 @@ export const PublishIssueSchema = z.object({
   unitId: IdSchema.nullable(),
   /** The section, for one with no lessons, so the checklist can go to it. */
   sectionId: IdSchema.nullable().optional(),
+  /**
+   * The block still to fill in, for a lesson that has one, so the checklist
+   * opens the lesson at it rather than at the top. DECISIONS 282.
+   */
+  blockId: IdSchema.nullable().optional(),
   blocking: z.boolean(),
 });
 export type PublishIssue = z.infer<typeof PublishIssueSchema>;

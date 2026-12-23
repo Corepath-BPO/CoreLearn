@@ -447,12 +447,18 @@ function shareOf(part: EditorPart): number | null {
  */
 export function PageEditor({
   content,
+  arriveAt,
   onChange,
 }: {
   content: PageContent;
+  /**
+   * A block to bring into view and mark when the page opens, as one just
+   * added is: where the publish checklist sent the author. DECISIONS 282.
+   */
+  arriveAt?: string | undefined;
   onChange: (next: PageContent) => void;
 }) {
-  const [arrived, setArrived] = useState<string | null>(null);
+  const [arrived, setArrived] = useState<string | null>(arriveAt ?? null);
   const parts = editorPartsOf(content.blocks);
   const onlyBlock = parts.length === 1 && parts[0]?.blocks.length === 1;
 
