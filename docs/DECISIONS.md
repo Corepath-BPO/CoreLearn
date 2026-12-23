@@ -6278,3 +6278,44 @@ video that ends in full screen leaves full screen, so Next is in front of the le
 
 **Consequence.** Display only; nothing stored changes. The band's large title was part
 of the look approved in 273; it is smaller everywhere, not just for imported courses.
+
+## 282 — Inside an organisation, a permission is a button; the object decides
+
+**Context.** A security review of v1.8.0 (COR-20, COR-22) found seven places where a
+permission on the role list was taken to mean "every one of these" rather than "this
+kind of thing". Any instructor could read or overwrite the answer key to any quiz, open
+any course's builder copy with every lesson's content, download any learner's hand-in,
+and read everybody's record. Any learner could read a draft course by its id and take a
+quiz on a course they were not on, and be awarded its points; and instant feedback,
+asked outside an attempt, would mark each option in turn. The reports screen's own CSV
+export quoted cells but left a name such as `=HYPERLINK(…)` to run as a formula. None of
+these crosses from one organisation into another.
+
+**Decision.** The rule of decision 216, that an instructor's reach is the courses they
+teach, is now asked of the object everywhere it was missing, through one helper
+(`assertCanEditCourse`): the quiz editor's read and save, the builder's `GET
+/courses/id/:id` (which also now needs a course permission), and — through `taughtBy`,
+as marking already did — a hand-in's download. A quiz is taken only by somebody enrolled
+on its course, or by somebody who may edit it, previewing. Checking an answer belongs to
+the learner's own open attempt, and the first answer checked for a question is kept on it
+and is the one that counts at submit; asking again returns the verdict on that answer.
+CSV cells are written by one `csvCell`, now in `@corelearn/contracts`, by the server and
+the browser alike; a name somebody gives themselves is trimmed and at most 80
+characters.
+
+**Two parts differ from the review's suggested fix.** The lesson rail, `GET
+/courses/id/:id/outline`, is the learner's: it carries titles and statuses, no content,
+so it keeps no course permission and instead refuses a draft to anybody who does not
+build courses, as `bySlug` does (decision 204). And the people list stays open to an
+instructor, because the Enrol dialog, Grading and the course-instructors field all pick
+people from it, and enrolling somebody new on a course you teach is allowed (216). For
+somebody there by `report:view` alone it is a directory — name, email, role, status —
+with custom fields, last active and preferences held back, reading as a new invitation
+has them, since the contract has no "not yours to see". A person's full record, `GET
+/users/:id`, is for people management (`user:edit`) only; an instructor's view of their
+learners is the reports, already limited to what they teach.
+
+**Consequence.** An instructor who opens another instructor's course or quiz in the
+builder now gets a refusal instead of the editor. The webapp and the mock client send the
+attempt with every instant-feedback check. Locked lesson content and the hidden reports
+export are COR-6's and are not changed here.

@@ -32,7 +32,11 @@ import { QuizzesService } from "./quizzes.service.js";
 const SubmitAttemptSchema = z.object({ answers: z.array(QuizAnswerSchema) });
 type SubmitAttempt = z.infer<typeof SubmitAttemptSchema>;
 
-const CheckAnswerSchema = z.object({ answer: QuizAnswerSchema });
+/** Checked within an attempt, which keeps the answer. See `checkAnswer`. */
+const CheckAnswerSchema = z.object({
+  attemptId: z.string().min(1),
+  answer: QuizAnswerSchema,
+});
 type CheckAnswer = z.infer<typeof CheckAnswerSchema>;
 
 const MarkingQueueQuerySchema = CursorParamsSchema.extend({
@@ -119,6 +123,6 @@ export class QuizzesController {
     @Param("quizId") quizId: string,
     @Body(zodBody(CheckAnswerSchema)) body: CheckAnswer,
   ): Promise<QuestionResult> {
-    return this.quizzes.checkAnswer(quizId, body.answer);
+    return this.quizzes.checkAnswer(quizId, body.attemptId, body.answer);
   }
 }

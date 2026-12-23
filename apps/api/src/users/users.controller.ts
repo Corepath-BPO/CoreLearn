@@ -32,6 +32,7 @@ const UserListQuerySchema = UserListParamsSchema.extend({
 export class UsersController {
   constructor(private readonly users: UsersService) {}
 
+  /** For `report:view` alone, a directory without records. See the service. */
   @RequirePermission("user:edit", "user:invite", "report:view")
   @Get()
   list(
@@ -56,7 +57,12 @@ export class UsersController {
     return this.users.seats();
   }
 
-  @RequirePermission("user:edit", "report:view")
+  /**
+   * Somebody's whole record, every course they are on included. People
+   * management only: an instructor's view of their learners is the reports,
+   * which are limited to the courses they teach (DECISIONS 216, 282).
+   */
+  @RequirePermission("user:edit")
   @Get(":userId")
   get(@Param("userId") userId: string): Promise<UserDetail> {
     return this.users.get(userId);
