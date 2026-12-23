@@ -25,6 +25,10 @@ import { SettingToggle } from "@corelearn/ui/components/setting-toggle";
 import { ICON_WEIGHT, type PhosphorIcon } from "@corelearn/ui/lib/icon";
 
 import { newId } from "@/features/admin/builder/block-id";
+import {
+  newSurveyQuestion,
+  RATING_END_HINTS,
+} from "@/features/admin/builder/survey-question";
 
 const KINDS: { type: SurveyQuestionType; label: string; icon: PhosphorIcon }[] = [
   { type: "RATING", label: "Rating, 1 to 5", icon: Star },
@@ -35,26 +39,6 @@ const KINDS: { type: SurveyQuestionType; label: string; icon: PhosphorIcon }[] =
 
 function kindOf(type: SurveyQuestionType) {
   return KINDS.find((kind) => kind.type === type) ?? KINDS[0]!;
-}
-
-function blank(type: SurveyQuestionType): SurveyQuestion {
-  const base = { id: newId(), prompt: "", required: true };
-  switch (type) {
-    case "SINGLE":
-    case "MULTIPLE":
-      return {
-        ...base,
-        type,
-        options: [
-          { id: newId(), text: "" },
-          { id: newId(), text: "" },
-        ],
-      };
-    case "RATING":
-      return { ...base, type, lowLabel: "Not at all", highLabel: "Very much" };
-    case "TEXT":
-      return { ...base, type };
-  }
 }
 
 /**
@@ -159,7 +143,7 @@ export function SurveyEditor({
               size="sm"
               variant="outline"
               onClick={() => {
-                setQuestions([...questions, blank(type)]);
+                setQuestions([...questions, newSurveyQuestion(type)]);
               }}
             >
               <Icon weight={ICON_WEIGHT} aria-hidden />
@@ -318,6 +302,7 @@ function QuestionCard({
                 id={`${at}-low`}
                 value={question.lowLabel}
                 className="mt-2"
+                placeholder={RATING_END_HINTS.low}
                 onChange={(event) => {
                   onChange({ ...question, lowLabel: event.target.value });
                 }}
@@ -329,6 +314,7 @@ function QuestionCard({
                 id={`${at}-high`}
                 value={question.highLabel}
                 className="mt-2"
+                placeholder={RATING_END_HINTS.high}
                 onChange={(event) => {
                   onChange({ ...question, highLabel: event.target.value });
                 }}

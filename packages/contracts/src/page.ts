@@ -531,6 +531,7 @@ export function newPageFor(type: PageUnitType, blockId: string): PageContent {
 export const STARTER_TEXTS: readonly string[] = [
   "Write this lesson.",
   "First point",
+  "Another point",
   "Describe this image",
   "Describe this picture",
   "A word to learn",

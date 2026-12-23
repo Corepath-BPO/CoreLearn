@@ -28,6 +28,7 @@ import {
 } from "@phosphor-icons/react/dist/ssr";
 import {
   AUDIO_PLACEHOLDER_URL,
+  EMBED_PLACEHOLDER_URL,
   FILE_RULES,
   PDF_PLACEHOLDER_URL,
   PageBlockSchema,
@@ -108,7 +109,7 @@ import {
 import { VideoContentEditor } from "@/features/admin/builder/video-content-editor";
 import { UploadButton } from "@/features/files/upload-button";
 import { describeRules } from "@/lib/check-upload";
-import { starterField } from "@/features/admin/builder/starter-field";
+import { starterAddress, starterField } from "@/features/admin/builder/starter-field";
 
 /** Each kind of block: what it is called, its icon, and a line on what it is for. */
 export const BLOCK_KINDS: { kind: PageBlockKind; label: string; icon: PhosphorIcon }[] = [
@@ -1244,7 +1245,7 @@ function ListFields({
           </Label>
           <Input
             id={`${idPrefix}-item-${String(index)}`}
-            value={item}
+            {...starterField(item)}
             onChange={(event) => {
               onChange({
                 ...block,
@@ -1356,9 +1357,8 @@ function ImageFields({
               <Label htmlFor={`${idPrefix}-alt-${String(index)}`}>What it shows</Label>
               <Input
                 id={`${idPrefix}-alt-${String(index)}`}
-                value={image.alt}
+                {...starterField(image.alt, "Read aloud to anyone who cannot see it")}
                 className="mt-2"
-                placeholder="Read aloud to anyone who cannot see it"
                 aria-invalid={image.alt.trim() === ""}
                 onChange={(event) => {
                   setImage(index, { alt: event.target.value });
@@ -1574,16 +1574,18 @@ function EmbedFields({
   idPrefix: string;
   onChange: (next: EmbedBlock) => void;
 }) {
+  const address = starterAddress(block.embedUrl, EMBED_PLACEHOLDER_URL, "https://…");
   return (
     <div className="space-y-4">
       <div>
         <Label htmlFor={`${idPrefix}-embed`}>Page URL</Label>
         <Input
           id={`${idPrefix}-embed`}
-          value={block.embedUrl}
+          value={address.value}
+          placeholder={address.placeholder}
           className="mt-2"
           onChange={(event) => {
-            onChange({ ...block, embedUrl: event.target.value });
+            onChange({ ...block, embedUrl: address.stored(event.target.value) });
           }}
         />
         <p className="pt-1.5 text-sm text-muted-foreground">

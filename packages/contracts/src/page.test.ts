@@ -10,6 +10,7 @@ import {
   newPageFor,
   type PageBlockKind,
 } from "./page";
+import { toId } from "./primitives";
 
 /** Every kind of block, read off the union so a new one cannot be missed here. */
 const KINDS: PageBlockKind[] = PageBlockSchema.options.map(
@@ -66,6 +67,17 @@ describe("a new block", () => {
         },
       }),
     ).toBe(false);
+  });
+});
+
+describe("a list's starter points", () => {
+  it("are unfinished, including one added with Add a point", () => {
+    // The builder shows them as placeholders, not as words. DECISIONS 282.
+    const list = (items: string[]) =>
+      isPlaceholderBlock({ id: toId("b_l"), kind: "LIST", style: "BULLETED", items });
+    expect(list(["First point"])).toBe(true);
+    expect(list(["Check the forks", "Another point"])).toBe(true);
+    expect(list(["Check the forks", "Check the mast"])).toBe(false);
   });
 });
 
