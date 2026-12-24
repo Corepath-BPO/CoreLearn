@@ -35,7 +35,7 @@ on:
   # A published release: once its commit is shown to be on main with CI
   # passed (the gate job), the same build and checks, then the images are
   # tagged with its version, which is what the server deploys (DECISIONS 226,
-  # 282).
+  # 300).
   release:
     types: [published]
   workflow_dispatch:
@@ -50,7 +50,7 @@ concurrency:
 
 jobs:
   # A release is deployed only if its commit is on main and passed CI there
-  # (DECISIONS 282). Before anything is built: when this fails, the images job
+  # (DECISIONS 300). Before anything is built: when this fails, the images job
   # does not run, no image is tagged with the version, and the server, which
   # deploys only versions whose images are published, never sees the release.
   # It waits for CI when the release was published straight after a merge.

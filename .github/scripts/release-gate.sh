@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Whether a release may be deployed: its commit is on main, and CI passed for
-# it there (DECISIONS 282). Run by the Images workflow for a published release,
+# it there (DECISIONS 300). Run by the Images workflow for a published release,
 # before anything is built; when it fails, no image is published, so the
 # server never deploys the release.
 #

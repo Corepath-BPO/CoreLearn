@@ -13,6 +13,7 @@ import {
   type ConsoleOrganisationPage,
   type ConsoleOverview,
   type CreateOrganisationRequest,
+  toCsv,
 } from "@corelearn/contracts";
 import { leaveConsoleForTenant, Prisma } from "@corelearn/database";
 
@@ -29,7 +30,6 @@ import {
   ORGANISATION_DEFAULTS,
 } from "../tenancy/organisation-defaults.js";
 import { RequestContext } from "../tenancy/request-context.js";
-import { csvCell } from "./audit.service.js";
 import { AUDIT_SELECT, recordAudit, toAuditEvent } from "./console-support.js";
 import { type StaffContext } from "./console.decorators.js";
 
@@ -153,7 +153,7 @@ export class OrganisationsService {
 
     return {
       fileName: `corelearn-organisations-${new Date().toISOString().slice(0, 10)}.csv`,
-      csv: lines.map((line) => line.map(csvCell).join(",")).join("\r\n") + "\r\n",
+      csv: toCsv(lines),
     };
   }
 

@@ -60,8 +60,8 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await fixture.cleanUp();
-  await app.close();
+  await fixture?.cleanUp();
+  await app?.close();
 });
 
 beforeEach(async () => {
@@ -124,6 +124,34 @@ describe("attempts", () => {
     expect(QuizAttemptSchema.parse(second.body).attemptNumber).toBe(2);
   });
 
+  it("never answers presses of Start at once with a 500", async () => {
+    // F11: both requests counted 0 taken and asked for attempt 1; the unique
+    // index refused the second, which used to leave as a 500. Whether the
+    // presses overlap here is up to the scheduler, so this only checks that
+    // no outcome is a 5xx. What the losing press gets back is pinned down,
+    // deterministically, in quizzes.service.test.ts.
+    const presses = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        api().post(`/api/v1/quizzes/${fixture.quizId}/attempts`).set("Cookie", ada),
+      ),
+    );
+
+    for (const press of presses) {
+      expect(press.status).toBeLessThan(500);
+    }
+    const opened = presses.filter((press) => press.status === 201);
+    expect(opened.length).toBeGreaterThan(0);
+
+    const stored = await fixture.owner.quizAttempt.findMany({
+      where: {
+        quizId: fixture.quizId,
+        userId: QuizAttemptSchema.parse(opened[0]!.body).userId,
+      },
+    });
+    // However the presses interleaved, the quiz's limit of two still holds.
+    expect(stored.length).toBeLessThanOrEqual(2);
+  });
+
   it("refuses more than the quiz allows", async () => {
     await startAttempt(ada);
     await startAttempt(ada);
@@ -140,7 +168,11 @@ describe("attempts", () => {
     await startAttempt(ada);
     await startAttempt(ada);
 
-    // Ada has used hers. Bo has not.
+    // Ada has used hers. Bo, on the course too, has not.
+    await api()
+      .post(`/api/v1/enrollments/self/${fixture.courseId}`)
+      .set("Cookie", bo)
+      .expect(200);
     await api()
       .post(`/api/v1/quizzes/${fixture.quizId}/attempts`)
       .set("Cookie", bo)
@@ -347,10 +379,12 @@ describe("instant feedback", () => {
      * Otherwise this endpoint is an oracle: ask it about each option in turn
      * and it says which is right, before any answer has been committed.
      */
+    const attemptId = await startAttempt(ada);
     const response = await api()
       .post(`/api/v1/quizzes/${fixture.quizId}/check`)
       .set("Cookie", ada)
       .send({
+        attemptId,
         answer: {
           type: "SINGLE",
           questionId: fixture.questionId,
