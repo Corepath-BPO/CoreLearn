@@ -22,6 +22,8 @@ import type {
   CourseStagesAndLevels,
   CourseSummary,
   CreateCourseRequest,
+  ImportCourseParams,
+  ImportedCourse,
   CursorParams,
   DeleteOrganisationRequest,
   CreateNoteRequest,
@@ -171,6 +173,16 @@ export interface ApiClient {
     byId(courseId: string): Promise<CourseDetail>;
     outline(courseId: string): Promise<CourseOutline>;
     create(input: CreateCourseRequest): Promise<Course>;
+    /**
+     * A draft course from a Word document (split at its headings into
+     * modules and lessons) or a PDF (one lesson showing it), with no AI.
+     * The title and category are optional. DECISIONS 303.
+     */
+    importDocument(
+      params: ImportCourseParams,
+      file: File,
+      options?: UploadOptions,
+    ): Promise<ImportedCourse>;
     update(courseId: string, input: UpdateCourseRequest): Promise<Course>;
     publishCheck(courseId: string): Promise<PublishCheck>;
     /** Publishing an archived course is what restores it. */

@@ -41,9 +41,73 @@ Updated at the end of every milestone.
 | —   | Lessons in order           | ✅ Complete — awaiting review |
 | —   | The learner flow           | ✅ Complete — awaiting review |
 | —   | The builder flow           | ✅ Complete — awaiting review |
+| —   | Course import (phase 3)    | ✅ Complete — awaiting review |
 
 M22 to M26 and the front door were reported in their pull requests (#10 to #18) rather than
 here; their decisions are DECISIONS 207–217.
+
+---
+
+## — Course builder phase 3: importing a document, the API ✅
+
+The API half of "Import a document" on the new start screen (COR-11, from the approved
+COR-2 plan, phase 3): a Word document becomes a draft course split at its headings, and a
+PDF becomes a draft course of one lesson that shows it. There is no AI in it. The screens
+are a separate task. DECISIONS 303.
+
+### Exit criteria
+
+| Criterion                                      | Result                                                                                              |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| A Word file is split at its headings           | ✅ Title or a lone first heading names it; next levels make modules and lessons; deeper stay inside |
+| Its HTML is cleaned by the existing sanitiser  | ✅ every lesson through `sanitizeRichText`, then the same page check and cleaning as a saved lesson |
+| A PDF becomes a lesson with a PDF block        | ✅ kept as a lesson PDF through the upload path; pages counted as it streams                        |
+| The result is an ordinary draft course         | ✅ draft, assigned-only, taught by the importer, "General" unless a category is given               |
+| A hostile document cannot take the server down | ✅ archive inflated with a hard cap before the reader sees it; reader options pinned                |
+| Nothing new on the first-course path           | ✅ one file, and the title and category are optional                                                |
+
+### What changed
+
+- **Contracts.** `course-import.ts`: `ImportCourseParamsSchema`, `ImportedCourseSchema`,
+  the accepted extensions, size limits and default category.
+- **API.** `POST /courses/import` in `courses.controller.ts`, served by
+  `authoring/import/course-import.service.ts`. `docx.ts` reads with mammoth (the new
+  dependency), `zip-guard.ts` checks the archive first, `split.ts` does the split, and
+  `pdf-pages.ts` counts a PDF's pages. `AuthoringService.createImported` makes the course
+  in one transaction, sharing `createDraft` with `create`. `FilesService.keep` is the
+  second half of `upload`, so an imported PDF is stored exactly as an uploaded one.
+- **api-client.** `courses.importDocument(params, file, options)` over HTTP, with
+  progress like `files.upload`. The mock imports a PDF and refuses a Word document.
+
+### Verified
+
+- API 800 tests in 55 files, against a scratch Postgres 18 migrated to main and seeded, 39
+  of them new. `course-import.test.ts` has 27, covering the committed sample
+  `staff-handbook.docx`: the Title, modules, lessons, a nested heading, a list, bold, a
+  link, a table and a picture. It also covers each splitting rule, a picture never
+  unpacked, a linked picture not followed, a `javascript:` link dropped, and the archive
+  guard against a zip bomb that claims a false size, too many files, a password, and
+  truncated and non-zip files. The page counter is tested on the sample
+  `two-page-guide.pdf` and with every chunk size. `course-import.integration.test.ts` has
+  12 for the endpoint: the sample imported end to end, the importer can edit it, the title
+  and category taken from the query, the stand-in text in an empty lesson, too many
+  modules and a zip bomb refused with nothing made, a .docx that is not one, a PDF kept
+  and counted, a learner refused, other file types refused, and no file.
+- api-client 134 (4 new, the mock's import) and contracts 164. Lint and typecheck are
+  clean across the repo.
+- The reader was run over the 17 real Word documents in mammoth's own test data (not
+  committed). All of them opened, including the strict-format one, and the external
+  picture was counted, not fetched.
+
+### Known gaps
+
+- Pictures are left out, and the count is returned so the builder can say so. Bringing
+  them in as image blocks needs a description for each.
+- A table becomes a line of text per row, and footnotes land at the end of the last
+  lesson.
+- A PDF's text is not read, so a PDF is never split; PowerPoint is not imported yet.
+- A PDF whose objects are compressed counts as 1 page until the viewer opens it.
+- The demo cannot import a Word document.
 
 ---
 

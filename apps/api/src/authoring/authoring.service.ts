@@ -61,6 +61,16 @@ import {
   placeholderFor,
 } from "./placeholders.js";
 
+/** A course made from a document: its name, and its modules of pages. DECISIONS 303. */
+export type ImportedCourseInput = {
+  title: string;
+  category: string;
+  modules: {
+    title: string;
+    lessons: { title: string; content: PageContent; estimatedMinutes: number }[];
+  }[];
+};
+
 /**
  * Building a course.
  *
@@ -84,53 +94,104 @@ export class AuthoringService {
   ) {}
 
   async create(input: CreateCourseRequest): Promise<CourseDetail> {
-    const session = this.context.requireSession();
-
     return this.prisma.transaction(async (tx) => {
-      const slug = await this.uniqueSlug(tx, input.title);
-      // What the organisation awards by default, chosen under Settings.
-      const { defaultCertificateTemplateId } = await tx.tenant.findUniqueOrThrow({
-        where: { id: session.tenantId },
-        select: { defaultCertificateTemplateId: true },
-      });
-
-      const course = await tx.course.create({
-        data: {
-          tenantId: session.tenantId,
-          title: input.title,
-          slug,
-          summary: PLACEHOLDER_SUMMARY,
-          description: "",
-          coverImageUrl: null,
-          category: input.category,
-          stage: input.stage ?? null,
-          level: input.level ?? null,
-          // Always a draft. A course that appeared in the catalogue the moment
-          // somebody typed a title would be a course published by accident.
-          status: "DRAFT",
-          // And assigned-only until somebody decides otherwise, matching the
-          // builder: a half-written course belongs to whoever was sent it,
-          // not to the catalogue.
-          visibility: "ASSIGNED_ONLY",
-          estimatedMinutes: 0,
-          unitCount: 0,
-          completionRule: "ALL_UNITS",
-          certificateTemplateId: defaultCertificateTemplateId,
-          dueInDays: null,
-          /*
-           * Whoever created it teaches it. Without this an instructor makes a
-           * course and immediately cannot edit it, because the ownership rule
-           * would find them absent from their own course.
-           */
-          instructors: { create: { userId: session.userId, tenantId: session.tenantId } },
-        },
-        select: { id: true },
-      });
-
+      const courseId = await this.createDraft(tx, input);
       // `templateId` on the request is for starting from a template, which is
       // not built. Ignored rather than half-honoured; see the known gaps.
-      return this.load(tx, course.id);
+      return this.load(tx, courseId);
     });
+  }
+
+  /**
+   * A course made from a document: the draft, its modules and its lessons,
+   * all in one transaction, so a document either arrives whole or not at
+   * all. The pages are checked and cleaned exactly as a saved lesson's are.
+   * DECISIONS 303.
+   */
+  async createImported(input: ImportedCourseInput): Promise<CourseDetail> {
+    return this.prisma.transaction(async (tx) => {
+      const courseId = await this.createDraft(tx, input);
+      const tenantId = this.context.tenantId();
+
+      for (const [moduleOrder, module] of input.modules.entries()) {
+        const section = await tx.section.create({
+          data: { courseId, tenantId, title: module.title, order: moduleOrder },
+          select: { id: true },
+        });
+
+        for (const [order, lesson] of module.lessons.entries()) {
+          await this.checkPage(tx, lesson.content);
+          const content = cleanContent(lesson.content);
+          if (content.type !== "PAGE") throw new Error("An imported lesson is a page.");
+
+          await tx.unit.create({
+            data: {
+              sectionId: section.id,
+              tenantId,
+              title: lesson.title,
+              order,
+              type: leadTypeOf(content),
+              estimatedMinutes: lesson.estimatedMinutes,
+              content,
+              completionCriteria: { kind: "REACHED_END" },
+            },
+          });
+        }
+      }
+
+      await this.recalc.recompute(tx, courseId);
+      return this.load(tx, courseId);
+    });
+  }
+
+  /** A new draft course, taught by whoever made it. Returns its id. */
+  private async createDraft(
+    tx: Prisma.TransactionClient,
+    input: Pick<CreateCourseRequest, "title" | "category" | "stage" | "level">,
+  ): Promise<string> {
+    const session = this.context.requireSession();
+
+    const slug = await this.uniqueSlug(tx, input.title);
+    // What the organisation awards by default, chosen under Settings.
+    const { defaultCertificateTemplateId } = await tx.tenant.findUniqueOrThrow({
+      where: { id: session.tenantId },
+      select: { defaultCertificateTemplateId: true },
+    });
+
+    const course = await tx.course.create({
+      data: {
+        tenantId: session.tenantId,
+        title: input.title,
+        slug,
+        summary: PLACEHOLDER_SUMMARY,
+        description: "",
+        coverImageUrl: null,
+        category: input.category,
+        stage: input.stage ?? null,
+        level: input.level ?? null,
+        // Always a draft. A course that appeared in the catalogue the moment
+        // somebody typed a title would be a course published by accident.
+        status: "DRAFT",
+        // And assigned-only until somebody decides otherwise, matching the
+        // builder: a half-written course belongs to whoever was sent it,
+        // not to the catalogue.
+        visibility: "ASSIGNED_ONLY",
+        estimatedMinutes: 0,
+        unitCount: 0,
+        completionRule: "ALL_UNITS",
+        certificateTemplateId: defaultCertificateTemplateId,
+        dueInDays: null,
+        /*
+         * Whoever created it teaches it. Without this an instructor makes a
+         * course and immediately cannot edit it, because the ownership rule
+         * would find them absent from their own course.
+         */
+        instructors: { create: { userId: session.userId, tenantId: session.tenantId } },
+      },
+      select: { id: true },
+    });
+
+    return course.id;
   }
 
   async update(courseId: string, input: UpdateCourseRequest): Promise<CourseDetail> {
