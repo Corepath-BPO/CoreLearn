@@ -11,7 +11,9 @@ import {
   Query,
 } from "@nestjs/common";
 import {
+  CreateCourseFromTemplateRequestSchema,
   CreateCourseRequestSchema,
+  PublishCourseRequestSchema,
   UpdateCourseRequestSchema,
   type CatalogParams,
   type CourseDeleteCheck,
@@ -20,7 +22,11 @@ import {
   type CourseOutline,
   type CourseStagesAndLevels,
   type CourseSummary,
+  type CreateCourseFromTemplateRequest,
   type CreateCourseRequest,
+  type CreatedFromTemplate,
+  type PublishCourseRequest,
+  type PublishResult,
   type Paginated,
   type PublishCheck,
   type UpdateCourseRequest,
@@ -140,6 +146,20 @@ export class CoursesController {
     return this.authoring.create(body);
   }
 
+  /**
+   * A course with its outline and settings, from a template, in one go; and
+   * for onboarding, the learning path the builder hands over to. DECISIONS 302.
+   */
+  @RequirePermission("course:create")
+  @Post("from-template")
+  @HttpCode(HttpStatus.CREATED)
+  createFromTemplate(
+    @Body(zodBody(CreateCourseFromTemplateRequestSchema))
+    body: CreateCourseFromTemplateRequest,
+  ): Promise<CreatedFromTemplate> {
+    return this.authoring.createFromTemplate(body);
+  }
+
   @RequirePermission("course:edit", "course:create")
   @Patch("id/:courseId")
   update(
@@ -152,8 +172,18 @@ export class CoursesController {
   @RequirePermission("course:publish")
   @Post("id/:courseId/publish")
   @HttpCode(HttpStatus.OK)
-  publish(@Param("courseId") courseId: string): Promise<CourseDetail> {
-    return this.authoring.publish(courseId);
+  /**
+   * With `assign`, also enrols those people and groups in the same
+   * transaction, which needs `enrollment:manage` as the wizard does; the
+   * service checks that. DECISIONS 302.
+   */
+  publish(
+    @Param("courseId") courseId: string,
+    // Optional: the builder's plain Publish sends no body at all.
+    @Body(zodBody(PublishCourseRequestSchema.optional()))
+    body: PublishCourseRequest | undefined,
+  ): Promise<PublishResult> {
+    return this.authoring.publish(courseId, body ?? {});
   }
 
   /**

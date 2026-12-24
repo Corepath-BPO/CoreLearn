@@ -21,7 +21,11 @@ import type {
   CourseOutline,
   CourseStagesAndLevels,
   CourseSummary,
+  CreateCourseFromTemplateRequest,
   CreateCourseRequest,
+  CreatedFromTemplate,
+  PublishCourseRequest,
+  PublishResult,
   CursorParams,
   DeleteOrganisationRequest,
   CreateNoteRequest,
@@ -173,8 +177,20 @@ export interface ApiClient {
     create(input: CreateCourseRequest): Promise<Course>;
     update(courseId: string, input: UpdateCourseRequest): Promise<Course>;
     publishCheck(courseId: string): Promise<PublishCheck>;
-    /** Publishing an archived course is what restores it. */
-    publish(courseId: string): Promise<Course>;
+    /**
+     * A course, its outline and its settings from a template; for onboarding,
+     * the learning path the builder hands over to. DECISIONS 302.
+     */
+    createFromTemplate(
+      input: CreateCourseFromTemplateRequest,
+    ): Promise<CreatedFromTemplate>;
+    /**
+     * Publishing an archived course is what restores it. With `assign`, the
+     * people and groups are enrolled in the same step, and the result says how
+     * many will be emailed; on a course already published it only enrols.
+     * DECISIONS 302.
+     */
+    publish(courseId: string, input?: PublishCourseRequest): Promise<PublishResult>;
     archive(courseId: string): Promise<Course>;
     deleteCheck(courseId: string): Promise<CourseDeleteCheck>;
     /** Refused for a course anybody has been enrolled on; archive that instead. */

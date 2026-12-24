@@ -662,6 +662,7 @@ export function buildSeed(): MockStore {
           estimatedMinutes: seedUnit.minutes,
           content,
           completionCriteria,
+          countsTowardCompletion: true,
           isLocked: false,
         };
       });

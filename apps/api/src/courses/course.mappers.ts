@@ -176,6 +176,7 @@ export const SECTION_SELECT = {
       estimatedMinutes: true,
       content: true,
       completionCriteria: true,
+      countsTowardCompletion: true,
     },
   },
 } as const;
@@ -189,6 +190,7 @@ type UnitRow = {
   estimatedMinutes: number;
   content: unknown;
   completionCriteria: unknown;
+  countsTowardCompletion: boolean;
 };
 
 type SectionRow = {
@@ -222,6 +224,7 @@ export function toSection(
       // fail loudly rather than flow on.
       content: UnitContentSchema.parse(unit.content),
       completionCriteria: CompletionCriteriaSchema.parse(unit.completionCriteria),
+      countsTowardCompletion: unit.countsTowardCompletion,
       isLocked: locked.has(unit.id),
     })),
   });
