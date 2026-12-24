@@ -8,6 +8,7 @@ import {
   useCatalogLevels,
   useCourseCategories,
   useSelfEnrol,
+  useTenant,
 } from "@corelearn/api-client";
 import type { CatalogParams, CourseSummary } from "@corelearn/contracts";
 
@@ -63,8 +64,13 @@ function CatalogSkeleton() {
  * the course you pressed, not to the page. Adding a course succeeds into a
  * link rather than a toast — the useful next move after adding something is
  * opening it.
+ *
+ * No button at all unless the organisation lets people join directly: the
+ * API refuses the press otherwise, and a button that only ever fails is worse
+ * than none. Until the setting is known there is no button either, rather
+ * than one that might vanish under the pointer.
  */
-function CatalogTile({ course }: { course: CourseSummary }) {
+function CatalogTile({ course, canJoin }: { course: CourseSummary; canJoin: boolean }) {
   const enrol = useSelfEnrol();
 
   return (
@@ -81,7 +87,7 @@ function CatalogTile({ course }: { course: CourseSummary }) {
           totalMinutes: course.estimatedMinutes,
         }}
         action={
-          enrol.isSuccess ? (
+          !canJoin ? undefined : enrol.isSuccess ? (
             <Button size="sm" asChild>
               <Link href={`/courses/${course.slug}` as never}>Open it</Link>
             </Button>
@@ -156,6 +162,8 @@ export function Catalog() {
   };
 
   const catalog = useCatalog(params);
+  // Off means the organisation enrols people itself (COR-29 F06).
+  const selfEnrolment = useTenant().data?.settings.selfEnrolmentEnabled;
   const categories = useCourseCategories();
   // Only the levels the catalogue's courses use, the suggested ones in their
   // order: picking one never finds nothing. DECISIONS 277.
@@ -180,7 +188,11 @@ export function Catalog() {
     <>
       <PageHeader
         title="Catalog"
-        description="Courses you can take whenever you want. Add one and it appears in My learning."
+        description={
+          selfEnrolment === false
+            ? "Courses your organisation offers. Your administrator enrols people on them; ask them for one you want."
+            : "Courses you can take whenever you want. Add one and it appears in My learning."
+        }
         below={
           <div className="flex flex-wrap items-end gap-3">
             <div className="min-w-56 flex-1">
@@ -327,7 +339,11 @@ export function Catalog() {
 
           <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {(catalog.data?.items ?? []).map((course) => (
-              <CatalogTile key={course.id} course={course} />
+              <CatalogTile
+                key={course.id}
+                course={course}
+                canJoin={selfEnrolment === true}
+              />
             ))}
           </ul>
         </>
