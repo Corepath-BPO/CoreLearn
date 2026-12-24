@@ -9,6 +9,7 @@ import {
 } from "./enums";
 import {
   ApiErrorSchema,
+  AssetPathSchema,
   EmailSchema,
   SlugSchema,
   UrlSchema,
@@ -81,6 +82,28 @@ describe("UrlSchema", () => {
     "ftp://example.com/file",
   ])("rejects %s", (url) => {
     expect(UrlSchema.safeParse(url).success).toBe(false);
+  });
+});
+
+describe("AssetPathSchema", () => {
+  it.each([
+    "/samples/guide.pdf",
+    "/a",
+    "https://cdn.example.com/x.png",
+    "http://localhost/x",
+  ])("accepts %s", (value) => {
+    expect(AssetPathSchema.safeParse(value).success).toBe(true);
+  });
+
+  // Each of these is another site's address to a browser, not a path on ours.
+  it.each([
+    "//other-host/x",
+    "/\\other-host/x",
+    "javascript:alert(1)",
+    "samples/x.pdf",
+    "",
+  ])("refuses %s", (value) => {
+    expect(AssetPathSchema.safeParse(value).success).toBe(false);
   });
 });
 

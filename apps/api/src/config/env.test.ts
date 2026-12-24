@@ -89,6 +89,27 @@ describe("choosing how mail is sent", () => {
   });
 });
 
+describe("the session secret", () => {
+  const DEV_SECRET = "dev-only-session-secret-replace-me-in-every-real-environment";
+
+  it("refuses the development secret in production", () => {
+    expect(() =>
+      loadEnv({
+        ...BASE,
+        ...BUCKET,
+        NODE_ENV: "production",
+        MAIL_TRANSPORT: "mailpit",
+        SESSION_SECRET: DEV_SECRET,
+      }),
+    ).toThrow(/development secret/);
+  });
+
+  it("accepts it everywhere else", () => {
+    const env = loadEnv({ ...BASE, NODE_ENV: "development", SESSION_SECRET: DEV_SECRET });
+    expect(env.SESSION_SECRET).toBe(DEV_SECRET);
+  });
+});
+
 describe("the app's address", () => {
   it("accepts a {tenant} placeholder", () => {
     const env = loadEnv({
