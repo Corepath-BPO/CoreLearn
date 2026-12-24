@@ -15,13 +15,28 @@
 set -euo pipefail
 
 # SQL comments are taken out first, so a comment that explains a drop is not
-# one. Matched case-insensitively, as Postgres reads them.
-pattern='\bDROP[[:space:]]+(COLUMN|TABLE)\b|\bRENAME\b'
+# one. Matched case-insensitively, as Postgres reads them, a line at a time
+# (Prisma writes one clause to a line).
+#
+#   - DROP COLUMN, DROP TABLE, and any RENAME of a table, column or enum value:
+#     the previous release reads them by their old names.
+#   - SET NOT NULL, and ADD COLUMN ... NOT NULL with no DEFAULT: the previous
+#     release does not know the column, so every row it inserts fails.
+#
+# Renaming an index is harmless (nothing reads an index by name), so a line
+# that starts ALTER INDEX is left alone.
+unsafe() {
+  sed 's/--.*$//' "$1" | grep -n -i -E \
+    '\bDROP[[:space:]]+(COLUMN|TABLE)\b|\bRENAME\b|\bSET[[:space:]]+NOT[[:space:]]+NULL\b|\bADD[[:space:]]+(COLUMN[[:space:]]+)?.*\bNOT[[:space:]]+NULL\b' \
+    | grep -v -i -E '^[0-9]+:[[:space:]]*ALTER[[:space:]]+INDEX\b' \
+    | grep -v -i -E '^[0-9]+:.*\bADD\b.*\bNOT[[:space:]]+NULL\b.*\bDEFAULT\b|^[0-9]+:.*\bADD\b.*\bDEFAULT\b.*\bNOT[[:space:]]+NULL\b' \
+    || true
+}
 
 found=0
 for file in "$@"; do
   [ -f "$file" ] || continue
-  hits=$(sed 's/--.*$//' "$file" | grep -n -i -E "$pattern" || true)
+  hits=$(unsafe "$file")
   [ -n "$hits" ] || continue
   found=1
   while IFS= read -r hit; do
@@ -36,11 +51,11 @@ done
 
 if [ "$found" -eq 1 ] && [ "${MIGRATION_SAFETY_ALLOWED:-}" != true ]; then
   cat >&2 <<'MSG'
-A new migration drops or renames a table or column. If this release is rolled
-back, the previous one runs against this schema and breaks. Drop it in a later
+A new migration drops, renames or newly requires a table or column. If this
+release is rolled back, the previous one runs against this schema and breaks. Drop it in a later
 release, once nothing reads it; or, if the previous release never reads it,
 label the pull request `migration-not-rollback-safe` and say why.
 MSG
   exit 1
 fi
-echo "No new migration drops or renames a table or column."
+echo "No new migration drops, renames or newly requires a table or column."

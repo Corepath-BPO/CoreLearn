@@ -3,7 +3,7 @@ name: Migrations
 # A pull request that adds a migration: does it leave the previous release
 # working? A rollback runs release N-1 against N's schema, because the server
 # never undoes a migration (docs/DEPLOY.md, Updating; DECISIONS 285). Dropping
-# or renaming a table or column fails here unless the pull request carries the
+# or renaming a table or column, or making one required, fails here unless the pull request carries the
 # `migration-not-rollback-safe` label.
 #
 # A workflow of its own so that adding or removing the label re-runs only this,
@@ -42,7 +42,8 @@ jobs:
         run: |
           # Added or changed since the branch left its base; a deleted one has
           # nothing left to read.
-          mapfile -t files < <(git diff --name-only --diff-filter=AM "$BASE_SHA...HEAD" \
+          # --no-renames: a migration git takes for a renamed file is still new.
+          mapfile -t files < <(git diff --no-renames --name-only --diff-filter=AM "$BASE_SHA...HEAD" \
             -- 'packages/database/prisma/migrations/*/migration.sql')
           printf 'Checking %s\n' "${files[@]:-nothing: no migration added}"
           .github/scripts/migration-safety.sh "${files[@]}"
