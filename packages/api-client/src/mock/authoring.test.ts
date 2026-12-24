@@ -507,3 +507,70 @@ describe("quiz authoring", () => {
     expect(after.length, "a mark against questions that changed is meaningless").toBe(0);
   });
 });
+
+/*
+ * A page the API refuses, the mock refuses too: the two run one check
+ * (`findPageProblem`). The mock used to check only the content type, so a
+ * save could pass in the demo and fail for real. DECISIONS 288.
+ */
+describe("page checks, as the API's", () => {
+  async function aPageLesson() {
+    const { api } = client();
+    const course = await api.courses.byId(SAFETY);
+    const unit = course.sections
+      .flatMap((section) => section.units)
+      .find((candidate) => candidate.content.type === "PAGE");
+    if (!unit) throw new Error("The course has no page lesson.");
+    return { api, unitId: unit.id };
+  }
+
+  const text = (id: string) => ({
+    id: toId(id),
+    kind: "TEXT" as const,
+    style: "PLAIN" as const,
+    html: "<p>Written.</p>",
+  });
+
+  it("refuses two blocks with one id", async () => {
+    const { api, unitId } = await aPageLesson();
+    await expect(
+      api.units.update(unitId, {
+        content: { type: "PAGE", blocks: [text("same"), text("same")] },
+      }),
+    ).rejects.toMatchObject({
+      fieldErrors: { "content.blocks.1.id": ["Two blocks on this page share an id."] },
+    });
+  });
+
+  it("refuses a practice question whose right answer is not an option", async () => {
+    const { api, unitId } = await aPageLesson();
+    await expect(
+      api.units.update(unitId, {
+        content: {
+          type: "PAGE",
+          blocks: [
+            {
+              id: toId("practice"),
+              kind: "QUESTION",
+              image: null,
+              question: {
+                id: toId("q"),
+                type: "SINGLE",
+                prompt: "Which is right?",
+                points: 1,
+                explanation: null,
+                options: [
+                  { id: toId("o1"), text: "This one" },
+                  { id: toId("o2"), text: "That one" },
+                ],
+                correctOptionId: toId("o9"),
+              },
+            },
+          ],
+        },
+      }),
+    ).rejects.toMatchObject({
+      fieldErrors: { "content.blocks.0.question": ["Pick which option is right."] },
+    });
+  });
+});

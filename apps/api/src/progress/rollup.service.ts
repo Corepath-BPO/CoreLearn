@@ -1,4 +1,5 @@
 import { Injectable } from "@nestjs/common";
+import { quizIdsOf, rollUpEnrollment } from "@corelearn/contracts";
 import { type Prisma } from "@corelearn/database";
 
 import { CourseFinish } from "./course-finish.service.js";
@@ -86,76 +87,38 @@ export class EnrollmentRollup {
       select: { unitId: true, status: true },
     });
 
-    const statusByUnit = new Map(progress.map((row) => [row.unitId, row.status]));
-    const isDone = (unitId: string) => statusByUnit.get(unitId) === "COMPLETED";
-
-    const unitsTotal = units.length;
-    const completed = units.filter((unit) => isDone(unit.id));
-    const remaining = units.filter((unit) => !isDone(unit.id));
-
-    const minutesRemaining = remaining.reduce(
-      (sum, unit) => sum + unit.estimatedMinutes,
-      0,
-    );
-    const minutesDone = completed.reduce((sum, unit) => sum + unit.estimatedMinutes, 0);
-
     /*
-     * Rounded rather than floored. A learner who has finished nineteen of
-     * twenty units should not be shown 95% — they should, but the case that
-     * matters is the other end: flooring makes the last unit of a long course
-     * jump from 99% to 100% while every earlier one moves by a visible
-     * amount. Rounding keeps the bar honest, and the two special cases below
-     * keep it from lying at the ends.
+     * The arithmetic is shared with the mock, so the demo and the server
+     * agree on when a course is finished (DECISIONS 288): progress rounded but
+     * never 0% once started nor 100% before finished, the course's completion
+     * rule, and finished staying finished until a reset clears the date.
      */
-    let progressPercent =
-      unitsTotal === 0 ? 0 : Math.round((completed.length / unitsTotal) * 100);
-
-    // Never show 0% once started.
-    if (progressPercent === 0 && completed.length > 0) progressPercent = 1;
-
-    const allUnitsDone = unitsTotal > 0 && remaining.length === 0;
-    const quizzesPassed = await this.allQuizzesPassed(tx, enrollmentId, units);
-
-    /*
-     * Finished stays finished. Somebody who completed the course completed the
-     * course that existed then — they hold its certificate, dated that day —
-     * and a lesson added afterwards is something new to look at, not a reason
-     * to put them back to "in progress". Only a reset (which clears
-     * `completedAt` first) starts them again. DECISIONS 233.
-     */
-    const finishedBefore = enrollment.completedAt !== null;
-
-    const finished =
-      finishedBefore ||
-      (allUnitsDone &&
-        (enrollment.course.completionRule === "ALL_UNITS" || quizzesPassed));
-
-    /*
-     * 100% is reserved for finished, and only finished.
-     *
-     * Every unit of a course can be complete while the course is not, because
-     * ALL_UNITS_AND_PASS_QUIZZES also wants a passing attempt. Showing a full
-     * bar next to "In progress" is the worst of both: the learner has no idea
-     * what is left and no reason to believe the number.
-     */
-    if (progressPercent >= 100 && !finished) progressPercent = 99;
-
-    const justCompleted = finished && enrollment.completedAt === null;
-
-    const status = this.statusFor({
-      finished,
-      started: completed.length > 0 || progress.length > 0,
+    const rollupUnits = units.map((unit) => ({
+      id: unit.id,
+      estimatedMinutes: unit.estimatedMinutes,
+      quizId: unit.quiz?.id ?? null,
+    }));
+    const rollup = rollUpEnrollment({
+      units: rollupUnits,
+      completedUnitIds: new Set(
+        progress.filter((row) => row.status === "COMPLETED").map((row) => row.unitId),
+      ),
+      passedQuizIds: await this.passedQuizIds(tx, enrollmentId, quizIdsOf(rollupUnits)),
+      completionRule: enrollment.course.completionRule,
+      finishedBefore: enrollment.completedAt !== null,
+      started: progress.length > 0,
       dueAt: enrollment.dueAt,
       now,
     });
+    const { justCompleted } = rollup;
 
     await tx.enrollment.update({
       where: { id: enrollmentId },
       data: {
-        progressPercent: finished ? 100 : progressPercent,
-        minutesRemaining,
-        unitsRemaining: remaining.length,
-        status,
+        progressPercent: rollup.progressPercent,
+        minutesRemaining: rollup.minutesRemaining,
+        unitsRemaining: rollup.unitsRemaining,
+        status: rollup.status,
         // Set once. Re-finishing a course a learner already finished must not
         // move the date on their certificate.
         completedAt: justCompleted ? now : enrollment.completedAt,
@@ -168,29 +131,23 @@ export class EnrollmentRollup {
 
     return {
       justCompleted,
-      unitsTotal,
-      unitsCompleted: completed.length,
-      minutesDone,
+      unitsTotal: rollup.unitsTotal,
+      unitsCompleted: rollup.unitsCompleted,
+      minutesDone: rollup.minutesDone,
     };
   }
 
   /**
-   * Whether every quiz in the course has a passing attempt.
-   *
-   * Only asked when the course's completion rule needs it. A course with no
-   * quizzes passes trivially, which is the right answer rather than an edge
-   * case — "and pass the quizzes" is satisfied by there being none.
+   * Which of these quizzes the enrolment's learner has a passing attempt at.
+   * Asked whatever the course's rule, as it always was; a course with no
+   * quizzes needs no query.
    */
-  private async allQuizzesPassed(
+  private async passedQuizIds(
     tx: Prisma.TransactionClient,
     enrollmentId: string,
-    units: { quiz: { id: string } | null }[],
-  ): Promise<boolean> {
-    const quizIds = units
-      .map((unit) => unit.quiz?.id)
-      .filter((id): id is string => id !== undefined);
-
-    if (quizIds.length === 0) return true;
+    quizIds: string[],
+  ): Promise<Set<string>> {
+    if (quizIds.length === 0) return new Set();
 
     const enrollment = await tx.enrollment.findUniqueOrThrow({
       where: { id: enrollmentId },
@@ -203,26 +160,7 @@ export class EnrollmentRollup {
       distinct: ["quizId"],
     });
 
-    return passed.length === quizIds.length;
-  }
-
-  private statusFor(input: {
-    finished: boolean;
-    started: boolean;
-    dueAt: Date | null;
-    now: Date;
-  }): "NOT_STARTED" | "IN_PROGRESS" | "COMPLETED" | "OVERDUE" {
-    if (input.finished) return "COMPLETED";
-
-    /*
-     * Overdue beats in-progress and beats not-started. A learner who has not
-     * opened a course that was due last week is overdue, not "not started" —
-     * the whole point of the status is that it is the one thing the row needs
-     * to say.
-     */
-    if (input.dueAt !== null && input.dueAt < input.now) return "OVERDUE";
-
-    return input.started ? "IN_PROGRESS" : "NOT_STARTED";
+    return new Set(passed.map((row) => row.quizId));
   }
 
   /**
