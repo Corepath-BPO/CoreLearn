@@ -68,6 +68,11 @@ import {
   describeExtensions,
   extensionOf,
   formatFileLimit,
+  IMPORT_DEFAULT_CATEGORY,
+  IMPORT_EXTENSIONS,
+  IMPORT_MAX_BYTES,
+  ImportedCourseSchema,
+  PageContentSchema,
   slugProblem,
   submissionRules,
   type ApiError,
@@ -1309,6 +1314,80 @@ export class MockApiClient implements ApiClient {
       this.#store.courses.push(course);
       this.#commit();
       return course;
+    },
+
+    /**
+     * A PDF is imported as the API does it: a draft course of one lesson
+     * showing the PDF. A Word document is refused, because reading one needs
+     * the server's .docx reader, which the demo does not carry. DECISIONS 303.
+     */
+    importDocument: async (params, file, options) => {
+      await this.#settle();
+      this.#currentUser();
+
+      const extension = extensionOf(file.name);
+      if (!(IMPORT_EXTENSIONS as readonly string[]).includes(extension)) {
+        throw fileRejected(
+          `A course can be started from ${describeExtensions(IMPORT_EXTENSIONS)} files. Save the document as one of those and try again.`,
+        );
+      }
+      if (extension === ".docx") {
+        throw fileRejected(
+          "The demo cannot read Word documents. Import a PDF here, or a Word document on a real organisation.",
+        );
+      }
+      if (file.size === 0) throw fileRejected("That file is empty.");
+      const limit = IMPORT_MAX_BYTES[".pdf"];
+      if (file.size > limit) {
+        throw fileRejected(
+          `That file is over ${formatFileLimit(limit)}, which is the limit here.`,
+        );
+      }
+      options?.onProgress?.(1);
+
+      const dot = file.name.lastIndexOf(".");
+      const stem = (dot >= 0 ? file.name.slice(0, dot) : file.name)
+        .replace(/_+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      const title =
+        params.title ?? (stem.length > 0 ? stem.slice(0, 200) : "Imported course");
+
+      const course = await this.courses.create({
+        title,
+        category: params.category ?? IMPORT_DEFAULT_CATEGORY,
+        templateId: null,
+      });
+      const withModule = await this.sections.create({
+        courseId: course.id,
+        title: "Module 1",
+      });
+      const sectionId = withModule.sections[0]?.id;
+      if (sectionId === undefined) throw notFound("That module");
+      const withLesson = await this.units.create({ sectionId, title, type: "PDF" });
+      const unitId = withLesson.sections[0]?.units[0]?.id;
+      if (unitId === undefined) throw notFound("That lesson");
+
+      const imported = await this.units.update(unitId, {
+        content: PageContentSchema.parse({
+          type: "PAGE",
+          blocks: [
+            {
+              id: `blk_${String(Date.now())}`,
+              kind: "PDF",
+              fileUrl: await standIn("LESSON_PDF", file),
+              // The mock does not read the file; the viewer counts the pages.
+              pageCount: 1,
+              downloadable: true,
+            },
+          ],
+        }),
+      });
+      return ImportedCourseSchema.parse({
+        course: imported,
+        imagesLeftOut: 0,
+        tablesAsText: 0,
+      });
     },
 
     update: async (courseId, input) => {

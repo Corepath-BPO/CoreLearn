@@ -6731,3 +6731,68 @@ and a reset clears the completion date as the API's does. One difference is left
 API leaves lessons still being written out of an enrolment's count (DECISIONS 233), and
 the mock, which also still shows them to learners, counts them. A new completion rule
 (COR-9) is added once, in `rollUpEnrollment`.
+
+## 303 — A course can be started from a Word document or a PDF, without AI
+
+**Context.** Phase 3 of the approved course creation plan (COR-2, revision 4, section 9;
+task COR-11) adds "Import a document" to the start screen. Without AI, a Word file is split
+at its headings into modules and lessons and a PDF becomes one lesson that shows it. The
+result has to be an ordinary draft course, and nothing new may be required on the way to
+a first course. Reading .docx needs a server dependency, and it parses files from outside
+in the API's own process.
+
+**Decision.** `POST /courses/import` takes one file as `multipart/form-data` (part `file`,
+like an upload), with an optional `title` and `category` in the query. It needs
+`course:create`, is throttled to 10 a minute, and returns `{ course, imagesLeftOut,
+tablesAsText }`. The course is a draft and assigned-only, taught by whoever imported it,
+in category "General" unless another is given, the same as `POST /courses`. Modules,
+lessons and course are made in one transaction, so a document arrives whole or not at
+all.
+
+- **The reader is mammoth** (1.13.1, BSD-2-Clause, maintained, released December 2026).
+  It reads a .docx by what each paragraph _is_: Heading 1–6 become `<h1>`–`<h6>`, lists
+  become lists and bold stays bold, while fonts and colours are dropped. The split needs
+  exactly that. Its options are fixed rather than left to defaults: no reading files
+  outside the document (`externalFileAccess: false`, against linked pictures pointing at
+  the server's disk), no style map from inside the document (`includeEmbeddedStyleMap:
+false`), and pictures are never unpacked. Each picture is counted and dropped, because an
+  image block needs a description that documents rarely have.
+- **The archive is opened before mammoth sees it** (`zip-guard.ts`). A .docx is a zip, and
+  the size a zip claims for its files can be a lie. Every `.xml` and `.rels` part is
+  inflated by Node's zlib with a hard output cap: 25MB of XML in total and 2,000 files at
+  most. Encrypted, Zip64 and malformed archives are refused with a sentence. Pictures are
+  not inflated, because nothing reads them. The upload itself is capped at 20MB and held in
+  memory only while it is read; the .docx is not kept.
+- **The split** (`split.ts`). The course's name is the Title paragraph if there is one.
+  Otherwise, if the shallowest heading appears once and comes first, that heading names
+  the course. Failing both, the file's name is used. With two or more heading levels left,
+  the shallowest makes modules, the next makes lessons, and deeper headings stay inside
+  their lesson. With one level, each heading is a lesson in "Module 1". With none, the
+  whole document is one lesson. Nothing is dropped. Text before the first heading becomes
+  "Introduction". Text between a module heading and its first lesson becomes a lesson
+  named after the module. A heading with nothing under it gets the stand-in text the
+  publish check already flags. A table becomes a line per row, its cells joined by " · ",
+  because the editor has no tables. Links into the document itself (footnote markers) are
+  unwrapped. Each lesson is one Text block, and its HTML goes through
+  `sanitizeRichText` (DECISIONS 171) and then through the same page check and cleaning as
+  a saved lesson. The planner's limits apply: 50 modules, and 100 lessons a module.
+- **A PDF is kept as a lesson PDF** through `FilesService.keep`, which is the second half
+  of `upload` taken out for this. The same storage limit, organisation check and daily
+  sweep apply (DECISIONS 189, 294). Its pages are counted as the bytes stream past
+  (`/Type /Page` marks), so a 50MB PDF is never held in memory. A PDF that packs its
+  objects into compressed streams counts as 1. The viewer reads the real count when it
+  opens the file, and the author can correct it.
+- **The demo** imports a PDF the same way and refuses a Word document with a sentence,
+  because the browser has no .docx reader. Carrying mammoth's browser build into the
+  webapp for the demo alone was not worth it.
+
+**Consequence.** Pictures, text boxes' layout, tables as tables, comments and tracked
+changes do not survive an import. The response's counts let the builder say so. PowerPoint
+is later, as the plan says. A PDF's text is not read, so a PDF is never split. Phase 4's
+AI import would improve this path rather than replace it. Parsing untrusted documents in
+the API process is the risk this adds. The archive guard, the fixed reader options and the
+sanitiser are the mitigations, and Sage was asked for a security review before merge.
+Reading runs on the API's event loop, so a large document holds other requests up for as
+long as it takes; the XML cap and the throttle bound that, and moving the reading to a
+worker thread is the next step if it shows.
+Footnotes come out at the end of the last lesson rather than beside their markers.

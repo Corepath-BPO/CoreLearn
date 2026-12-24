@@ -179,6 +179,14 @@ catalog:
   busboy: 1.6.0
   "@types/busboy": 1.5.5
 
+  # --- importing documents ---
+  # A Word file becomes a draft course: mammoth reads the .docx into HTML by
+  # what each paragraph *is* (a heading, a list), not how it looks, which is
+  # the split the import needs. Its output goes through the sanitiser like any
+  # other lesson text. The archive is checked for size before mammoth sees it
+  # (DECISIONS 303).
+  mammoth: 1.13.1
+
   # --- forms ---
   sonner: 2.0.8
   "react-hook-form": 7.88.0
