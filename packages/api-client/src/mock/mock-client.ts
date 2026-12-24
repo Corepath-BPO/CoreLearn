@@ -52,6 +52,7 @@ import {
   DEFAULT_CERTIFICATE_DESIGN,
   DEFAULT_CERTIFICATE_FIELDS,
   isPageUnitType,
+  firstUnfinishedBlock,
   isPlaceholderBlock,
   leadTypeOf,
   newPageFor,
@@ -1324,6 +1325,7 @@ export class MockApiClient implements ApiClient {
         message: string;
         unitId: string | null;
         sectionId?: string;
+        blockId?: string | null;
         blocking: boolean;
       }[] = [];
 
@@ -1368,6 +1370,8 @@ export class MockApiClient implements ApiClient {
           code: "EMPTY_UNIT",
           message: `"${unit.title}" still has a part that has not been filled in.`,
           unitId: unit.id,
+          blockId:
+            unit.content.type === "PAGE" ? firstUnfinishedBlock(unit.content) : null,
           blocking: true,
         });
       }

@@ -6350,6 +6350,97 @@ builder now gets a refusal instead of the editor. The webapp and the mock client
 attempt with every instant-feedback check. Locked lesson content and the hidden reports
 export are COR-6's and are not changed here.
 
+---
+
+## 289 — The publish checklist opens a lesson at the block still to fill in
+
+**Context.** "Finish this lesson" on the publish checklist opened the lesson at the top.
+On a long page the author then had to hunt for the one part still holding its starter
+words, which the checklist knew about but did not say (COR-2, finding C10).
+
+**Decision.** An `EMPTY_UNIT` issue carries `blockId`, the first block still unfinished
+(`firstUnfinishedBlock`, the same test as `isPlaceholderBlock`). The checklist's button
+opens `?lesson=<id>&block=<block>`, and the page editor treats that block as one just
+added: scrolled to the middle of the window and outlined. A `block` the lesson does not
+have, or one asked for on a view other than the page, is ignored and the lesson opens at
+the top. Starter words in a new list point, an image's description and an embed's
+address are placeholders rather than stored text, and a new rating question stores no
+words for its ends; stored content from before is left as it is, and the check still
+calls those blocks unfinished.
+
+"Another point", which Add a point has stored for a long time, is not starter text to the
+check and stays shown as the words it is in the builder, as on `main`. Unit readiness
+uses the same test to decide which lessons learners see, so counting it would hide live,
+published lessons that still hold it, without telling anyone. Showing it as a placeholder
+while the check lets it through would let an author publish words they never saw. Having
+Add a point store a stand-in the check does count is a follow-up.
+
+**Consequence.** `blockId` is optional on `PublishIssue`, so an older client ignores it.
+The address can be shared or reloaded and lands on the same block.
+
+## 287 — An upload still running is part of the lesson it is for
+
+**Context.** A video goes up the moment it is chosen and can take minutes, and nothing
+around it knew. Save stayed on and saved the lesson without the video, or with the
+placeholder; opening another lesson, or Discard, gave no warning and dropped the upload
+with the fields it sat in; and when the upload did finish it wrote the block back as it
+was when the file was chosen — the callback had closed over that copy — over anything
+typed since. TanStack Query also drops `mutate`'s callbacks once the component that
+called it has moved on.
+
+**Decision.** An upload control reports itself to the lesson editor while it runs
+(`useReportUpload`), and the editor counts a running upload as unsaved: the builder asks
+before leaving, the browser before closing. Save is off, Discard is off, and the line
+above them says a file is still uploading and to wait or cancel it; saving from the
+builder's "save before leaving" is refused with the same words rather than saving the
+lesson as it stands. When the upload finishes, its address goes to the `onUploaded` of
+the latest render, through `mutateAsync`, so it lands on the block as it is now. Built
+on decision 282, which stopped the player's length reading marking a saved video lesson
+unsaved.
+
+**Consequence.** Display only; nothing stored changes. "Throw them away" in the builder's
+dialog still means it, and stops the upload with the lesson's other changes. Covered end
+to end (`builder-upload.spec.ts`), as the webapp's screens are.
+
+## 296 — Without Postgres, the API's tests say so once, and each file fails once
+
+**Context.** With no database, every API integration file failed twice: once
+connecting, and again in `afterAll`, which called `close()` on an app that was never
+made. The second error buried the first, and neither said what was missing (COR-19
+F10).
+
+**Decision.** Teardown is `app?.close()` and `fixture?.cleanUp()`. A Vitest global
+setup (`src/test/database-check.ts`) tries `DATABASE_URL`'s host and port before any
+file runs. If nothing answers, it prints "Start it: pnpm db:up && pnpm db:setup". It
+does not stop the run: unit tests need no database. The integration tests still fail
+rather than skip.
+
+## 297 — Flaky end-to-end tests are listed in the job summary
+
+**Context.** CI retries a failed Playwright test twice. A test that passes on a retry
+is green, so a test going flaky was visible only to somebody who opened the HTML report
+(COR-19 F8).
+
+**Decision.** In CI, Playwright also writes a JSON report. `e2e/flaky-summary.mjs`
+reads it and puts the flaky count and the list of flaky tests in each e2e job's summary,
+with a warning on each one. It never fails the job.
+
+**Consequence.** `failOnFlakyTests` is the next step, once the count has stayed at
+zero for a while. It is not on yet: PROGRESS.md still lists a flaky colour-contrast check
+on Reports (M20), and with it on, that one test would fail the run.
+
+## 298 — Coverage is measured in CI, and reported, not enforced
+
+**Context.** Nobody could say how much of the code the tests reach (COR-19 F9).
+
+**Decision.** `@vitest/coverage-v8`, at vitest's version, in every package that runs
+Vitest. The `check` job runs the tests with coverage on, posts each package's line,
+branch and function totals to the job summary (`scripts/coverage-summary.mjs`), and
+uploads the HTML reports as the `coverage` artifact. There is no threshold.
+
+**Consequence.** Local `pnpm test` is unchanged and writes no coverage. A threshold can
+come later, once there is a baseline to set it from.
+
 ## 286 — A failed add says why, and the catalog offers no button that can only fail
 
 **Context.** Three places where the screen and the API disagreed without saying so.
