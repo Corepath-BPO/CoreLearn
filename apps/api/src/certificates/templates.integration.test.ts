@@ -56,8 +56,8 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await fixture.cleanUp();
-  await app.close();
+  await fixture?.cleanUp();
+  await app?.close();
 });
 
 describe("certificate templates", () => {
