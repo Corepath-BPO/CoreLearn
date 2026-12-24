@@ -39,6 +39,19 @@ const writtenQuiz = store.quizzes.find((quiz) =>
   quiz.questions.some((question) => question.type === "FREE_TEXT"),
 );
 
+/**
+ * Starts an attempt, as somebody on the quiz's course — which is who takes a
+ * quiz (COR-27 S-03). The seeded learner is not on this one, so enrols first.
+ */
+async function sit(api: MockApiClient, quiz: NonNullable<typeof writtenQuiz>) {
+  const courseId = store.sections.find((section) =>
+    section.units.some((unit) => unit.id === quiz.unitId),
+  )?.courseId;
+  if (!courseId) throw new Error("The written quiz is on no course.");
+  await api.enrollments.selfEnrol(courseId).catch(() => undefined);
+  return api.quizzes.start(quiz.id);
+}
+
 /** Every answer right, with `written` for the question a person marks. */
 function answersFor(
   quiz: NonNullable<typeof writtenQuiz>,
@@ -97,7 +110,7 @@ describe("submitting a written answer", () => {
     if (!writtenQuiz) return;
 
     const { api } = client();
-    const attempt = await api.quizzes.start(writtenQuiz.id);
+    const attempt = await sit(api, writtenQuiz);
     const graded = await api.quizzes.submit(
       attempt.id,
       answersFor(writtenQuiz, "I approve every quote under five hundred pounds."),
@@ -126,7 +139,7 @@ describe("submitting a written answer", () => {
     if (!writtenQuiz) return;
 
     const { api } = client();
-    const attempt = await api.quizzes.start(writtenQuiz.id);
+    const attempt = await sit(api, writtenQuiz);
     const graded = await api.quizzes.submit(attempt.id, answersFor(writtenQuiz, "   "));
 
     expect(graded.awaitingMarking).toBe(false);
@@ -171,7 +184,7 @@ describe("a pass that is not settled yet", () => {
     ).toBeLessThan(writtenQuiz.passMark);
 
     const { api, as } = client();
-    const attempt = await api.quizzes.start(writtenQuiz.id);
+    const attempt = await sit(api, writtenQuiz);
     const graded = await api.quizzes.submit(
       attempt.id,
       answersFor(writtenQuiz, "Something worth reading."),
@@ -282,7 +295,7 @@ describe("marking one answer", () => {
     if (!writtenQuiz) return;
 
     const { api, as } = client();
-    const attempt = await api.quizzes.start(writtenQuiz.id);
+    const attempt = await sit(api, writtenQuiz);
     const graded = await api.quizzes.submit(
       attempt.id,
       answersFor(writtenQuiz, "I approve every quote under five hundred pounds."),
@@ -325,7 +338,7 @@ describe("marking one answer", () => {
     if (!writtenQuiz) return;
 
     const { api, as } = client();
-    const attempt = await api.quizzes.start(writtenQuiz.id);
+    const attempt = await sit(api, writtenQuiz);
     const graded = await api.quizzes.submit(
       attempt.id,
       answersFor(writtenQuiz, "Something worth reading."),

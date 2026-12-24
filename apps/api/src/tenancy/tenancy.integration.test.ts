@@ -154,7 +154,7 @@ afterAll(async () => {
   // Cascades to the user and the course.
   await owner.tenant.deleteMany({ where: { slug: OTHER_SLUG } });
   await owner.$disconnect();
-  await app.close();
+  await app?.close();
 });
 
 describe("a session belongs to the organisation it was issued for", () => {

@@ -2,6 +2,7 @@ import { type Prisma } from "@corelearn/database";
 import {
   QuestionSchema,
   UnitContentSchema,
+  firstUnfinishedBlock,
   isPlaceholderBlock,
   questionHasStarterText,
 } from "@corelearn/contracts";
@@ -67,6 +68,13 @@ export function isEmptyUnit(content: unknown): boolean {
   if (!parsed.success) return false;
 
   return parsed.data.type === "PAGE" && parsed.data.blocks.some(isPlaceholderBlock);
+}
+
+/** The first block still to fill in, for the checklist to open the lesson at. */
+export function unfinishedBlockOf(content: unknown): string | null {
+  const parsed = UnitContentSchema.safeParse(content);
+  if (!parsed.success || parsed.data.type !== "PAGE") return null;
+  return firstUnfinishedBlock(parsed.data);
 }
 
 export function isQuestionlessSurvey(content: unknown): boolean {
