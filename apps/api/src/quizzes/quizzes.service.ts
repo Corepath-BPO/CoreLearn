@@ -13,16 +13,17 @@ import {
   type SaveQuizRequest,
 } from "@corelearn/contracts";
 
+import { assertCanEditCourse } from "../auth/course-access.js";
 import { taughtBy } from "../auth/teaching.js";
 import { conflict, forbidden, notAllowed, notFound } from "../common/api-error.js";
 import { decodeCursor, paginate } from "../common/pagination.js";
 import { PointsService } from "../gamification/points.service.js";
 import { NotifyService } from "../notify/notify.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
-import { assertLessonOpen } from "../progress/lesson-locks.js";
+import { assertLessonOpen, assertMayTakeQuiz } from "../progress/lesson-locks.js";
 import { EnrollmentRollup } from "../progress/rollup.service.js";
 import { logActivity } from "../reports/activity-log.js";
-import { RequestContext } from "../tenancy/request-context.js";
+import { RequestContext, type SessionContext } from "../tenancy/request-context.js";
 import { forLearner, gradeAnswer, scoreAttempt } from "./grading.js";
 import {
   PENDING_ATTEMPT_SELECT,
@@ -32,6 +33,7 @@ import {
 import {
   ATTEMPT_SELECT,
   QUIZ_SELECT,
+  storedAnswers,
   storedResults,
   toQuiz,
   toQuizAttempt,
@@ -103,7 +105,7 @@ export class QuizzesService {
 
   private createAttempt(
     quizId: string,
-    session: { userId: string; tenantId: string },
+    session: Pick<SessionContext, "userId" | "tenantId" | "role">,
   ): Promise<QuizAttempt> {
     return this.prisma.transaction(async (tx) => {
       const quiz = await tx.quiz.findUnique({
@@ -112,7 +114,7 @@ export class QuizzesService {
       });
 
       if (!quiz) throw notFound("That quiz");
-      await assertLessonOpen(tx, { userId: session.userId, unitId: quiz.unitId });
+      await assertMayTakeQuiz(tx, session, quiz.unitId);
 
       const taken = await tx.quizAttempt.count({
         where: { quizId, userId: session.userId },
@@ -156,27 +158,83 @@ export class QuizzesService {
    * This exists because the learner's copy has no answer key, so the browser
    * cannot mark its own work — which is the point. Instant feedback therefore
    * costs a round trip per question rather than being free.
+   *
+   * It is part of an attempt: the learner's own, still open. The first answer
+   * checked for a question is kept on the attempt and is the one that counts
+   * when it is submitted; asking again returns the verdict on that answer,
+   * not on the new one. Otherwise this is an answer key with extra steps —
+   * check each option in turn, outside any attempt, and submit the right one.
    */
-  async checkAnswer(quizId: string, answer: QuizAnswer): Promise<QuestionResult> {
-    const quiz = await this.loadQuiz(quizId);
-    await this.assertOpen(this.context.requireSession().userId, quiz.unitId);
+  async checkAnswer(
+    quizId: string,
+    attemptId: string,
+    answer: QuizAnswer,
+  ): Promise<QuestionResult> {
+    const session = this.context.requireSession();
 
-    if (quiz.feedbackMode !== "INSTANT") {
-      /*
-       * Refused for a quiz that gives feedback only at the end. Otherwise
-       * this endpoint is an oracle: ask it about each option in turn and it
-       * will tell you which one is right, before you commit an answer.
-       */
-      throw notAllowed("This quiz shows its feedback after you submit.");
+    return this.prisma.transaction(async (tx) => {
+      const attempt = await this.lockOpenAttempt(tx, attemptId, session.userId);
+      if (attempt.quizId !== quizId) throw notFound("That attempt");
+
+      const quiz = await this.loadQuiz(quizId, tx);
+      await assertMayTakeQuiz(tx, session, quiz.unitId);
+
+      if (quiz.feedbackMode !== "INSTANT") {
+        /*
+         * Refused for a quiz that gives feedback only at the end. Otherwise
+         * this endpoint is an oracle: ask it about each option in turn and it
+         * will tell you which one is right, before you commit an answer.
+         */
+        throw notAllowed("This quiz shows its feedback after you submit.");
+      }
+
+      const question = quiz.questions.find(
+        (candidate) => candidate.id === answer.questionId,
+      );
+
+      if (!question) throw notFound("That question");
+
+      const checked = storedAnswers(attempt.answers);
+      const earlier = checked.find((stored) => stored.questionId === question.id);
+      if (earlier) return gradeAnswer(question, earlier);
+
+      await tx.quizAttempt.update({
+        where: { id: attempt.id },
+        data: { answers: [...checked, answer] },
+      });
+
+      return gradeAnswer(question, answer);
+    });
+  }
+
+  /**
+   * The attempt, locked for the rest of the transaction, if it is this
+   * person's and has not been submitted. Locked so that a check and a submit
+   * of the same attempt, or two checks of one question, take turns rather than
+   * both reading it before either has written.
+   */
+  private async lockOpenAttempt(
+    tx: Prisma.TransactionClient,
+    attemptId: string,
+    userId: string,
+  ): Promise<{ id: string; quizId: string; answers: unknown }> {
+    await tx.$queryRaw`SELECT id FROM quiz_attempts WHERE id = ${attemptId} FOR UPDATE`;
+
+    const attempt = await tx.quizAttempt.findUnique({
+      where: { id: attemptId },
+      select: { id: true, quizId: true, userId: true, submittedAt: true, answers: true },
+    });
+
+    if (!attempt) throw notFound("That attempt");
+    if (attempt.userId !== userId) throw forbidden();
+
+    // An attempt is submitted once. Re-submitting would let somebody keep
+    // trying answers against the same attempt until it passed.
+    if (attempt.submittedAt !== null) {
+      throw notAllowed("You have already submitted this attempt.");
     }
 
-    const question = quiz.questions.find(
-      (candidate) => candidate.id === answer.questionId,
-    );
-
-    if (!question) throw notFound("That question");
-
-    return gradeAnswer(question, answer);
+    return attempt;
   }
 
   /**
@@ -192,28 +250,27 @@ export class QuizzesService {
     const now = new Date();
 
     return this.prisma.transaction(async (tx) => {
-      const attempt = await tx.quizAttempt.findUnique({
-        where: { id: attemptId },
-        select: { id: true, quizId: true, userId: true, submittedAt: true },
-      });
-
-      if (!attempt) throw notFound("That attempt");
-      if (attempt.userId !== session.userId) throw forbidden();
-
-      // An attempt is submitted once. Re-submitting would let somebody keep
-      // trying answers against the same attempt until it passed.
-      if (attempt.submittedAt !== null) {
-        throw notAllowed("You have already submitted this attempt.");
-      }
+      const attempt = await this.lockOpenAttempt(tx, attemptId, session.userId);
 
       const quiz = await this.loadQuiz(attempt.quizId, tx);
-      await assertLessonOpen(tx, { userId: session.userId, unitId: quiz.unitId });
-      const outcome = scoreAttempt(quiz.questions, answers, quiz.passMark);
+      await assertMayTakeQuiz(tx, session, quiz.unitId);
+
+      // An answer already checked stands: it is the one the learner was told
+      // the verdict on, and sending a different one now would make checking a
+      // free look at the key. See `checkAnswer`.
+      const checked = storedAnswers(attempt.answers);
+      const final = [
+        ...checked,
+        ...answers.filter(
+          (answer) => !checked.some((stored) => stored.questionId === answer.questionId),
+        ),
+      ];
+      const outcome = scoreAttempt(quiz.questions, final, quiz.passMark);
 
       const updated = await tx.quizAttempt.update({
         where: { id: attemptId },
         data: {
-          answers,
+          answers: final,
           results: outcome.results,
           score: outcome.score,
           passed: outcome.passed,
@@ -340,9 +397,18 @@ export class QuizzesService {
     await this.rollup.recompute(tx, enrollment.id, input.now);
   }
 
-  /** The authoring side: the quiz with its answer key. */
+  /**
+   * The authoring side: the quiz with its answer key.
+   *
+   * Only for somebody who may edit the course it is on. `course:edit` alone
+   * let any instructor read the key to any quiz in the organisation, or
+   * overwrite it, which every other authoring route already refused.
+   */
   async forAuthor(quizId: string): Promise<Quiz> {
-    return this.loadQuiz(quizId);
+    return this.prisma.transaction(async (tx) => {
+      await this.assertCanEditQuiz(tx, quizId);
+      return this.loadQuiz(quizId, tx);
+    });
   }
 
   /**
@@ -355,6 +421,8 @@ export class QuizzesService {
    */
   async save(input: SaveQuizRequest): Promise<Quiz> {
     return this.prisma.transaction(async (tx) => {
+      await this.assertCanEditQuiz(tx, input.quizId);
+
       const existing = await tx.quiz.findUnique({
         where: { id: input.quizId },
         select: { id: true, questions: { select: { id: true } } },
@@ -585,6 +653,23 @@ export class QuizzesService {
 
       return toQuizAttempt(updated);
     });
+  }
+
+  /** The quiz's course is one this person may edit. See `assertCanEditCourse`. */
+  private async assertCanEditQuiz(
+    tx: Prisma.TransactionClient,
+    quizId: string,
+  ): Promise<void> {
+    const owner = await tx.quiz.findUnique({
+      where: { id: quizId },
+      select: { unit: { select: { section: { select: { courseId: true } } } } },
+    });
+    if (!owner) throw notFound("That quiz");
+    await assertCanEditCourse(
+      tx,
+      this.context.requireSession(),
+      owner.unit.section.courseId,
+    );
   }
 
   /** A quiz on a lesson that has not opened yet is not taken. DECISIONS 267. */

@@ -168,7 +168,11 @@ describe("attempts", () => {
     await startAttempt(ada);
     await startAttempt(ada);
 
-    // Ada has used hers. Bo has not.
+    // Ada has used hers. Bo, on the course too, has not.
+    await api()
+      .post(`/api/v1/enrollments/self/${fixture.courseId}`)
+      .set("Cookie", bo)
+      .expect(200);
     await api()
       .post(`/api/v1/quizzes/${fixture.quizId}/attempts`)
       .set("Cookie", bo)
@@ -375,10 +379,12 @@ describe("instant feedback", () => {
      * Otherwise this endpoint is an oracle: ask it about each option in turn
      * and it says which is right, before any answer has been committed.
      */
+    const attemptId = await startAttempt(ada);
     const response = await api()
       .post(`/api/v1/quizzes/${fixture.quizId}/check`)
       .set("Cookie", ada)
       .send({
+        attemptId,
         answer: {
           type: "SINGLE",
           questionId: fixture.questionId,

@@ -408,10 +408,10 @@ export class HttpApiClient implements ApiClient {
         method: "POST",
       }),
 
-    checkAnswer: (quizId: string, answer: QuizAnswer) =>
+    checkAnswer: (quizId: string, attemptId: string, answer: QuizAnswer) =>
       this.#http.request(QuestionResultSchema, `/quizzes/${encode(quizId)}/check`, {
         method: "POST",
-        body: { answer },
+        body: { attemptId, answer },
       }),
 
     submit: (attemptId: string, answers: QuizAnswer[]) =>
