@@ -45,6 +45,7 @@ import {
   isQuestionlessSurvey,
   isUnwrittenAssignment,
   lacksAnswer,
+  unfinishedBlockOf,
 } from "../progress/unit-readiness.js";
 import {
   COURSE_SELECT,
@@ -264,6 +265,7 @@ export class AuthoringService {
       message: string;
       unitId: string | null;
       sectionId?: string;
+      blockId?: string | null;
       blocking: boolean;
     };
 
@@ -321,6 +323,7 @@ export class AuthoringService {
             code: "EMPTY_UNIT",
             message: `"${unit.title}" still has a part that has not been filled in.`,
             unitId: unit.id,
+            blockId: unfinishedBlockOf(unit.content),
             blocking: true,
           });
         }

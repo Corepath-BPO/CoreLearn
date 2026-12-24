@@ -6349,3 +6349,31 @@ learners is the reports, already limited to what they teach.
 builder now gets a refusal instead of the editor. The webapp and the mock client send the
 attempt with every instant-feedback check. Locked lesson content and the hidden reports
 export are COR-6's and are not changed here.
+
+---
+
+## 289 — The publish checklist opens a lesson at the block still to fill in
+
+**Context.** "Finish this lesson" on the publish checklist opened the lesson at the top.
+On a long page the author then had to hunt for the one part still holding its starter
+words, which the checklist knew about but did not say (COR-2, finding C10).
+
+**Decision.** An `EMPTY_UNIT` issue carries `blockId`, the first block still unfinished
+(`firstUnfinishedBlock`, the same test as `isPlaceholderBlock`). The checklist's button
+opens `?lesson=<id>&block=<block>`, and the page editor treats that block as one just
+added: scrolled to the middle of the window and outlined. A `block` the lesson does not
+have, or one asked for on a view other than the page, is ignored and the lesson opens at
+the top. Starter words in a new list point, an image's description and an embed's
+address are placeholders rather than stored text, and a new rating question stores no
+words for its ends; stored content from before is left as it is, and the check still
+calls those blocks unfinished.
+
+"Another point", which Add a point has stored for a long time, is not starter text to the
+check and stays shown as the words it is in the builder, as on `main`. Unit readiness
+uses the same test to decide which lessons learners see, so counting it would hide live,
+published lessons that still hold it, without telling anyone. Showing it as a placeholder
+while the check lets it through would let an author publish words they never saw. Having
+Add a point store a stand-in the check does count is a follow-up.
+
+**Consequence.** `blockId` is optional on `PublishIssue`, so an older client ignores it.
+The address can be shared or reloaded and lands on the same block.
