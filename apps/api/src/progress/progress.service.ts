@@ -100,6 +100,7 @@ export class ProgressService {
           estimatedMinutes: true,
           content: true,
           completionCriteria: true,
+          countsTowardCompletion: true,
           section: { select: { title: true, order: true } },
         },
         orderBy: [{ section: { order: "asc" } }, { order: "asc" }],
@@ -173,6 +174,7 @@ export class ProgressService {
           estimatedMinutes: unit.estimatedMinutes,
           content: isLocked ? null : UnitContentSchema.parse(unit.content),
           completionCriteria: CompletionCriteriaSchema.parse(unit.completionCriteria),
+          countsTowardCompletion: unit.countsTowardCompletion,
           isLocked,
         },
         unlockAfter: finishFirst
