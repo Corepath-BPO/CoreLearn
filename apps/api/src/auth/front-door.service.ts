@@ -13,6 +13,7 @@ import { appUrlFor } from "../notify/links.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { RequestContext, type TenantRef } from "../tenancy/request-context.js";
 import { AuthService } from "./auth.service.js";
+import { SignInFailures } from "./sign-in-failures.js";
 
 /**
  * How many passwords a sign-in on the bare domain checks, at least.
@@ -44,11 +45,15 @@ export class FrontDoorService {
     private readonly prisma: PrismaService,
     private readonly context: RequestContext,
     private readonly auth: AuthService,
+    private readonly failures: SignInFailures,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
   async signIn(input: FrontDoorSignInRequest): Promise<FrontDoorSignIn> {
     const credentials = { email: input.email.toLowerCase(), password: input.password };
+    // The same count as signing in at an organisation's address, so the
+    // front door is not ten more tries per address (DECISIONS 290).
+    this.failures.assertMayTry(credentials.email);
     const memberships = await this.prisma.findMemberships(credentials.email);
 
     // One at a time, so the time taken is the sum of the checks and the
@@ -63,6 +68,8 @@ export class FrontDoorService {
     for (let checks = memberships.length; checks < CHECKS_AT_LEAST; checks += 1) {
       await this.auth.checkNothing(credentials.password);
     }
+    if (opened.length === 0) this.failures.failed(credentials.email);
+    else this.failures.succeeded(credentials.email);
 
     // A choice already made is honoured only among what this password opens.
     const offered =

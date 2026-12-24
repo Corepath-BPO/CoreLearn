@@ -21,6 +21,7 @@ import { assertSeats } from "../tenancy/limits.js";
 import { RequestContext } from "../tenancy/request-context.js";
 import { canViewAsLearner, permissionsFor } from "./permissions.js";
 import { SessionService } from "./session.service.js";
+import { SignInFailures } from "./sign-in-failures.js";
 
 const HOUR_MS = 3_600_000;
 /** How long a handoff from the bare domain lasts. DECISIONS 212. */
@@ -42,6 +43,7 @@ export class AuthService {
     private readonly sessions: SessionService,
     private readonly context: RequestContext,
     private readonly notify: NotifyService,
+    private readonly failures: SignInFailures,
   ) {}
 
   async login(
@@ -49,8 +51,13 @@ export class AuthService {
     request: Request,
     response: Response,
   ): Promise<Session> {
+    this.failures.assertMayTry(input.email);
     const userId = await this.checkPassword(input);
-    if (!userId) throw signInFailed();
+    if (!userId) {
+      this.failures.failed(input.email);
+      throw signInFailed();
+    }
+    this.failures.succeeded(input.email);
 
     await this.sessions.issue(response, request, {
       id: userId,

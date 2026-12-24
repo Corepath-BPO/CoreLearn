@@ -114,6 +114,28 @@ describe("signing in", () => {
     expect(wrongPassword.body.code).toBe("UNAUTHENTICATED");
   });
 
+  it("refuses an address after ten wrong passwords, from however many places", async () => {
+    // Each from its own IP, so the per-IP limit never comes into it.
+    const email = "ten-tries@northwind.example";
+    for (let i = 0; i < 10; i += 1) {
+      await api()
+        .post("/api/v1/auth/login")
+        .send({ email, password: "guess" })
+        .expect(401);
+    }
+    const refused = await api()
+      .post("/api/v1/auth/login")
+      .send({ email, password: "guess" })
+      .expect(429);
+    expect(refused.body.code).toBe("TOO_MANY_REQUESTS");
+
+    // Somebody else's address is not affected.
+    await api()
+      .post("/api/v1/auth/login")
+      .send({ email: "other-tries@northwind.example", password: "guess" })
+      .expect(401);
+  });
+
   it("does not set a cookie when it fails", async () => {
     const response = await api()
       .post("/api/v1/auth/login")

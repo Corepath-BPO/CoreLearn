@@ -5,6 +5,7 @@ import { type PrismaService } from "../prisma/prisma.service.js";
 import { RequestContext, type TenantRef } from "../tenancy/request-context.js";
 import { type AuthService } from "./auth.service.js";
 import { FrontDoorService } from "./front-door.service.js";
+import { FAILURES_ALLOWED, SignInFailures } from "./sign-in-failures.js";
 
 /**
  * How much work a sign-in on the bare domain does, which is what its response
@@ -21,7 +22,11 @@ const tenants = (count: number): TenantRef[] =>
     name: `Organisation ${String(index)}`,
   }));
 
-function frontDoor(memberships: TenantRef[], opens: (tenant: TenantRef) => boolean) {
+function frontDoor(
+  memberships: TenantRef[],
+  opens: (tenant: TenantRef) => boolean,
+  failures = new SignInFailures(),
+) {
   const context = new RequestContext();
   const auth = {
     checkPassword: vi.fn(() =>
@@ -37,6 +42,7 @@ function frontDoor(memberships: TenantRef[], opens: (tenant: TenantRef) => boole
     prisma as unknown as PrismaService,
     context,
     auth as unknown as AuthService,
+    failures,
     env,
   );
   return { service, auth, context };
@@ -110,5 +116,19 @@ describe("the work a sign-in on the bare domain does", () => {
 
     expect(answer.kind).toBe("choose");
     expect(auth.handOff).not.toHaveBeenCalled();
+  });
+});
+
+describe("wrong passwords at the bare domain", () => {
+  it("count against the address, and refuse it before any password is checked", async () => {
+    const failures = new SignInFailures();
+    const { service, auth } = frontDoor(tenants(1), () => false, failures);
+    for (let i = 0; i < FAILURES_ALLOWED; i += 1) {
+      await expect(service.signIn(credentials)).rejects.toMatchObject({ status: 401 });
+    }
+    auth.checkPassword.mockClear();
+
+    await expect(service.signIn(credentials)).rejects.toMatchObject({ status: 429 });
+    expect(auth.checkPassword).not.toHaveBeenCalled();
   });
 });
