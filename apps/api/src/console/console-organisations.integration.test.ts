@@ -790,6 +790,12 @@ describe("an organisation's address, and deleting it", () => {
       ).body,
     );
     expect(taken.available).toBe(false);
+    // Twice in the query is an array, which used to reach the check as one and
+    // come back a 500.
+    await consoleApi()
+      .get(scratch("/address-available?slug=a&slug=b"))
+      .set("Cookie", manager)
+      .expect(422);
     await consoleApi()
       .post(scratch("/address"))
       .set("Cookie", manager)
