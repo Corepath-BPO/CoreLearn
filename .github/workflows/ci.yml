@@ -29,8 +29,9 @@ jobs:
   check:
     name: Lint, types, tests, build
     runs-on: ubuntu-latest
-    # Cold install plus five builds plus 911 tests. Well clear, but not
-    # unbounded: a hung Postgres healthcheck should cost minutes, not hours.
+    # Cold install, five builds and every unit and integration test, with
+    # coverage. Well clear, but not unbounded: a hung Postgres healthcheck
+    # should cost minutes, not hours.
     timeout-minutes: 20
 
     steps:
@@ -50,11 +51,16 @@ jobs:
       # docs/DECISIONS.md 282 — a decision, not a silent pass.
       - run: pnpm audit --prod --audit-level high
 
+      # Which release the server's deploy.sh picks, with git and docker
+      # faked. Seconds, and needs nothing installed.
+      - name: Deploy script picks only published releases
+        run: bash deploy/test/deploy.test.sh
+
       # Before the database, because the seeder imports the contracts package
       # through its `exports`, which point at dist.
       - run: pnpm build
 
-      # `pnpm test` includes the API's nine integration test files, and those
+      # `pnpm test` includes the API's integration test files, and those
       # talk to a real PostgreSQL on purpose: what they check — that a policy
       # hides another tenant's rows, that a signed cookie round-trips — are
       # properties of the wiring and of Postgres, and a test double would only
@@ -66,7 +72,31 @@ jobs:
       # them failed without anybody opening the log.
       - run: pnpm lint
       - run: pnpm typecheck
-      - run: pnpm test
+
+      # `pnpm test`, with coverage. Report only: no threshold, nothing fails
+      # on it (DECISIONS 298). The totals go to the job summary, and the HTML
+      # reports to an artifact.
+      - name: pnpm test (with coverage)
+        run: >-
+          pnpm exec turbo run test --
+          --coverage.enabled=true
+          --coverage.reporter=text-summary
+          --coverage.reporter=json-summary
+          --coverage.reporter=html
+
+      - name: Coverage summary
+        if: ${{ !cancelled() }}
+        run: node scripts/coverage-summary.mjs
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: coverage
+          path: |
+            apps/*/coverage/
+            packages/*/coverage/
+          retention-days: 14
+          if-no-files-found: ignore
 
   e2e:
     name: End-to-end (mock)
@@ -84,6 +114,13 @@ jobs:
         run: pnpm --filter @corelearn/e2e exec playwright install --with-deps chromium
 
       - run: pnpm e2e
+
+      # Tests that failed and then passed on a retry, in the job summary
+      # (DECISIONS 297). Report only, for now.
+      - name: Flaky tests
+        if: ${{ !cancelled() }}
+        working-directory: e2e
+        run: node flaky-summary.mjs playwright-results.json "End-to-end (mock)"
 
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
@@ -118,6 +155,11 @@ jobs:
       # That comparison is the whole point: two implementations of one
       # interface, one set of assertions.
       - run: pnpm --filter @corelearn/e2e e2e:api
+
+      - name: Flaky tests
+        if: ${{ !cancelled() }}
+        working-directory: e2e
+        run: node flaky-summary.mjs playwright-results.json "End-to-end (real API)"
 
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}

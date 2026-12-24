@@ -16,12 +16,14 @@ export function CategoryField({
   id,
   value,
   known,
+  required = false,
   onChange,
 }: {
   id: string;
   value: string;
   /** Categories this organisation already uses. */
   known: readonly string[];
+  required?: boolean;
   onChange: (next: string) => void;
 }) {
   return (
@@ -29,6 +31,7 @@ export function CategoryField({
       id={id}
       value={value}
       options={categoryOptions(known)}
+      required={required}
       onChange={onChange}
     />
   );
