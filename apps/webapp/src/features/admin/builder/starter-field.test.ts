@@ -26,7 +26,7 @@ describe("starterField", () => {
 });
 
 describe("starterField and Add a point", () => {
-  it("shows a stored \"Another point\" as the words it is, not a placeholder", () => {
+  it('shows a stored "Another point" as the words it is, not a placeholder', () => {
     // The publish check does not count "Another point" as unfinished, so the
     // author must see the words learners will read. DECISIONS 289.
     expect(starterField("Another point")).toEqual({
