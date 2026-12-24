@@ -61,6 +61,11 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
 
+      # The Images workflow's release gate, against a fake `gh`: a release
+      # whose commit is off main or failed CI is never published.
+      - name: Release gate refuses untested releases
+        run: bash .github/scripts/release-gate.test.sh
+
   e2e:
     name: End-to-end (mock)
     runs-on: ubuntu-latest

@@ -386,9 +386,18 @@ gh release create v1.4.0 --target main --generate-notes
 ```
 
 or **Releases → Draft a new release** on GitHub, with a new tag on `main`. The release's
-**Images** workflow builds and checks its images, as for every commit, and publishes them
-tagged `1.4.0`. A pre-release, or a tag that is not a plain `vX.Y.Z`, is built but never
-deployed.
+**Images** workflow first checks, in its **Release passed CI on main** job, that the
+release's commit is on `main` and that the **CI** workflow (lint, types, unit and
+integration tests, both end-to-end runs) passed for that commit there. If CI is still
+running, it waits for it, up to 50 minutes. Only then does it build and check the
+images, as for every commit, and publish them tagged `1.4.0`. A pre-release, or a tag
+that is not a plain `vX.Y.Z`, is built but never deployed.
+
+**If the gate fails, nothing is deployed:** no image gets the version, so the server never
+picks the release up. The job's log says why: CI failed or was cancelled, it never ran,
+it did not finish in time, or the commit is not on `main`. Fix `main` (or re-run its CI
+if the failure was a flake) and publish a **new** version. Re-running the release's
+Images workflow once CI has passed also works, for the same version.
 
 ## Updating
 
