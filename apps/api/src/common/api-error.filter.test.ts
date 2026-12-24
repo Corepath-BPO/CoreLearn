@@ -51,6 +51,7 @@ describe("the API error filter", () => {
     const { status, body } = sent(prismaError("P2025"));
     expect(status).toBe(404);
     expect(body).toMatchObject({ code: "NOT_FOUND" });
+    expect(JSON.stringify(body)).not.toContain("database said no");
   });
 
   it("still hides any other database error behind a 500", () => {

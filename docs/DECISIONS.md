@@ -6292,9 +6292,12 @@ the same attempts taken, both asked for the next number, and the loser got a 500
 with a plain message and without the database's text; every other Prisma error is still
 a logged 500. The three console services keep their own handling, because they name the
 field that was taken ("Another organisation has taken that address"), which the filter
-cannot. Starting a quiz goes further: when the unique index refuses the second press,
-that press gets back the open attempt the first one started, so a double press neither
-fails nor spends an attempt the learner did not mean to use.
+cannot. Starting a quiz goes further: when the unique index refuses the second of two presses
+that overlap, that press gets back the open attempt the first one started, so it
+neither fails nor spends an attempt. A second press that arrives after the first has
+committed still counts one attempt taken and opens the next one, as it did before;
+returning an open attempt from Start in that case would be a behaviour change of its
+own and is not made here.
 
 **Consequence.** No schema change. Responses that were 500s for these two cases are now
 409 or 404, which the webapp already shows as their message.

@@ -124,9 +124,12 @@ describe("attempts", () => {
     expect(QuizAttemptSchema.parse(second.body).attemptNumber).toBe(2);
   });
 
-  it("opens one attempt for two presses of Start at once, not a 500", async () => {
+  it("never answers presses of Start at once with a 500", async () => {
     // F11: both requests counted 0 taken and asked for attempt 1; the unique
-    // index refused the second, which used to leave as a 500.
+    // index refused the second, which used to leave as a 500. Whether the
+    // presses overlap here is up to the scheduler, so this only checks that
+    // no outcome is a 5xx. What the losing press gets back is pinned down,
+    // deterministically, in quizzes.service.test.ts.
     const presses = await Promise.all(
       Array.from({ length: 4 }, () =>
         api().post(`/api/v1/quizzes/${fixture.quizId}/attempts`).set("Cookie", ada),
