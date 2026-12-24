@@ -13,6 +13,7 @@ import {
   type ConsoleTransferOwnershipRequest,
   type SetOrganisationLimitsRequest,
   type UpdateOrganisationRequest,
+  toCsv,
 } from "@corelearn/contracts";
 import { leaveConsoleForTenant, type Prisma } from "@corelearn/database";
 
@@ -26,7 +27,6 @@ import { PrismaService } from "../prisma/prisma.service.js";
 import { OBJECT_STORE, type ObjectStore } from "../storage/object-store.js";
 import { assertSeats } from "../tenancy/limits.js";
 import { RequestContext } from "../tenancy/request-context.js";
-import { csvCell } from "./audit.service.js";
 import { ConsoleMailer, recordAudit } from "./console-support.js";
 import { type StaffContext } from "./console.decorators.js";
 import {
@@ -583,7 +583,7 @@ export class OrganisationManagementService {
 
     return {
       fileName: `corelearn-${detail.slug}-${new Date().toISOString().slice(0, 10)}.csv`,
-      csv: lines.map((line) => line.map(csvCell).join(",")).join("\r\n") + "\r\n",
+      csv: toCsv(lines),
     };
   }
 

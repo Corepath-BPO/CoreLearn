@@ -2,7 +2,7 @@ name: Migrations
 
 # A pull request that adds a migration: does it leave the previous release
 # working? A rollback runs release N-1 against N's schema, because the server
-# never undoes a migration (docs/DEPLOY.md, Updating; DECISIONS 285). Dropping
+# never undoes a migration (docs/DEPLOY.md, Updating; DECISIONS 301). Dropping
 # or renaming a table or column, or making one required, fails here unless the pull request carries the
 # `migration-not-rollback-safe` label.
 #

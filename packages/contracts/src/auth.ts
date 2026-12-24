@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { EmailSchema, IdSchema } from "./primitives";
+import { EmailSchema, IdSchema, personNameSchema } from "./primitives";
 import { TenantSchema, UserSchema } from "./org";
 
 /**
@@ -89,8 +89,8 @@ export type ResetPasswordRequest = z.infer<typeof ResetPasswordRequestSchema>;
 export const AcceptInviteRequestSchema = z
   .object({
     token: z.string().min(1, "This invite link is missing its token. Ask for a new one."),
-    firstName: z.string().min(1, "Enter your first name"),
-    lastName: z.string().min(1, "Enter your last name"),
+    firstName: personNameSchema("first"),
+    lastName: personNameSchema("last"),
     password: z.string().min(12, "Use at least 12 characters"),
     confirmPassword: z.string().min(1, "Type the password again to confirm it"),
   })

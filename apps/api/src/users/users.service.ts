@@ -22,6 +22,7 @@ import {
   isoOrNull,
   toUser,
   toUserSummary,
+  type UserRow,
 } from "../common/mappers.js";
 import { decodeCursor, paginate } from "../common/pagination.js";
 import { EnrollmentsService } from "../enrollments/enrollments.service.js";
@@ -77,7 +78,22 @@ export class UsersService {
       this.prisma.scoped.user.count({ where }),
     ]);
 
-    return paginate(rows.map(toUser), total, page);
+    /*
+     * Somebody here by `report:view` alone — an instructor — gets a directory
+     * rather than everybody's records: enough to pick a person to enrol on
+     * what they teach, or to put a name to a submission, and nothing about
+     * where they work, when they were last in, or how they set their account
+     * up. DECISIONS 283.
+     */
+    const permissions = this.context.requireSession().permissions;
+    const manages =
+      permissions.includes("user:edit") || permissions.includes("user:invite");
+
+    return paginate(
+      rows.map((row) => toUser(manages ? row : directoryEntry(row))),
+      total,
+      page,
+    );
   }
 
   /** The admin detail screen: who they are, and what they have done. */
@@ -507,4 +523,29 @@ export class UsersService {
 
 function sha256(value: string): string {
   return createHash("sha256").update(value).digest("hex");
+}
+
+/**
+ * A person as the directory shows them: who they are, with their records
+ * held back. What is held back reads as a new invitation has it — no
+ * department, never seen, default settings — since the contract has no "not
+ * yours to see". DECISIONS 283.
+ */
+function directoryEntry(row: UserRow): UserRow {
+  return {
+    ...row,
+    department: null,
+    location: null,
+    hireDate: null,
+    lastActiveAt: null,
+    reduceMotion: false,
+    theme: "system",
+    leaderboardOptIn: true,
+    notifyCourseAssigned: true,
+    notifyDueSoon: true,
+    notifyOverdue: true,
+    notifySubmissionGraded: true,
+    notifyCertificateEarned: true,
+    notifyWeeklySummary: true,
+  };
 }

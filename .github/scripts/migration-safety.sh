@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fails when a new migration would break a rollback (DECISIONS 285).
+# Fails when a new migration would break a rollback (DECISIONS 301).
 #
 #   .github/scripts/migration-safety.sh <migration.sql>...
 #

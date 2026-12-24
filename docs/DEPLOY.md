@@ -386,19 +386,42 @@ gh release create v1.4.0 --target main --generate-notes
 ```
 
 or **Releases → Draft a new release** on GitHub, with a new tag on `main`. The release's
-**Images** workflow builds and checks its images, as for every commit, and publishes them
-tagged `1.4.0`. A pre-release, or a tag that is not a plain `vX.Y.Z`, is built but never
-deployed.
+**Images** workflow first checks, in its **Release passed CI on main** job, that the
+release's commit is on `main` and that the **CI** workflow (lint, types, unit and
+integration tests, both end-to-end runs) passed for that commit there. If CI is still
+running, it waits for it, up to 50 minutes. Only then does it build and check the
+images, as for every commit, and publish them tagged `1.4.0`. A pre-release, or a tag
+that is not a plain `vX.Y.Z`, is built but never deployed.
+
+**If the gate fails, nothing is deployed:** no image gets the version, so the server never
+picks the release up. The job's log says why: CI failed or was cancelled, it never ran,
+it did not finish in time, or the commit is not on `main`. Fix `main` (or re-run its CI
+if the failure was a flake) and publish a **new** version. Re-running the release's
+Images workflow once CI has passed also works, for the same version.
+
+**The gate only guards releases whose commit has it.** GitHub runs a release's workflow
+from the tagged commit, so a release on a commit from before the gate was added (or on
+a branch that changes it) is not checked. Release only from current `main`.
+
+**Never push a bare `v` tag** (`git tag v1.4.0 && git push --tags`): tag only by
+publishing a release. A tag with no release behind it has no images, so the server skips
+it, but it still takes the version number, and the next release has to be newer than it
+to deploy. Delete a stray one with `git push origin :refs/tags/v1.4.0`.
 
 ## Updating
 
 Nothing to do: within five minutes of a release's images being published, the server
 deploys it. `corelearn-update.timer` runs `deploy/deploy.sh`, which:
 
-1. Finds the newest `vX.Y.Z` tag, through the checkout's read-only deploy key. If it is
-   the release already running, or one that already failed here, it stops.
+1. Finds the newest `vX.Y.Z` tag whose `X.Y.Z` images are published, through the
+   checkout's read-only deploy key and `docker manifest inspect`. A newer tag with no
+   images (one pushed on its own, a pre-release, a release whose **Images** workflow
+   failed or is still running) is skipped with a line in the log, so it never holds a
+   hotfix back; a release still building is picked up at a later run. If the one found
+   is the release already running, or one that already failed here, it stops.
 2. Checks out the release's code and pulls its images, with nothing running touched. If
-   the images are not published yet, it tries again at the next run.
+   the images are not published yet (only a release named by hand gets this far
+   without them), it tries again at the next run.
 3. Runs the migrations on their own. If one fails, it stops, with the old release still
    serving.
 4. Swaps the containers, then waits up to two minutes for the release to answer through

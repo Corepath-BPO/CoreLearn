@@ -5,6 +5,7 @@ import {
   type AuditListParams,
   type AuditPage,
   type AuditPeriod,
+  toCsv,
 } from "@corelearn/contracts";
 import { type Prisma } from "@corelearn/database";
 
@@ -97,7 +98,7 @@ export class AuditService {
 
     return {
       fileName: `corelearn-audit-log-${new Date().toISOString().slice(0, 10)}.csv`,
-      csv: lines.map((line) => line.map(csvCell).join(",")).join("\r\n") + "\r\n",
+      csv: toCsv(lines),
     };
   }
 }
@@ -136,15 +137,4 @@ function since(period: Exclude<AuditPeriod, "all">): Date {
     return start;
   }
   return new Date(Date.now() - PERIOD_DAYS[period] * DAY_MS);
-}
-
-/**
- * One CSV cell. Quoted when it must be; and a value that a spreadsheet would
- * read as a formula — it starts with `=`, `+`, `-` or `@` — is given a leading
- * apostrophe, because a summary carries text somebody outside typed, such as
- * an organisation's name.
- */
-export function csvCell(value: string): string {
-  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
-  return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 }
