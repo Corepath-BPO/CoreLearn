@@ -51,6 +51,11 @@ jobs:
       # docs/DECISIONS.md 282 — a decision, not a silent pass.
       - run: pnpm audit --prod --audit-level high
 
+      # Which release the server's deploy.sh picks, with git and docker
+      # faked. Seconds, and needs nothing installed.
+      - name: Deploy script picks only published releases
+        run: bash deploy/test/deploy.test.sh
+
       # Before the database, because the seeder imports the contracts package
       # through its `exports`, which point at dist.
       - run: pnpm build
