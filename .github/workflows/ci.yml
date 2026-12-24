@@ -37,6 +37,11 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
 
+      # The Migrations workflow's check, on sample migrations: a drop or a
+      # rename that would break a rollback is refused.
+      - name: Rollback-safety check refuses drops and renames
+        run: bash .github/scripts/migration-safety.test.sh
+
       # First, because it needs nothing built and is the cheapest failure in
       # the pipeline. It went unenforced until this milestone, by which point 38
       # files had drifted — `pnpm lint` never noticed, because ESLint does not

@@ -6278,3 +6278,25 @@ video that ends in full screen leaves full screen, so Next is in front of the le
 
 **Consequence.** Display only; nothing stored changes. The band's large title was part
 of the look approved in 273; it is smaller everywhere, not just for imported courses.
+
+## 285 — A migration that drops or renames fails its pull request, unless labelled
+
+**Context.** A rollback puts the previous release back against the newer schema: the
+server never undoes a migration (decision 226). The previous release breaks if a new
+migration dropped or renamed a table or column it reads. docs/DEPLOY.md asked for
+backward-compatible migrations, but nothing checked.
+
+**Decision.** A Migrations workflow runs on every pull request that touches
+`packages/database/prisma/migrations/`. It checks only the `migration.sql` files the pull
+request adds or changes, with SQL comments taken out, for `DROP COLUMN`, `DROP TABLE` and
+`RENAME`, and fails on any of them, pointing at the line. A pull request labelled
+`migration-not-rollback-safe` passes, with the lines as warnings: that is for a drop the
+previous release never reads, and the pull request has to say so. The workflow is
+separate from CI so that adding the label re-runs only this check.
+
+**Consequence.** Dropping something takes two releases: one that stops using it, then
+one that drops it. Migration 20261125120000, which dropped `email_from_name`, is the kind
+of change this stops; it is already released and is not checked again. A drop written
+inside a `/* */` comment or a string would be reported too; a label settles it. Other
+changes that can break the previous release (changing a column's type, `SET NOT NULL`,
+dropping a function it calls) are not checked yet.

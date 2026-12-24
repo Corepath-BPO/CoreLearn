@@ -410,7 +410,9 @@ If 4 or 5 fails, it puts the previous release back: its code, its images and its
 **Not the database:** migrations only go forward, so the log says loudly when a rollback
 crossed one, and the old release then runs against the newer schema. Keep migrations
 backward compatible: add columns and tables, and drop or rename only in a later release,
-once nothing uses the old shape. A release that was rolled back is not tried again until
+once nothing uses the old shape. The **Migrations** workflow holds every pull request to
+this: a new migration that drops or renames a table or column fails it, unless the pull
+request is labelled `migration-not-rollback-safe` and says why. A release that was rolled back is not tried again until
 a newer one is published, or it is deployed by hand.
 
 By hand:
