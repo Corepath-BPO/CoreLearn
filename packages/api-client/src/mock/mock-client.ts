@@ -331,6 +331,39 @@ export class MockApiClient implements ApiClient {
     }
   }
 
+  /**
+   * As the API's `canEditCourse`: an administrator edits any course, an
+   * instructor the ones they teach, a learner none.
+   */
+  #canEditCourse(courseId: string | null): boolean {
+    const user = this.#currentUser();
+    if (user.role === "ADMIN" || user.role === "SUPER_ADMIN") return true;
+    if (user.role !== "INSTRUCTOR") return false;
+    return this.#store.courses.some(
+      (course) => course.id === courseId && course.instructorIds.includes(user.id),
+    );
+  }
+
+  #assertCanEditCourse(courseId: string | null): void {
+    if (!this.#canEditCourse(courseId)) throw forbidden();
+  }
+
+  /**
+   * As the API's `assertMayTakeQuiz`: somebody on the course, or somebody
+   * who may edit it and is previewing.
+   */
+  #assertMayTakeQuiz(unitId: string): void {
+    const courseId = this.#courseOfUnit(unitId);
+    const user = this.#currentUser();
+    const enrolled = this.#store.enrollments.some(
+      (e) => e.userId === user.id && e.courseId === courseId,
+    );
+    if (!enrolled && !this.#canEditCourse(courseId)) {
+      throw notAllowedError("Only people on the course can take its quiz.");
+    }
+    this.#assertOpen(unitId);
+  }
+
   /** An instructor manages the paths they made; an administrator, any. */
   #assertCanManagePath(pathId: string): void {
     const user = this.#currentUser();
@@ -1150,6 +1183,13 @@ export class MockApiClient implements ApiClient {
 
     byId: async (courseId) => {
       await this.#settle();
+      // The builder's copy, drafts and all: for whoever may edit this course.
+      const user = this.#currentUser();
+      if (!PERMISSIONS_BY_ROLE[user.role].some((p) => p.startsWith("course:"))) {
+        throw forbidden();
+      }
+      this.#courseById(courseId);
+      this.#assertCanEditCourse(courseId);
       return this.#respond(CourseDetailSchema, {
         ...this.#courseById(courseId),
         sections: this.#sectionsFor(courseId),
@@ -1159,6 +1199,14 @@ export class MockApiClient implements ApiClient {
     outline: async (courseId) => {
       await this.#settle();
       const user = this.#currentUser();
+      // A draft's outline is the builders', as its course page is.
+      const draft = this.#store.courses.find((c) => c.id === courseId);
+      if (
+        draft?.status === "DRAFT" &&
+        !PERMISSIONS_BY_ROLE[user.role].some((p) => p.startsWith("course:"))
+      ) {
+        throw notFound("That course");
+      }
       const enrollment = this.#store.enrollments.find(
         (e) => e.userId === user.id && e.courseId === courseId,
       );
@@ -2143,13 +2191,40 @@ export class MockApiClient implements ApiClient {
         .map((a) => QuizAttemptSchema.parse(a));
     },
 
-    checkAnswer: async (quizId, answer) => {
+    checkAnswer: async (quizId, attemptId, answer) => {
       await this.#settle();
       const quiz = this.#store.quizzes.find((q) => q.id === quizId);
       if (!quiz) throw notFound("That quiz");
 
+      // Within the learner's own open attempt, as on the API.
+      const index = this.#store.quizAttempts.findIndex((a) => a.id === attemptId);
+      const attempt = this.#store.quizAttempts[index];
+      if (attempt?.quizId !== quizId) {
+        throw notFound("That attempt");
+      }
+      if (attempt.userId !== this.#currentUser().id) throw forbidden();
+      if (attempt.submittedAt !== null) {
+        throw notAllowedError("You have already submitted this attempt.");
+      }
+      this.#assertMayTakeQuiz(quiz.unitId);
+      if (quiz.feedbackMode !== "INSTANT") {
+        throw notAllowedError("This quiz shows its feedback after you submit.");
+      }
+
       const question = quiz.questions.find((q) => q.id === answer.questionId);
       if (!question) throw notFound("That question");
+
+      // The first answer checked stands; asking again is about that one.
+      const earlier = attempt.answers.find((a) => a.questionId === question.id);
+      if (earlier) {
+        answer = earlier;
+      } else {
+        this.#store.quizAttempts[index] = QuizAttemptSchema.parse({
+          ...attempt,
+          answers: [...attempt.answers, answer],
+        });
+        this.#commit();
+      }
 
       const needsMarking = awaitsMarker(question, answer);
       const correct = needsMarking ? false : gradeAnswer(question, answer);
@@ -2167,7 +2242,7 @@ export class MockApiClient implements ApiClient {
       await this.#settle();
       const user = this.#currentUser();
       const lockedQuiz = this.#store.quizzes.find((q) => q.id === quizId);
-      if (lockedQuiz) this.#assertOpen(lockedQuiz.unitId);
+      if (lockedQuiz) this.#assertMayTakeQuiz(lockedQuiz.unitId);
       const previous = this.#store.quizAttempts.filter(
         (a) => a.quizId === quizId && a.userId === user.id,
       );
@@ -2193,6 +2268,7 @@ export class MockApiClient implements ApiClient {
       await this.#settle();
       const quiz = this.#store.quizzes.find((q) => q.id === quizId);
       if (!quiz) throw notFound("That quiz");
+      this.#assertCanEditCourse(this.#courseOfUnit(quiz.unitId));
       // Answer key included: this one is for whoever is writing the quiz.
       return this.#respond(QuizSchema, quiz);
     },
@@ -2202,6 +2278,7 @@ export class MockApiClient implements ApiClient {
       const index = this.#store.quizzes.findIndex((q) => q.id === input.quizId);
       const existing = this.#store.quizzes[index];
       if (index === -1 || !existing) throw notFound("That quiz");
+      this.#assertCanEditCourse(this.#courseOfUnit(existing.unitId));
 
       const saved = QuizSchema.parse({ ...existing, ...input, id: existing.id });
       this.#store.quizzes[index] = saved;
@@ -2236,10 +2313,21 @@ export class MockApiClient implements ApiClient {
 
       const quiz = this.#store.quizzes.find((q) => q.id === attempt.quizId);
       if (!quiz) throw notFound("That quiz");
-      this.#assertOpen(quiz.unitId);
+      if (attempt.userId !== this.#currentUser().id) throw forbidden();
+      if (attempt.submittedAt !== null) {
+        throw notAllowedError("You have already submitted this attempt.");
+      }
+      this.#assertMayTakeQuiz(quiz.unitId);
+
+      // Answers already checked stand, as on the API.
+      const checked = attempt.answers;
+      const final = [
+        ...checked,
+        ...answers.filter((a) => !checked.some((c) => c.questionId === a.questionId)),
+      ];
 
       const results = quiz.questions.map((question) => {
-        const answer = answers.find((a) => a.questionId === question.id);
+        const answer = final.find((a) => a.questionId === question.id);
         const needsMarking = awaitsMarker(question, answer);
         const correct = needsMarking ? false : gradeAnswer(question, answer);
         return {
@@ -2254,7 +2342,7 @@ export class MockApiClient implements ApiClient {
 
       const graded = QuizAttemptSchema.parse({
         ...attempt,
-        answers,
+        answers: final,
         results,
         ...scoreAttempt(quiz, results),
         submittedAt: new Date().toISOString(),
@@ -3145,11 +3233,22 @@ export class MockApiClient implements ApiClient {
       }
 
       const page = this.#page(list, params?.limit ?? 25);
-      return { ...page, items: page.items.map((u) => UserSchema.parse(u)) };
+      // An instructor gets a directory, without anybody's records, as on the
+      // API. DECISIONS 282.
+      const manages = PERMISSIONS_BY_ROLE[this.#currentUser().role].some(
+        (p) => p === "user:edit" || p === "user:invite",
+      );
+      return {
+        ...page,
+        items: page.items.map((u) => UserSchema.parse(manages ? u : directoryEntry(u))),
+      };
     },
 
     get: async (userId) => {
       await this.#settle();
+      if (!PERMISSIONS_BY_ROLE[this.#currentUser().role].includes("user:edit")) {
+        throw forbidden();
+      }
       const user = this.#store.users.find((u) => u.id === userId);
       if (!user) throw notFound("That person");
 
@@ -3816,6 +3915,28 @@ function personaFor(role: User["role"]): Persona {
 }
 
 /** A request that is fine on its face but cannot be done, as the API words it. */
+/** As the API's `directoryEntry`: who somebody is, their records held back. */
+function directoryEntry(user: User): User {
+  return {
+    ...user,
+    customFields: { department: null, location: null, hireDate: null },
+    lastActiveAt: null,
+    preferences: {
+      reduceMotion: false,
+      theme: "system",
+      leaderboardOptIn: true,
+      notifications: {
+        courseAssigned: true,
+        dueSoon: true,
+        overdue: true,
+        submissionGraded: true,
+        certificateEarned: true,
+        weeklySummary: true,
+      },
+    },
+  };
+}
+
 function notAllowedError(message: string): ApiClientError {
   return new ApiClientError({ code: "NOT_ALLOWED", message }, 422);
 }
