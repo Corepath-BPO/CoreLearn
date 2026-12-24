@@ -3222,7 +3222,7 @@ export class MockApiClient implements ApiClient {
 
       const page = this.#page(list, params?.limit ?? 25);
       // An instructor gets a directory, without anybody's records, as on the
-      // API. DECISIONS 282.
+      // API. DECISIONS 283.
       const manages = PERMISSIONS_BY_ROLE[this.#currentUser().role].some(
         (p) => p === "user:edit" || p === "user:invite",
       );

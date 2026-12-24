@@ -14,7 +14,7 @@ import { buildLearningFixture, type LearningFixture } from "../test/learning-fix
 /**
  * What people inside one organisation may reach of each other's — the holes
  * a security review found (COR-27), each pinned by the request that used to
- * get through. DECISIONS 282.
+ * get through. DECISIONS 283.
  *
  * Cleo is an instructor who, unless a test makes her one, does not teach the
  * fixture course: she stands for "an instructor, but not of this course". Ada
