@@ -60,8 +60,8 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await fixture.cleanUp();
-  await app.close();
+  await fixture?.cleanUp();
+  await app?.close();
 });
 
 beforeEach(async () => {

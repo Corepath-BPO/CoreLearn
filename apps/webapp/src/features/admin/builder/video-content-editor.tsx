@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { CheckCircle, LinkSimple, UploadSimple } from "@phosphor-icons/react/dist/ssr";
 import {
   FILE_RULES,
@@ -17,6 +17,7 @@ import { Label } from "@corelearn/ui/components/label";
 import { SegmentedControl } from "@corelearn/ui/components/segmented-control";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 
+import { lengthFromPreview } from "@/features/admin/builder/video-length";
 import { UploadButton } from "@/features/files/upload-button";
 import { VideoPlayer } from "@/features/player/video-player";
 import { describeRules } from "@/lib/check-upload";
@@ -34,7 +35,8 @@ type Mode = "upload" | "link";
 /**
  * A video block's video: uploaded here, or linked from YouTube, Vimeo or
  * anywhere that serves a video file or a stream — then shown in the same
- * player learners get, which also reads its length. DECISIONS 199.
+ * player learners get, which also fills in the length of a video added here.
+ * DECISIONS 199, 282.
  *
  * `idPrefix` keeps two video blocks on one page from sharing field ids.
  */
@@ -70,10 +72,15 @@ export function VideoContentEditor({
       ? UNPLAYABLE_VIDEO_MESSAGE
       : null;
 
+  // The video whose length the preview leaves alone: the one the lesson was
+  // opened with, then each new one once its length has been read.
+  const settledUrl = useRef<string | null>(unset ? null : content.playbackUrl);
+
   const onDuration = useCallback(
     (seconds: number) => {
-      const whole = Math.max(1, Math.round(seconds));
-      if (whole === content.durationSeconds) return;
+      const whole = lengthFromPreview(seconds, content, settledUrl.current);
+      settledUrl.current = content.playbackUrl;
+      if (whole === null) return;
       onChange({ ...content, durationSeconds: whole });
       setLengthRead((n) => n + 1);
     },

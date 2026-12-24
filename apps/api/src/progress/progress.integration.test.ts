@@ -58,8 +58,8 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await fixture.cleanUp();
-  await app.close();
+  await fixture?.cleanUp();
+  await app?.close();
 });
 
 /** A clean enrolment before each test, so none of them depend on the last. */

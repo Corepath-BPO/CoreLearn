@@ -191,6 +191,8 @@ catalog:
 
   # --- testing ---
   vitest: 5.0.1
+  # Report-only coverage in CI (DECISIONS 298). Always the same version as vitest.
+  "@vitest/coverage-v8": 5.0.1
   # jsdom is pinned under "sanitising" above; the test environments share it.
   "@vitejs/plugin-react": 6.1.1
   "@testing-library/react": 16.3.3
