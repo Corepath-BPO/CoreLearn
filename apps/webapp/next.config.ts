@@ -8,6 +8,13 @@ const nextConfig: NextConfig = {
   // Workspace packages ship TypeScript source, not build output.
   transpilePackages: ["@corelearn/ui", "@corelearn/contracts", "@corelearn/api-client"],
   typedRoutes: true,
+  /*
+   * No image optimiser. Nothing here uses next/image, so /_next/image had no
+   * caller — only the attack surface: three of Next's critical and high
+   * advisories in 2026 were in it (SVG RCE, SSRF). With this set the route is
+   * not served at all. DECISIONS 282.
+   */
+  images: { unoptimized: true },
   // Next's dev indicator defaults to bottom-left, which is where DevToolbar
   // lives — it sat on top of the persona switcher and swallowed the clicks.
   devIndicators: { position: "bottom-right" },

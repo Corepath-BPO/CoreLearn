@@ -282,7 +282,7 @@ export function CourseBuilder({
   initialQuery,
 }: {
   courseId: string;
-  initialQuery: { lesson?: string; view?: string };
+  initialQuery: { lesson?: string; view?: string; block?: string };
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -412,6 +412,16 @@ export function CourseBuilder({
       case "QUIZ_WITHOUT_CORRECT_ANSWER": {
         const unit = units.find((candidate) => candidate.id === issue.unitId);
         if (!unit) return;
+        // Straight to the block still to fill in, when there is one.
+        if (issue.blockId) {
+          select({
+            kind: "unit",
+            unitId: unit.id,
+            view: "details",
+            block: issue.blockId,
+          });
+          return;
+        }
         selectUnit(
           unit,
           issue.code === "QUIZ_WITHOUT_CORRECT_ANSWER" ? "questions" : "details",
@@ -701,6 +711,7 @@ export function CourseBuilder({
                   key={`${openUnit.id}-details`}
                   unit={openUnit}
                   courseId={courseId}
+                  arriveAt={selection.kind === "unit" ? selection.block : undefined}
                   handle={editor}
                   onDirtyChange={setDirty}
                   onDeleted={() => {

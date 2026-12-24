@@ -50,6 +50,9 @@ export default defineConfig({
       APP_BASE_DOMAIN: "corelearn.app",
     },
     include: ["src/**/*.test.ts"],
+    // Says "start Postgres" once when it is not running, instead of leaving
+    // every integration file to fail with a connection error.
+    globalSetup: ["./src/test/database-check.ts"],
     // The integration tests talk to a real Postgres and share one seeded
     // dataset, so they cannot run against each other in parallel.
     fileParallelism: false,

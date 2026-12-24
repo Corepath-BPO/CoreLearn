@@ -14,6 +14,7 @@ export function SuggestionField({
   value,
   options,
   placeholder = "Choose or type one",
+  required = false,
   onChange,
 }: {
   id: string;
@@ -21,6 +22,8 @@ export function SuggestionField({
   /** What to suggest, in the order to suggest it. */
   options: readonly string[];
   placeholder?: string;
+  /** Marked as required for screen readers. */
+  required?: boolean;
   onChange: (next: string) => void;
 }) {
   const listId = `${id}-suggestions`;
@@ -33,6 +36,7 @@ export function SuggestionField({
         value={value}
         autoComplete="off"
         placeholder={placeholder}
+        aria-required={required || undefined}
         className="mt-2"
         onChange={(event) => {
           onChange(event.target.value);
