@@ -6377,3 +6377,27 @@ Add a point store a stand-in the check does count is a follow-up.
 
 **Consequence.** `blockId` is optional on `PublishIssue`, so an older client ignores it.
 The address can be shared or reloaded and lands on the same block.
+
+## 287 — An upload still running is part of the lesson it is for
+
+**Context.** A video goes up the moment it is chosen and can take minutes, and nothing
+around it knew. Save stayed on and saved the lesson without the video, or with the
+placeholder; opening another lesson, or Discard, gave no warning and dropped the upload
+with the fields it sat in; and when the upload did finish it wrote the block back as it
+was when the file was chosen — the callback had closed over that copy — over anything
+typed since. TanStack Query also drops `mutate`'s callbacks once the component that
+called it has moved on.
+
+**Decision.** An upload control reports itself to the lesson editor while it runs
+(`useReportUpload`), and the editor counts a running upload as unsaved: the builder asks
+before leaving, the browser before closing. Save is off, Discard is off, and the line
+above them says a file is still uploading and to wait or cancel it; saving from the
+builder's "save before leaving" is refused with the same words rather than saving the
+lesson as it stands. When the upload finishes, its address goes to the `onUploaded` of
+the latest render, through `mutateAsync`, so it lands on the block as it is now. Built
+on decision 282, which stopped the player's length reading marking a saved video lesson
+unsaved.
+
+**Consequence.** Display only; nothing stored changes. "Throw them away" in the builder's
+dialog still means it, and stops the upload with the lesson's other changes. Covered end
+to end (`builder-upload.spec.ts`), as the webapp's screens are.

@@ -32,6 +32,7 @@ import { newId } from "@/features/admin/builder/block-id";
 import { isUnstartedPage, newPart } from "@/features/admin/builder/part-blocks";
 import type { PartKind } from "@/features/player/lesson-parts";
 import { SurveyEditor, surveyProblem } from "@/features/admin/builder/survey-editor";
+import { UploadsReport, useUploadCount } from "@/features/files/uploads-in-progress";
 import { useUnsavedChangesWarning } from "@/lib/use-unsaved-changes";
 
 /** What the builder needs from whichever editor is open, to save before leaving it. */
@@ -41,6 +42,10 @@ export type EditorHandle = {
 };
 
 type Draft = { title: string; estimate: number; content: UnitContent };
+
+/** Why Save and Discard wait. DECISIONS 287. */
+export const STILL_UPLOADING =
+  "A file is still uploading. Wait for it to finish, or cancel it, before saving or leaving.";
 
 /**
  * The question a lesson nobody has started opens on: what its first part is.
@@ -182,7 +187,10 @@ export function UnitEditor({
         : brief !== null && briefDirty
           ? briefProblem(brief)
           : null;
-  const dirty = lessonDirty || briefDirty;
+  // An upload still running is something to lose: the lesson has nowhere to
+  // put the file until it has an address. COR-29 F04.
+  const { uploading, report } = useUploadCount();
+  const dirty = lessonDirty || briefDirty || uploading > 0;
   const saving = updateUnit.isPending || updateBrief.isPending;
 
   useUnsavedChangesWarning(dirty);
@@ -201,6 +209,9 @@ export function UnitEditor({
   );
 
   async function save() {
+    // Refused rather than saved as it stands, which would store the lesson
+    // without the video — or, for a new one, with the placeholder.
+    if (uploading > 0) throw new Error(STILL_UPLOADING);
     const next: Draft = { title: title.trim(), estimate, content };
     // The lesson unless only the brief changed, so the builder's "save before
     // leaving" still saves an untouched lesson as it always did.
@@ -297,27 +308,29 @@ export function UnitEditor({
         ) : null}
 
         {content.type === "PAGE" && !unstarted ? (
-          <PageEditor
-            key={revision}
-            content={content}
-            arriveAt={arriveAt}
-            onChange={(next) => {
-              // A page that is one video takes about as long as the video;
-              // it can still be changed by hand afterwards.
-              const [only] = next.blocks;
-              const [before] = content.blocks;
-              if (
-                next.blocks.length === 1 &&
-                only?.kind === "VIDEO" &&
-                before?.kind === "VIDEO" &&
-                only.durationSeconds !== before.durationSeconds
-              ) {
-                setMinutes(String(Math.max(1, Math.ceil(only.durationSeconds / 60))));
-              }
-              setContent(next);
-              setJustSaved(false);
-            }}
-          />
+          <UploadsReport value={report}>
+            <PageEditor
+              key={revision}
+              content={content}
+              arriveAt={arriveAt}
+              onChange={(next) => {
+                // A page that is one video takes about as long as the video;
+                // it can still be changed by hand afterwards.
+                const [only] = next.blocks;
+                const [before] = content.blocks;
+                if (
+                  next.blocks.length === 1 &&
+                  only?.kind === "VIDEO" &&
+                  before?.kind === "VIDEO" &&
+                  only.durationSeconds !== before.durationSeconds
+                ) {
+                  setMinutes(String(Math.max(1, Math.ceil(only.durationSeconds / 60))));
+                }
+                setContent(next);
+                setJustSaved(false);
+              }}
+            />
+          </UploadsReport>
         ) : null}
 
         {content.type === "SURVEY" ? (
@@ -358,6 +371,10 @@ export function UnitEditor({
         {problem ? (
           <p role="alert" className="pb-2 text-sm text-destructive">
             {problem}
+          </p>
+        ) : uploading > 0 ? (
+          <p role="status" className="pb-2 text-sm text-muted-foreground">
+            {STILL_UPLOADING}
           </p>
         ) : updateUnit.error ? (
           <p role="alert" className="pb-2 text-sm text-destructive">
@@ -411,7 +428,13 @@ export function UnitEditor({
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
-              disabled={!dirty || title.trim().length === 0 || problem !== null || saving}
+              disabled={
+                !dirty ||
+                title.trim().length === 0 ||
+                problem !== null ||
+                saving ||
+                uploading > 0
+              }
               onClick={() => {
                 // The error is on the mutation and shown above; nothing to add.
                 save().catch(() => undefined);
@@ -420,7 +443,14 @@ export function UnitEditor({
               {saving ? "Saving…" : "Save"}
             </Button>
             {dirty ? (
-              <Button type="button" variant="ghost" onClick={discard}>
+              // Not while uploading: starting the fields again would drop the
+              // upload with them, silently. Its own Cancel stops it.
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={uploading > 0}
+                onClick={discard}
+              >
                 Discard changes
               </Button>
             ) : null}
