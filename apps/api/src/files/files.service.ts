@@ -17,6 +17,7 @@ import {
 } from "@corelearn/contracts";
 import { type Prisma } from "@corelearn/database";
 
+import { taughtBy } from "../auth/teaching.js";
 import { forbidden, notAllowed, notFound } from "../common/api-error.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { featureOff, featuresOf, storageFull, storageOf } from "../tenancy/limits.js";
@@ -206,7 +207,9 @@ export class FilesService {
       select: FILE_SELECT,
     });
 
-    if (!row || !this.mayRead(row, this.context.session())) throw notFound("That file");
+    if (!row || !(await this.mayRead(row, this.context.session()))) {
+      throw notFound("That file");
+    }
     return toStoredFile(row);
   }
 
@@ -224,7 +227,9 @@ export class FilesService {
       select: FILE_SELECT,
     });
 
-    if (!row || !this.mayRead(row, this.context.session())) throw notFound("That file");
+    if (!row || !(await this.mayRead(row, this.context.session()))) {
+      throw notFound("That file");
+    }
 
     const etag = `"${row.id}"`;
     const isPublic = row.purpose === "LOGO" || row.purpose === "MARK";
@@ -511,18 +516,17 @@ export class FilesService {
     return submissionRules(assignment);
   }
 
-  private mayRead(row: FileRow, session: SessionContext | null): boolean {
+  private async mayRead(row: FileRow, session: SessionContext | null): Promise<boolean> {
     switch (row.purpose) {
       case "LOGO":
       case "MARK":
         return true;
       case "SUBMISSION":
-        // The person who handed it in, and the people who mark.
-        return (
-          session !== null &&
-          (session.userId === row.uploadedById ||
-            session.permissions.includes("submission:grade"))
-        );
+        // The person who handed it in, and the people who mark it.
+        if (session === null) return false;
+        if (session.userId === row.uploadedById) return true;
+        if (!session.permissions.includes("submission:grade")) return false;
+        return session.role !== "INSTRUCTOR" || this.teachesSubmission(row.id, session);
       case "COURSE_COVER":
       case "LESSON_PDF":
       case "LESSON_AUDIO":
@@ -531,6 +535,28 @@ export class FilesService {
       case "LESSON_IMAGE":
         return session !== null;
     }
+  }
+
+  /**
+   * Whether a handed-in file belongs to an assignment on a course this
+   * instructor teaches — the rule for marking it (DECISIONS 216). Asked by
+   * role rather than `teacherId()`: a download is a plain link with no view
+   * header, and an administrator marks everything. A file not yet attached
+   * to a submission is its uploader's alone.
+   */
+  private async teachesSubmission(
+    fileId: string,
+    session: SessionContext,
+  ): Promise<boolean> {
+    const theirs = await this.prisma.scoped.submissionFile.count({
+      where: {
+        url: fileUrl(fileId),
+        submission: {
+          assignment: { unit: { section: { course: taughtBy(session.userId) } } },
+        },
+      },
+    });
+    return theirs > 0;
   }
 }
 
