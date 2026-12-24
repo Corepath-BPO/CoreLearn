@@ -6565,3 +6565,28 @@ that, and neither is done here: a tag ruleset that lets only the owner create `v
 tags, and the server checking for itself that a tag's commit is on `main` before
 deploying it (`git merge-base --is-ancestor`), since the server's copy of `deploy.sh`
 cannot be swapped by a release.
+
+## 301 — A migration that drops or renames fails its pull request, unless labelled
+
+**Context.** A rollback puts the previous release back against the newer schema: the
+server never undoes a migration (decision 226). The previous release breaks if a new
+migration dropped or renamed a table or column it reads. docs/DEPLOY.md asked for
+backward-compatible migrations, but nothing checked.
+
+**Decision.** A Migrations workflow runs on every pull request that touches
+`packages/database/prisma/migrations/`. It checks only the `migration.sql` files the pull
+request adds or changes, with SQL comments taken out, for `DROP COLUMN`, `DROP TABLE`,
+`RENAME` (of a table, a column or an enum value; renaming an index is harmless and
+allowed), `SET NOT NULL`, and `ADD COLUMN … NOT NULL` with no `DEFAULT` (the previous
+release inserts rows without it), and fails on any of them, pointing at the line. A pull request labelled
+`migration-not-rollback-safe` passes, with the lines as warnings: that is for a drop the
+previous release never reads, and the pull request has to say so. The workflow is
+separate from CI so that adding the label re-runs only this check.
+
+**Consequence.** Dropping something takes two releases: one that stops using it, then
+one that drops it. Migration 20261125120000, which dropped `email_from_name`, is the kind
+of change this stops; it is already released and is not checked again. A drop written
+inside a `/* */` comment or a string would be reported too; a label settles it. Other
+changes that can break the previous release (changing a column's type, dropping a
+function it calls) are not checked yet. The label has to exist in the repository before
+anyone can use it.

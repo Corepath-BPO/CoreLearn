@@ -1,0 +1,49 @@
+name: Migrations
+
+# A pull request that adds a migration: does it leave the previous release
+# working? A rollback runs release N-1 against N's schema, because the server
+# never undoes a migration (docs/DEPLOY.md, Updating; DECISIONS 301). Dropping
+# or renaming a table or column, or making one required, fails here unless the pull request carries the
+# `migration-not-rollback-safe` label.
+#
+# A workflow of its own so that adding or removing the label re-runs only this,
+# not every test in CI.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+    paths:
+      - "packages/database/prisma/migrations/**"
+      - ".github/scripts/migration-safety.sh"
+      - ".github/workflows/migrations.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  rollback-safe:
+    name: Migrations are rollback-safe
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Enough history to find where the branch left its base.
+          fetch-depth: 0
+
+      - name: Check the migrations this pull request adds
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          MIGRATION_SAFETY_ALLOWED: ${{ contains(github.event.pull_request.labels.*.name, 'migration-not-rollback-safe') }}
+        run: |
+          # Added or changed since the branch left its base; a deleted one has
+          # nothing left to read.
+          # --no-renames: a migration git takes for a renamed file is still new.
+          mapfile -t files < <(git diff --no-renames --name-only --diff-filter=AM "$BASE_SHA...HEAD" \
+            -- 'packages/database/prisma/migrations/*/migration.sql')
+          printf 'Checking %s\n' "${files[@]:-nothing: no migration added}"
+          .github/scripts/migration-safety.sh "${files[@]}"
