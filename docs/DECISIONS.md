@@ -6278,3 +6278,24 @@ video that ends in full screen leaves full screen, so Next is in front of the le
 
 **Consequence.** Display only; nothing stored changes. The band's large title was part
 of the look approved in 273; it is smaller everywhere, not just for imported courses.
+
+## 284 — CI fails when schema.prisma and the migrations disagree
+
+**Context.** The tests build the Prisma client from `schema.prisma`, and the server builds
+its database from the migrations alone. Nothing compared the two, so a model changed
+without a migration passed CI and then broke in production, and a hand-edited migration
+could leave the schema describing a database that does not exist.
+
+**Decision.** CI's check job, once the database action has run every migration, runs
+`prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code`
+in `packages/database`, and fails if there is any difference, printing the missing
+migration as SQL. It compares the database the migrations built rather than
+`--from-migrations`, which in Prisma 7 needs a separate shadow database in the config:
+the database is already there, built exactly the way the server builds it.
+
+**Consequence.** The partial index `certificates_tenant_user_live_idx` (migration
+20260923144850), which the schema cannot state, is not reported: `migrate diff` leaves
+indexes it cannot express alone. A comment on `model Certificate` says it is there and
+must not be "fixed" by declaring an index. Today the check passes on `main`: there is
+no drift. With a field added to the schema and no migration it exits 2 and prints the
+`ALTER TABLE` that is missing.

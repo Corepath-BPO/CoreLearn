@@ -1017,6 +1017,12 @@ model Certificate {
   template CertificateTemplate @relation(fields: [templateId], references: [id])
 
   @@index([tenantId, userId])
+  // Not declared here: `certificates_tenant_user_live_idx`, the same columns
+  // WHERE revoked_at IS NULL, for "My certificates", which only ever shows
+  // live ones. It is hand-written in migration 20260923144850, because this
+  // schema cannot state a partial index. `prisma migrate diff` leaves indexes
+  // it cannot state alone, so CI's drift check does not report it; keep it
+  // when editing this model, and do not "fix" it by declaring an index here.
   @@map("certificates")
 }
 
