@@ -68,6 +68,29 @@ jobs:
       # database, so this job needs one.
       - uses: ./.github/actions/database
 
+      # The database the migrations just built, against schema.prisma. A model
+      # changed without a migration (or a migration with no model change)
+      # passes every test that uses the generated client and then breaks on
+      # the server, where only the migrations run. Exit 2 means they differ;
+      # the SQL printed is the migration that is missing.
+      - name: Schema matches the migrations
+        working-directory: packages/database
+        run: |
+          status=0
+          pnpm exec prisma migrate diff --from-config-datasource \
+            --to-schema prisma/schema.prisma --script --exit-code || status=$?
+          case "$status" in
+            0) ;;
+            2)
+              echo "::error::schema.prisma and the migrations disagree. Run 'pnpm --filter @corelearn/database migrate' to write the missing migration, or fix the schema."
+              exit 1
+              ;;
+            *)
+              echo "::error::prisma migrate diff could not run (exit $status); see its output above. This is not a drift finding."
+              exit 1
+              ;;
+          esac
+
       # Separate steps rather than one `&&` chain, so the summary says which of
       # them failed without anybody opening the log.
       - run: pnpm lint
