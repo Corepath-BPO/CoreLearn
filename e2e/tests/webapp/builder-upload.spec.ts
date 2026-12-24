@@ -12,6 +12,12 @@ import { expect, freshData, signInAs, test } from "../fixtures";
  *
  * The mock answers an upload in one go, so its latency is turned up to "slow"
  * (1.2 to 2.4 seconds a request) to leave a window in which it is running.
+ *
+ * The mock has nowhere to keep a video, so the address it hands back is a
+ * public test stream (`standIn` in the mock client), not `/api/v1/files/…`.
+ * The editor reads that as a link, so these tests look for the upload having
+ * finished (the note goes, Save comes back) and for the address in the saved
+ * lesson, not for "A video is uploaded".
  */
 
 const VIDEO = {
@@ -21,6 +27,8 @@ const VIDEO = {
 };
 const CAPTIONS = "https://example.com/captions.vtt";
 const STILL_UPLOADING = /A file is still uploading/;
+/** What the mock answers a video upload with. */
+const MOCK_VIDEO_ADDRESS = /test-streams\.mux\.dev/;
 
 test.skip(target !== "mock", "Holding an upload open is done with the mock's latency.");
 
@@ -65,21 +73,18 @@ test("a video still uploading holds Save, and keeps what was typed meanwhile", a
   await expect(page.getByText(STILL_UPLOADING)).toBeVisible();
   await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
 
-  await expect(
-    page.getByText("A video is uploaded. Upload another to replace it."),
-  ).toBeVisible({
-    timeout: 15_000,
-  });
+  // Finished: the note goes and Save comes back.
+  await expect(page.getByText(STILL_UPLOADING)).toBeHidden({ timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
   // The finished upload did not put the captions back to empty.
   await expect(page.getByLabel("Captions", { exact: true })).toHaveValue(CAPTIONS);
 
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText(/^Saved$/)).toBeVisible({ timeout: 15_000 });
 
+  // Saved with the video and the captions both.
   await page.reload();
-  await expect(
-    page.getByText("A video is uploaded. Upload another to replace it."),
-  ).toBeVisible({
+  await expect(page.getByLabel("Video link")).toHaveValue(MOCK_VIDEO_ADDRESS, {
     timeout: 15_000,
   });
   await expect(page.getByLabel("Captions", { exact: true })).toHaveValue(CAPTIONS);
@@ -102,9 +107,8 @@ test("leaving while a video uploads asks first, and will not save it half-done",
   await expect(dialog.getByText(STILL_UPLOADING)).toBeVisible();
 
   await dialog.getByRole("button", { name: "Keep editing" }).click();
-  await expect(
-    page.getByText("A video is uploaded. Upload another to replace it."),
-  ).toBeVisible({
-    timeout: 15_000,
-  });
+  await expect(dialog).toBeHidden();
+  // Still on the lesson, and the upload finishes there.
+  await expect(page.getByText(STILL_UPLOADING)).toBeHidden({ timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
 });
