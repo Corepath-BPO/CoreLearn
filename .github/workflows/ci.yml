@@ -43,6 +43,11 @@ jobs:
       # check formatting.
       - run: pnpm format:check
 
+      # Which release the server's deploy.sh picks, with git and docker
+      # faked. Seconds, and needs nothing installed.
+      - name: Deploy script picks only published releases
+        run: bash deploy/test/deploy.test.sh
+
       # Before the database, because the seeder imports the contracts package
       # through its `exports`, which point at dist.
       - run: pnpm build

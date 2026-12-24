@@ -6278,3 +6278,25 @@ video that ends in full screen leaves full screen, so Next is in front of the le
 
 **Consequence.** Display only; nothing stored changes. The band's large title was part
 of the look approved in 273; it is smaller everywhere, not just for imported courses.
+
+## 283 — The server deploys the newest tag that has images, not the newest tag
+
+**Context.** `deploy.sh` took the newest `vX.Y.Z` tag in the repository as the release
+to deploy. Images are only tagged `X.Y.Z` for a published release that is not a
+pre-release, so a tag pushed on its own, a pre-release or a release whose Images
+workflow failed never gets them. The server then waited 45 minutes for images that were
+never coming and after that failed every five minutes, and a hotfix published as a lower
+version behind that tag was never deployed at all.
+
+**Decision.** From the newest tag down, the server asks the registry
+(`docker manifest inspect`, without pulling) whether all five of a tag's images are
+published, and takes the first that has them. The ones it skips are named in the log.
+Nothing at or below the release that runs is asked about. "Not found" means skip;
+any other answer from the registry stops the run, so a registry outage never makes
+the server skip a good release. A release named by hand is not asked about, as before.
+
+**Consequence.** A stray tag still takes its version number: the next release has to
+be newer than it. docs/DEPLOY.md says never to push a bare tag and how to delete one.
+`deploy/test/deploy.test.sh` (in CI's check job) runs `deploy.sh --check` with fake
+`git` and `docker`. The change reaches production only when the server's checkout is
+on a release that contains it: deploy.sh runs from that checkout.
