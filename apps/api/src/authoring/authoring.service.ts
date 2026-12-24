@@ -3,12 +3,14 @@ import { Injectable } from "@nestjs/common";
 import { type Prisma } from "@corelearn/database";
 import {
   CourseDeleteCheckSchema,
+  OUTLINE_REPEATED_MESSAGE,
   PublishCheckSchema,
-  UNPLAYABLE_VIDEO_MESSAGE,
+  checkOutlinePlan,
+  findPageProblem,
   isPageUnitType,
   leadTypeOf,
   newSurvey,
-  videoSourceOf,
+  publishIssues,
   type CourseDeleteCheck,
   type CourseDetail,
   type CreateCourseRequest,
@@ -16,11 +18,9 @@ import {
   type CreateUnitRequest,
   type PlanOutlineRequest,
   type PublishCheck,
-  type PublishIssue,
   type ReorderSectionsRequest,
   type PageBlock,
   type PageContent,
-  type PracticeQuestion,
   type ReorderUnitsRequest,
   type UnitContent,
   type UnitType,
@@ -39,14 +39,6 @@ import {
 import { sanitizeRichText } from "../common/rich-text.js";
 import { slugBase } from "../common/slug.js";
 import { logActivity } from "../reports/activity-log.js";
-import {
-  hasStarterText,
-  isEmptyUnit,
-  isQuestionlessSurvey,
-  isUnwrittenAssignment,
-  lacksAnswer,
-  unfinishedBlockOf,
-} from "../progress/unit-readiness.js";
 import {
   COURSE_SELECT,
   SECTION_SELECT,
@@ -258,125 +250,9 @@ export class AuthoringService {
      * Collected as plain values and branded by the parse at the end. The
      * contract ids are branded strings, and a row id read from the database
      * is not one until something has validated it — which is what the parse
-     * below is for.
+     * below is for. The rules are shared with the mock. DECISIONS 288.
      */
-    type DraftIssue = {
-      code: PublishIssue["code"];
-      message: string;
-      unitId: string | null;
-      sectionId?: string;
-      blockId?: string | null;
-      blocking: boolean;
-    };
-
-    const issues: DraftIssue[] = [];
-
-    /*
-     * Empty or still the placeholder. The column cannot actually be empty —
-     * the contract requires a character — so in practice this catches a
-     * course nobody has written a summary for yet.
-     */
-    if (
-      course.summary.trim().length === 0 ||
-      course.summary.trim() === PLACEHOLDER_SUMMARY
-    ) {
-      issues.push({
-        code: "NO_SUMMARY",
-        message: "Write a summary — it is what people read in the catalogue.",
-        unitId: null,
-        blocking: true,
-      });
-    }
-
-    if (course.coverImageUrl === null) {
-      issues.push({
-        code: "NO_COVER_IMAGE",
-        message: "Add a cover image. The catalogue card looks bare without one.",
-        unitId: null,
-        blocking: false,
-      });
-    }
-
-    if (course.sections.length === 0) {
-      issues.push({
-        code: "EMPTY_SECTION",
-        message: "This course has no modules yet.",
-        unitId: null,
-        blocking: true,
-      });
-    }
-
-    for (const section of course.sections) {
-      if (section.units.length === 0) {
-        issues.push({
-          code: "EMPTY_SECTION",
-          message: `"${section.title}" has no lessons in it.`,
-          unitId: null,
-          sectionId: section.id,
-          blocking: true,
-        });
-      }
-
-      for (const unit of section.units) {
-        if (isEmptyUnit(unit.content)) {
-          issues.push({
-            code: "EMPTY_UNIT",
-            message: `"${unit.title}" still has a part that has not been filled in.`,
-            unitId: unit.id,
-            blockId: unfinishedBlockOf(unit.content),
-            blocking: true,
-          });
-        }
-
-        if (isQuestionlessSurvey(unit.content)) {
-          issues.push({
-            code: "EMPTY_UNIT",
-            message: `"${unit.title}" is a survey with no questions.`,
-            unitId: unit.id,
-            blocking: true,
-          });
-        }
-
-        if (isUnwrittenAssignment(unit.assignment)) {
-          issues.push({
-            code: "EMPTY_UNIT",
-            message: `"${unit.title}" needs a brief — what to hand in, and what good looks like.`,
-            unitId: unit.id,
-            blocking: true,
-          });
-        }
-
-        if (unit.quiz) {
-          for (const question of unit.quiz.questions) {
-            if (lacksAnswer(question)) {
-              issues.push({
-                code: "QUIZ_WITHOUT_CORRECT_ANSWER",
-                message: `A question in "${unit.title}" has no right answer set.`,
-                unitId: unit.id,
-                blocking: true,
-              });
-            }
-            if (hasStarterText(question)) {
-              issues.push({
-                code: "EMPTY_UNIT",
-                message: `A question in "${unit.title}" still has the words it was added with.`,
-                unitId: unit.id,
-                blocking: true,
-              });
-            }
-          }
-
-          if (unit.quiz.questions.length === 0) {
-            issues.push({
-              code: "EMPTY_UNIT",
-              message: `"${unit.title}" is a quiz with no questions.`,
-              unitId: unit.id,
-              blocking: true,
-            });
-          }
-        }
-      }
-    }
+    const issues = publishIssues(course);
 
     return PublishCheckSchema.parse({
       issues,
@@ -589,28 +465,16 @@ export class AuthoringService {
 
       const sectionIds = new Set(sections.map((row) => row.id));
       const unitTypes = new Map(units.map((row) => [row.id, row.type]));
-      const keptSections = input.modules.flatMap((module) =>
-        module.id === null ? [] : [module.id as string],
-      );
-      const keptUnits = input.modules.flatMap((module) =>
-        module.lessons.flatMap((lesson) =>
-          lesson.id === null ? [] : [lesson.id as string],
-        ),
-      );
-
       // Only this course's modules and lessons, and each of them once.
-      if (keptSections.some((id) => !sectionIds.has(id))) {
-        throw notFound("One of those modules");
-      }
-      if (keptUnits.some((id) => !unitTypes.has(id))) {
-        throw notFound("One of those lessons");
-      }
-      if (
-        new Set(keptSections).size !== keptSections.length ||
-        new Set(keptUnits).size !== keptUnits.length
-      ) {
-        throw notAllowed("The outline names a module or a lesson twice.");
-      }
+      const plan = checkOutlinePlan(input, {
+        sectionIds,
+        unitIds: new Set(unitTypes.keys()),
+      });
+      if (plan.problem === "UNKNOWN_MODULE") throw notFound("One of those modules");
+      if (plan.problem === "UNKNOWN_LESSON") throw notFound("One of those lessons");
+      if (plan.problem === "REPEATED") throw notAllowed(OUTLINE_REPEATED_MESSAGE);
+      const keptSections = plan.keptSectionIds;
+      const keptUnits = plan.keptUnitIds;
 
       // Lessons left out go first, with everyone's progress on them.
       const keptUnitSet = new Set(keptUnits);
@@ -895,37 +759,12 @@ export class AuthoringService {
     tx: Prisma.TransactionClient,
     page: PageContent,
   ): Promise<void> {
-    const seen = new Set<string>();
-
-    for (const [index, block] of page.blocks.entries()) {
-      const at = `content.blocks.${String(index)}`;
-
-      if (seen.has(block.id)) {
-        throw validationFailed({
-          [`${at}.id`]: ["Two blocks on this page share an id."],
-        });
-      }
-      seen.add(block.id);
-
-      for (const reference of fileReferencesOf(block)) {
-        await this.files.checkReference(
-          reference.url,
-          reference.purpose,
-          `${at}.${reference.field}`,
-          tx,
-        );
-      }
-
-      if (block.kind === "VIDEO" && videoSourceOf(block.playbackUrl) === null) {
-        // The address has to be something the player can play; see videoSourceOf.
-        throw validationFailed({ [`${at}.playbackUrl`]: [UNPLAYABLE_VIDEO_MESSAGE] });
-      }
-
-      if (block.kind === "QUESTION") {
-        const problem = practiceQuestionProblem(block.question);
-        if (problem) throw validationFailed({ [`${at}.question`]: [problem] });
-      }
-    }
+    // The rules are shared with the mock; the file check needs the database.
+    // DECISIONS 288.
+    const problem = await findPageProblem(page, (reference) =>
+      this.files.checkReference(reference.url, reference.purpose, reference.field, tx),
+    );
+    if (problem) throw validationFailed({ [problem.field]: [problem.message] });
   }
 
   /**
@@ -1253,114 +1092,6 @@ export class AuthoringService {
     throw conflict(
       "There are already fifty courses with names like that one. Try something more specific.",
     );
-  }
-}
-
-type FileReference = {
-  field: string;
-  url: string;
-  purpose: Parameters<FilesService["checkReference"]>[1];
-};
-
-/** The uploaded or linked files a block points at, with what each must be. */
-function fileReferencesOf(block: PageBlock): FileReference[] {
-  switch (block.kind) {
-    case "IMAGE":
-      return block.images.map((image, index) => ({
-        field: `images.${String(index)}.url`,
-        url: image.url,
-        purpose: "LESSON_IMAGE",
-      }));
-    case "VIDEO":
-      return [
-        { field: "playbackUrl", url: block.playbackUrl, purpose: "LESSON_VIDEO" },
-        ...(block.captionsUrl === null
-          ? []
-          : [
-              {
-                field: "captionsUrl",
-                url: block.captionsUrl,
-                purpose: "LESSON_CAPTIONS",
-              } satisfies FileReference,
-            ]),
-      ];
-    case "AUDIO":
-      return [{ field: "fileUrl", url: block.fileUrl, purpose: "LESSON_AUDIO" }];
-    case "PDF":
-      return [{ field: "fileUrl", url: block.fileUrl, purpose: "LESSON_PDF" }];
-    case "QUESTION":
-      return block.image === null
-        ? []
-        : [{ field: "image.url", url: block.image.url, purpose: "LESSON_IMAGE" }];
-    case "FLASHCARDS":
-      return block.cards.flatMap((card, index) =>
-        (["front", "back"] as const).flatMap((side) => {
-          const image = card[side].image;
-          return image === null
-            ? []
-            : [
-                {
-                  field: `cards.${String(index)}.${side}.image.url`,
-                  url: image.url,
-                  purpose: "LESSON_IMAGE" as const,
-                },
-              ];
-        }),
-      );
-    case "TABS":
-      return block.items.flatMap((item, index) =>
-        item.image === null
-          ? []
-          : [
-              {
-                field: `items.${String(index)}.image.url`,
-                url: item.image.url,
-                purpose: "LESSON_IMAGE" as const,
-              },
-            ],
-      );
-    case "PROCESS":
-      return block.steps.flatMap((step, index) =>
-        step.image === null
-          ? []
-          : [
-              {
-                field: `steps.${String(index)}.image.url`,
-                url: step.image.url,
-                purpose: "LESSON_IMAGE" as const,
-              },
-            ],
-      );
-    case "LABELLED_GRAPHIC":
-      return [{ field: "image.url", url: block.image.url, purpose: "LESSON_IMAGE" }];
-    case "CHART":
-    case "TEXT":
-    case "LIST":
-    case "EMBED":
-    case "DIVIDER":
-    case "CONTINUE":
-      return [];
-  }
-}
-
-/** Why a practice question could never be answered right, or null if it can. */
-function practiceQuestionProblem(question: PracticeQuestion): string | null {
-  switch (question.type) {
-    case "SINGLE":
-      return question.options.some((option) => option.id === question.correctOptionId)
-        ? null
-        : "Pick which option is right.";
-    case "MULTIPLE":
-      return question.correctOptionIds.every((id) =>
-        question.options.some((option) => option.id === id),
-      )
-        ? null
-        : "Each right answer has to be one of the options.";
-    case "TRUE_FALSE":
-    case "FILL_BLANK":
-    case "MATCHING":
-    case "ORDERING":
-      return null;
   }
 }
 

@@ -1,6 +1,10 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { toId, type CourseDetail } from "@corelearn/contracts";
+import {
+  COURSE_SUMMARY_PLACEHOLDER,
+  toId,
+  type CourseDetail,
+} from "@corelearn/contracts";
 
 import { MockConfigStore } from "./config";
 import { MockApiClient } from "./mock-client";
@@ -362,6 +366,78 @@ describe("publish checks", () => {
     await api.units.create({ sectionId: section.id, title: "Untouched", type: "TEXT" });
     await expect(api.courses.publish(SAFETY)).rejects.toThrow(/checklist/);
   });
+
+  /*
+   * The checklist is the API's, not one the mock keeps for itself (DECISIONS
+   * 288). Each case below is one the mock's old list answered differently, so
+   * these fail if the mock ever goes back to its own.
+   */
+  describe("is the API's checklist", () => {
+    async function aQuiz() {
+      const { api } = client();
+      const course = await api.courses.byId(SAFETY);
+      const unit = course.sections
+        .flatMap((section) => section.units)
+        .find((candidate) => candidate.type === "QUIZ");
+      const quizId = unit?.content.type === "QUIZ" ? unit.content.quizId : null;
+      if (!unit || !quizId) throw new Error("the seed has a quiz on this course");
+      const quiz = await api.quizzes.forAuthor(quizId);
+      const save = (questions: typeof quiz.questions) =>
+        api.quizzes.save({ ...quiz, quizId: quiz.id, questions });
+      return { api, unitId: unit.id, quiz, save };
+    }
+
+    it("lets a short summary through, and stops only the placeholder", async () => {
+      const { api } = client();
+
+      // The old list blocked anything under 20 characters.
+      await api.courses.update(SAFETY, { summary: "Stay safe at work." });
+      const short = await api.courses.publishCheck(SAFETY);
+      expect(short.issues.some((issue) => issue.code === "NO_SUMMARY")).toBe(false);
+
+      await api.courses.update(SAFETY, { summary: COURSE_SUMMARY_PLACEHOLDER });
+      const unwritten = await api.courses.publishCheck(SAFETY);
+      const issue = unwritten.issues.find((item) => item.code === "NO_SUMMARY");
+      expect(issue, "a summary nobody wrote is flagged").toBeDefined();
+      expect(issue?.blocking).toBe(true);
+      expect(issue?.message).toBe(
+        "Write a summary — it is what people read in the catalogue.",
+      );
+    });
+
+    it("blocks a quiz question still holding the words it was added with", async () => {
+      const { api, unitId, quiz, save } = await aQuiz();
+      const [first, ...rest] = quiz.questions;
+      if (!first) throw new Error("the seed quiz has questions");
+
+      // The old list looked only at whether a quiz had any questions at all.
+      await save([{ ...first, prompt: "New question" }, ...rest]);
+      const check = await api.courses.publishCheck(SAFETY);
+      const issue = check.issues.find(
+        (item) => item.code === "EMPTY_UNIT" && item.unitId === unitId,
+      );
+      expect(issue, "a starter question is flagged on its lesson").toBeDefined();
+      expect(issue?.blocking).toBe(true);
+      expect(issue?.message).toMatch(/still has the words it was added with/);
+      expect(check.canPublish).toBe(false);
+    });
+
+    it("calls a quiz with no questions empty, as the API does", async () => {
+      const { api, unitId, save } = await aQuiz();
+
+      // The old list called this QUIZ_WITHOUT_CORRECT_ANSWER.
+      await save([]);
+      const check = await api.courses.publishCheck(SAFETY);
+      const forUnit = check.issues.filter((item) => item.unitId === unitId);
+      expect(forUnit.map((item) => item.code)).toContain("EMPTY_UNIT");
+      expect(forUnit.map((item) => item.code)).not.toContain(
+        "QUIZ_WITHOUT_CORRECT_ANSWER",
+      );
+      expect(forUnit.find((item) => item.code === "EMPTY_UNIT")?.message).toMatch(
+        /is a quiz with no questions/,
+      );
+    });
+  });
 });
 
 describe("deleting a course", () => {
@@ -509,5 +585,72 @@ describe("quiz authoring", () => {
 
     const after = await as("LEARNER").quizzes.attempts(quizId);
     expect(after.length, "a mark against questions that changed is meaningless").toBe(0);
+  });
+});
+
+/*
+ * A page the API refuses, the mock refuses too: the two run one check
+ * (`findPageProblem`). The mock used to check only the content type, so a
+ * save could pass in the demo and fail for real. DECISIONS 288.
+ */
+describe("page checks, as the API's", () => {
+  async function aPageLesson() {
+    const { api } = client();
+    const course = await api.courses.byId(SAFETY);
+    const unit = course.sections
+      .flatMap((section) => section.units)
+      .find((candidate) => candidate.content.type === "PAGE");
+    if (!unit) throw new Error("The course has no page lesson.");
+    return { api, unitId: unit.id };
+  }
+
+  const text = (id: string) => ({
+    id: toId(id),
+    kind: "TEXT" as const,
+    style: "PLAIN" as const,
+    html: "<p>Written.</p>",
+  });
+
+  it("refuses two blocks with one id", async () => {
+    const { api, unitId } = await aPageLesson();
+    await expect(
+      api.units.update(unitId, {
+        content: { type: "PAGE", blocks: [text("same"), text("same")] },
+      }),
+    ).rejects.toMatchObject({
+      fieldErrors: { "content.blocks.1.id": ["Two blocks on this page share an id."] },
+    });
+  });
+
+  it("refuses a practice question whose right answer is not an option", async () => {
+    const { api, unitId } = await aPageLesson();
+    await expect(
+      api.units.update(unitId, {
+        content: {
+          type: "PAGE",
+          blocks: [
+            {
+              id: toId("practice"),
+              kind: "QUESTION",
+              image: null,
+              question: {
+                id: toId("q"),
+                type: "SINGLE",
+                prompt: "Which is right?",
+                points: 1,
+                explanation: null,
+                options: [
+                  { id: toId("o1"), text: "This one" },
+                  { id: toId("o2"), text: "That one" },
+                ],
+                correctOptionId: toId("o9"),
+              },
+            },
+          ],
+        },
+      }),
+    ).rejects.toMatchObject({
+      fieldErrors: { "content.blocks.0.question": ["Pick which option is right."] },
+    });
   });
 });

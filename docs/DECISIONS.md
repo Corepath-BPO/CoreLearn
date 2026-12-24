@@ -6688,3 +6688,46 @@ inside a `/* */` comment or a string would be reported too; a label settles it. 
 changes that can break the previous release (changing a column's type, dropping a
 function it calls) are not checked yet. The label has to exist in the repository before
 anyone can use it.
+
+## 288 — The demo and the server run one set of completion and page rules
+
+**Context.** Four rules were written twice, once in the API and once in the mock that
+the demo and the end-to-end suite run on, and the copies had drifted (COR-22 F08). The
+mock's rollup ignored a course's completion rule, so a course that also wants its
+quizzes passed was "Completed" in the demo the moment every lesson was, while the server
+held it at 99%. The mock checked only a page's content type, so a page with two blocks
+sharing an id, or a practice question whose answer is not an option, saved in the demo
+and was refused by the API. Its publish checklist was its own: it blocked a written
+summary under twenty characters, which the API allows, and let a quiz question with no
+right answer through, which the API refuses. Outline planning's checks were copied by
+hand. COR-9 is about to add a third completion rule, which would have had to be written
+twice again.
+
+**Decision.** The rules are pure functions in `packages/contracts`, as the lesson locks
+already were (`completion.ts`), and both sides call them:
+
+- `rollUpEnrollment` (`rollup.ts`): progress, minutes and lessons left, status, and
+  whether the course is finished under its rule. The caller reads the rows (only the
+  lessons learners can see, DECISIONS 233) and writes the answer back.
+- `findPageProblem` (`page-rules.ts`): repeated block ids, unplayable videos and
+  practice questions with no possible right answer. Whether an uploaded file is this
+  organisation's needs the database, so the caller passes that check in and it runs in
+  the order it always did. The mock passes none; its files are not an organisation's.
+- `publishIssues` and the per-lesson readiness rules (`publish.ts`), which the API's
+  `unit-readiness.ts` used to hold. They read a quiz question as the database stores it,
+  because a question that will not parse is the one to report; `questionRowOf` turns
+  the mock's parsed questions into that shape. The block an unfinished lesson's issue
+  names (DECISIONS 289) comes from the same function, `unfinishedBlockOf`.
+- `checkOutlinePlan` (`outline.ts`): a plan names only this course's modules and
+  lessons, each once. Making the changes stays with each side.
+
+The API's behaviour does not change: its messages, the order of its checks and its
+queries are the same, and its tests pass unchanged.
+
+**Consequence.** The mock changes where it disagreed with the API: its checklist is the
+API's; an enrolment's bar shows 1% after the first lesson and 99%, not 100%, while a
+quiz still has to be passed; a finished enrolment stays finished when a lesson is added,
+and a reset clears the completion date as the API's does. One difference is left: the
+API leaves lessons still being written out of an enrolment's count (DECISIONS 233), and
+the mock, which also still shows them to learners, counts them. A new completion rule
+(COR-9) is added once, in `rollUpEnrollment`.

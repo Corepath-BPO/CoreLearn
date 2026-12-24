@@ -52,8 +52,6 @@ import {
   DEFAULT_CERTIFICATE_DESIGN,
   DEFAULT_CERTIFICATE_FIELDS,
   isPageUnitType,
-  firstUnfinishedBlock,
-  isPlaceholderBlock,
   leadTypeOf,
   newPageFor,
   newSurvey,
@@ -92,6 +90,13 @@ import {
   type UnitType,
   type User,
   type UserPreferences,
+  OUTLINE_REPEATED_MESSAGE,
+  checkOutlinePlan,
+  findPageProblem,
+  publishIssues,
+  questionRowOf,
+  rollUpEnrollment,
+  type ReadinessRow,
 } from "@corelearn/contracts";
 import type { z } from "zod";
 
@@ -390,6 +395,28 @@ export class MockApiClient implements ApiClient {
 
   #unitsFor(courseId: string): Unit[] {
     return this.#sectionsFor(courseId).flatMap((section) => section.units);
+  }
+
+  /** A unit as the shared readiness rules read it, with its quiz or brief. */
+  #readinessOf(unit: Unit): ReadinessRow & { title: string } {
+    const { content } = unit;
+    const quiz =
+      content.type === "QUIZ"
+        ? this.#store.quizzes.find((candidate) => candidate.id === content.quizId)
+        : undefined;
+    const assignment =
+      content.type === "ASSIGNMENT"
+        ? this.#store.assignments.find(
+            (candidate) => candidate.id === content.assignmentId,
+          )
+        : undefined;
+    return {
+      id: unit.id,
+      title: unit.title,
+      content,
+      quiz: quiz ? { questions: quiz.questions.map(questionRowOf) } : null,
+      assignment: assignment ? { instructions: assignment.instructions } : null,
+    };
   }
 
   /**
@@ -806,38 +833,45 @@ export class MockApiClient implements ApiClient {
     const enrollment = this.#store.enrollments[index];
     if (index === -1 || !enrollment) throw notFound("That enrolment");
 
-    const units = this.#unitsFor(enrollment.courseId);
+    // The same arithmetic as the API's rollup, completion rule and all.
+    // DECISIONS 288.
+    const course = this.#courseById(enrollment.courseId);
+    const units = this.#unitsFor(enrollment.courseId).map((unit) => ({
+      id: unit.id,
+      estimatedMinutes: unit.estimatedMinutes,
+      quizId: unit.content.type === "QUIZ" ? (unit.content.quizId as string) : null,
+    }));
     const progress = this.#store.unitProgress.filter(
       (p) => p.enrollmentId === enrollmentId,
     );
-    const completedIds = new Set(
-      progress.filter((p) => p.status === "COMPLETED").map((p) => p.unitId),
-    );
-
-    const remaining = units.filter((unit) => !completedIds.has(unit.id));
-    const minutesRemaining = remaining.reduce((sum, u) => sum + u.estimatedMinutes, 0);
-    const progressPercent =
-      units.length === 0 ? 0 : Math.round((completedIds.size / units.length) * 100);
-    const isComplete = remaining.length === 0 && units.length > 0;
-    const overdue =
-      !isComplete && enrollment.dueAt !== null && new Date(enrollment.dueAt) < new Date();
+    const rollup = rollUpEnrollment({
+      units,
+      completedUnitIds: new Set(
+        progress.filter((p) => p.status === "COMPLETED").map((p) => p.unitId as string),
+      ),
+      passedQuizIds: new Set(
+        this.#store.quizAttempts
+          .filter((attempt) => attempt.userId === enrollment.userId && attempt.passed)
+          .map((attempt) => attempt.quizId as string),
+      ),
+      completionRule: course.completionRule,
+      finishedBefore: enrollment.completedAt !== null,
+      // A reset puts the rows back to not started, where the API deletes them.
+      started: progress.some((p) => p.status !== "NOT_STARTED"),
+      dueAt: enrollment.dueAt === null ? null : new Date(enrollment.dueAt),
+      now: new Date(),
+    });
 
     const updated = EnrollmentSchema.parse({
       ...enrollment,
-      status: isComplete
-        ? "COMPLETED"
-        : overdue
-          ? "OVERDUE"
-          : completedIds.size === 0
-            ? "NOT_STARTED"
-            : "IN_PROGRESS",
-      progressPercent,
-      minutesRemaining,
-      unitsRemaining: remaining.length,
-      completedAt: isComplete
-        ? (enrollment.completedAt ?? new Date().toISOString())
-        : null,
-      lastUnitId: remaining[0]?.id ?? enrollment.lastUnitId,
+      status: rollup.status,
+      progressPercent: rollup.progressPercent,
+      minutesRemaining: rollup.minutesRemaining,
+      unitsRemaining: rollup.unitsRemaining,
+      completedAt: rollup.justCompleted
+        ? new Date().toISOString()
+        : enrollment.completedAt,
+      lastUnitId: rollup.nextUnitId ?? enrollment.lastUnitId,
     });
 
     this.#store.enrollments[index] = updated;
@@ -1319,73 +1353,16 @@ export class MockApiClient implements ApiClient {
     publishCheck: async (courseId) => {
       await this.#settle();
       const course = this.#courseById(courseId);
-      const sections = this.#sectionsFor(courseId);
-      const issues: {
-        code: string;
-        message: string;
-        unitId: string | null;
-        sectionId?: string;
-        blockId?: string | null;
-        blocking: boolean;
-      }[] = [];
-
-      if (!course.coverImageUrl) {
-        issues.push({
-          code: "NO_COVER_IMAGE",
-          message: "No cover image. The course will use its initials in the catalog.",
-          unitId: null,
-          blocking: false,
-        });
-      }
-      if (course.summary.length < 20) {
-        issues.push({
-          code: "NO_SUMMARY",
-          message: "The summary is too short to tell anyone what this covers.",
-          unitId: null,
-          blocking: true,
-        });
-      }
-      for (const section of sections) {
-        if (section.units.length === 0) {
-          issues.push({
-            code: "EMPTY_SECTION",
-            message: `"${section.title}" has no lessons in it.`,
-            unitId: null,
-            sectionId: section.id,
-            blocking: true,
-          });
-        }
-      }
-      for (const unit of this.#unitsFor(courseId)) {
-        if (unit.content.type === "SURVEY" && unit.content.questions.length === 0) {
-          issues.push({
-            code: "EMPTY_UNIT",
-            message: `"${unit.title}" is a survey with no questions.`,
-            unitId: unit.id,
-            blocking: true,
-          });
-        }
-        if (!isPlaceholder(unit)) continue;
-        issues.push({
-          code: "EMPTY_UNIT",
-          message: `"${unit.title}" still has a part that has not been filled in.`,
-          unitId: unit.id,
-          blockId:
-            unit.content.type === "PAGE" ? firstUnfinishedBlock(unit.content) : null,
-          blocking: true,
-        });
-      }
-      for (const quiz of this.#store.quizzes) {
-        const unit = this.#unitsFor(courseId).find((u) => u.id === quiz.unitId);
-        if (unit && quiz.questions.length === 0) {
-          issues.push({
-            code: "QUIZ_WITHOUT_CORRECT_ANSWER",
-            message: `"${quiz.title}" has no questions yet.`,
-            unitId: unit.id,
-            blocking: true,
-          });
-        }
-      }
+      // The API's checklist, on the same rows. DECISIONS 288.
+      const issues = publishIssues({
+        summary: course.summary,
+        coverImageUrl: course.coverImageUrl,
+        sections: this.#sectionsFor(courseId).map((section) => ({
+          id: section.id,
+          title: section.title,
+          units: section.units.map((unit) => this.#readinessOf(unit)),
+        })),
+      });
 
       return this.#respond(PublishCheckSchema, {
         issues,
@@ -1555,32 +1532,19 @@ export class MockApiClient implements ApiClient {
           .flatMap((section) => section.units)
           .map((unit) => [unit.id as string, unit]),
       );
-      const keptSections = input.modules.flatMap((module) =>
-        module.id === null ? [] : [module.id as string],
-      );
-      const keptUnits = input.modules.flatMap((module) =>
-        module.lessons.flatMap((lesson) =>
-          lesson.id === null ? [] : [lesson.id as string],
-        ),
-      );
-      if (keptSections.some((id) => !sectionById.has(id))) {
-        throw notFound("One of those modules");
-      }
-      if (keptUnits.some((id) => !unitById.has(id))) {
-        throw notFound("One of those lessons");
-      }
-      if (
-        new Set(keptSections).size !== keptSections.length ||
-        new Set(keptUnits).size !== keptUnits.length
-      ) {
+      const plan = checkOutlinePlan(input, {
+        sectionIds: new Set(sectionById.keys()),
+        unitIds: new Set(unitById.keys()),
+      });
+      if (plan.problem === "UNKNOWN_MODULE") throw notFound("One of those modules");
+      if (plan.problem === "UNKNOWN_LESSON") throw notFound("One of those lessons");
+      if (plan.problem === "REPEATED") {
         throw new ApiClientError(
-          {
-            code: "NOT_ALLOWED",
-            message: "The outline names a module or a lesson twice.",
-          },
+          { code: "NOT_ALLOWED", message: OUTLINE_REPEATED_MESSAGE },
           422,
         );
       }
+      const keptUnits = plan.keptUnitIds;
 
       const kept = new Set(keptUnits);
       for (const unit of unitById.values()) {
@@ -1688,6 +1652,13 @@ export class MockApiClient implements ApiClient {
           },
           422,
         );
+      }
+
+      // What the API refuses on a page, refused here too. The mock's files
+      // are not checked against an organisation. DECISIONS 288.
+      if (input.content?.type === "PAGE") {
+        const problem = await findPageProblem(input.content);
+        if (problem) throw validationFailed({ [problem.field]: [problem.message] });
       }
 
       const updated = UnitSchema.parse({
@@ -1947,6 +1918,12 @@ export class MockApiClient implements ApiClient {
           progress.completedAt = null;
         }
       }
+      // A reset starts the course again, as in the API: finished stays
+      // finished otherwise. DECISIONS 233, 288.
+      const index = this.#store.enrollments.findIndex((e) => e.id === enrollmentId);
+      const enrollment = this.#store.enrollments[index];
+      if (enrollment)
+        this.#store.enrollments[index] = { ...enrollment, completedAt: null };
       const updated = this.#recalculate(enrollmentId);
       this.#commit();
       return updated;
@@ -3965,18 +3942,6 @@ function fileRejected(message: string, field = "file"): ApiClientError {
     { code: "VALIDATION_FAILED", message, fieldErrors: { [field]: [message] } },
     422,
   );
-}
-
-/**
- * True while a page still holds a block exactly as it was added.
- *
- * Matching on the placeholder values rather than on emptiness is what lets a
- * deliberately short lesson through while catching one nobody has filled in.
- * A quiz with no questions and an assignment with placeholder instructions
- * are caught on their own terms.
- */
-function isPlaceholder(unit: Unit): boolean {
-  return unit.content.type === "PAGE" && unit.content.blocks.some(isPlaceholderBlock);
 }
 
 /** Removes the answer key so the browser never receives it. */
