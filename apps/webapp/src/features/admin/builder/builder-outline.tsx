@@ -133,6 +133,9 @@ export function BuilderAddMenu({
     course.sections.find((section) => section.id === activeSectionId) ??
     course.sections.at(-1);
   const pending = addUnit.pending || createSection.isPending;
+  // A failed add used to leave nothing behind but a button that said "Add"
+  // again (COR-29 F05). Whichever step failed says why, under the button.
+  const failure = addUnit.error ?? createSection.error;
 
   function addSection() {
     createSection.mutate(`Module ${String(course.sections.length + 1)}`);
@@ -152,31 +155,38 @@ export function BuilderAddMenu({
   }
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button size="sm" variant="outline" disabled={pending}>
-          <Plus weight={ICON_WEIGHT} aria-hidden />
-          {pending ? "Adding…" : "Add"}
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-72">
-        <DropdownMenuLabel className="text-pretty">
-          {target ? `Adds to “${target.title}”` : "Adds to a new Module 1"}
-        </DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        <AddKindItems onPick={addLesson} />
-        <DropdownMenuSeparator />
-        <DropdownMenuItem className="items-start py-2" onSelect={addSection}>
-          <ListDashes weight={ICON_WEIGHT} aria-hidden className="mt-0.5" />
-          <span className="flex flex-col gap-0.5">
-            <span className="font-medium">Module</span>
-            <span className="text-xs text-muted-foreground">
-              A new chapter, after the last one
+    <div className="flex min-w-0 flex-col gap-1">
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button size="sm" variant="outline" disabled={pending} className="self-start">
+            <Plus weight={ICON_WEIGHT} aria-hidden />
+            {pending ? "Adding…" : "Add"}
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-72">
+          <DropdownMenuLabel className="text-pretty">
+            {target ? `Adds to “${target.title}”` : "Adds to a new Module 1"}
+          </DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          <AddKindItems onPick={addLesson} />
+          <DropdownMenuSeparator />
+          <DropdownMenuItem className="items-start py-2" onSelect={addSection}>
+            <ListDashes weight={ICON_WEIGHT} aria-hidden className="mt-0.5" />
+            <span className="flex flex-col gap-0.5">
+              <span className="font-medium">Module</span>
+              <span className="text-xs text-muted-foreground">
+                A new chapter, after the last one
+              </span>
             </span>
-          </span>
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {failure ? (
+        <p role="alert" className="text-sm text-pretty text-destructive">
+          {failure.message}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -193,26 +203,33 @@ function AddToSection({
   const addUnit = useAddUnit(course, onAdded);
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-8 w-full justify-start pl-8 font-normal text-muted-foreground"
-          disabled={addUnit.pending}
-        >
-          <Plus weight={ICON_WEIGHT} aria-hidden />
-          {addUnit.pending ? "Adding…" : "Add to this module"}
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-72">
-        <AddKindItems
-          onPick={(kind) => {
-            addUnit.add(sectionId, kind);
-          }}
-        />
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-8 w-full justify-start pl-8 font-normal text-muted-foreground"
+            disabled={addUnit.pending}
+          >
+            <Plus weight={ICON_WEIGHT} aria-hidden />
+            {addUnit.pending ? "Adding…" : "Add to this module"}
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-72">
+          <AddKindItems
+            onPick={(kind) => {
+              addUnit.add(sectionId, kind);
+            }}
+          />
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {addUnit.error ? (
+        <p role="alert" className="pb-1 pl-8 text-sm text-pretty text-destructive">
+          {addUnit.error.message}
+        </p>
+      ) : null}
+    </>
   );
 }
 
@@ -588,9 +605,12 @@ export function BuilderOutline({
           {createSection.isPending ? "Adding…" : "Add a module"}
         </Button>
 
-        {(reorderUnits.error ?? reorderSections.error) ? (
+        {(createSection.error ?? reorderUnits.error ?? reorderSections.error) ? (
           <p role="alert" className="pt-2 text-sm text-destructive">
-            {(reorderUnits.error ?? reorderSections.error)?.message}
+            {
+              (createSection.error ?? reorderUnits.error ?? reorderSections.error)
+                ?.message
+            }
           </p>
         ) : null}
       </div>

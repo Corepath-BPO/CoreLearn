@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 
+import { target } from "../backend";
 import { expect, freshData, signInAs, test } from "../fixtures";
 
 /** The name off a picker row, without depending on which element holds it. */
@@ -463,3 +464,26 @@ for (const { card: label, url, filter, shows } of FILTERED_CARDS) {
     await expect(page.locator("tbody tr")).toHaveCount(onCard);
   });
 }
+
+/** COR-29 F05: a failed add said nothing; the button just read "Add" again. */
+test("adding a lesson that fails says so beside the Add button", async ({ page }) => {
+  test.skip(target !== "mock", "Failing one request on purpose is the mock's switch.");
+  await page.goto("/admin/courses/crs_workplace-safety-essentials");
+  await expect(page.getByRole("button", { name: "Add", exact: true })).toBeVisible({
+    timeout: 15_000,
+  });
+
+  await page.getByRole("button", { name: "Open the mock data toolbar" }).click();
+  await page.getByRole("button", { name: "Fail next request" }).click();
+  await page.getByRole("button", { name: "Close the mock data toolbar" }).click();
+
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Lesson/ }).click();
+
+  await expect(
+    page.getByRole("alert").filter({ hasText: "The server did not respond" }),
+  ).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "New lesson" })).toHaveCount(
+    0,
+  );
+});

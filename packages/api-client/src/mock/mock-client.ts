@@ -1775,7 +1775,19 @@ export class MockApiClient implements ApiClient {
     selfEnrol: async (courseId) => {
       await this.#settle();
       const user = this.#currentUser();
-      const course = this.#courseById(courseId);
+
+      // The API's three checks, in the API's order: the organisation lets
+      // people join directly, the course is published and in the catalog, and
+      // only then whether they are already on it.
+      if (!this.#store.tenant.settings.selfEnrolmentEnabled) {
+        throw notAllowedError(
+          "Your organisation enrols people on courses rather than letting them join directly.",
+        );
+      }
+      const course = this.#store.courses.find((c) => c.id === courseId);
+      if (course?.status !== "PUBLISHED" || course.visibility !== "CATALOG") {
+        throw notFound("That course");
+      }
 
       const existing = this.#store.enrollments.find(
         (e) => e.userId === user.id && e.courseId === courseId,
@@ -3211,7 +3223,12 @@ export class MockApiClient implements ApiClient {
       const index = this.#store.users.findIndex((u) => u.id === userId);
       const existing = this.#store.users[index];
       if (index === -1 || !existing) throw notFound("That person");
-      const updated = UserSchema.parse({ ...existing, status: "ACTIVE" });
+      // As the API: somebody who never set a password goes back to INVITED,
+      // not ACTIVE. The mock keeps no passwords, so never having signed in
+      // stands in for it. Seats are not checked because the mock's
+      // organisation has no limit (see `seats` above).
+      const status = existing.lastActiveAt === null ? "INVITED" : "ACTIVE";
+      const updated = UserSchema.parse({ ...existing, status });
       this.#store.users[index] = updated;
       this.#commit();
       return updated;

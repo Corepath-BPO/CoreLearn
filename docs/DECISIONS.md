@@ -6278,3 +6278,25 @@ video that ends in full screen leaves full screen, so Next is in front of the le
 
 **Consequence.** Display only; nothing stored changes. The band's large title was part
 of the look approved in 273; it is smaller everywhere, not just for imported courses.
+
+## 286 — A failed add says why, and the catalog offers no button that can only fail
+
+**Context.** Three places where the screen and the API disagreed without saying so.
+Adding a lesson, quiz or module that failed left nothing but the Add button back as it
+was: `useAddUnit` kept the error and no caller showed it, and neither Add button showed
+a failed module. The catalog offered "Add to my learning" in an organisation that had
+turned self-enrolment off, and every press was refused. And the mock, which the webapp
+is built and tested against, let anybody join any course and brought every reactivated
+person back as Active, so neither difference showed until it was live.
+
+**Decision.** Each Add control shows its own failure, beside it, as the outline's other
+actions already did. The catalog shows no join button unless the organisation's setting
+is known and on; with it off, the page says that the administrator enrols people. The
+mock's `selfEnrol` checks what the API checks, in the API's order: the setting, then a
+published catalog course. Its `reactivate` brings somebody who never signed in back as
+Invited, as the API does for somebody who never set a password; the mock keeps no
+passwords, so never having signed in stands in. The mock has no seat limit, so seats
+are still not checked there.
+
+**Consequence.** Display and mock only; nothing stored changes. A course page reached
+from the catalog still opens with self-enrolment off; it only loses the button.
