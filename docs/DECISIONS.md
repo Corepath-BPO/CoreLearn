@@ -6305,3 +6305,11 @@ A flaky failure on `main` blocks releasing that commit until CI is re-run there.
 `.github/scripts/release-gate.test.sh`, in CI's check job, runs the gate against a fake
 `gh`. Branch protection on `main` (COR-28 F2) is the other half: it keeps an untested
 commit off `main` in the first place.
+
+**What it does not cover.** GitHub runs a release's workflow from the tagged commit
+itself. A release on a commit from before this change, or on a branch that edits or
+drops the gate, builds and publishes its version with no gate at all. Two things close
+that, and neither is done here: a tag ruleset that lets only the owner create `v*`
+tags, and the server checking for itself that a tag's commit is on `main` before
+deploying it (`git merge-base --is-ancestor`), since the server's copy of `deploy.sh`
+cannot be swapped by a release.

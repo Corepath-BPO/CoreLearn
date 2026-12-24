@@ -15,6 +15,10 @@ set -euo pipefail
 : "${GITHUB_REPOSITORY:?}" "${GITHUB_SHA:?}"
 WAIT="${GATE_WAIT_SECONDS:-3000}"
 INTERVAL="${GATE_INTERVAL_SECONDS:-30}"
+# CI's run exists within seconds of a push. None after this long means none is
+# coming: a commit inside a merged pull request, behind main, that was never
+# pushed to main on its own.
+MISSING_GRACE="${GATE_MISSING_GRACE_SECONDS:-120}"
 CI_WORKFLOW="${CI_WORKFLOW:-ci.yml}"
 
 fail() { echo "::error::$*" >&2; exit 1; }
@@ -40,8 +44,10 @@ while :; do
     [ "$conclusion" = success ] && { echo "CI passed for $GITHUB_SHA: $url"; exit 0; }
     fail "CI did not pass for $GITHUB_SHA ($conclusion): $url. Fix main, or re-run CI there, and publish a new release."
   fi
+  if [ "$run_status" = missing ] && [ "$waited" -ge "$MISSING_GRACE" ]; then
+    fail "CI never ran for $GITHUB_SHA on main. Release a commit that was pushed to main (a merge commit, or main's head)."
+  fi
   if [ "$waited" -ge "$WAIT" ]; then
-    [ "$run_status" = missing ] && fail "CI never ran for $GITHUB_SHA on main."
     fail "CI had not finished for $GITHUB_SHA after ${WAIT}s ($run_status): $url"
   fi
   echo "CI for $GITHUB_SHA: ${run_status}; asking again in ${INTERVAL}s."

@@ -399,6 +399,10 @@ it did not finish in time, or the commit is not on `main`. Fix `main` (or re-run
 if the failure was a flake) and publish a **new** version. Re-running the release's
 Images workflow once CI has passed also works, for the same version.
 
+**The gate only guards releases whose commit has it.** GitHub runs a release's workflow
+from the tagged commit, so a release on a commit from before the gate was added (or on
+a branch that changes it) is not checked. Release only from current `main`.
+
 ## Updating
 
 Nothing to do: within five minutes of a release's images being published, the server
