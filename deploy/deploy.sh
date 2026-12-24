@@ -78,6 +78,10 @@ main() {
   # every later hotfix back. Those are skipped for the next one down. Nothing
   # at or below what runs is asked about: it is never deployed on its own.
   newest=""
+  # A release named by hand is deployed as named, and a registry that cannot
+  # be reached must not stand in the way of a rollback: only the timer's run
+  # asks.
+  [ -n "$wanted" ] && tags=""
   while read -r tag; do
     [ -n "$tag" ] || continue
     if [ "$tag" = "$running_ref" ] || { is_release "$running_ref" \
@@ -215,7 +219,8 @@ images_published() {
   for name in migrate api webapp web backup; do
     if ! out=$(docker manifest inspect "${registry:-ghcr.io/corepath-bpo}/corelearn-$name:$1" 2>&1 </dev/null); then
       case "$out" in
-        *"no such manifest"* | *"manifest unknown"* | *"not found"*) return 1 ;;
+        # Not a bare "not found", which is also how a missing docker says it.
+        *"no such manifest"* | *"manifest unknown"*) return 1 ;;
       esac
       die "Could not ask the registry for v$1's images: $(printf '%s' "$out" | tail -n 2 | tr '\n' ' ')${running_ref:-Nothing} keeps running."
     fi

@@ -31,6 +31,7 @@ cat > "$work/bin/docker" <<'FAKE'
 #!/usr/bin/env bash
 if [ "$1 $2" = "manifest inspect" ]; then
   echo "$3" >> "$FAKE_ASKED"
+  [ -n "${FAKE_DOCKER_BROKEN:-}" ] && { echo "docker: 'manifest' is not a docker command. docker-buildx: not found" >&2; exit 1; }
   [ -n "${FAKE_REGISTRY_DOWN:-}" ] && { echo "Get \"https://ghcr.io/v2/\": dial tcp: i/o timeout" >&2; exit 1; }
   # Published is a version (all five images) or one image, such as api:1.9.0.
   version="${3##*:}" image="${3##*/corelearn-}"
@@ -84,6 +85,9 @@ fi
 
 check "tags that are not plain vX.Y.Z are ignored" \
   v1.8.0 "v1.8.0 v1.9.0-rc.1 vnext" "1.8.0" 0 "Up to date."
+
+FAKE_DOCKER_BROKEN=1 check "a docker that cannot run stops the run, skipping nothing" \
+  v1.8.0 "v1.8.0 v1.9.0" "1.9.0" 1 "Could not ask the registry for v1.9.0's images"
 
 FAKE_REGISTRY_DOWN=1 check "a registry that cannot be reached stops the run, skipping nothing" \
   v1.8.0 "v1.8.0 v1.9.0" "1.9.0" 1 "Could not ask the registry for v1.9.0's images"
