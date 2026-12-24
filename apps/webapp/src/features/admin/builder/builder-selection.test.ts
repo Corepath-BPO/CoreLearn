@@ -7,7 +7,7 @@ import {
   selectionFromQuery,
 } from "./builder-selection";
 
-/** DECISIONS 282: the checklist's address opens a lesson at one of its blocks. */
+/** DECISIONS 289: the checklist's address opens a lesson at one of its blocks. */
 
 const page = {
   id: "u_page",

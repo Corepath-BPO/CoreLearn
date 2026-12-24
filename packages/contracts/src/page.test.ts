@@ -71,12 +71,15 @@ describe("a new block", () => {
 });
 
 describe("a list's starter points", () => {
-  it("are unfinished, including one added with Add a point", () => {
-    // The builder shows them as placeholders, not as words. DECISIONS 282.
+  it("are unfinished when the list's first point is untouched", () => {
+    // The builder shows them as placeholders, not as words. DECISIONS 289.
     const list = (items: string[]) =>
       isPlaceholderBlock({ id: toId("b_l"), kind: "LIST", style: "BULLETED", items });
     expect(list(["First point"])).toBe(true);
-    expect(list(["Check the forks", "Another point"])).toBe(true);
+    // Add a point has stored "Another point" for a long time, so live lessons
+    // hold it. Counting it would hide those lessons from learners (unit
+    // readiness uses the same test), so the check leaves it alone.
+    expect(list(["Check the forks", "Another point"])).toBe(false);
     expect(list(["Check the forks", "Check the mast"])).toBe(false);
   });
 });

@@ -3,7 +3,7 @@ import { SurveyContentSchema } from "@corelearn/contracts";
 
 import { newSurveyQuestion, ratingRowLabel } from "./survey-question";
 
-/** DECISIONS 282: a new rating's ends are suggested, not stored. */
+/** DECISIONS 289: a new rating's ends are suggested, not stored. */
 
 describe("a new rating question", () => {
   it("stores no words for its ends", () => {

@@ -531,7 +531,6 @@ export function newPageFor(type: PageUnitType, blockId: string): PageContent {
 export const STARTER_TEXTS: readonly string[] = [
   "Write this lesson.",
   "First point",
-  "Another point",
   "Describe this image",
   "Describe this picture",
   "A word to learn",
@@ -582,7 +581,7 @@ export function questionHasStarterText(question: {
 
 const STARTER_CHART_ROWS = ["First:40", "Second:25", "Third:35"];
 
-/** The first block of a page that is not filled in yet, or null. DECISIONS 282. */
+/** The first block of a page that is not filled in yet, or null. DECISIONS 289. */
 export function firstUnfinishedBlock(content: PageContent): Id | null {
   return content.blocks.find(isPlaceholderBlock)?.id ?? null;
 }

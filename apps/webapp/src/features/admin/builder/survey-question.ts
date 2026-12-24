@@ -6,7 +6,7 @@ import { newId } from "@/features/admin/builder/block-id";
  * What a rating's two ends suggest while they are empty. Suggestions, not
  * words that are stored: a scale added and left alone used to go out as
  * "Not at all … Very much" whatever was asked. Left empty, learners see the
- * numbers alone. DECISIONS 282.
+ * numbers alone. DECISIONS 289.
  */
 export const RATING_END_HINTS = {
   low: "Optional, such as “Not at all”",

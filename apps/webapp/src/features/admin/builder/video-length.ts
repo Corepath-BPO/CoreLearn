@@ -7,7 +7,7 @@
  * player reads a length every time it loads, and writing it back made a lesson
  * that had just been saved, or only opened, ask "Save your changes first?"
  * about a change nobody made — a second's difference, or a length typed by
- * hand, was enough. DECISIONS 282.
+ * hand, was enough. DECISIONS 289.
  *
  * `settledUrl` is the video whose length is no longer the preview's to fill:
  * the one the lesson opened with, then each new one once it has been read.

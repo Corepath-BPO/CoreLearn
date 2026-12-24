@@ -171,6 +171,7 @@ function NewCourseDialog({
               id="new-course-category"
               value={category}
               known={categories}
+              required
               onChange={setCategory}
             />
           </div>

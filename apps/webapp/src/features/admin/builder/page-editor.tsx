@@ -109,7 +109,12 @@ import {
 import { VideoContentEditor } from "@/features/admin/builder/video-content-editor";
 import { UploadButton } from "@/features/files/upload-button";
 import { describeRules } from "@/lib/check-upload";
-import { starterAddress, starterField } from "@/features/admin/builder/starter-field";
+import {
+  LIST_POINT_STAND_IN,
+  listPointField,
+  starterAddress,
+  starterField,
+} from "@/features/admin/builder/starter-field";
 
 /** Each kind of block: what it is called, its icon, and a line on what it is for. */
 export const BLOCK_KINDS: { kind: PageBlockKind; label: string; icon: PhosphorIcon }[] = [
@@ -453,7 +458,7 @@ export function PageEditor({
   content: PageContent;
   /**
    * A block to bring into view and mark when the page opens, as one just
-   * added is: where the publish checklist sent the author. DECISIONS 282.
+   * added is: where the publish checklist sent the author. DECISIONS 289.
    */
   arriveAt?: string | undefined;
   onChange: (next: PageContent) => void;
@@ -1251,7 +1256,7 @@ function ListFields({
           </Label>
           <Input
             id={`${idPrefix}-item-${String(index)}`}
-            {...starterField(item)}
+            {...listPointField(item)}
             onChange={(event) => {
               onChange({
                 ...block,
@@ -1284,7 +1289,7 @@ function ListFields({
         size="sm"
         className="-ml-3"
         onClick={() => {
-          onChange({ ...block, items: [...block.items, "Another point"] });
+          onChange({ ...block, items: [...block.items, LIST_POINT_STAND_IN] });
         }}
       >
         <Plus weight={ICON_WEIGHT} aria-hidden />

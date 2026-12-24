@@ -19,7 +19,7 @@ export type BuilderSelection =
   | { kind: "settings" }
   /**
    * `block` is a block to open the lesson at, as the publish checklist does
-   * for one still to fill in. DECISIONS 282.
+   * for one still to fill in. DECISIONS 289.
    */
   | { kind: "unit"; unitId: string; view: UnitView; block?: string };
 

@@ -280,7 +280,7 @@ export const PublishIssueSchema = z.object({
   sectionId: IdSchema.nullable().optional(),
   /**
    * The block still to fill in, for a lesson that has one, so the checklist
-   * opens the lesson at it rather than at the top. DECISIONS 282.
+   * opens the lesson at it rather than at the top. DECISIONS 289.
    */
   blockId: IdSchema.nullable().optional(),
   blocking: z.boolean(),

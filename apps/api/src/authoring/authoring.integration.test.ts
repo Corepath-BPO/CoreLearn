@@ -551,7 +551,7 @@ describe("planning the outline", () => {
     expect(check.canPublish).toBe(false);
 
     // The unfinished lesson's issue names its block, so the checklist opens
-    // the lesson there. DECISIONS 282.
+    // the lesson there. DECISIONS 289.
     const welcome = course.sections[0]?.units[0];
     const welcomeBlock =
       welcome?.content.type === "PAGE" ? welcome.content.blocks[0]?.id : undefined;

@@ -6281,7 +6281,7 @@ of the look approved in 273; it is smaller everywhere, not just for imported cou
 
 ---
 
-## 282 — The publish checklist opens a lesson at the block still to fill in
+## 289 — The publish checklist opens a lesson at the block still to fill in
 
 **Context.** "Finish this lesson" on the publish checklist opened the lesson at the top.
 On a long page the author then had to hunt for the one part still holding its starter
@@ -6296,6 +6296,11 @@ the top. Starter words in a new list point, an image's description and an embed'
 address are placeholders rather than stored text, and a new rating question stores no
 words for its ends; stored content from before is left as it is, and the check still
 calls those blocks unfinished.
+
+"Another point", which Add a point has stored for a long time, is a placeholder in the
+builder only and is not starter text to the check. Unit readiness uses the same test to
+decide which lessons learners see, so counting it would hide live, published lessons
+that still hold it, without telling anyone.
 
 **Consequence.** `blockId` is optional on `PublishIssue`, so an older client ignores it.
 The address can be shared or reloaded and lands on the same block.

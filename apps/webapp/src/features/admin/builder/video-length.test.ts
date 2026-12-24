@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { lengthFromPreview } from "./video-length";
 
-/** DECISIONS 282: the preview fills in a new video's length, and only a new one's. */
+/** DECISIONS 289: the preview fills in a new video's length, and only a new one's. */
 
 const saved = { playbackUrl: "https://youtu.be/abc", durationSeconds: 600 };
 
