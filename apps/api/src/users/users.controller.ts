@@ -60,7 +60,7 @@ export class UsersController {
   /**
    * Somebody's whole record, every course they are on included. People
    * management only: an instructor's view of their learners is the reports,
-   * which are limited to the courses they teach (DECISIONS 216, 282).
+   * which are limited to the courses they teach (DECISIONS 216, 283).
    */
   @RequirePermission("user:edit")
   @Get(":userId")

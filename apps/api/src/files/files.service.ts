@@ -20,7 +20,13 @@ import { type Prisma } from "@corelearn/database";
 import { taughtBy } from "../auth/teaching.js";
 import { forbidden, notAllowed, notFound } from "../common/api-error.js";
 import { PrismaService } from "../prisma/prisma.service.js";
-import { featureOff, featuresOf, storageFull, storageOf } from "../tenancy/limits.js";
+import {
+  featureOff,
+  featuresOf,
+  lockedStorageOf,
+  storageFull,
+  storageOf,
+} from "../tenancy/limits.js";
 import { RequestContext, type SessionContext } from "../tenancy/request-context.js";
 import {
   OBJECT_STORE,
@@ -176,23 +182,36 @@ export class FilesService {
         throw error;
       }
 
-      // Its size is only known now. One that took the organisation past its
-      // storage is taken back out, as though it had never arrived.
-      if (room.limitBytes !== null && room.usedBytes + tally.bytes > room.limitBytes) {
+      /*
+       * Its size is only known now. One that took the organisation past its
+       * storage is taken back out, as though it had never arrived. Counted
+       * again, in turn with any other upload finishing now: the count from
+       * before the bytes arrived does not include files that finished since,
+       * and two large uploads at once would each have fitted (DECISIONS 294).
+       */
+      const settled = await this.prisma.transaction(async (tx) => {
+        const now = await lockedStorageOf(tx, session.tenantId);
+        // This file's row still says 0 bytes, so `usedBytes` leaves it out.
+        if (now.limitBytes !== null && now.usedBytes + tally.bytes > now.limitBytes) {
+          return { fits: false as const, limitBytes: now.limitBytes };
+        }
+        const updated = await tx.storedFile.update({
+          where: { id },
+          data: { sizeBytes: tally.bytes },
+          select: FILE_SELECT,
+        });
+        return { fits: true as const, row: updated };
+      });
+
+      if (!settled.fits) {
         await this.store.delete(key).catch(() => undefined);
         await this.prisma.scoped.storedFile
           .delete({ where: { id } })
           .catch(() => undefined);
-        throw storageFull(fileName, room.limitBytes);
+        throw storageFull(fileName, settled.limitBytes);
       }
 
-      const row = await this.prisma.scoped.storedFile.update({
-        where: { id },
-        data: { sizeBytes: tally.bytes },
-        select: FILE_SELECT,
-      });
-
-      return toStoredFile(row);
+      return toStoredFile(settled.row);
     });
   }
 

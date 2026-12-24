@@ -25,8 +25,8 @@ const PUBLIC_PREFIXES = [
   "/signup",
   // Certificate verification is, by definition, done by a stranger.
   "/verify",
-  // The design system pages, which exist only in development.
-  "/dev",
+  // Not `/dev`: the design-system pages are a 404 in production
+  // (app/dev/layout.tsx), and in development you sign in like anywhere else.
 ] as const;
 
 export function isPublicPath(pathname: string): boolean {

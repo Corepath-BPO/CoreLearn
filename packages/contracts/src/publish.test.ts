@@ -8,6 +8,7 @@ import {
   lacksAnswer,
   publishIssues,
   questionRowOf,
+  unfinishedBlockOf,
   type PublishCheckCourse,
 } from "./publish";
 
@@ -71,6 +72,24 @@ describe("publishIssues", () => {
       sectionId: "s1",
       blocking: true,
     });
+  });
+
+  it("names the first unfinished block of an unfinished page", () => {
+    const content = {
+      type: "PAGE",
+      blocks: [
+        { id: "b1", kind: "TEXT", style: "PLAIN", html: "<p>Written.</p>" },
+        { id: "b2", kind: "TEXT", style: "PLAIN", html: "<p>Write this lesson.</p>" },
+        { id: "b3", kind: "TEXT", style: "PLAIN", html: "<p>Write this lesson.</p>" },
+      ],
+    };
+    const sections = [{ id: "s1", title: "Module", units: [lesson({ content })] }];
+    const [issue] = publishIssues(course({ sections }));
+    expect(issue).toMatchObject({ code: "EMPTY_UNIT", unitId: "u1", blockId: "b2" });
+    expect(unfinishedBlockOf(writtenPage)).toBeNull();
+    expect(
+      unfinishedBlockOf({ type: "SURVEY", anonymous: false, questions: [] }),
+    ).toBeNull();
   });
 
   it("blocks an unwritten assignment and a survey with no questions", () => {

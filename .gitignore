@@ -35,6 +35,7 @@ next-env.d.ts
 # testing
 coverage/
 playwright-report/
+playwright-results.json
 test-results/
 blob-report/
 .playwright/

@@ -1,6 +1,6 @@
 import { ASSIGNMENT_INSTRUCTIONS_PLACEHOLDER, QuestionSchema } from "./assessment";
 import { COURSE_SUMMARY_PLACEHOLDER, UnitContentSchema } from "./course";
-import { isPlaceholderBlock, questionHasStarterText } from "./page";
+import { firstUnfinishedBlock, isPlaceholderBlock, questionHasStarterText } from "./page";
 import type { PublishIssue } from "./requests";
 
 /**
@@ -59,6 +59,13 @@ export function isEmptyUnit(content: unknown): boolean {
   if (!parsed.success) return false;
 
   return parsed.data.type === "PAGE" && parsed.data.blocks.some(isPlaceholderBlock);
+}
+
+/** The first block still to fill in, for the checklist to open the lesson at. DECISIONS 289. */
+export function unfinishedBlockOf(content: unknown): string | null {
+  const parsed = UnitContentSchema.safeParse(content);
+  if (!parsed.success || parsed.data.type !== "PAGE") return null;
+  return firstUnfinishedBlock(parsed.data);
 }
 
 export function isQuestionlessSurvey(content: unknown): boolean {
@@ -162,6 +169,8 @@ export type DraftPublishIssue = {
   message: string;
   unitId: string | null;
   sectionId?: string;
+  /** The block still to fill in, for a lesson that has one. DECISIONS 289. */
+  blockId?: string | null;
   blocking: boolean;
 };
 
@@ -228,6 +237,7 @@ export function publishIssues(course: PublishCheckCourse): DraftPublishIssue[] {
           code: "EMPTY_UNIT",
           message: `"${unit.title}" still has a part that has not been filled in.`,
           unitId: unit.id,
+          blockId: unfinishedBlockOf(unit.content),
           blocking: true,
         });
       }

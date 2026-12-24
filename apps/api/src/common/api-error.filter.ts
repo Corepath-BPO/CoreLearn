@@ -8,6 +8,7 @@ import {
 } from "@nestjs/common";
 import { type Response } from "express";
 import { ApiErrorSchema, type ApiError } from "@corelearn/contracts";
+import { Prisma } from "@corelearn/database";
 
 /**
  * Every error leaves as `{ code, message, fieldErrors? }`.
@@ -70,6 +71,18 @@ export class ApiErrorFilter implements ExceptionFilter {
       };
     }
 
+    // The database refusing something a person can cause: two requests racing
+    // for the same unique value, or a row deleted between being read and
+    // being written. Neither is our side failing, and a 500 tells the person
+    // to wait and retry the same thing. Services that know which field was
+    // taken still say so themselves; this is for every place that does not.
+    if (exception instanceof Prisma.PrismaClientKnownRequestError) {
+      const known = PRISMA_ERRORS[exception.code];
+      if (known) {
+        return { ...known, logAsError: false };
+      }
+    }
+
     return {
       status: HttpStatus.INTERNAL_SERVER_ERROR,
       body: {
@@ -110,6 +123,24 @@ const MESSAGES: Record<number, string> = {
   [HttpStatus.NOT_FOUND]: "That page does not exist.",
   [HttpStatus.PAYLOAD_TOO_LARGE]: "That file is too large to upload.",
   [HttpStatus.TOO_MANY_REQUESTS]: "Too many attempts. Wait a moment and try again.",
+};
+
+/** Prisma's codes: P2002 a unique constraint, P2025 a record that is not there. */
+const PRISMA_ERRORS: Record<string, { status: number; body: ApiError }> = {
+  P2002: {
+    status: HttpStatus.CONFLICT,
+    body: {
+      code: "CONFLICT",
+      message: "Somebody else changed this at the same moment. Reload and try again.",
+    },
+  },
+  P2025: {
+    status: HttpStatus.NOT_FOUND,
+    body: {
+      code: "NOT_FOUND",
+      message: "That no longer exists. Reload to see the latest.",
+    },
+  },
 };
 
 function codeForStatus(status: number): string {

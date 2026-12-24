@@ -6350,6 +6350,345 @@ builder now gets a refusal instead of the editor. The webapp and the mock client
 attempt with every instant-feedback check. Locked lesson content and the hidden reports
 export are COR-6's and are not changed here.
 
+---
+
+## 284 — CI fails when schema.prisma and the migrations disagree
+
+**Context.** The tests build the Prisma client from `schema.prisma`, and the server builds
+its database from the migrations alone. Nothing compared the two, so a model changed
+without a migration passed CI and then broke in production, and a hand-edited migration
+could leave the schema describing a database that does not exist.
+
+**Decision.** CI's check job, once the database action has run every migration, runs
+`prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code`
+in `packages/database`, and fails if there is any difference, printing the missing
+migration as SQL. It compares the database the migrations built rather than
+`--from-migrations`, which in Prisma 7 needs a separate shadow database in the config:
+the database is already there, built exactly the way the server builds it.
+
+**Consequence.** The partial index `certificates_tenant_user_live_idx` (migration
+20260923144850), which the schema cannot state, is not reported: `migrate diff` leaves
+indexes it cannot express alone. A comment on `model Certificate` says it is there and
+must not be "fixed" by declaring an index. Today the check passes on `main`: there is
+no drift. With a field added to the schema and no migration it exits 2 and prints the
+`ALTER TABLE` that is missing.
+
+## 289 — The publish checklist opens a lesson at the block still to fill in
+
+**Context.** "Finish this lesson" on the publish checklist opened the lesson at the top.
+On a long page the author then had to hunt for the one part still holding its starter
+words, which the checklist knew about but did not say (COR-2, finding C10).
+
+**Decision.** An `EMPTY_UNIT` issue carries `blockId`, the first block still unfinished
+(`firstUnfinishedBlock`, the same test as `isPlaceholderBlock`). The checklist's button
+opens `?lesson=<id>&block=<block>`, and the page editor treats that block as one just
+added: scrolled to the middle of the window and outlined. A `block` the lesson does not
+have, or one asked for on a view other than the page, is ignored and the lesson opens at
+the top. Starter words in a new list point, an image's description and an embed's
+address are placeholders rather than stored text, and a new rating question stores no
+words for its ends; stored content from before is left as it is, and the check still
+calls those blocks unfinished.
+
+"Another point", which Add a point has stored for a long time, is not starter text to the
+check and stays shown as the words it is in the builder, as on `main`. Unit readiness
+uses the same test to decide which lessons learners see, so counting it would hide live,
+published lessons that still hold it, without telling anyone. Showing it as a placeholder
+while the check lets it through would let an author publish words they never saw. Having
+Add a point store a stand-in the check does count is a follow-up.
+
+**Consequence.** `blockId` is optional on `PublishIssue`, so an older client ignores it.
+The address can be shared or reloaded and lands on the same block.
+
+---
+
+## 286 — A failed add says why, and the catalog offers no button that can only fail
+
+**Context.** Three places where the screen and the API disagreed without saying so.
+Adding a lesson, quiz or module that failed left nothing but the Add button back as it
+was: `useAddUnit` kept the error and no caller showed it, and neither Add button showed
+a failed module. The catalog offered "Add to my learning" in an organisation that had
+turned self-enrolment off, and every press was refused. And the mock, which the webapp
+is built and tested against, let anybody join any course and brought every reactivated
+person back as Active, so neither difference showed until it was live.
+
+**Decision.** Each Add control shows its own failure, beside it, as the outline's other
+actions already did. The catalog shows no join button unless the organisation's setting
+is known and on; with it off, the page says that the administrator enrols people. The
+mock's `selfEnrol` checks what the API checks, in the API's order: the setting, then a
+published catalog course. Its `reactivate` brings somebody who never signed in back as
+Invited, as the API does for somebody who never set a password; the mock keeps no
+passwords, so never having signed in stands in. The mock has no seat limit, so seats
+are still not checked there.
+
+**Consequence.** Display and mock only; nothing stored changes. A course page reached
+from the catalog still opens with self-enrolment off; it only loses the button.
+
+## 287 — An upload still running is part of the lesson it is for
+
+**Context.** A video goes up the moment it is chosen and can take minutes, and nothing
+around it knew. Save stayed on and saved the lesson without the video, or with the
+placeholder; opening another lesson, or Discard, gave no warning and dropped the upload
+with the fields it sat in; and when the upload did finish it wrote the block back as it
+was when the file was chosen — the callback had closed over that copy — over anything
+typed since. TanStack Query also drops `mutate`'s callbacks once the component that
+called it has moved on.
+
+**Decision.** An upload control reports itself to the lesson editor while it runs
+(`useReportUpload`), and the editor counts a running upload as unsaved: the builder asks
+before leaving, the browser before closing. Save is off, Discard is off, and the line
+above them says a file is still uploading and to wait or cancel it; saving from the
+builder's "save before leaving" is refused with the same words rather than saving the
+lesson as it stands. When the upload finishes, its address goes to the `onUploaded` of
+the latest render, through `mutateAsync`, so it lands on the block as it is now. Built
+on decision 282, which stopped the player's length reading marking a saved video lesson
+unsaved.
+
+**Consequence.** Display only; nothing stored changes. "Throw them away" in the builder's
+dialog still means it, and stops the upload with the lesson's other changes. Covered end
+to end (`builder-upload.spec.ts`), as the webapp's screens are.
+
+## 290 — Wrong passwords are counted per address as well as per IP
+
+**Context.** Sign-in was limited to five attempts a minute per IP, held in memory in the
+API process (COR-20 S-09). Somebody sending from many addresses could keep guessing one
+account's password well past that.
+
+**Decision.** `SignInFailures` counts wrong passwords per email address, registered or
+not: ten in fifteen minutes, and that address is refused with a 429 until the oldest of
+them is fifteen minutes old. The check runs before any password is checked, and the same
+for an address with no account, so the refusal says nothing about who has one. A right
+password clears the count. Signing in at an organisation's address and at the bare
+domain share the one count. The per-IP limit stays as it was.
+
+**Consequence.** Anybody who knows an address can keep it refused for fifteen minutes at
+a time by getting its password wrong. The person can still reset their password, which
+is not counted. Like the throttler, the count is held in memory, one per API process:
+production runs one. Before it runs more than one, both move to a shared store such as
+Redis. That is not built.
+
+**Amended after review (COR-47).** Checking the count before the password and adding to
+it afterwards let tries sent together all pass the check while the first was still being
+hashed. Now each try is counted in the same step as the check, before the password is
+looked at, and a right password clears the count, so ten is ten however the tries
+arrive. A completed password reset also clears the count. The 429 tells people to reset,
+and a reset is the way out for somebody whose address a stranger is keeping refused.
+
+## 291 — Production refuses the development session secret
+
+**Context.** `.env.example`'s `SESSION_SECRET` is 60 characters and public. The check
+was on length alone, so a production server could start with it, and anybody who had
+read the repository could sign session cookies (COR-20 S-10).
+
+**Decision.** With `NODE_ENV=production`, a `SESSION_SECRET` that starts with `dev-only`
+stops the API at start-up and says how to make a real one. Development and test still
+accept it.
+
+**Consequence.** `deploy/.env.example` leaves the secret empty, so an installation set up
+from it is not affected. One that copied the root `.env.example` will not start until it
+has a secret of its own.
+
+## 292 — An asset path is one slash, then not another
+
+**Context.** `AssetPathSchema` accepted anything that started with `/`, including
+`//other-host/x`, which a browser reads as another site's address (COR-20 S-11).
+
+**Decision.** A path starts with one `/` followed by anything except a second `/` or a
+`\`, since browsers read `/\host` the same way. Full `http(s)://` URLs are accepted as
+before.
+
+**Consequence.** The schema checks cover images, lesson files and video addresses, on
+the way in and in responses. Bundled samples (`/samples/…`) and the API's file paths each
+start with a single `/`, so none of them changes. A stored value that starts with `//`
+would now fail its response check. None is expected, because the old check let one
+through only when somebody typed it.
+
+**Amended after review (COR-47).** Browsers delete tabs and newlines from a URL before
+reading it, so `/\t/host/x` reached them as `//host/x`. A path may now contain no control
+character at all (`\x00` to `\x1f`, and `\x7f`). A plain space is still allowed, because
+browsers keep it and it cannot turn a path into an address.
+
+## 293 — A query parameter is read through a schema, even a single one
+
+**Context.** The console's address check read `?slug` with a raw `@Query("slug")`.
+`?slug=a&slug=b` reaches that as an array, and the check answered with a 500 (COR-22
+F15).
+
+**Decision.** It is read through `zodQuery`, as every other query is. A repeated `slug`
+is a 422.
+
+## 294 — Storage and published-course limits queue as the seat limit does
+
+**Context.** The seat limit takes an advisory lock before it counts (`seatsOf`). The
+published-course and storage limits did not. Two publishes at once could each see the
+last place, and two uploads finishing together were each checked against a total from
+before either arrived (COR-22 F13). Certificate templates could also still be made and
+changed with certificates switched off (F14).
+
+**Decision.** Each limit has its own transaction-scoped advisory lock, keyed by limit and
+organisation (`queueFor` in `limits.ts`). `assertCanPublish` takes it before counting.
+An upload counts the storage again, under the lock, when its size is known, and sets
+its size in the same transaction. The check made before the bytes arrive stays, so a
+full organisation is still told before it uploads. Making or changing a certificate
+template asks `assertFeature(…, "certificates")`, like the other features.
+
+**Consequence.** Uploads that finish at the same moment for one organisation settle one
+after the other, which costs a few milliseconds each. An invitation never waits for an
+upload, since the locks are separate.
+
+## 295 — The design-system pages do not exist in production
+
+**Context.** `/dev/kitchen-sink`, `/dev/type` and `/dev/data` were in production builds,
+open without signing in. The README said they existed only in development (COR-22 F16).
+
+**Decision.** `app/dev/layout.tsx` calls `notFound()` when `NODE_ENV` is `production`,
+and `/dev` is no longer on the list of pages that need no session.
+
+**Consequence.** In development, the pages need a sign-in like everything else.
+
+## 296 — Without Postgres, the API's tests say so once, and each file fails once
+
+**Context.** With no database, every API integration file failed twice: once
+connecting, and again in `afterAll`, which called `close()` on an app that was never
+made. The second error buried the first, and neither said what was missing (COR-19
+F10).
+
+**Decision.** Teardown is `app?.close()` and `fixture?.cleanUp()`. A Vitest global
+setup (`src/test/database-check.ts`) tries `DATABASE_URL`'s host and port before any
+file runs. If nothing answers, it prints "Start it: pnpm db:up && pnpm db:setup". It
+does not stop the run: unit tests need no database. The integration tests still fail
+rather than skip.
+
+## 297 — Flaky end-to-end tests are listed in the job summary
+
+**Context.** CI retries a failed Playwright test twice. A test that passes on a retry
+is green, so a test going flaky was visible only to somebody who opened the HTML report
+(COR-19 F8).
+
+**Decision.** In CI, Playwright also writes a JSON report. `e2e/flaky-summary.mjs`
+reads it and puts the flaky count and the list of flaky tests in each e2e job's summary,
+with a warning on each one. It never fails the job.
+
+**Consequence.** `failOnFlakyTests` is the next step, once the count has stayed at
+zero for a while. It is not on yet: PROGRESS.md still lists a flaky colour-contrast check
+on Reports (M20), and with it on, that one test would fail the run.
+
+## 298 — Coverage is measured in CI, and reported, not enforced
+
+**Context.** Nobody could say how much of the code the tests reach (COR-19 F9).
+
+**Decision.** `@vitest/coverage-v8`, at vitest's version, in every package that runs
+Vitest. The `check` job runs the tests with coverage on, posts each package's line,
+branch and function totals to the job summary (`scripts/coverage-summary.mjs`), and
+uploads the HTML reports as the `coverage` artifact. There is no threshold.
+
+**Consequence.** Local `pnpm test` is unchanged and writes no coverage. A threshold can
+come later, once there is a baseline to set it from.
+
+## 299 — The server deploys the newest tag that has images, not the newest tag
+
+**Context.** `deploy.sh` took the newest `vX.Y.Z` tag in the repository as the release
+to deploy. Images are only tagged `X.Y.Z` for a published release that is not a
+pre-release, so a tag pushed on its own, a pre-release or a release whose Images
+workflow failed never gets them. The server then waited 45 minutes for images that were
+never coming and after that failed every five minutes, and a hotfix published as a lower
+version behind that tag was never deployed at all.
+
+**Decision.** From the newest tag down, the server asks the registry
+(`docker manifest inspect`, without pulling) whether all five of a tag's images are
+published, and takes the first that has them. The ones it skips are named in the log.
+Nothing at or below the release that runs is asked about. "Not found" means skip;
+any other answer from the registry stops the run, so a registry outage never makes
+the server skip a good release. A release named by hand is not asked about, as before.
+
+**Consequence.** A stray tag still takes its version number: the next release has to
+be newer than it. docs/DEPLOY.md says never to push a bare tag and how to delete one.
+`deploy/test/deploy.test.sh` (in CI's check job) runs `deploy.sh --check` with fake
+`git` and `docker`. The change reaches production only when the server's checkout is
+on a release that contains it: deploy.sh runs from that checkout.
+
+## 285 — The database refusing a request is the person's 409 or 404, not our 500
+
+**Context.** A Prisma error that no service caught left as a 500, "Something went wrong
+on our side". Two of them are not our side going wrong: P2002, a unique index refusing
+a second row that two requests raced to create, and P2025, a row deleted between being
+read and being written. Only three console services translated P2002 themselves, each
+for its own field. Two quick presses of Start on a quiz hit exactly this: both counted
+the same attempts taken, both asked for the next number, and the loser got a 500.
+
+**Decision.** `ApiErrorFilter` maps P2002 to 409 `CONFLICT` and P2025 to 404 `NOT_FOUND`,
+with a plain message and without the database's text; every other Prisma error is still
+a logged 500. The three console services keep their own handling, because they name the
+field that was taken ("Another organisation has taken that address"), which the filter
+cannot. Starting a quiz goes further: when the unique index refuses the second of two presses
+that overlap, that press gets back the open attempt the first one started, so it
+neither fails nor spends an attempt. A second press that arrives after the first has
+committed still counts one attempt taken and opens the next one, as it did before;
+returning an open attempt from Start in that case would be a behaviour change of its
+own and is not made here.
+
+**Consequence.** No schema change. Responses that were 500s for these two cases are now
+409 or 404, which the webapp already shows as their message.
+
+## 300 — A release is deployed only if its commit passed CI on main
+
+**Context.** Publishing a release ran only the Images workflow, which builds the images
+and checks that they start; it runs no lint, unit, integration or end-to-end test. CI runs
+on pushes to `main` and on pull requests, and nothing linked the two. A release on a
+commit whose CI failed, was still running, or never ran (a tag on a branch) was deployed
+to production within five minutes of being published.
+
+**Decision.** The Images workflow, for a release, first runs a job of its own,
+`.github/scripts/release-gate.sh`, before anything is built. Through the GitHub API it
+requires the release's commit to be on `main` (`compare` says identical or behind), and
+CI's newest run for that commit, on a push to `main`, to have concluded `success`. A run
+still going is waited for, up to 50 minutes, because a release is often published
+straight after a merge. If the gate fails, the image job does not run, so no image gets
+the version and the server never deploys it (decision 299 makes the server skip such a
+tag rather than wait for it).
+
+**Why not `workflow_run` or a required check on the tag.** Starting Images from CI's
+completion would lose the release event's tag and pre-release flag, and GitHub's required
+checks apply to branches, not to releases.
+
+**Consequence.** A release takes as long as CI on its commit, at worst, before it ships.
+A flaky failure on `main` blocks releasing that commit until CI is re-run there.
+`.github/scripts/release-gate.test.sh`, in CI's check job, runs the gate against a fake
+`gh`. Branch protection on `main` (COR-28 F2) is the other half: it keeps an untested
+commit off `main` in the first place.
+
+**What it does not cover.** GitHub runs a release's workflow from the tagged commit
+itself. A release on a commit from before this change, or on a branch that edits or
+drops the gate, builds and publishes its version with no gate at all. Two things close
+that, and neither is done here: a tag ruleset that lets only the owner create `v*`
+tags, and the server checking for itself that a tag's commit is on `main` before
+deploying it (`git merge-base --is-ancestor`), since the server's copy of `deploy.sh`
+cannot be swapped by a release.
+
+## 301 — A migration that drops or renames fails its pull request, unless labelled
+
+**Context.** A rollback puts the previous release back against the newer schema: the
+server never undoes a migration (decision 226). The previous release breaks if a new
+migration dropped or renamed a table or column it reads. docs/DEPLOY.md asked for
+backward-compatible migrations, but nothing checked.
+
+**Decision.** A Migrations workflow runs on every pull request that touches
+`packages/database/prisma/migrations/`. It checks only the `migration.sql` files the pull
+request adds or changes, with SQL comments taken out, for `DROP COLUMN`, `DROP TABLE`,
+`RENAME` (of a table, a column or an enum value; renaming an index is harmless and
+allowed), `SET NOT NULL`, and `ADD COLUMN … NOT NULL` with no `DEFAULT` (the previous
+release inserts rows without it), and fails on any of them, pointing at the line. A pull request labelled
+`migration-not-rollback-safe` passes, with the lines as warnings: that is for a drop the
+previous release never reads, and the pull request has to say so. The workflow is
+separate from CI so that adding the label re-runs only this check.
+
+**Consequence.** Dropping something takes two releases: one that stops using it, then
+one that drops it. Migration 20261125120000, which dropped `email_from_name`, is the kind
+of change this stops; it is already released and is not checked again. A drop written
+inside a `/* */` comment or a string would be reported too; a label settles it. Other
+changes that can break the previous release (changing a column's type, dropping a
+function it calls) are not checked yet. The label has to exist in the repository before
+anyone can use it.
+
 ## 288 — The demo and the server run one set of completion and page rules
 
 **Context.** Four rules were written twice, once in the API and once in the mock that
@@ -6377,7 +6716,8 @@ already were (`completion.ts`), and both sides call them:
 - `publishIssues` and the per-lesson readiness rules (`publish.ts`), which the API's
   `unit-readiness.ts` used to hold. They read a quiz question as the database stores it,
   because a question that will not parse is the one to report; `questionRowOf` turns
-  the mock's parsed questions into that shape.
+  the mock's parsed questions into that shape. The block an unfinished lesson's issue
+  names (DECISIONS 289) comes from the same function, `unfinishedBlockOf`.
 - `checkOutlinePlan` (`outline.ts`): a plan names only this course's modules and
   lessons, each once. Making the changes stays with each side.
 

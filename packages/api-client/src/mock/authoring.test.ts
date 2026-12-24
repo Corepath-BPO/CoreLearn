@@ -334,6 +334,10 @@ describe("publish checks", () => {
     expect(issue, "a placeholder unit is flagged").toBeDefined();
     expect(issue?.blocking).toBe(true);
     expect(issue?.unitId, "the issue says where to go and fix it").toBe(created?.id);
+    const placeholder =
+      created?.content.type === "PAGE" ? created.content.blocks[0]?.id : undefined;
+    expect(issue?.blockId, "and which block of it, so it opens there").toBe(placeholder);
+    expect(placeholder).toBeDefined();
     expect(blocked.canPublish).toBe(false);
 
     await api.units.update(created?.id ?? "", {

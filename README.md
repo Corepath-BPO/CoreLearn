@@ -153,6 +153,11 @@ pnpm format        # Prettier write
 pnpm format:check  # Prettier check, which is what CI runs
 ```
 
+`pnpm lint` and `pnpm build` want about 6 GB of free memory: the webapp's ESLint and Next
+build each take 2–3 GB, and Turbo runs packages side by side. On a smaller machine the
+webapp's step is killed (exit 137). Run one package at a time instead:
+`pnpm lint --concurrency=1`, or `pnpm --filter @corelearn/webapp lint` on its own.
+
 `pnpm test` includes the API's integration tests, and those need the database up and
 seeded — they fail rather than skip without it, because a security test that passes
 because it did not run is worse than no test.
