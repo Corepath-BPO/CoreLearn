@@ -6462,3 +6462,26 @@ be newer than it. docs/DEPLOY.md says never to push a bare tag and how to delete
 `deploy/test/deploy.test.sh` (in CI's check job) runs `deploy.sh --check` with fake
 `git` and `docker`. The change reaches production only when the server's checkout is
 on a release that contains it: deploy.sh runs from that checkout.
+
+## 285 — The database refusing a request is the person's 409 or 404, not our 500
+
+**Context.** A Prisma error that no service caught left as a 500, "Something went wrong
+on our side". Two of them are not our side going wrong: P2002, a unique index refusing
+a second row that two requests raced to create, and P2025, a row deleted between being
+read and being written. Only three console services translated P2002 themselves, each
+for its own field. Two quick presses of Start on a quiz hit exactly this: both counted
+the same attempts taken, both asked for the next number, and the loser got a 500.
+
+**Decision.** `ApiErrorFilter` maps P2002 to 409 `CONFLICT` and P2025 to 404 `NOT_FOUND`,
+with a plain message and without the database's text; every other Prisma error is still
+a logged 500. The three console services keep their own handling, because they name the
+field that was taken ("Another organisation has taken that address"), which the filter
+cannot. Starting a quiz goes further: when the unique index refuses the second of two presses
+that overlap, that press gets back the open attempt the first one started, so it
+neither fails nor spends an attempt. A second press that arrives after the first has
+committed still counts one attempt taken and opens the next one, as it did before;
+returning an open attempt from Start in that case would be a behaviour change of its
+own and is not made here.
+
+**Consequence.** No schema change. Responses that were 500s for these two cases are now
+409 or 404, which the webapp already shows as their message.
