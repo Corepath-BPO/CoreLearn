@@ -304,6 +304,40 @@ describe("certificate templates", () => {
       .expect(403);
   });
 
+  it("are refused while certificates are switched off", async () => {
+    const existing = (
+      await api()
+        .post("/api/v1/certificates/templates")
+        .set("Cookie", admin)
+        .send({ name: "Made while on", expiresAfterDays: null })
+        .expect(201)
+    ).body as { id: string };
+
+    await fixture.owner.tenant.update({
+      where: { id: fixture.tenantId },
+      data: { featuresDisabled: ["certificates"] },
+    });
+    try {
+      const created = await api()
+        .post("/api/v1/certificates/templates")
+        .set("Cookie", admin)
+        .send({ name: "Made while off", expiresAfterDays: null })
+        .expect(403);
+      expect(created.body.code).toBe("FEATURE_OFF");
+
+      await api()
+        .patch(`/api/v1/certificates/templates/${existing.id}`)
+        .set("Cookie", admin)
+        .send({ name: "Renamed while off", expiresAfterDays: null })
+        .expect(403);
+    } finally {
+      await fixture.owner.tenant.update({
+        where: { id: fixture.tenantId },
+        data: { featuresDisabled: [] },
+      });
+    }
+  });
+
   it("can be chosen for a course", async () => {
     const template = (
       await api()
