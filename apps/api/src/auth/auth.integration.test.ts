@@ -136,6 +136,18 @@ describe("signing in", () => {
       .expect(401);
   });
 
+  it("refuses past the tenth when the tries are sent together", async () => {
+    const email = "all-at-once@northwind.example";
+    const answers = await Promise.all(
+      Array.from({ length: 15 }, () =>
+        api().post("/api/v1/auth/login").send({ email, password: "guess" }),
+      ),
+    );
+    const statuses = answers.map((answer) => answer.status);
+    expect(statuses.filter((status) => status === 401)).toHaveLength(10);
+    expect(statuses.filter((status) => status === 429)).toHaveLength(5);
+  });
+
   it("does not set a cookie when it fails", async () => {
     const response = await api()
       .post("/api/v1/auth/login")

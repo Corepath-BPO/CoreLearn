@@ -6369,6 +6369,13 @@ is not counted. Like the throttler, the count is held in memory, one per API pro
 production runs one. Before it runs more than one, both move to a shared store such as
 Redis. That is not built.
 
+**Amended after review (COR-47).** Checking the count before the password and adding to
+it afterwards let tries sent together all pass the check while the first was still being
+hashed. Now each try is counted in the same step as the check, before the password is
+looked at, and a right password clears the count, so ten is ten however the tries
+arrive. A completed password reset also clears the count. The 429 tells people to reset,
+and a reset is the way out for somebody whose address a stranger is keeping refused.
+
 ## 291 — Production refuses the development session secret
 
 **Context.** `.env.example`'s `SESSION_SECRET` is 60 characters and public. The check
@@ -6397,6 +6404,11 @@ the way in and in responses. Bundled samples (`/samples/…`) and the API's file
 start with a single `/`, so none of them changes. A stored value that starts with `//`
 would now fail its response check. None is expected, because the old check let one
 through only when somebody typed it.
+
+**Amended after review (COR-47).** Browsers delete tabs and newlines from a URL before
+reading it, so `/\t/host/x` reached them as `//host/x`. A path may now contain no control
+character at all (`\x00` to `\x1f`, and `\x7f`). A plain space is still allowed, because
+browsers keep it and it cannot turn a path into an address.
 
 ## 293 — A query parameter is read through a schema, even a single one
 

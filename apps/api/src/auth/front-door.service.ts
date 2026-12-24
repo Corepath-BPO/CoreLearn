@@ -53,7 +53,7 @@ export class FrontDoorService {
     const credentials = { email: input.email.toLowerCase(), password: input.password };
     // The same count as signing in at an organisation's address, so the
     // front door is not ten more tries per address (DECISIONS 290).
-    this.failures.assertMayTry(credentials.email);
+    this.failures.attempt(credentials.email);
     const memberships = await this.prisma.findMemberships(credentials.email);
 
     // One at a time, so the time taken is the sum of the checks and the
@@ -68,8 +68,7 @@ export class FrontDoorService {
     for (let checks = memberships.length; checks < CHECKS_AT_LEAST; checks += 1) {
       await this.auth.checkNothing(credentials.password);
     }
-    if (opened.length === 0) this.failures.failed(credentials.email);
-    else this.failures.succeeded(credentials.email);
+    if (opened.length > 0) this.failures.clear(credentials.email);
 
     // A choice already made is honoured only among what this password opens.
     const offered =

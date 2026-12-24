@@ -19,7 +19,8 @@ const PRUNE_AT = 10_000;
  *
  * Counted for every address, registered or not, and checked before any
  * password is, so a refusal takes the same path and says nothing about
- * whether there is an account. A right password clears the count.
+ * whether there is an account. A right password, or a password reset, clears
+ * the count: the refusal tells people to reset, so a reset has to end it.
  *
  * In memory, like the throttler: one count per API process. Production runs
  * one; before it runs more, this and the throttler move to a shared store
@@ -32,29 +33,34 @@ export class SignInFailures {
   /** The clock, replaceable by a test. Not a constructor argument, which Nest would try to inject. */
   now: () => number = Date.now;
 
-  /** Refuses while the address has used up its wrong passwords. */
-  assertMayTry(email: string): void {
+  /**
+   * Counts a try for the address, or refuses it if the address has used up
+   * its ten. The check and the count are one synchronous step, so tries sent
+   * together cannot all pass the check while the first password is still
+   * being hashed (COR-47): the eleventh is refused however close behind the
+   * first it arrives. Every try counts until a right password, or a reset,
+   * clears the address.
+   */
+  attempt(email: string): void {
     const recent = this.recent(email);
-    if (recent.length < FAILURES_ALLOWED) return;
-    const minutes = Math.max(
-      1,
-      Math.ceil((recent[0]! + FAILURE_WINDOW_MS - this.now()) / 60_000),
-    );
-    throw tooManyRequests(
-      `Too many wrong passwords for this address. Wait ${String(minutes)} ${
-        minutes === 1 ? "minute" : "minutes"
-      }, or reset your password.`,
-    );
-  }
-
-  failed(email: string): void {
+    if (recent.length >= FAILURES_ALLOWED) {
+      const minutes = Math.max(
+        1,
+        Math.ceil((recent[0]! + FAILURE_WINDOW_MS - this.now()) / 60_000),
+      );
+      throw tooManyRequests(
+        `Too many wrong passwords for this address. Wait ${String(minutes)} ${
+          minutes === 1 ? "minute" : "minutes"
+        }, or reset your password.`,
+      );
+    }
     if (this.failures.size >= PRUNE_AT) this.prune();
-    const recent = this.recent(email);
     recent.push(this.now());
-    this.failures.set(key(email), recent.slice(-FAILURES_ALLOWED));
+    this.failures.set(key(email), recent);
   }
 
-  succeeded(email: string): void {
+  /** After a right password or a completed reset: the address starts again. */
+  clear(email: string): void {
     this.failures.delete(key(email));
   }
 

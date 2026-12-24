@@ -131,4 +131,25 @@ describe("wrong passwords at the bare domain", () => {
     await expect(service.signIn(credentials)).rejects.toMatchObject({ status: 429 });
     expect(auth.checkPassword).not.toHaveBeenCalled();
   });
+
+  it("are refused past the tenth when sent together", async () => {
+    const failures = new SignInFailures();
+    const { service, auth } = frontDoor(tenants(1), () => false, failures);
+    // Slow, as argon2 is, so every try is in flight before the first answers.
+    auth.checkPassword.mockImplementation(
+      () => new Promise((resolve) => setTimeout(() => resolve(null), 20)),
+    );
+
+    const answers = await Promise.allSettled(
+      Array.from({ length: 50 }, () => service.signIn(credentials)),
+    );
+
+    expect(auth.checkPassword).toHaveBeenCalledTimes(FAILURES_ALLOWED);
+    const refused = answers.filter(
+      (answer) =>
+        answer.status === "rejected" &&
+        (answer.reason as { status: number }).status === 429,
+    );
+    expect(refused).toHaveLength(50 - FAILURES_ALLOWED);
+  });
 });

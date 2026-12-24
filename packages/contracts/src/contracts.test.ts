@@ -91,6 +91,7 @@ describe("AssetPathSchema", () => {
     "/a",
     "https://cdn.example.com/x.png",
     "http://localhost/x",
+    "/samples/a guide.pdf",
   ])("accepts %s", (value) => {
     expect(AssetPathSchema.safeParse(value).success).toBe(true);
   });
@@ -99,6 +100,10 @@ describe("AssetPathSchema", () => {
   it.each([
     "//other-host/x",
     "/\\other-host/x",
+    // Browsers delete tabs and newlines from a URL, leaving `//evil.example/x`.
+    "/\t/evil.example/x",
+    "/\n/evil.example/x",
+    "/\r/evil.example/x",
     "javascript:alert(1)",
     "samples/x.pdf",
     "",
