@@ -63,11 +63,20 @@ jobs:
       - name: Schema matches the migrations
         working-directory: packages/database
         run: |
-          if ! pnpm exec prisma migrate diff --from-config-datasource \
-            --to-schema prisma/schema.prisma --script --exit-code; then
-            echo "::error::schema.prisma and the migrations disagree. Run 'pnpm --filter @corelearn/database migrate' to write the missing migration, or fix the schema."
-            exit 1
-          fi
+          status=0
+          pnpm exec prisma migrate diff --from-config-datasource \
+            --to-schema prisma/schema.prisma --script --exit-code || status=$?
+          case "$status" in
+            0) ;;
+            2)
+              echo "::error::schema.prisma and the migrations disagree. Run 'pnpm --filter @corelearn/database migrate' to write the missing migration, or fix the schema."
+              exit 1
+              ;;
+            *)
+              echo "::error::prisma migrate diff could not run (exit $status); see its output above. This is not a drift finding."
+              exit 1
+              ;;
+          esac
 
       # Separate steps rather than one `&&` chain, so the summary says which of
       # them failed without anybody opening the log.
