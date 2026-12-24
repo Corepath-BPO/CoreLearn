@@ -7,10 +7,11 @@ import {
   useLearnerProgressReport,
   useTenant,
 } from "@corelearn/api-client";
-import type {
-  CourseCompletionRow,
-  LearnerProgressRow,
-  ReportRange,
+import {
+  toCsv,
+  type CourseCompletionRow,
+  type LearnerProgressRow,
+  type ReportRange,
 } from "@corelearn/contracts";
 
 import { Button } from "@corelearn/ui/components/button";
@@ -39,12 +40,13 @@ type Report = "courses" | "people";
  *
  * A real download rather than a button that opens a "coming soon" — the data
  * is already in the page, and the whole reason anyone opens a report screen is
- * to take the numbers somewhere else. Values are quoted and internal quotes
- * doubled, so a course title with a comma in it does not shift every column.
+ * to take the numbers somewhere else. Cells go through the same `csvCell` as
+ * the server's exports: quoted where a comma or quote would shift a column,
+ * and a learner who names themself `=HYPERLINK(…)` is text, not a formula
+ * that runs on the administrator's machine.
  */
 function downloadCsv(filename: string, headers: string[], rows: string[][]): void {
-  const escape = (value: string) => `"${value.replace(/"/g, '""')}"`;
-  const csv = [headers, ...rows].map((row) => row.map(escape).join(",")).join("\r\n");
+  const csv = toCsv([headers, ...rows]);
 
   // A byte-order mark, written as an escape rather than the character
   // itself: Excel reads a BOM-less UTF-8 CSV as Latin-1 and turns every

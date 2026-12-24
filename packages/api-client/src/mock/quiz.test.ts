@@ -28,6 +28,27 @@ function client() {
 
 const store = buildSeed();
 
+/**
+ * Whether the learner persona is on the course a quiz belongs to. A quiz is
+ * taken by the people on its course (COR-27 S-03), so a test that sits one
+ * picks one of theirs.
+ */
+function courseOf(quiz: { unitId: string }): string {
+  const courseId = store.sections.find((section) =>
+    section.units.some((unit) => unit.id === quiz.unitId),
+  )?.courseId;
+  if (!courseId) throw new Error(`No course holds quiz unit ${quiz.unitId}.`);
+  return courseId;
+}
+
+function onLearnersCourse(quiz: { unitId: string }): boolean {
+  const learnerId = store.personaUserIds.LEARNER;
+  const courseId = courseOf(quiz);
+  return store.enrollments.some(
+    (enrollment) => enrollment.userId === learnerId && enrollment.courseId === courseId,
+  );
+}
+
 describe("quizzes", () => {
   it("does not hand ordering questions over in the correct order", async () => {
     const api = client();
@@ -95,6 +116,8 @@ describe("quizzes", () => {
     );
     expect(quiz, "a quiz with a free-text question").toBeDefined();
     if (!quiz) return;
+    // On its course first: a quiz is taken by the people on it.
+    await api.enrollments.selfEnrol(courseOf(quiz));
 
     const attempt = await api.quizzes.start(quiz.id);
     const answers: QuizAnswer[] = quiz.questions.map((question) => {
@@ -155,7 +178,10 @@ describe("quizzes", () => {
   it("grades one answer at a time for instant feedback", async () => {
     const api = client();
     const quiz = store.quizzes.find(
-      (item) => item.feedbackMode === "INSTANT" && item.questions.length > 0,
+      (item) =>
+        onLearnersCourse(item) &&
+        item.feedbackMode === "INSTANT" &&
+        item.questions.length > 0,
     );
     expect(quiz, "an instant-feedback quiz").toBeDefined();
     const question = quiz?.questions.find((item) => item.type === "SINGLE");
@@ -165,25 +191,99 @@ describe("quizzes", () => {
       (option) => option.id !== question.correctOptionId,
     );
 
-    const right = await api.quizzes.checkAnswer(quiz.id, {
-      type: "SINGLE",
+    const right = {
+      type: "SINGLE" as const,
       questionId: question.id,
       optionId: question.correctOptionId,
-    });
-    expect(right.correct).toBe(true);
-    expect(right.pointsAwarded).toBe(question.points);
+    };
+    const wrong = {
+      type: "SINGLE" as const,
+      questionId: question.id,
+      optionId: wrongOption?.id ?? null,
+    };
+
+    const first = await api.quizzes.start(quiz.id);
+    const checked = await api.quizzes.checkAnswer(quiz.id, first.id, right);
+    expect(checked.correct).toBe(true);
+    expect(checked.pointsAwarded).toBe(question.points);
     expect(
-      right.explanation,
+      checked.explanation,
       "feedback without a reason is just a verdict",
     ).not.toBeNull();
 
-    const wrong = await api.quizzes.checkAnswer(quiz.id, {
+    const second = await api.quizzes.start(quiz.id);
+    const missed = await api.quizzes.checkAnswer(quiz.id, second.id, wrong);
+    expect(missed.correct).toBe(false);
+    expect(missed.pointsAwarded).toBe(0);
+  });
+
+  it("keeps the first answer checked, so checking is not a free look at the key", async () => {
+    const api = client();
+    const quiz = store.quizzes.find(
+      (item) =>
+        onLearnersCourse(item) &&
+        item.feedbackMode === "INSTANT" &&
+        item.questions.length > 0,
+    );
+    const question = quiz?.questions.find((item) => item.type === "SINGLE");
+    if (!quiz || question?.type !== "SINGLE") return;
+    const wrongOption = question.options.find(
+      (option) => option.id !== question.correctOptionId,
+    );
+
+    const attempt = await api.quizzes.start(quiz.id);
+    const wrong = await api.quizzes.checkAnswer(quiz.id, attempt.id, {
       type: "SINGLE",
       questionId: question.id,
       optionId: wrongOption?.id ?? null,
     });
     expect(wrong.correct).toBe(false);
-    expect(wrong.pointsAwarded).toBe(0);
+
+    // Asking again with the right option is told about the first answer.
+    const again = await api.quizzes.checkAnswer(quiz.id, attempt.id, {
+      type: "SINGLE",
+      questionId: question.id,
+      optionId: question.correctOptionId,
+    });
+    expect(again.correct).toBe(false);
+
+    // And submitting the right one does not replace it.
+    const graded = await api.quizzes.submit(attempt.id, [
+      { type: "SINGLE", questionId: question.id, optionId: question.correctOptionId },
+    ]);
+    const result = graded.results.find((item) => item.questionId === question.id);
+    expect(result?.correct).toBe(false);
+
+    // Nor can a submitted attempt be checked against.
+    await expect(
+      api.quizzes.checkAnswer(quiz.id, attempt.id, {
+        type: "SINGLE",
+        questionId: question.id,
+        optionId: question.correctOptionId,
+      }),
+    ).rejects.toMatchObject({ code: "NOT_ALLOWED" });
+  });
+});
+
+describe("who takes a quiz", () => {
+  it("is somebody on its course", async () => {
+    const api = client();
+    const theirs = store.quizzes.find((item) => !onLearnersCourse(item));
+    expect(theirs, "a quiz on a course the learner is not on").toBeDefined();
+    if (!theirs) return;
+
+    await expect(api.quizzes.start(theirs.id)).rejects.toMatchObject({
+      code: "NOT_ALLOWED",
+    });
+  });
+
+  it("and not a learner reading the answer key", async () => {
+    const api = client();
+    const quiz = store.quizzes[0];
+    if (!quiz) return;
+    await expect(api.quizzes.forAuthor(quiz.id)).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
   });
 });
 

@@ -136,7 +136,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await cleanUp();
   await owner.$disconnect();
-  await app.close();
+  await app?.close();
 });
 
 beforeEach(() => {

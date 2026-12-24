@@ -97,11 +97,21 @@ export class CoursesController {
    * "catalog".
    */
 
+  /**
+   * The builder's copy: every lesson with its content, drafts and all. For
+   * somebody who may edit this course — not any signed-in member, who could
+   * otherwise read a draft, or a lesson not open to them yet, by its id.
+   */
+  @RequirePermission("course:create", "course:edit", "course:publish", "course:delete")
   @Get("id/:courseId")
   byId(@Param("courseId") courseId: string): Promise<CourseDetail> {
     return this.courses.byId(courseId);
   }
 
+  /**
+   * The lesson rail, which learners use, so no course permission. Titles and
+   * statuses only; a draft's is the builders', as on the course page.
+   */
   @Get("id/:courseId/outline")
   outline(@Param("courseId") courseId: string): Promise<CourseOutline> {
     return this.courses.outline(courseId);
