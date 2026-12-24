@@ -1,0 +1,406 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import request from "supertest";
+import { type INestApplication } from "@nestjs/common";
+import { createOwnerClient, hashPassword, type PrismaClient } from "@corelearn/database";
+
+import {
+  DEMO_PASSWORD,
+  PEOPLE,
+  createTestApp,
+  newClientIp,
+  sessionCookie,
+} from "../test/app-fixture.js";
+
+/**
+ * Every admin endpoint that takes an id, asked for another organisation's.
+ *
+ * tenancy.integration.test.ts proves the idea on courses. This is the rest of
+ * what an organisation's admin can reach: people, certificates, groups, files,
+ * reports, and the grading and marking queues. Eastwind's admin, signed in at
+ * Eastwind's address, asks for Northwind's real ids and must get a 404 — the
+ * same answer as for an id that never existed, so the response does not even
+ * confirm the id is real somewhere. Lists must not contain any of them.
+ *
+ * Each read is asked from Northwind's own side too, and must succeed there:
+ * without that control, a 404 could just mean the id or the route was wrong.
+ * The writes have no such control (it would change the seed); instead the
+ * rows they aimed at are read back afterwards, unchanged.
+ */
+
+const OTHER_SLUG = "eastwind-cross-org-fixture";
+const OTHER_HOST = `${OTHER_SLUG}.corelearn.app`;
+const OTHER_EMAIL = "rui@eastwind.example";
+
+let app: INestApplication;
+let owner: PrismaClient;
+let otherTenantId: string;
+let northwindCookie: string;
+let eastwindCookie: string;
+
+/** Northwind's real ids, from the seed (and one file made here). */
+const theirs = {
+  learnerId: "",
+  learnerEmail: PEOPLE.learner,
+  certificateId: "",
+  groupId: "",
+  groupName: "",
+  fileId: "",
+  assignmentId: "",
+  submissionId: "",
+  quizId: "",
+  courseTitle: "",
+  /** Every Northwind course, because the queues and reports name courses. */
+  courseTitles: [] as string[],
+};
+
+/** In every Northwind person's address, which the reports print. */
+const NORTHWIND_MAIL = "@northwind.example";
+
+const api = () => {
+  const ip = newClientIp();
+  const agent = request(app.getHttpServer());
+  return {
+    get: (url: string) => agent.get(url).set("X-Forwarded-For", ip),
+    post: (url: string) => agent.post(url).set("X-Forwarded-For", ip),
+    delete: (url: string) => agent.delete(url).set("X-Forwarded-For", ip),
+  };
+};
+
+const asEastwind = {
+  get: (url: string) =>
+    api().get(url).set("Host", OTHER_HOST).set("Cookie", eastwindCookie),
+  post: (url: string) =>
+    api().post(url).set("Host", OTHER_HOST).set("Cookie", eastwindCookie),
+  delete: (url: string) =>
+    api().delete(url).set("Host", OTHER_HOST).set("Cookie", eastwindCookie),
+};
+const asNorthwind = {
+  get: (url: string) => api().get(url).set("Cookie", northwindCookie),
+};
+
+beforeAll(async () => {
+  app = await createTestApp();
+
+  const url = process.env.DATABASE_URL;
+  if (!url) throw new Error("DATABASE_URL is not set.");
+  // Only to build the fixture and to read rows back; the app runs on the
+  // unprivileged role.
+  owner = createOwnerClient({ connectionString: url });
+
+  const tenant = await owner.tenant.upsert({
+    where: { slug: OTHER_SLUG },
+    update: {},
+    create: {
+      name: "Eastwind Logistics",
+      slug: OTHER_SLUG,
+      productName: null,
+      logoUrl: null,
+      markUrl: null,
+      brandColor: "#1f7a5c",
+      weeklyGoalMinutes: 60,
+      gamificationEnabled: false,
+      leaderboardsEnabled: false,
+      selfEnrolmentEnabled: true,
+      certificateExpiryRemindersDays: 14,
+    },
+    select: { id: true },
+  });
+  otherTenantId = tenant.id;
+
+  await owner.user.upsert({
+    where: { tenantId_email: { tenantId: otherTenantId, email: OTHER_EMAIL } },
+    update: {},
+    create: {
+      tenantId: otherTenantId,
+      email: OTHER_EMAIL,
+      firstName: "Rui",
+      lastName: "Tanaka",
+      avatarUrl: null,
+      passwordHash: await hashPassword(DEMO_PASSWORD),
+      // Every permission an organisation has, so a 404 is the tenancy
+      // boundary and not a missing permission.
+      role: "ADMIN",
+      status: "ACTIVE",
+      department: null,
+      location: null,
+      hireDate: null,
+      reduceMotion: false,
+      theme: "system",
+      leaderboardOptIn: true,
+      notifyCourseAssigned: true,
+      notifyDueSoon: true,
+      notifyOverdue: true,
+      notifySubmissionGraded: true,
+      notifyCertificateEarned: true,
+      notifyWeeklySummary: false,
+      lastActiveAt: null,
+    },
+  });
+
+  const northwind = await owner.tenant.findFirstOrThrow({
+    where: { slug: "northwind" },
+    select: { id: true },
+  });
+  const inNorthwind = { tenantId: northwind.id };
+
+  const learner = await owner.user.findFirstOrThrow({
+    where: { ...inNorthwind, email: PEOPLE.learner },
+    select: { id: true },
+  });
+  theirs.learnerId = learner.id;
+
+  const admin = await owner.user.findFirstOrThrow({
+    where: { ...inNorthwind, email: PEOPLE.admin },
+    select: { id: true },
+  });
+
+  const certificate = await owner.certificate.findFirstOrThrow({
+    where: { ...inNorthwind, revokedAt: null },
+    select: { id: true },
+  });
+  theirs.certificateId = certificate.id;
+
+  const group = await owner.group.findFirstOrThrow({
+    where: inNorthwind,
+    select: { id: true, name: true },
+  });
+  theirs.groupId = group.id;
+  theirs.groupName = group.name;
+
+  // An ungraded one, so the grading queue has something of Northwind's in it.
+  const submission = await owner.submission.findFirstOrThrow({
+    where: { ...inNorthwind, status: "SUBMITTED" },
+    select: { id: true, assignmentId: true },
+  });
+  theirs.submissionId = submission.id;
+  theirs.assignmentId = submission.assignmentId;
+
+  const quiz = await owner.quiz.findFirstOrThrow({
+    where: inNorthwind,
+    select: { id: true },
+  });
+  theirs.quizId = quiz.id;
+
+  const course = await owner.course.findFirstOrThrow({
+    where: { ...inNorthwind, status: "PUBLISHED" },
+    select: { title: true },
+  });
+  theirs.courseTitle = course.title;
+  theirs.courseTitles = (
+    await owner.course.findMany({ where: inNorthwind, select: { title: true } })
+  ).map((each) => each.title);
+
+  // The seed uploads no files. A row is enough: details are read from it,
+  // and the bytes are never asked for.
+  const fileId = "019b4f00-0000-7000-8000-c0ffee000001";
+  await owner.storedFile.upsert({
+    where: { id: fileId },
+    update: {},
+    create: {
+      id: fileId,
+      tenantId: northwind.id,
+      purpose: "SUBMISSION",
+      key: `${northwind.id}/SUBMISSION/${fileId}`,
+      fileName: "northwind-only.pdf",
+      contentType: "application/pdf",
+      sizeBytes: 1024,
+      uploadedById: admin.id,
+    },
+  });
+  theirs.fileId = fileId;
+
+  const signIn = await api()
+    .post("/api/v1/auth/login")
+    .send({ email: PEOPLE.admin, password: DEMO_PASSWORD })
+    .expect(200);
+  northwindCookie = sessionCookie(signIn.headers["set-cookie"]);
+
+  const otherSignIn = await api()
+    .post("/api/v1/auth/login")
+    .set("Host", OTHER_HOST)
+    .send({ email: OTHER_EMAIL, password: DEMO_PASSWORD })
+    .expect(200);
+  eastwindCookie = sessionCookie(otherSignIn.headers["set-cookie"]);
+});
+
+afterAll(async () => {
+  await owner.storedFile.deleteMany({ where: { id: theirs.fileId } });
+  // Cascades to Eastwind's admin and their session.
+  await owner.tenant.deleteMany({ where: { slug: OTHER_SLUG } });
+  await owner.$disconnect();
+  await app.close();
+});
+
+/** Reads by id: a 404 from Eastwind, and the record itself from Northwind. */
+const reads: [string, () => string][] = [
+  ["a person", () => `/api/v1/users/${theirs.learnerId}`],
+  ["a certificate", () => `/api/v1/certificates/${theirs.certificateId}`],
+  ["a group", () => `/api/v1/groups/${theirs.groupId}`],
+  ["a file's details", () => `/api/v1/files/${theirs.fileId}/details`],
+  ["an assignment", () => `/api/v1/assignments/${theirs.assignmentId}`],
+  ["a quiz, as its author", () => `/api/v1/quizzes/${theirs.quizId}/author`],
+];
+
+describe("another organisation's record, asked for by its id", () => {
+  it.each(reads)("%s is a 404", async (_name, path) => {
+    const response = await asEastwind.get(path()).expect(404);
+    expect(response.body.code).toBe("NOT_FOUND");
+  });
+
+  it.each(reads)("%s is there for its own organisation", async (_name, path) => {
+    await asNorthwind.get(path()).expect(200);
+  });
+
+  it("is a 404 for a file asked for without a session, at the wrong address", async () => {
+    // Downloads are public (a logo is drawn before sign-in), so this is the
+    // one route where only the address stands between the two.
+    await api().get(`/api/v1/files/${theirs.fileId}`).set("Host", OTHER_HOST).expect(404);
+  });
+});
+
+/** Writes by id: a 404, and the row they aimed at untouched. */
+describe("another organisation's record, changed by its id", () => {
+  it("cannot be deactivated, reactivated or re-invited", async () => {
+    await asEastwind.post(`/api/v1/users/${theirs.learnerId}/deactivate`).expect(404);
+    await asEastwind.post(`/api/v1/users/${theirs.learnerId}/reactivate`).expect(404);
+    await asEastwind
+      .post(`/api/v1/users/${theirs.learnerId}/resend-invitation`)
+      .expect(404);
+
+    const learner = await owner.user.findUniqueOrThrow({
+      where: { id: theirs.learnerId },
+      select: { status: true },
+    });
+    expect(learner.status).toBe("ACTIVE");
+  });
+
+  it("cannot have a certificate revoked", async () => {
+    await asEastwind.delete(`/api/v1/certificates/${theirs.certificateId}`).expect(404);
+
+    const certificate = await owner.certificate.findUniqueOrThrow({
+      where: { id: theirs.certificateId },
+      select: { revokedAt: true },
+    });
+    expect(certificate.revokedAt).toBeNull();
+  });
+
+  it("cannot have a group deleted", async () => {
+    await asEastwind.delete(`/api/v1/groups/${theirs.groupId}`).expect(404);
+
+    expect(await owner.group.count({ where: { id: theirs.groupId } })).toBe(1);
+  });
+
+  it("cannot have a submission graded", async () => {
+    await asEastwind
+      .post("/api/v1/assignments/grade")
+      .send({
+        submissionId: theirs.submissionId,
+        grade: 100,
+        feedback: "Graded from the wrong organisation.",
+        requestRevision: false,
+      })
+      .expect(404);
+
+    const submission = await owner.submission.findUniqueOrThrow({
+      where: { id: theirs.submissionId },
+      select: { status: true, grade: true },
+    });
+    expect(submission.status).toBe("SUBMITTED");
+    expect(submission.grade).toBeNull();
+  });
+});
+
+/**
+ * Lists and reports: none of Northwind's ids, names or addresses anywhere in
+ * Eastwind's answer. Checked on the raw body, so a new field that leaks is
+ * caught without this test knowing the field's name.
+ */
+const lists: [string, string][] = [
+  ["the people list", "/api/v1/users?limit=100"],
+  ["the certificates list", "/api/v1/certificates?limit=100"],
+  ["the groups list", "/api/v1/groups"],
+  ["the grading queue", "/api/v1/assignments/grading-queue?limit=100"],
+  ["the quiz marking queue", "/api/v1/quizzes/marking-queue?limit=100"],
+  ["the dashboard report", "/api/v1/reports/dashboard"],
+  ["the course completion report", "/api/v1/reports/course-completion"],
+  ["the learner progress report", "/api/v1/reports/learner-progress"],
+];
+
+const northwindTraces = () => [
+  theirs.learnerId,
+  theirs.learnerEmail,
+  theirs.certificateId,
+  theirs.groupId,
+  theirs.submissionId,
+  theirs.assignmentId,
+  NORTHWIND_MAIL,
+  ...theirs.courseTitles,
+];
+
+describe("another organisation's records in a list", () => {
+  it.each(lists)("%s has none of them", async (_name, path) => {
+    const response = await asEastwind.get(path).expect(200);
+    const body = JSON.stringify(response.body);
+
+    for (const trace of northwindTraces()) {
+      expect(body, `${path} contains ${trace}`).not.toContain(trace);
+    }
+  });
+
+  it("counts nothing of theirs on the dashboard", async () => {
+    // The dashboard is counts, not names, so a leak there shows as a number.
+    // Eastwind has one admin and nothing else: nothing overdue, nothing to
+    // mark, no drafts, no certificates, nobody invited.
+    const ours = (await asEastwind.get("/api/v1/reports/dashboard").expect(200)).body as {
+      actions: { kind: string; count: number }[];
+    };
+    const theirsToo = (await asNorthwind.get("/api/v1/reports/dashboard").expect(200))
+      .body as {
+      actions: { kind: string; count: number }[];
+    };
+
+    expect(ours.actions.filter((action) => action.count > 0)).toEqual([]);
+    expect(theirsToo.actions.some((action) => action.count > 0)).toBe(true);
+  });
+
+  it("has them for their own organisation, so the check above can fail", async () => {
+    // The control: Northwind's own lists do carry these, so their absence on
+    // Eastwind's side means something.
+    const users = JSON.stringify(
+      (await asNorthwind.get("/api/v1/users?limit=100").expect(200)).body,
+    );
+    expect(users).toContain(theirs.learnerId);
+
+    const groups = JSON.stringify(
+      (await asNorthwind.get("/api/v1/groups").expect(200)).body,
+    );
+    expect(groups).toContain(theirs.groupId);
+
+    const queue = JSON.stringify(
+      (await asNorthwind.get("/api/v1/assignments/grading-queue?limit=100").expect(200))
+        .body,
+    );
+    expect(queue).toContain(theirs.submissionId);
+
+    const certificates = JSON.stringify(
+      (await asNorthwind.get("/api/v1/certificates?limit=100").expect(200)).body,
+    );
+    expect(certificates).toContain(theirs.certificateId);
+
+    const completion = JSON.stringify(
+      (await asNorthwind.get("/api/v1/reports/course-completion").expect(200)).body,
+    );
+    expect(completion).toContain(theirs.courseTitle);
+
+    const progress = JSON.stringify(
+      (await asNorthwind.get("/api/v1/reports/learner-progress").expect(200)).body,
+    );
+    expect(progress).toContain(NORTHWIND_MAIL);
+
+    const marking = (
+      await asNorthwind.get("/api/v1/quizzes/marking-queue?limit=100").expect(200)
+    ).body as { items: { courseTitle: string }[] };
+    expect(marking.items.length).toBeGreaterThan(0);
+    expect(theirs.courseTitles).toContain(marking.items[0]?.courseTitle);
+  });
+});
