@@ -109,12 +109,7 @@ import {
 import { VideoContentEditor } from "@/features/admin/builder/video-content-editor";
 import { UploadButton } from "@/features/files/upload-button";
 import { describeRules } from "@/lib/check-upload";
-import {
-  LIST_POINT_STAND_IN,
-  listPointField,
-  starterAddress,
-  starterField,
-} from "@/features/admin/builder/starter-field";
+import { starterAddress, starterField } from "@/features/admin/builder/starter-field";
 
 /** Each kind of block: what it is called, its icon, and a line on what it is for. */
 export const BLOCK_KINDS: { kind: PageBlockKind; label: string; icon: PhosphorIcon }[] = [
@@ -1256,7 +1251,7 @@ function ListFields({
           </Label>
           <Input
             id={`${idPrefix}-item-${String(index)}`}
-            {...listPointField(item)}
+            {...starterField(item)}
             onChange={(event) => {
               onChange({
                 ...block,
@@ -1289,7 +1284,7 @@ function ListFields({
         size="sm"
         className="-ml-3"
         onClick={() => {
-          onChange({ ...block, items: [...block.items, LIST_POINT_STAND_IN] });
+          onChange({ ...block, items: [...block.items, "Another point"] });
         }}
       >
         <Plus weight={ICON_WEIGHT} aria-hidden />

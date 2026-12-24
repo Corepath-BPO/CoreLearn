@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EMBED_PLACEHOLDER_URL } from "@corelearn/contracts";
 
-import {
-  LIST_POINT_STAND_IN,
-  listPointField,
-  starterAddress,
-  starterField,
-} from "./starter-field";
+import { starterAddress, starterField } from "./starter-field";
 
 /** DECISIONS 238, 289: starter values are shown as placeholders, not as words. */
 
@@ -30,21 +25,12 @@ describe("starterField", () => {
   });
 });
 
-describe("listPointField", () => {
-  it("shows a point added with Add a point as a placeholder", () => {
-    expect(listPointField(LIST_POINT_STAND_IN)).toEqual({
-      value: "",
-      placeholder: "Another point",
-    });
-    expect(listPointField("First point")).toEqual({
-      value: "",
-      placeholder: "First point",
-    });
-  });
-
-  it("shows what the author wrote as it is", () => {
-    expect(listPointField("Check the mast")).toEqual({
-      value: "Check the mast",
+describe("starterField and Add a point", () => {
+  it("shows a stored \"Another point\" as the words it is, not a placeholder", () => {
+    // The publish check does not count "Another point" as unfinished, so the
+    // author must see the words learners will read. DECISIONS 289.
+    expect(starterField("Another point")).toEqual({
+      value: "Another point",
       placeholder: undefined,
     });
   });

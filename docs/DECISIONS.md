@@ -6297,10 +6297,12 @@ address are placeholders rather than stored text, and a new rating question stor
 words for its ends; stored content from before is left as it is, and the check still
 calls those blocks unfinished.
 
-"Another point", which Add a point has stored for a long time, is a placeholder in the
-builder only and is not starter text to the check. Unit readiness uses the same test to
-decide which lessons learners see, so counting it would hide live, published lessons
-that still hold it, without telling anyone.
+"Another point", which Add a point has stored for a long time, is not starter text to the
+check and stays shown as the words it is in the builder, as on `main`. Unit readiness
+uses the same test to decide which lessons learners see, so counting it would hide live,
+published lessons that still hold it, without telling anyone. Showing it as a placeholder
+while the check lets it through would let an author publish words they never saw. Having
+Add a point store a stand-in the check does count is a follow-up.
 
 **Consequence.** `blockId` is optional on `PublishIssue`, so an older client ignores it.
 The address can be shared or reloaded and lands on the same block.
