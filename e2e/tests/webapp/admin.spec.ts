@@ -486,4 +486,11 @@ test("adding a lesson that fails says so beside the Add button", async ({ page }
   await expect(page.getByRole("heading", { level: 1, name: "New lesson" })).toHaveCount(
     0,
   );
+
+  // A later add that works clears it, even though it is a different action.
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Module/ }).click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "The server did not respond" }),
+  ).toHaveCount(0);
 });

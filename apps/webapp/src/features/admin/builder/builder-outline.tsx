@@ -41,6 +41,7 @@ import { formatUnitCount } from "@corelearn/ui/lib/format";
 import { cn } from "@corelearn/ui/lib/utils";
 
 import { allUnits, type UnitView } from "@/features/admin/builder/builder-selection";
+import { latestFailure } from "@/features/admin/builder/latest-failure";
 import { isUnstartedPage } from "@/features/admin/builder/part-blocks";
 import { ADD_KINDS, UNIT_ICONS, UNIT_LABELS } from "@/features/admin/builder/unit-icons";
 
@@ -73,7 +74,12 @@ function useAddUnit(course: CourseDetail, onAdded: (unit: Unit) => void) {
       .catch(() => undefined);
   }
 
-  return { add, pending: createUnit.isPending, error: createUnit.error };
+  return {
+    add,
+    pending: createUnit.isPending,
+    error: createUnit.error,
+    submittedAt: createUnit.submittedAt,
+  };
 }
 
 /**
@@ -134,8 +140,9 @@ export function BuilderAddMenu({
     course.sections.at(-1);
   const pending = addUnit.pending || createSection.isPending;
   // A failed add used to leave nothing behind but a button that said "Add"
-  // again (COR-29 F05). Whichever step failed says why, under the button.
-  const failure = addUnit.error ?? createSection.error;
+  // again (COR-29 F05). The step that ran last says why, under the button,
+  // and a later add that worked clears it.
+  const failure = latestFailure(addUnit, createSection);
 
   function addSection() {
     createSection.mutate(`Module ${String(course.sections.length + 1)}`);
@@ -266,6 +273,8 @@ export function BuilderOutline({
   const removeSection = useRemoveSection(courseId);
   const reorderSections = useReorderSections(courseId);
   const reorderUnits = useReorderUnits(courseId);
+  // Only the last of these to run: a move that worked clears a failed add.
+  const outlineFailure = latestFailure(createSection, reorderUnits, reorderSections);
 
   const [confirmingSection, setConfirmingSection] = useState<string | null>(null);
 
@@ -605,12 +614,9 @@ export function BuilderOutline({
           {createSection.isPending ? "Adding…" : "Add a module"}
         </Button>
 
-        {(createSection.error ?? reorderUnits.error ?? reorderSections.error) ? (
+        {outlineFailure ? (
           <p role="alert" className="pt-2 text-sm text-destructive">
-            {
-              (createSection.error ?? reorderUnits.error ?? reorderSections.error)
-                ?.message
-            }
+            {outlineFailure.message}
           </p>
         ) : null}
       </div>
