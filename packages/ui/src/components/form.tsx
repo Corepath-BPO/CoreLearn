@@ -43,6 +43,9 @@ const FormItemContext = React.createContext<{
   /** Whether a FormDescription is rendered in this item. */
   hasDescription: boolean;
   setHasDescription: (present: boolean) => void;
+  /** Whether a FormMessage is showing something in this item. */
+  hasMessage: boolean;
+  setHasMessage: (present: boolean) => void;
 } | null>(null);
 
 function FormField<
@@ -66,11 +69,12 @@ function useFormField() {
   if (!itemContext) throw new Error("useFormField must be used inside a <FormItem>");
 
   const fieldState = getFieldState(fieldContext.name, formState);
-  const { id, hasDescription } = itemContext;
+  const { id, hasDescription, hasMessage } = itemContext;
 
   return {
     id,
     hasDescription,
+    hasMessage,
     name: fieldContext.name,
     formItemId: `${id}-field`,
     formDescriptionId: `${id}-description`,
@@ -82,9 +86,10 @@ function useFormField() {
 function FormItem({ className, ...props }: React.ComponentProps<"div">) {
   const id = React.useId();
   const [hasDescription, setHasDescription] = React.useState(false);
+  const [hasMessage, setHasMessage] = React.useState(false);
   const item = React.useMemo(
-    () => ({ id, hasDescription, setHasDescription }),
-    [id, hasDescription],
+    () => ({ id, hasDescription, setHasDescription, hasMessage, setHasMessage }),
+    [id, hasDescription, hasMessage],
   );
   return (
     <FormItemContext.Provider value={item}>
@@ -107,12 +112,18 @@ function FormLabel({ className, ...props }: React.ComponentProps<typeof Label>) 
 }
 
 function FormControl({ ...props }: React.ComponentProps<typeof Slot>) {
-  const { error, hasDescription, formItemId, formDescriptionId, formMessageId } =
-    useFormField();
-  // FormMessage renders an error whenever it has a message.
+  const {
+    error,
+    hasDescription,
+    hasMessage,
+    formItemId,
+    formDescriptionId,
+    formMessageId,
+  } = useFormField();
+  // The error only once a FormMessage is showing it: an item can leave one out.
   const describedBy = [
     hasDescription && formDescriptionId,
-    error?.message && formMessageId,
+    error && hasMessage && formMessageId,
   ]
     .filter(Boolean)
     .join(" ");
@@ -148,6 +159,13 @@ function FormDescription({ className, ...props }: React.ComponentProps<"p">) {
 function FormMessage({ className, children, ...props }: React.ComponentProps<"p">) {
   const { error, formMessageId } = useFormField();
   const body = error ? String(error.message ?? "") : children;
+  const setHasMessage = React.useContext(FormItemContext)?.setHasMessage;
+  const showing = Boolean(body);
+  React.useEffect(() => {
+    if (!showing) return;
+    setHasMessage?.(true);
+    return () => setHasMessage?.(false);
+  }, [setHasMessage, showing]);
 
   if (!body) return null;
 

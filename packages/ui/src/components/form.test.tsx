@@ -18,7 +18,13 @@ import {
  * describes nothing, and axe reports the field for review on every sign-in
  * and sign-up form, none of which has a description under its fields.
  */
-function EmailForm({ description }: { description?: string }) {
+function EmailForm({
+  description,
+  withMessage = true,
+}: {
+  description?: string;
+  withMessage?: boolean;
+}) {
   const form = useForm<{ email: string }>({ defaultValues: { email: "" } });
   return (
     <Form {...form}>
@@ -38,7 +44,7 @@ function EmailForm({ description }: { description?: string }) {
                 <input {...field} />
               </FormControl>
               {description ? <FormDescription>{description}</FormDescription> : null}
-              <FormMessage />
+              {withMessage ? <FormMessage /> : null}
             </FormItem>
           )}
         />
@@ -90,5 +96,14 @@ describe("FormControl", () => {
     expect(input).toHaveAccessibleDescription(
       "The one you were invited at. Enter your email",
     );
+  });
+
+  it("names no message when its item shows none", async () => {
+    render(<EmailForm withMessage={false} />);
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    const input = await screen.findByLabelText("Email");
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input).not.toHaveAttribute("aria-describedby");
   });
 });
