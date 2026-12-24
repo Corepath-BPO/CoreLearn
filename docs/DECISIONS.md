@@ -6447,6 +6447,104 @@ unsaved.
 dialog still means it, and stops the upload with the lesson's other changes. Covered end
 to end (`builder-upload.spec.ts`), as the webapp's screens are.
 
+## 290 — Wrong passwords are counted per address as well as per IP
+
+**Context.** Sign-in was limited to five attempts a minute per IP, held in memory in the
+API process (COR-20 S-09). Somebody sending from many addresses could keep guessing one
+account's password well past that.
+
+**Decision.** `SignInFailures` counts wrong passwords per email address, registered or
+not: ten in fifteen minutes, and that address is refused with a 429 until the oldest of
+them is fifteen minutes old. The check runs before any password is checked, and the same
+for an address with no account, so the refusal says nothing about who has one. A right
+password clears the count. Signing in at an organisation's address and at the bare
+domain share the one count. The per-IP limit stays as it was.
+
+**Consequence.** Anybody who knows an address can keep it refused for fifteen minutes at
+a time by getting its password wrong. The person can still reset their password, which
+is not counted. Like the throttler, the count is held in memory, one per API process:
+production runs one. Before it runs more than one, both move to a shared store such as
+Redis. That is not built.
+
+**Amended after review (COR-47).** Checking the count before the password and adding to
+it afterwards let tries sent together all pass the check while the first was still being
+hashed. Now each try is counted in the same step as the check, before the password is
+looked at, and a right password clears the count, so ten is ten however the tries
+arrive. A completed password reset also clears the count. The 429 tells people to reset,
+and a reset is the way out for somebody whose address a stranger is keeping refused.
+
+## 291 — Production refuses the development session secret
+
+**Context.** `.env.example`'s `SESSION_SECRET` is 60 characters and public. The check
+was on length alone, so a production server could start with it, and anybody who had
+read the repository could sign session cookies (COR-20 S-10).
+
+**Decision.** With `NODE_ENV=production`, a `SESSION_SECRET` that starts with `dev-only`
+stops the API at start-up and says how to make a real one. Development and test still
+accept it.
+
+**Consequence.** `deploy/.env.example` leaves the secret empty, so an installation set up
+from it is not affected. One that copied the root `.env.example` will not start until it
+has a secret of its own.
+
+## 292 — An asset path is one slash, then not another
+
+**Context.** `AssetPathSchema` accepted anything that started with `/`, including
+`//other-host/x`, which a browser reads as another site's address (COR-20 S-11).
+
+**Decision.** A path starts with one `/` followed by anything except a second `/` or a
+`\`, since browsers read `/\host` the same way. Full `http(s)://` URLs are accepted as
+before.
+
+**Consequence.** The schema checks cover images, lesson files and video addresses, on
+the way in and in responses. Bundled samples (`/samples/…`) and the API's file paths each
+start with a single `/`, so none of them changes. A stored value that starts with `//`
+would now fail its response check. None is expected, because the old check let one
+through only when somebody typed it.
+
+**Amended after review (COR-47).** Browsers delete tabs and newlines from a URL before
+reading it, so `/\t/host/x` reached them as `//host/x`. A path may now contain no control
+character at all (`\x00` to `\x1f`, and `\x7f`). A plain space is still allowed, because
+browsers keep it and it cannot turn a path into an address.
+
+## 293 — A query parameter is read through a schema, even a single one
+
+**Context.** The console's address check read `?slug` with a raw `@Query("slug")`.
+`?slug=a&slug=b` reaches that as an array, and the check answered with a 500 (COR-22
+F15).
+
+**Decision.** It is read through `zodQuery`, as every other query is. A repeated `slug`
+is a 422.
+
+## 294 — Storage and published-course limits queue as the seat limit does
+
+**Context.** The seat limit takes an advisory lock before it counts (`seatsOf`). The
+published-course and storage limits did not. Two publishes at once could each see the
+last place, and two uploads finishing together were each checked against a total from
+before either arrived (COR-22 F13). Certificate templates could also still be made and
+changed with certificates switched off (F14).
+
+**Decision.** Each limit has its own transaction-scoped advisory lock, keyed by limit and
+organisation (`queueFor` in `limits.ts`). `assertCanPublish` takes it before counting.
+An upload counts the storage again, under the lock, when its size is known, and sets
+its size in the same transaction. The check made before the bytes arrive stays, so a
+full organisation is still told before it uploads. Making or changing a certificate
+template asks `assertFeature(…, "certificates")`, like the other features.
+
+**Consequence.** Uploads that finish at the same moment for one organisation settle one
+after the other, which costs a few milliseconds each. An invitation never waits for an
+upload, since the locks are separate.
+
+## 295 — The design-system pages do not exist in production
+
+**Context.** `/dev/kitchen-sink`, `/dev/type` and `/dev/data` were in production builds,
+open without signing in. The README said they existed only in development (COR-22 F16).
+
+**Decision.** `app/dev/layout.tsx` calls `notFound()` when `NODE_ENV` is `production`,
+and `/dev` is no longer on the list of pages that need no session.
+
+**Consequence.** In development, the pages need a sign-in like everything else.
+
 ## 296 — Without Postgres, the API's tests say so once, and each file fails once
 
 **Context.** With no database, every API integration file failed twice: once

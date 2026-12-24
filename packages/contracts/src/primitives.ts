@@ -63,9 +63,21 @@ export const AssetPathSchema = z
   .min(1)
   // Deliberately not URL.canParse: contracts run in the browser, in Node and
   // inside NestJS, and the package targets ES2023 with no DOM lib.
-  .refine((value) => value.startsWith("/") || /^https?:\/\/\S+$/i.test(value), {
-    message: "Must be an absolute URL or a path starting with /",
-  });
+  //
+  // A path is one slash and then not another, nor a backslash: browsers read
+  // `//host/x` and `/\host/x` as another site's address, which an <img> or a
+  // link would then load (DECISIONS 292). Nor a control character anywhere:
+  // browsers delete tabs and newlines from a URL before reading it, so
+  // `/\t/host/x` arrives as `//host/x` (COR-47). A plain space is not removed,
+  // so it cannot make a path into an address, and is still allowed.
+  .refine(
+    (value) =>
+      // eslint-disable-next-line no-control-regex -- refusing them is the point
+      /^\/(?![/\\])[^\x00-\x1f\x7f]*$/.test(value) || /^https?:\/\/\S+$/i.test(value),
+    {
+      message: "Must be an absolute URL or a path starting with /",
+    },
+  );
 export type AssetPath = z.infer<typeof AssetPathSchema>;
 
 /**

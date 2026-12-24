@@ -21,6 +21,7 @@ import { assertSeats } from "../tenancy/limits.js";
 import { RequestContext } from "../tenancy/request-context.js";
 import { canViewAsLearner, permissionsFor } from "./permissions.js";
 import { SessionService } from "./session.service.js";
+import { SignInFailures } from "./sign-in-failures.js";
 
 const HOUR_MS = 3_600_000;
 /** How long a handoff from the bare domain lasts. DECISIONS 212. */
@@ -42,6 +43,7 @@ export class AuthService {
     private readonly sessions: SessionService,
     private readonly context: RequestContext,
     private readonly notify: NotifyService,
+    private readonly failures: SignInFailures,
   ) {}
 
   async login(
@@ -49,8 +51,10 @@ export class AuthService {
     request: Request,
     response: Response,
   ): Promise<Session> {
+    this.failures.attempt(input.email);
     const userId = await this.checkPassword(input);
     if (!userId) throw signInFailed();
+    this.failures.clear(input.email);
 
     await this.sessions.issue(response, request, {
       id: userId,
@@ -305,10 +309,11 @@ export class AuthService {
 
     const passwordHash = await hashPassword(input.password);
 
-    await this.prisma.transaction(async (tx) => {
-      await tx.user.update({
+    const { email } = await this.prisma.transaction(async (tx) => {
+      const user = await tx.user.update({
         where: { id: record.userId },
         data: { passwordHash },
+        select: { email: true },
       });
 
       // One use. Without this, a reset link forwarded or left in a browser
@@ -317,7 +322,13 @@ export class AuthService {
         where: { id: record.id },
         data: { usedAt: new Date() },
       });
+      return user;
     });
+
+    // The 429 for too many wrong passwords says to reset, so a reset ends it.
+    // It is also the way out for somebody whose address a stranger is keeping
+    // locked (COR-47).
+    this.failures.clear(email);
 
     /*
      * Every other session ends. The reason somebody resets a password after it

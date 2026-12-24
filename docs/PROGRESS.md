@@ -318,6 +318,8 @@ still open; this branch is cut from it.
 - Certificate pages other than the two lists are not gated; with the feature off they
   are reachable only by an old link.
 - `support@corelearn.academy` must exist as a mailbox before a limit is set for anybody.
+- An organisation's page shows its newest 100 notes and 50 audit entries; older ones are
+  not reachable from there.
 
 ---
 
@@ -394,6 +396,7 @@ Every member of staff is signed out and sets two-factor up at their next sign-in
 - The sign-up requests list and the staff list are not paged.
 - The audit log cannot filter by exact dates, only by the periods offered.
 - Locally every address reads `::1`; in production it is the visitor's, from the proxy.
+- Console exports (organisations, people, audit log) stop at 10,000 rows.
 
 ### Proposed next
 
@@ -523,7 +526,8 @@ At an organisation's address: `/signup/confirm/<token>`, and any page once it is
 
 ### Known gaps
 
-- No two-factor sign-in for staff.
+- ~~No two-factor sign-in for staff.~~ Superseded: M30 added authenticator-app
+  two-factor for staff.
 - Lists are capped at 500 rows, not paged.
 - One end-to-end (Playwright) test goes through the console, approving a sign-up; the rest of
   it was checked by hand in a browser.
@@ -843,7 +847,8 @@ Found by signing up a new organisation and using it as its administrator:
 ### Known gaps
 
 - **No "find my organisation"** on the bare domain: people need their address.
-- **No limit on people, and no billing.** "Free for up to 10 people" is still copy.
+- **No limit on people, and no billing.** Superseded in part: M31 added a seat limit per
+  organisation, set by CoreLearn's staff. There is still no billing.
 - **No captcha.** Sign-up is rate-limited per address and every request costs an email.
 - **One flaky accessibility check**, unrelated: a data-table row on Reports intermittently
   fails colour contrast under axe, in light and dark. Pre-existing.
@@ -923,11 +928,11 @@ The API's tests and the e2e API server now pin `DEFAULT_TENANT_SLUG=northwind`. 
 
 ### Known gaps
 
-- **Multi-tenant routing in production.** Behind the webapp's rewrite the API sees its own
-  host and resolves the default organisation. A multi-tenant deployment should route
-  `/api/` on each organisation's host to the API.
-- **Deleting a person or an organisation** removes their file rows by cascade but leaves
-  the bytes in the bucket. Neither can be done in the product today.
+- ~~**Multi-tenant routing in production.**~~ Superseded: fixed in M20 and M27, and each
+  organisation's own address now reaches the API as that organisation.
+- **Deleting a person or an organisation.** Superseded for organisations: since M31 an
+  owner (settings) or CoreLearn's staff (console) can delete one, and its files go with it.
+  Deleting a person is still not in the product.
 - **Lesson files are readable by anyone signed in to the organisation**, not only people
   enrolled on the course. Ids are unguessable and only shown to those who can see the
   lesson.
@@ -1020,12 +1025,13 @@ build regenerated the Prisma client under it.
 
 - **The mock creates no notifications on events** (184). Nothing tests the bell after an
   event, so the backends can differ here unnoticed.
-- **Reminders run in the installation's time zone**, UTC by default. Organisations have no
-  time zone of their own.
+- **Reminders run in the installation's time zone**, UTC by default. Superseded in part:
+  M21 gave each organisation a time zone, which its emails use for dates. When the
+  reminder jobs run is still set by the installation.
 - **No unsubscribe link.** Preferences are in the app's settings, which every email says;
   a one-click `List-Unsubscribe` header would need a signed link and an endpoint.
-- **No resend button for a failed invitation.** The delivery row says it failed; an admin
-  cannot yet send it again from the screen.
+- ~~**No resend button for a failed invitation.**~~ Superseded: People and a person's page
+  can resend an invitation (`POST users/:userId/resend-invitation`).
 - **`Mail.Send` should be scoped to the one mailbox** with an Exchange application access
   policy before production — a Microsoft-side setting.
 - **The client secret was shared in a chat transcript** and should be rotated in Entra.
