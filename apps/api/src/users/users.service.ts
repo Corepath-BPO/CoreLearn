@@ -83,7 +83,7 @@ export class UsersService {
      * rather than everybody's records: enough to pick a person to enrol on
      * what they teach, or to put a name to a submission, and nothing about
      * where they work, when they were last in, or how they set their account
-     * up. DECISIONS 282.
+     * up. DECISIONS 283.
      */
     const permissions = this.context.requireSession().permissions;
     const manages =
@@ -529,7 +529,7 @@ function sha256(value: string): string {
  * A person as the directory shows them: who they are, with their records
  * held back. What is held back reads as a new invitation has it — no
  * department, never seen, default settings — since the contract has no "not
- * yours to see". DECISIONS 282.
+ * yours to see". DECISIONS 283.
  */
 function directoryEntry(row: UserRow): UserRow {
   return {

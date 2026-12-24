@@ -6402,90 +6402,6 @@ unsaved.
 dialog still means it, and stops the upload with the lesson's other changes. Covered end
 to end (`builder-upload.spec.ts`), as the webapp's screens are.
 
-## 296 — Without Postgres, the API's tests say so once, and each file fails once
-
-**Context.** With no database, every API integration file failed twice: once
-connecting, and again in `afterAll`, which called `close()` on an app that was never
-made. The second error buried the first, and neither said what was missing (COR-19
-F10).
-
-**Decision.** Teardown is `app?.close()` and `fixture?.cleanUp()`. A Vitest global
-setup (`src/test/database-check.ts`) tries `DATABASE_URL`'s host and port before any
-file runs. If nothing answers, it prints "Start it: pnpm db:up && pnpm db:setup". It
-does not stop the run: unit tests need no database. The integration tests still fail
-rather than skip.
-
-## 297 — Flaky end-to-end tests are listed in the job summary
-
-**Context.** CI retries a failed Playwright test twice. A test that passes on a retry
-is green, so a test going flaky was visible only to somebody who opened the HTML report
-(COR-19 F8).
-
-**Decision.** In CI, Playwright also writes a JSON report. `e2e/flaky-summary.mjs`
-reads it and puts the flaky count and the list of flaky tests in each e2e job's summary,
-with a warning on each one. It never fails the job.
-
-**Consequence.** `failOnFlakyTests` is the next step, once the count has stayed at
-zero for a while. It is not on yet: PROGRESS.md still lists a flaky colour-contrast check
-on Reports (M20), and with it on, that one test would fail the run.
-
-## 298 — Coverage is measured in CI, and reported, not enforced
-
-**Context.** Nobody could say how much of the code the tests reach (COR-19 F9).
-
-**Decision.** `@vitest/coverage-v8`, at vitest's version, in every package that runs
-Vitest. The `check` job runs the tests with coverage on, posts each package's line,
-branch and function totals to the job summary (`scripts/coverage-summary.mjs`), and
-uploads the HTML reports as the `coverage` artifact. There is no threshold.
-
-**Consequence.** Local `pnpm test` is unchanged and writes no coverage. A threshold can
-come later, once there is a baseline to set it from.
-
-## 299 — The server deploys the newest tag that has images, not the newest tag
-
-**Context.** `deploy.sh` took the newest `vX.Y.Z` tag in the repository as the release
-to deploy. Images are only tagged `X.Y.Z` for a published release that is not a
-pre-release, so a tag pushed on its own, a pre-release or a release whose Images
-workflow failed never gets them. The server then waited 45 minutes for images that were
-never coming and after that failed every five minutes, and a hotfix published as a lower
-version behind that tag was never deployed at all.
-
-**Decision.** From the newest tag down, the server asks the registry
-(`docker manifest inspect`, without pulling) whether all five of a tag's images are
-published, and takes the first that has them. The ones it skips are named in the log.
-Nothing at or below the release that runs is asked about. "Not found" means skip;
-any other answer from the registry stops the run, so a registry outage never makes
-the server skip a good release. A release named by hand is not asked about, as before.
-
-**Consequence.** A stray tag still takes its version number: the next release has to
-be newer than it. docs/DEPLOY.md says never to push a bare tag and how to delete one.
-`deploy/test/deploy.test.sh` (in CI's check job) runs `deploy.sh --check` with fake
-`git` and `docker`. The change reaches production only when the server's checkout is
-on a release that contains it: deploy.sh runs from that checkout.
-
-## 285 — The database refusing a request is the person's 409 or 404, not our 500
-
-**Context.** A Prisma error that no service caught left as a 500, "Something went wrong
-on our side". Two of them are not our side going wrong: P2002, a unique index refusing
-a second row that two requests raced to create, and P2025, a row deleted between being
-read and being written. Only three console services translated P2002 themselves, each
-for its own field. Two quick presses of Start on a quiz hit exactly this: both counted
-the same attempts taken, both asked for the next number, and the loser got a 500.
-
-**Decision.** `ApiErrorFilter` maps P2002 to 409 `CONFLICT` and P2025 to 404 `NOT_FOUND`,
-with a plain message and without the database's text; every other Prisma error is still
-a logged 500. The three console services keep their own handling, because they name the
-field that was taken ("Another organisation has taken that address"), which the filter
-cannot. Starting a quiz goes further: when the unique index refuses the second of two presses
-that overlap, that press gets back the open attempt the first one started, so it
-neither fails nor spends an attempt. A second press that arrives after the first has
-committed still counts one attempt taken and opens the next one, as it did before;
-returning an open attempt from Start in that case would be a behaviour change of its
-own and is not made here.
-
-**Consequence.** No schema change. Responses that were 500s for these two cases are now
-409 or 404, which the webapp already shows as their message.
-
 ## 290 — Wrong passwords are counted per address as well as per IP
 
 **Context.** Sign-in was limited to five attempts a minute per IP, held in memory in the
@@ -6583,3 +6499,122 @@ open without signing in. The README said they existed only in development (COR-2
 and `/dev` is no longer on the list of pages that need no session.
 
 **Consequence.** In development, the pages need a sign-in like everything else.
+
+## 296 — Without Postgres, the API's tests say so once, and each file fails once
+
+**Context.** With no database, every API integration file failed twice: once
+connecting, and again in `afterAll`, which called `close()` on an app that was never
+made. The second error buried the first, and neither said what was missing (COR-19
+F10).
+
+**Decision.** Teardown is `app?.close()` and `fixture?.cleanUp()`. A Vitest global
+setup (`src/test/database-check.ts`) tries `DATABASE_URL`'s host and port before any
+file runs. If nothing answers, it prints "Start it: pnpm db:up && pnpm db:setup". It
+does not stop the run: unit tests need no database. The integration tests still fail
+rather than skip.
+
+## 297 — Flaky end-to-end tests are listed in the job summary
+
+**Context.** CI retries a failed Playwright test twice. A test that passes on a retry
+is green, so a test going flaky was visible only to somebody who opened the HTML report
+(COR-19 F8).
+
+**Decision.** In CI, Playwright also writes a JSON report. `e2e/flaky-summary.mjs`
+reads it and puts the flaky count and the list of flaky tests in each e2e job's summary,
+with a warning on each one. It never fails the job.
+
+**Consequence.** `failOnFlakyTests` is the next step, once the count has stayed at
+zero for a while. It is not on yet: PROGRESS.md still lists a flaky colour-contrast check
+on Reports (M20), and with it on, that one test would fail the run.
+
+## 298 — Coverage is measured in CI, and reported, not enforced
+
+**Context.** Nobody could say how much of the code the tests reach (COR-19 F9).
+
+**Decision.** `@vitest/coverage-v8`, at vitest's version, in every package that runs
+Vitest. The `check` job runs the tests with coverage on, posts each package's line,
+branch and function totals to the job summary (`scripts/coverage-summary.mjs`), and
+uploads the HTML reports as the `coverage` artifact. There is no threshold.
+
+**Consequence.** Local `pnpm test` is unchanged and writes no coverage. A threshold can
+come later, once there is a baseline to set it from.
+
+## 299 — The server deploys the newest tag that has images, not the newest tag
+
+**Context.** `deploy.sh` took the newest `vX.Y.Z` tag in the repository as the release
+to deploy. Images are only tagged `X.Y.Z` for a published release that is not a
+pre-release, so a tag pushed on its own, a pre-release or a release whose Images
+workflow failed never gets them. The server then waited 45 minutes for images that were
+never coming and after that failed every five minutes, and a hotfix published as a lower
+version behind that tag was never deployed at all.
+
+**Decision.** From the newest tag down, the server asks the registry
+(`docker manifest inspect`, without pulling) whether all five of a tag's images are
+published, and takes the first that has them. The ones it skips are named in the log.
+Nothing at or below the release that runs is asked about. "Not found" means skip;
+any other answer from the registry stops the run, so a registry outage never makes
+the server skip a good release. A release named by hand is not asked about, as before.
+
+**Consequence.** A stray tag still takes its version number: the next release has to
+be newer than it. docs/DEPLOY.md says never to push a bare tag and how to delete one.
+`deploy/test/deploy.test.sh` (in CI's check job) runs `deploy.sh --check` with fake
+`git` and `docker`. The change reaches production only when the server's checkout is
+on a release that contains it: deploy.sh runs from that checkout.
+
+## 285 — The database refusing a request is the person's 409 or 404, not our 500
+
+**Context.** A Prisma error that no service caught left as a 500, "Something went wrong
+on our side". Two of them are not our side going wrong: P2002, a unique index refusing
+a second row that two requests raced to create, and P2025, a row deleted between being
+read and being written. Only three console services translated P2002 themselves, each
+for its own field. Two quick presses of Start on a quiz hit exactly this: both counted
+the same attempts taken, both asked for the next number, and the loser got a 500.
+
+**Decision.** `ApiErrorFilter` maps P2002 to 409 `CONFLICT` and P2025 to 404 `NOT_FOUND`,
+with a plain message and without the database's text; every other Prisma error is still
+a logged 500. The three console services keep their own handling, because they name the
+field that was taken ("Another organisation has taken that address"), which the filter
+cannot. Starting a quiz goes further: when the unique index refuses the second of two presses
+that overlap, that press gets back the open attempt the first one started, so it
+neither fails nor spends an attempt. A second press that arrives after the first has
+committed still counts one attempt taken and opens the next one, as it did before;
+returning an open attempt from Start in that case would be a behaviour change of its
+own and is not made here.
+
+**Consequence.** No schema change. Responses that were 500s for these two cases are now
+409 or 404, which the webapp already shows as their message.
+
+## 300 — A release is deployed only if its commit passed CI on main
+
+**Context.** Publishing a release ran only the Images workflow, which builds the images
+and checks that they start; it runs no lint, unit, integration or end-to-end test. CI runs
+on pushes to `main` and on pull requests, and nothing linked the two. A release on a
+commit whose CI failed, was still running, or never ran (a tag on a branch) was deployed
+to production within five minutes of being published.
+
+**Decision.** The Images workflow, for a release, first runs a job of its own,
+`.github/scripts/release-gate.sh`, before anything is built. Through the GitHub API it
+requires the release's commit to be on `main` (`compare` says identical or behind), and
+CI's newest run for that commit, on a push to `main`, to have concluded `success`. A run
+still going is waited for, up to 50 minutes, because a release is often published
+straight after a merge. If the gate fails, the image job does not run, so no image gets
+the version and the server never deploys it (decision 299 makes the server skip such a
+tag rather than wait for it).
+
+**Why not `workflow_run` or a required check on the tag.** Starting Images from CI's
+completion would lose the release event's tag and pre-release flag, and GitHub's required
+checks apply to branches, not to releases.
+
+**Consequence.** A release takes as long as CI on its commit, at worst, before it ships.
+A flaky failure on `main` blocks releasing that commit until CI is re-run there.
+`.github/scripts/release-gate.test.sh`, in CI's check job, runs the gate against a fake
+`gh`. Branch protection on `main` (COR-28 F2) is the other half: it keeps an untested
+commit off `main` in the first place.
+
+**What it does not cover.** GitHub runs a release's workflow from the tagged commit
+itself. A release on a commit from before this change, or on a branch that edits or
+drops the gate, builds and publishes its version with no gate at all. Two things close
+that, and neither is done here: a tag ruleset that lets only the owner create `v*`
+tags, and the server checking for itself that a tag's commit is on `main` before
+deploying it (`git merge-base --is-ancestor`), since the server's copy of `deploy.sh`
+cannot be swapped by a release.
