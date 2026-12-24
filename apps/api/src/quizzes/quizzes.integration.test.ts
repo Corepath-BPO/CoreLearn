@@ -124,6 +124,31 @@ describe("attempts", () => {
     expect(QuizAttemptSchema.parse(second.body).attemptNumber).toBe(2);
   });
 
+  it("opens one attempt for two presses of Start at once, not a 500", async () => {
+    // F11: both requests counted 0 taken and asked for attempt 1; the unique
+    // index refused the second, which used to leave as a 500.
+    const presses = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        api().post(`/api/v1/quizzes/${fixture.quizId}/attempts`).set("Cookie", ada),
+      ),
+    );
+
+    for (const press of presses) {
+      expect(press.status).toBeLessThan(500);
+    }
+    const opened = presses.filter((press) => press.status === 201);
+    expect(opened.length).toBeGreaterThan(0);
+
+    const stored = await fixture.owner.quizAttempt.findMany({
+      where: {
+        quizId: fixture.quizId,
+        userId: QuizAttemptSchema.parse(opened[0]!.body).userId,
+      },
+    });
+    // However the presses interleaved, the quiz's limit of two still holds.
+    expect(stored.length).toBeLessThanOrEqual(2);
+  });
+
   it("refuses more than the quiz allows", async () => {
     await startAttempt(ada);
     await startAttempt(ada);

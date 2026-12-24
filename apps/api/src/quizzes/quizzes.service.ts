@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import { type Prisma } from "@corelearn/database";
+import { Prisma } from "@corelearn/database";
 import {
   type CursorParams,
   type MarkQuizAnswerRequest,
@@ -77,6 +77,34 @@ export class QuizzesService {
   async start(quizId: string): Promise<QuizAttempt> {
     const session = this.context.requireSession();
 
+    return this.createAttempt(quizId, session).catch(async (error: unknown) => {
+      /*
+       * Two presses of Start at once. Both counted the same attempts and both
+       * asked for the next number; the unique index let one through. The
+       * other press meant the same thing, so it gets the attempt the first
+       * one opened rather than a 500 — or an attempt of its own, which would
+       * spend one the learner never meant to use.
+       */
+      if (
+        !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+        error.code !== "P2002"
+      ) {
+        throw error;
+      }
+      const open = await this.prisma.scoped.quizAttempt.findFirst({
+        where: { quizId, userId: session.userId, submittedAt: null },
+        select: ATTEMPT_SELECT,
+        orderBy: { attemptNumber: "desc" },
+      });
+      if (!open) throw conflict("That attempt was started already. Reload to see it.");
+      return toQuizAttempt(open);
+    });
+  }
+
+  private createAttempt(
+    quizId: string,
+    session: { userId: string; tenantId: string },
+  ): Promise<QuizAttempt> {
     return this.prisma.transaction(async (tx) => {
       const quiz = await tx.quiz.findUnique({
         where: { id: quizId },

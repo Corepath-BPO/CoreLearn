@@ -6278,3 +6278,23 @@ video that ends in full screen leaves full screen, so Next is in front of the le
 
 **Consequence.** Display only; nothing stored changes. The band's large title was part
 of the look approved in 273; it is smaller everywhere, not just for imported courses.
+
+## 285 — The database refusing a request is the person's 409 or 404, not our 500
+
+**Context.** A Prisma error that no service caught left as a 500, "Something went wrong
+on our side". Two of them are not our side going wrong: P2002, a unique index refusing
+a second row that two requests raced to create, and P2025, a row deleted between being
+read and being written. Only three console services translated P2002 themselves, each
+for its own field. Two quick presses of Start on a quiz hit exactly this: both counted
+the same attempts taken, both asked for the next number, and the loser got a 500.
+
+**Decision.** `ApiErrorFilter` maps P2002 to 409 `CONFLICT` and P2025 to 404 `NOT_FOUND`,
+with a plain message and without the database's text; every other Prisma error is still
+a logged 500. The three console services keep their own handling, because they name the
+field that was taken ("Another organisation has taken that address"), which the filter
+cannot. Starting a quiz goes further: when the unique index refuses the second press,
+that press gets back the open attempt the first one started, so a double press neither
+fails nor spends an attempt the learner did not mean to use.
+
+**Consequence.** No schema change. Responses that were 500s for these two cases are now
+409 or 404, which the webapp already shows as their message.
