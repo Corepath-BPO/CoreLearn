@@ -199,8 +199,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await cleanUp();
-  await fixture.cleanUp();
-  await app.close();
+  await fixture?.cleanUp();
+  await app?.close();
 });
 
 beforeEach(() => {

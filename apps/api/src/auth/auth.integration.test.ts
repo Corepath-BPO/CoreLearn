@@ -40,7 +40,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await app.close();
+  await app?.close();
 });
 
 async function signIn(email: string): Promise<string> {
@@ -291,5 +291,29 @@ describe("the shape of the API itself", () => {
 
   it("does not serve the API without its version", async () => {
     await api().get("/api/auth/me").expect(404);
+  });
+});
+
+describe("the sign-in rate limit", () => {
+  // TEST-NET-2, so these two never share a bucket with newClientIp's.
+  const from = (ip: string) =>
+    request(app.getHttpServer()).post("/api/v1/auth/login").set("X-Forwarded-For", ip);
+  // A different address each time, so only the per-IP limit is being tested.
+  let attempt = 0;
+  const guess = () => ({
+    email: `rate-${String((attempt += 1))}@northwind.example`,
+    password: "guess",
+  });
+
+  it("gives each client address its own five a minute, and refuses the sixth", async () => {
+    for (let i = 0; i < 5; i += 1) {
+      await from("198.51.100.10").send(guess()).expect(401);
+    }
+    const sixth = await from("198.51.100.10").send(guess()).expect(429);
+    expect(sixth.body.code).toBe("TOO_MANY_REQUESTS");
+
+    // Behind the same proxy, a different client is still let through. If
+    // `trust proxy` were wrong, both would be the proxy, and this a 429.
+    await from("198.51.100.11").send(guess()).expect(401);
   });
 });

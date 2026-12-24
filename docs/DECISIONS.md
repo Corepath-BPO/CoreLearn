@@ -6350,6 +6350,142 @@ builder now gets a refusal instead of the editor. The webapp and the mock client
 attempt with every instant-feedback check. Locked lesson content and the hidden reports
 export are COR-6's and are not changed here.
 
+---
+
+## 289 — The publish checklist opens a lesson at the block still to fill in
+
+**Context.** "Finish this lesson" on the publish checklist opened the lesson at the top.
+On a long page the author then had to hunt for the one part still holding its starter
+words, which the checklist knew about but did not say (COR-2, finding C10).
+
+**Decision.** An `EMPTY_UNIT` issue carries `blockId`, the first block still unfinished
+(`firstUnfinishedBlock`, the same test as `isPlaceholderBlock`). The checklist's button
+opens `?lesson=<id>&block=<block>`, and the page editor treats that block as one just
+added: scrolled to the middle of the window and outlined. A `block` the lesson does not
+have, or one asked for on a view other than the page, is ignored and the lesson opens at
+the top. Starter words in a new list point, an image's description and an embed's
+address are placeholders rather than stored text, and a new rating question stores no
+words for its ends; stored content from before is left as it is, and the check still
+calls those blocks unfinished.
+
+"Another point", which Add a point has stored for a long time, is not starter text to the
+check and stays shown as the words it is in the builder, as on `main`. Unit readiness
+uses the same test to decide which lessons learners see, so counting it would hide live,
+published lessons that still hold it, without telling anyone. Showing it as a placeholder
+while the check lets it through would let an author publish words they never saw. Having
+Add a point store a stand-in the check does count is a follow-up.
+
+**Consequence.** `blockId` is optional on `PublishIssue`, so an older client ignores it.
+The address can be shared or reloaded and lands on the same block.
+
+## 287 — An upload still running is part of the lesson it is for
+
+**Context.** A video goes up the moment it is chosen and can take minutes, and nothing
+around it knew. Save stayed on and saved the lesson without the video, or with the
+placeholder; opening another lesson, or Discard, gave no warning and dropped the upload
+with the fields it sat in; and when the upload did finish it wrote the block back as it
+was when the file was chosen — the callback had closed over that copy — over anything
+typed since. TanStack Query also drops `mutate`'s callbacks once the component that
+called it has moved on.
+
+**Decision.** An upload control reports itself to the lesson editor while it runs
+(`useReportUpload`), and the editor counts a running upload as unsaved: the builder asks
+before leaving, the browser before closing. Save is off, Discard is off, and the line
+above them says a file is still uploading and to wait or cancel it; saving from the
+builder's "save before leaving" is refused with the same words rather than saving the
+lesson as it stands. When the upload finishes, its address goes to the `onUploaded` of
+the latest render, through `mutateAsync`, so it lands on the block as it is now. Built
+on decision 282, which stopped the player's length reading marking a saved video lesson
+unsaved.
+
+**Consequence.** Display only; nothing stored changes. "Throw them away" in the builder's
+dialog still means it, and stops the upload with the lesson's other changes. Covered end
+to end (`builder-upload.spec.ts`), as the webapp's screens are.
+
+## 296 — Without Postgres, the API's tests say so once, and each file fails once
+
+**Context.** With no database, every API integration file failed twice: once
+connecting, and again in `afterAll`, which called `close()` on an app that was never
+made. The second error buried the first, and neither said what was missing (COR-19
+F10).
+
+**Decision.** Teardown is `app?.close()` and `fixture?.cleanUp()`. A Vitest global
+setup (`src/test/database-check.ts`) tries `DATABASE_URL`'s host and port before any
+file runs. If nothing answers, it prints "Start it: pnpm db:up && pnpm db:setup". It
+does not stop the run: unit tests need no database. The integration tests still fail
+rather than skip.
+
+## 297 — Flaky end-to-end tests are listed in the job summary
+
+**Context.** CI retries a failed Playwright test twice. A test that passes on a retry
+is green, so a test going flaky was visible only to somebody who opened the HTML report
+(COR-19 F8).
+
+**Decision.** In CI, Playwright also writes a JSON report. `e2e/flaky-summary.mjs`
+reads it and puts the flaky count and the list of flaky tests in each e2e job's summary,
+with a warning on each one. It never fails the job.
+
+**Consequence.** `failOnFlakyTests` is the next step, once the count has stayed at
+zero for a while. It is not on yet: PROGRESS.md still lists a flaky colour-contrast check
+on Reports (M20), and with it on, that one test would fail the run.
+
+## 298 — Coverage is measured in CI, and reported, not enforced
+
+**Context.** Nobody could say how much of the code the tests reach (COR-19 F9).
+
+**Decision.** `@vitest/coverage-v8`, at vitest's version, in every package that runs
+Vitest. The `check` job runs the tests with coverage on, posts each package's line,
+branch and function totals to the job summary (`scripts/coverage-summary.mjs`), and
+uploads the HTML reports as the `coverage` artifact. There is no threshold.
+
+**Consequence.** Local `pnpm test` is unchanged and writes no coverage. A threshold can
+come later, once there is a baseline to set it from.
+
+## 299 — The server deploys the newest tag that has images, not the newest tag
+
+**Context.** `deploy.sh` took the newest `vX.Y.Z` tag in the repository as the release
+to deploy. Images are only tagged `X.Y.Z` for a published release that is not a
+pre-release, so a tag pushed on its own, a pre-release or a release whose Images
+workflow failed never gets them. The server then waited 45 minutes for images that were
+never coming and after that failed every five minutes, and a hotfix published as a lower
+version behind that tag was never deployed at all.
+
+**Decision.** From the newest tag down, the server asks the registry
+(`docker manifest inspect`, without pulling) whether all five of a tag's images are
+published, and takes the first that has them. The ones it skips are named in the log.
+Nothing at or below the release that runs is asked about. "Not found" means skip;
+any other answer from the registry stops the run, so a registry outage never makes
+the server skip a good release. A release named by hand is not asked about, as before.
+
+**Consequence.** A stray tag still takes its version number: the next release has to
+be newer than it. docs/DEPLOY.md says never to push a bare tag and how to delete one.
+`deploy/test/deploy.test.sh` (in CI's check job) runs `deploy.sh --check` with fake
+`git` and `docker`. The change reaches production only when the server's checkout is
+on a release that contains it: deploy.sh runs from that checkout.
+
+## 285 — The database refusing a request is the person's 409 or 404, not our 500
+
+**Context.** A Prisma error that no service caught left as a 500, "Something went wrong
+on our side". Two of them are not our side going wrong: P2002, a unique index refusing
+a second row that two requests raced to create, and P2025, a row deleted between being
+read and being written. Only three console services translated P2002 themselves, each
+for its own field. Two quick presses of Start on a quiz hit exactly this: both counted
+the same attempts taken, both asked for the next number, and the loser got a 500.
+
+**Decision.** `ApiErrorFilter` maps P2002 to 409 `CONFLICT` and P2025 to 404 `NOT_FOUND`,
+with a plain message and without the database's text; every other Prisma error is still
+a logged 500. The three console services keep their own handling, because they name the
+field that was taken ("Another organisation has taken that address"), which the filter
+cannot. Starting a quiz goes further: when the unique index refuses the second of two presses
+that overlap, that press gets back the open attempt the first one started, so it
+neither fails nor spends an attempt. A second press that arrives after the first has
+committed still counts one attempt taken and opens the next one, as it did before;
+returning an open attempt from Start in that case would be a behaviour change of its
+own and is not made here.
+
+**Consequence.** No schema change. Responses that were 500s for these two cases are now
+409 or 404, which the webapp already shows as their message.
+
 ## 290 — Wrong passwords are counted per address as well as per IP
 
 **Context.** Sign-in was limited to five attempts a minute per IP, held in memory in the
