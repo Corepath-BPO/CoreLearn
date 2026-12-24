@@ -6485,3 +6485,38 @@ own and is not made here.
 
 **Consequence.** No schema change. Responses that were 500s for these two cases are now
 409 or 404, which the webapp already shows as their message.
+
+## 300 — A release is deployed only if its commit passed CI on main
+
+**Context.** Publishing a release ran only the Images workflow, which builds the images
+and checks that they start; it runs no lint, unit, integration or end-to-end test. CI runs
+on pushes to `main` and on pull requests, and nothing linked the two. A release on a
+commit whose CI failed, was still running, or never ran (a tag on a branch) was deployed
+to production within five minutes of being published.
+
+**Decision.** The Images workflow, for a release, first runs a job of its own,
+`.github/scripts/release-gate.sh`, before anything is built. Through the GitHub API it
+requires the release's commit to be on `main` (`compare` says identical or behind), and
+CI's newest run for that commit, on a push to `main`, to have concluded `success`. A run
+still going is waited for, up to 50 minutes, because a release is often published
+straight after a merge. If the gate fails, the image job does not run, so no image gets
+the version and the server never deploys it (decision 299 makes the server skip such a
+tag rather than wait for it).
+
+**Why not `workflow_run` or a required check on the tag.** Starting Images from CI's
+completion would lose the release event's tag and pre-release flag, and GitHub's required
+checks apply to branches, not to releases.
+
+**Consequence.** A release takes as long as CI on its commit, at worst, before it ships.
+A flaky failure on `main` blocks releasing that commit until CI is re-run there.
+`.github/scripts/release-gate.test.sh`, in CI's check job, runs the gate against a fake
+`gh`. Branch protection on `main` (COR-28 F2) is the other half: it keeps an untested
+commit off `main` in the first place.
+
+**What it does not cover.** GitHub runs a release's workflow from the tagged commit
+itself. A release on a commit from before this change, or on a branch that edits or
+drops the gate, builds and publishes its version with no gate at all. Two things close
+that, and neither is done here: a tag ruleset that lets only the owner create `v*`
+tags, and the server checking for itself that a tag's commit is on `main` before
+deploying it (`git merge-base --is-ancestor`), since the server's copy of `deploy.sh`
+cannot be swapped by a release.
