@@ -116,3 +116,19 @@ export const ApiErrorSchema = z.object({
   fieldErrors: z.record(z.string(), z.array(z.string())).optional(),
 });
 export type ApiError = z.infer<typeof ApiErrorSchema>;
+
+/** The longest first or last name a person can give themselves. */
+export const PERSON_NAME_MAX = 80;
+
+/**
+ * A first or last name somebody types for themselves — accepting an
+ * invitation, signing up. Trimmed, and bounded: it is shown in every list and
+ * written into every export, and "no limit" is an invitation to paste a page.
+ */
+export function personNameSchema(part: "first" | "last") {
+  return z
+    .string()
+    .trim()
+    .min(1, `Enter your ${part} name`)
+    .max(PERSON_NAME_MAX, `Keep it to ${String(PERSON_NAME_MAX)} characters or fewer`);
+}

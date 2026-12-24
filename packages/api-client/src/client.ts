@@ -244,8 +244,16 @@ export interface ApiClient {
      * The learner's copy of a quiz has the answer key stripped, so the client
      * cannot mark its own work — which is the point. Instant feedback
      * therefore costs a round trip per question rather than being free.
+     *
+     * Within the learner's open attempt, which keeps the first answer checked
+     * for each question: that is the answer submitted for it, and checking
+     * again returns the verdict on it rather than on the new one.
      */
-    checkAnswer(quizId: string, answer: QuizAnswer): Promise<QuestionResult>;
+    checkAnswer(
+      quizId: string,
+      attemptId: string,
+      answer: QuizAnswer,
+    ): Promise<QuestionResult>;
     submit(attemptId: string, answers: QuizAnswer[]): Promise<QuizAttempt>;
     /** The authoring side: the quiz with its answer key, for an instructor. */
     forAuthor(quizId: string): Promise<Quiz>;

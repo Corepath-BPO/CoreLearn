@@ -516,10 +516,11 @@ export function useStartQuizAttempt(
 /** One answer, graded server-side. Only used when feedbackMode is INSTANT. */
 export function useCheckAnswer(
   quizId: string,
-): UseMutationResult<QuestionResult, Error, QuizAnswer> {
+): UseMutationResult<QuestionResult, Error, { attemptId: string; answer: QuizAnswer }> {
   const api = useApiClient();
   return useMutation({
-    mutationFn: (answer: QuizAnswer) => api.quizzes.checkAnswer(quizId, answer),
+    mutationFn: ({ attemptId, answer }) =>
+      api.quizzes.checkAnswer(quizId, attemptId, answer),
   });
 }
 

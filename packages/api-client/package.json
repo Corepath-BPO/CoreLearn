@@ -24,6 +24,7 @@
   "devDependencies": {
     "@corelearn/config": "workspace:*",
     "@types/react": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
     "eslint": "catalog:",
     "react": "catalog:",
     "typescript": "catalog:",
