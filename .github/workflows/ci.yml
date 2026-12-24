@@ -43,6 +43,13 @@ jobs:
       # check formatting.
       - run: pnpm format:check
 
+      # Production dependencies only, and only high or critical: v1.8.0 shipped
+      # with four critical advisories in Next that nothing here would have
+      # noticed. An advisory that cannot be reached is listed under
+      # auditConfig.ignoreGhsas in pnpm-workspace.yaml, with its reason in
+      # docs/DECISIONS.md 282 — a decision, not a silent pass.
+      - run: pnpm audit --prod --audit-level high
+
       # Before the database, because the seeder imports the contracts package
       # through its `exports`, which point at dist.
       - run: pnpm build
