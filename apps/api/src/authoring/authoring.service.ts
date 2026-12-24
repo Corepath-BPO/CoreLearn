@@ -44,7 +44,7 @@ import {
   SECTION_SELECT,
   toCourseDetail,
 } from "../courses/course.mappers.js";
-import { abilityFor, asCourse } from "../auth/permissions.js";
+import { assertCanEditCourse } from "../auth/course-access.js";
 import { assertOwnTemplate } from "../certificates/certificates.service.js";
 import { FilesService } from "../files/files.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
@@ -907,21 +907,7 @@ export class AuthoringService {
     tx: Prisma.TransactionClient,
     courseId: string,
   ): Promise<void> {
-    const session = this.context.requireSession();
-
-    const course = await tx.course.findUnique({
-      where: { id: courseId },
-      select: { id: true, instructors: { select: { userId: true } } },
-    });
-
-    if (!course) throw notFound("That course");
-
-    const ability = abilityFor({ id: session.userId, role: session.role });
-    const subject = asCourse({
-      instructorIds: course.instructors.map((link) => link.userId),
-    });
-
-    if (!ability.can("edit", subject)) throw forbidden();
+    await assertCanEditCourse(tx, this.context.requireSession(), courseId);
   }
 
   private async whatDeletingTakes(

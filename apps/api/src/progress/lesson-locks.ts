@@ -1,7 +1,9 @@
 import { type Prisma } from "@corelearn/database";
 import { firstUnfinishedUnitId, lockedUnitIds } from "@corelearn/contracts";
 
-import { lessonLocked } from "../common/api-error.js";
+import { canEditCourse } from "../auth/course-access.js";
+import { lessonLocked, notAllowed } from "../common/api-error.js";
+import { type SessionContext } from "../tenancy/request-context.js";
 import { unreadyUnitIds } from "./unit-readiness.js";
 
 /**
@@ -90,4 +92,35 @@ export async function assertLessonOpen(
   if (locks.locked.has(unit.id)) {
     throw lessonLocked(locks.finishFirst?.title ?? null);
   }
+}
+
+/**
+ * As `assertLessonOpen`, for a quiz, which earns points and completes the
+ * lesson: only somebody on the course takes it.
+ *
+ * `assertLessonOpen` leaves a person who is not enrolled alone, and a quiz
+ * relied on that, so anybody in the organisation could take any quiz on any
+ * course — draft, assigned-only, never offered to them — and be awarded its
+ * points. The one exception is somebody who may edit the course, previewing
+ * it from the builder, who is not on it and is not meant to be.
+ */
+export async function assertMayTakeQuiz(
+  tx: Prisma.TransactionClient,
+  session: Pick<SessionContext, "userId" | "role">,
+  unitId: string,
+): Promise<void> {
+  const unit = await tx.unit.findUnique({
+    where: { id: unitId },
+    select: { section: { select: { courseId: true } } },
+  });
+  if (!unit) return;
+
+  const enrolled = await tx.enrollment.count({
+    where: { userId: session.userId, courseId: unit.section.courseId },
+  });
+  if (enrolled === 0 && !(await canEditCourse(tx, session, unit.section.courseId))) {
+    throw notAllowed("Only people on the course can take its quiz.");
+  }
+
+  await assertLessonOpen(tx, { userId: session.userId, unitId });
 }
