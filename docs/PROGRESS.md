@@ -41,9 +41,64 @@ Updated at the end of every milestone.
 | —   | Lessons in order           | ✅ Complete — awaiting review |
 | —   | The learner flow           | ✅ Complete — awaiting review |
 | —   | The builder flow           | ✅ Complete — awaiting review |
+| —   | Course builder phase 2 API | ✅ Complete — awaiting review |
 
 M22 to M26 and the front door were reported in their pull requests (#10 to #18) rather than
 here; their decisions are DECISIONS 207–217.
+
+---
+
+## — Course builder phase 2, the API ✅
+
+The API half of phase 2 of the course creation redesign (COR-9, from the approved COR-2
+plan): start from a template, a "chosen lessons" completion rule, one shared sentence for
+how a course is completed, and publishing that can give the course to people in the same
+step. The screens are a separate task. DECISIONS 302.
+
+### Exit criteria
+
+| Criterion                                      | Result                                                                                        |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| A course, its outline and settings in one call | ✅ `POST /courses/from-template`: Self-paced course and Onboarding programme, one transaction |
+| Onboarding hands over to the path builder      | ✅ also makes a path with the course as step one, for anybody who may make paths              |
+| A course can ask for only some of its lessons  | ✅ `CHOSEN_UNITS` and `Unit.countsTowardCompletion`; existing courses keep their rule         |
+| The builder and the learner say the same thing | ✅ `completionSentence` in the contracts                                                      |
+| Publish and assign in one step                 | ✅ `POST /courses/id/:id/publish` takes `{ assign }`; says how many are enrolled and emailed  |
+| Email only through the existing mailer         | ✅ the wizard's enrolment and `NotifyService`; memory transport in tests, Mailpit locally     |
+
+### What changed
+
+- **Contracts.** `CompletionRuleSchema` gains `CHOSEN_UNITS`; `UnitSchema` and
+  `UpdateUnitRequestSchema` gain `countsTowardCompletion`. `countedUnits` and
+  `rollUpEnrollment` apply the rule. `completion-sentence.ts` writes "How it's completed".
+  `course-templates.ts` holds the registry and the request and response shapes.
+  `PublishCourseRequestSchema` and `PublishResultSchema` are the publish call's.
+- **Database.** One migration, additive only: the enum value and
+  `units.counts_toward_completion`, true by default.
+- **API.** `AuthoringService.createFromTemplate`; `publish` takes `{ assign }` and returns a
+  `PublishResult`. `EnrollmentsService.enrolIn` is the wizard's enrolment inside a
+  caller's transaction, which `create` and publishing both use.
+- **Client and mock.** `courses.createFromTemplate`, `courses.publish(courseId, input?)`,
+  `useCreateCourseFromTemplate`, and `usePublishCourse` taking an optional `{ assign }`.
+  The mock does each the API's way.
+
+### Verified
+
+- Contracts 177 tests (the rule and the sentence are new), api-client 135 (templates,
+  publish and assign, chosen lessons). Typecheck across every package; lint on contracts,
+  database, api-client and api.
+- The API's new integration tests (in `authoring.integration.test.ts`) were written but not
+  run on the machine that wrote them, which had no Docker or Postgres. CI runs them.
+
+### Known gaps
+
+- No screens yet: the template picker, the "counts toward completion" tick, the sentence in
+  the builder and the course home, and the assign step of Publish are the UI task's.
+- Policy to sign and Live training are not in the template list until COR-3's signature
+  and live-session features exist.
+- `emailCount` counts the new enrolments of active people with the email switched on, as
+  the notifier decides; an email the notifier then skips for another reason (it has
+  already been sent) would still be counted.
 
 ---
 

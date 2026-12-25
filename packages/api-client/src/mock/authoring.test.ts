@@ -654,3 +654,128 @@ describe("page checks, as the API's", () => {
     });
   });
 });
+
+/* ---- phase 2: templates, chosen lessons, publish and assign (DECISIONS 302) */
+
+describe("starting from a template", () => {
+  it("makes the self-paced outline, ending in a quiz, as a draft", async () => {
+    const { api } = client();
+    const { course, pathId } = await api.courses.createFromTemplate({
+      template: "SELF_PACED",
+      title: "Handling Returns",
+    });
+
+    expect(pathId).toBeNull();
+    expect(course).toMatchObject({
+      status: "DRAFT",
+      category: "General",
+      completionRule: "ALL_UNITS",
+      unitCount: 3,
+    });
+    expect(course.sections.map((section) => section.title)).toEqual([
+      "Introduction",
+      "The essentials",
+      "Check your understanding",
+    ]);
+    expect(course.sections.at(-1)?.units[0]?.type).toBe("QUIZ");
+    expect((await api.courses.publishCheck(course.id)).canPublish).toBe(false);
+  });
+
+  it("makes onboarding in order, due in two weeks, with a path to carry on in", async () => {
+    const { api } = client();
+    const { course, pathId } = await api.courses.createFromTemplate({
+      template: "ONBOARDING",
+      title: "Starting Here",
+    });
+
+    expect(course).toMatchObject({ lessonsInOrder: true, dueInDays: 14, unitCount: 5 });
+    expect(pathId).not.toBeNull();
+    const path = await api.paths.byId(pathId ?? "");
+    expect(path.enforceOrder).toBe(true);
+    expect(path.courseIds).toEqual([course.id]);
+  });
+});
+
+describe("publishing and assigning in one step", () => {
+  /** A draft with one written lesson and a summary. */
+  async function readyDraft(api: MockApiClient): Promise<string> {
+    const course = await api.courses.create({
+      title: "Given Out",
+      category: "Compliance",
+      templateId: null,
+    });
+    await api.courses.update(course.id, { summary: "Written by a person." });
+    const withSection = await api.sections.create({ courseId: course.id, title: "One" });
+    const withUnit = await api.units.create({
+      sectionId: withSection.sections[0]!.id,
+      title: "Read me",
+      type: "TEXT",
+    });
+    await api.units.update(withUnit.sections[0]!.units[0]!.id, {
+      content: {
+        type: "PAGE",
+        blocks: [{ id: toId("t"), kind: "TEXT", style: "PLAIN", html: "<p>Done.</p>" }],
+      },
+    });
+    return course.id;
+  }
+
+  it("publishes and enrols, and counts who will be emailed", async () => {
+    const { api } = client();
+    const courseId = await readyDraft(api);
+    const people = (await api.users.list({ role: "LEARNER" })).items
+      .filter((user) => user.status === "ACTIVE")
+      .slice(0, 2);
+
+    const result = await api.courses.publish(courseId, {
+      assign: { userIds: people.map((user) => user.id), groupIds: [], dueAt: null },
+    });
+
+    expect(result.course.status).toBe("PUBLISHED");
+    expect(result.enrolledCount).toBe(2);
+    expect(result.emailCount).toBe(2);
+  });
+
+  it("publishes nothing when there is nobody to give it to", async () => {
+    const { api } = client();
+    const courseId = await readyDraft(api);
+
+    await expect(
+      api.courses.publish(courseId, {
+        assign: { userIds: [], groupIds: [], dueAt: null },
+      }),
+    ).rejects.toThrow(/one person/);
+    expect((await api.courses.byId(courseId)).status).toBe("DRAFT");
+  });
+});
+
+describe("the chosen lessons rule", () => {
+  it("finishes a learner whose only unfinished lessons are unticked", async () => {
+    const { api, as } = client();
+    const course = await api.courses.byId(SAFETY);
+    const units = course.sections.flatMap((section) => section.units);
+    const before = await as("LEARNER").enrollments.forCourse(
+      "workplace-safety-essentials",
+    );
+    expect(before?.enrollment.status).not.toBe("COMPLETED");
+
+    // Untick everything but the first lesson, and finish that one.
+    as("ADMIN");
+    for (const unit of units.slice(1)) {
+      await api.units.update(unit.id, { countsTowardCompletion: false });
+    }
+    await api.courses.update(SAFETY, { completionRule: "CHOSEN_UNITS" });
+    const learnerApi = as("LEARNER");
+    const enrolment = await learnerApi.enrollments.forCourse(
+      "workplace-safety-essentials",
+    );
+    await learnerApi.progress.completeUnit({
+      enrollmentId: enrolment!.enrollment.id,
+      unitId: units[0]!.id,
+    });
+
+    const after = await learnerApi.enrollments.forCourse("workplace-safety-essentials");
+    expect(after?.enrollment.status).toBe("COMPLETED");
+    expect(after?.enrollment.progressPercent).toBe(100);
+  });
+});

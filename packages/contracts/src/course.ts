@@ -146,6 +146,12 @@ export const UnitSchema = z.object({
   content: UnitContentSchema,
   completionCriteria: CompletionCriteriaSchema,
   /**
+   * Whether finishing this lesson is part of finishing the course, when the
+   * course's rule is `CHOSEN_UNITS`. True for every lesson until an author
+   * says otherwise, and read by no other rule. DECISIONS 302.
+   */
+  countsTowardCompletion: z.boolean(),
+  /**
    * Derived, never stored: true for somebody on a course whose lessons open
    * in order, until the lessons before this one are finished. Always false
    * for an author previewing. DECISIONS 267.

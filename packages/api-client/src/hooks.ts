@@ -30,7 +30,11 @@ import type {
   CourseListParams,
   CourseOutline,
   CourseSummary,
+  CreateCourseFromTemplateRequest,
   CreateCourseRequest,
+  CreatedFromTemplate,
+  PublishCourseRequest,
+  PublishResult,
   CreateNoteRequest,
   CreateUnitRequest,
   PlanOutlineRequest,
@@ -1111,9 +1115,54 @@ function useCourseStatusMutation(
   });
 }
 
-export function usePublishCourse(courseId: string) {
+/**
+ * Publish; with `assign`, also give the course to those people and groups in
+ * the same step, and say how many will be emailed. DECISIONS 302.
+ */
+export function usePublishCourse(
+  courseId: string,
+): UseMutationResult<PublishResult, Error, PublishCourseRequest | void> {
   const api = useApiClient();
-  return useCourseStatusMutation(courseId, () => api.courses.publish(courseId));
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input) => api.courses.publish(courseId, input ?? {}),
+    onSuccess: async () => {
+      await Promise.all(
+        [
+          queryKeys.courses.byId(courseId),
+          queryKeys.courses.publishCheck(courseId),
+          [QUERY_KEY_ROOT, "courses"],
+          queryKeys.reports.dashboard(),
+          // Anybody it was given to is on it now.
+          [QUERY_KEY_ROOT, "enrollments"],
+        ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      );
+    },
+  });
+}
+
+/** A new course from a template, ready for the builder. DECISIONS 302. */
+export function useCreateCourseFromTemplate(): UseMutationResult<
+  CreatedFromTemplate,
+  Error,
+  CreateCourseFromTemplateRequest
+> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input) => api.courses.createFromTemplate(input),
+    onSuccess: async () => {
+      await Promise.all(
+        [
+          [QUERY_KEY_ROOT, "courses"],
+          // Onboarding makes a learning path as well.
+          [QUERY_KEY_ROOT, "paths"],
+        ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      );
+    },
+  });
 }
 
 export function useArchiveCourse(courseId: string) {

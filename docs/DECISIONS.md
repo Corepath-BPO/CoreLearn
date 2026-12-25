@@ -6731,3 +6731,69 @@ and a reset clears the completion date as the API's does. One difference is left
 API leaves lessons still being written out of an enrolment's count (DECISIONS 233), and
 the mock, which also still shows them to learners, counts them. A new completion rule
 (COR-9) is added once, in `rollUpEnrollment`.
+
+## 302 — Templates, chosen lessons, one completion sentence, and publish that assigns
+
+**Context.** Phase 2 of the course creation redesign (COR-9, from the COR-2 plan the
+owner approved on 2026-12-23) needs four things from the API: a course started from a
+template, a way for a course to ask for only some of its lessons, one plain sentence for
+how a course is completed that the builder and the learner's course home (COR-5) both
+show, and publishing that can give the course to people at the same time. The owner's
+rule for every phase: someone who has never used CoreLearn can make and publish a first
+course without learning anything first. And, on COR-2, edits to a published course go
+live as they save (Q2, option A), so nothing here holds a draft of a live course.
+
+**Decision.**
+
+- **Templates are an outline and three settings, in the contracts.**
+  `COURSE_TEMPLATES` (`course-templates.ts`) is the registry the API and the mock both
+  build from. `POST /courses/from-template` makes the course, its modules and lessons and
+  its settings in one transaction, as an ordinary draft: the lessons are the usual
+  unfinished stand-ins, so the publish checklist still asks for each to be written. Two
+  templates: **Self-paced course** (today's defaults and a final quiz, which is a lesson
+  like the rest: finishing it is passing it) and **Onboarding programme** (lessons in
+  order, due in 14 days, and a learning path with the course as its first step for the
+  path builder to take on from; only for somebody with `path:manage`, otherwise
+  `pathId` is null). The category is the template's unless the author gives one, so a
+  template adds no question. Policy to sign and Live training join the registry once
+  COR-3's features exist; they are not offered before then, not even greyed out. The
+  route is `/courses/from-template` rather than the plan's `/authoring/courses/…`,
+  because every course-level route lives under `/courses`. `CreateCourseRequest`'s old
+  `templateId` stays, ignored, so no caller breaks.
+- **Chosen lessons is a third rule and a per-lesson flag.** `CompletionRule.CHOSEN_UNITS`
+  (an enum value, so a migration) and `Unit.countsTowardCompletion`, true by default (a
+  column, in the same additive migration). Every existing course keeps its rule and every
+  existing lesson counts, which is what each meant before there was a choice; no other
+  rule reads the flag. A flag on the lesson rather than a list on the course, so a deleted
+  lesson leaves nothing behind. `countedUnits` decides what a course asks for:
+  `rollUpEnrollment` measures the bar, the lessons left and the minutes left against the
+  chosen lessons only, counts time on any lesson toward the weekly goal, and still sends
+  Continue to the first lesson not done in outline order, as the API's `nextUnit` does.
+  A course with every lesson unticked asks for all of them rather than being finished by
+  enrolling on it, so this needs no new checklist item. Changing the rule or a lesson's
+  flag rolls up everybody on the course, as any rule change already did.
+- **One sentence, `completionSentence`** (`completion-sentence.ts`), from the rule, the
+  lessons learners see, whether there is a certificate and the due period: "Learners
+  finish this course when they complete all 6 lessons. They get a certificate when they
+  do. It's due 2 weeks after someone is assigned it." The learner's version speaks to
+  them ("You finish…") and leaves out the due period, because their course home has their
+  real date. Chosen lessons are named up to four ("complete "Welcome" and "Final quiz". The
+  other lesson is optional.") and counted beyond. No rule's name appears in it.
+- **Publish takes an optional `{ assign }`** of people, groups and a due date, and returns
+  `{ course, enrolledCount, emailCount }`. The enrolment is the wizard's own —
+  `EnrollmentsService.enrolIn`, which `create` now calls too — inside publishing's
+  transaction, so the course goes live and the people are on it, or neither: an assignment
+  naming nobody refuses the publish as well. Its rules, its activity events and its "you
+  have been assigned" email are the wizard's, through `NotifyService` and the queue, so the
+  email goes where every other one does: Mailpit locally, the memory transport in tests.
+  `emailCount` is the new enrolments of active people who have not switched that email
+  off, which is the notifier's rule. Assigning needs `enrollment:manage`, as the wizard
+  does. Given to people when it is already published, it only enrols and does not ask the
+  checklist again: a lesson still being written is hidden from learners (DECISIONS 233)
+  and should not stop anybody being given the rest. A plain publish of a published course
+  is what it was.
+
+**Consequence.** `ApiClient.courses.publish` returns a `PublishResult` rather than a
+`Course`; nothing read the old result. The screens — the template picker, the lesson's
+tick, the sentence, and the assign step of Publish — are the UI task's. A third and fourth
+template are a registry entry each.

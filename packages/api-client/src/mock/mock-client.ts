@@ -90,7 +90,12 @@ import {
   type UnitType,
   type User,
   type UserPreferences,
+  COURSE_TEMPLATES,
+  EnrolRequestSchema,
+  SavePathRequestSchema,
+  CreatedFromTemplateSchema,
   OUTLINE_REPEATED_MESSAGE,
+  PublishResultSchema,
   checkOutlinePlan,
   findPageProblem,
   publishIssues,
@@ -792,6 +797,20 @@ export class MockApiClient implements ApiClient {
     }
   }
 
+  /** Whether an assignment names anybody, group members included. */
+  #hasAnyone(assign: {
+    userIds: readonly string[];
+    groupIds: readonly string[];
+  }): boolean {
+    return (
+      assign.userIds.length > 0 ||
+      assign.groupIds.some(
+        (groupId) =>
+          (this.#store.groups.find((g) => g.id === groupId)?.memberIds.length ?? 0) > 0,
+      )
+    );
+  }
+
   #courseById(courseId: string): Course {
     const course = this.#store.courses.find((c) => c.id === courseId);
     if (!course) throw notFound("That course");
@@ -840,6 +859,7 @@ export class MockApiClient implements ApiClient {
       id: unit.id,
       estimatedMinutes: unit.estimatedMinutes,
       quizId: unit.content.type === "QUIZ" ? (unit.content.quizId as string) : null,
+      countsTowardCompletion: unit.countsTowardCompletion,
     }));
     const progress = this.#store.unitProgress.filter(
       (p) => p.enrollmentId === enrollmentId,
@@ -1346,8 +1366,64 @@ export class MockApiClient implements ApiClient {
         updatedAt: new Date().toISOString(),
       });
       this.#store.courses[index] = updated;
+      // The rule can finish or unfinish people, so they are rolled up again,
+      // as the API's update does. DECISIONS 302.
+      if (input.completionRule !== undefined) {
+        for (const enrollment of this.#store.enrollments.filter(
+          (e) => e.courseId === courseId,
+        )) {
+          this.#recalculate(enrollment.id);
+        }
+      }
       this.#commit();
       return updated;
+    },
+
+    createFromTemplate: async (input) => {
+      // The mock's own steps, in the order the API takes them in one
+      // transaction. DECISIONS 302.
+      const template = COURSE_TEMPLATES[input.template];
+      const course = await this.courses.create({
+        title: input.title,
+        category: input.category ?? template.category,
+        stage: input.stage ?? null,
+        level: input.level ?? null,
+        templateId: null,
+      });
+      await this.courses.update(course.id, template.settings);
+      const detail = await this.sections.plan({
+        courseId: course.id,
+        modules: template.modules.map((module) => ({
+          id: null,
+          title: module.title,
+          lessons: module.lessons.map((lesson) => ({
+            id: null,
+            title: lesson.title,
+            type: lesson.type,
+          })),
+        })),
+      });
+
+      const mayMakePaths = this.#currentUser().role !== "LEARNER";
+      const path =
+        template.makesPath && mayMakePaths
+          ? await this.paths.save(
+              SavePathRequestSchema.parse({
+                pathId: null,
+                title: input.title,
+                description: "",
+                courseIds: [course.id],
+                enforceOrder: true,
+                certificateTemplateId:
+                  this.#store.organisation.defaultCertificateTemplateId,
+              }),
+            )
+          : null;
+
+      return this.#respond(CreatedFromTemplateSchema, {
+        course: detail,
+        pathId: path?.id ?? null,
+      });
     },
 
     publishCheck: async (courseId) => {
@@ -1370,34 +1446,77 @@ export class MockApiClient implements ApiClient {
       });
     },
 
-    publish: async (courseId) => {
+    publish: async (courseId, input = {}) => {
       await this.#settle();
-
-      // Publishing runs the same checklist the builder shows, so the API and
-      // the UI cannot disagree about whether a course is ready.
-      const check = await this.courses.publishCheck(courseId);
-      if (!check.canPublish) {
-        throw new ApiClientError(
-          {
-            code: "PUBLISH_BLOCKED",
-            message: "Fix the blocking items on the checklist before publishing.",
-          },
-          422,
-        );
-      }
+      const assign = input.assign ?? null;
 
       const index = this.#store.courses.findIndex((c) => c.id === courseId);
       const existing = this.#store.courses[index];
       if (index === -1 || !existing) throw notFound("That course");
 
-      const updated = CourseSchema.parse({
-        ...existing,
-        status: "PUBLISHED",
-        updatedAt: new Date().toISOString(),
+      // Refused before anything changes, so a failed enrolment publishes
+      // nothing, as the API's single transaction does.
+      if (assign && !this.#hasAnyone(assign)) {
+        throw notAllowedError("Choose at least one course and one person.");
+      }
+
+      // Given to people when already live, it only enrols, as the API has it.
+      // DECISIONS 302.
+      if (assign === null || existing.status !== "PUBLISHED") {
+        // Publishing runs the same checklist the builder shows, so the API and
+        // the UI cannot disagree about whether a course is ready.
+        const check = await this.courses.publishCheck(courseId);
+        if (!check.canPublish) {
+          throw new ApiClientError(
+            {
+              code: "PUBLISH_BLOCKED",
+              message: "Fix the blocking items on the checklist before publishing.",
+            },
+            422,
+          );
+        }
+        this.#store.courses[index] = CourseSchema.parse({
+          ...existing,
+          status: "PUBLISHED",
+          updatedAt: new Date().toISOString(),
+        });
+        this.#commit();
+      }
+
+      const before = new Set(
+        this.#store.enrollments.filter((e) => e.courseId === courseId).map((e) => e.id),
+      );
+      const created = assign
+        ? (
+            await this.enrollments.create(
+              EnrolRequestSchema.parse({
+                courseIds: [courseId],
+                pathIds: [],
+                userIds: assign.userIds,
+                groupIds: assign.groupIds,
+                dueAt: assign.dueAt,
+              }),
+            )
+          ).created
+        : 0;
+      // Emailed: active, and not switched off, as the API's notifier decides.
+      const emailCount = this.#store.enrollments
+        .filter((e) => e.courseId === courseId && !before.has(e.id))
+        .filter((e) => {
+          const user = this.#store.users.find((u) => u.id === e.userId);
+          return (
+            user?.status === "ACTIVE" && user.preferences.notifications.courseAssigned
+          );
+        }).length;
+
+      return this.#respond(PublishResultSchema, {
+        course: CourseDetailSchema.parse({
+          ...this.#courseById(courseId),
+          sections: this.#sectionsFor(courseId),
+        }),
+        enrolledCount: created,
+        emailCount,
       });
-      this.#store.courses[index] = updated;
-      this.#commit();
-      return updated;
     },
 
     archive: async (courseId) => {
@@ -1576,6 +1695,7 @@ export class MockApiClient implements ApiClient {
             estimatedMinutes: seeded.estimatedMinutes,
             content: seeded.content,
             completionCriteria: seeded.completionCriteria,
+            countsTowardCompletion: true,
             isLocked: false,
           });
         });
@@ -1630,6 +1750,7 @@ export class MockApiClient implements ApiClient {
         estimatedMinutes: seeded.estimatedMinutes,
         content: seeded.content,
         completionCriteria: seeded.completionCriteria,
+        countsTowardCompletion: true,
         isLocked: false,
       });
 
@@ -1673,6 +1794,9 @@ export class MockApiClient implements ApiClient {
         ...(input.completionCriteria === undefined
           ? {}
           : { completionCriteria: input.completionCriteria }),
+        ...(input.countsTowardCompletion === undefined
+          ? {}
+          : { countsTowardCompletion: input.countsTowardCompletion }),
       });
 
       this.#replaceSection({

@@ -2,7 +2,16 @@ import { randomUUID } from "node:crypto";
 import { Injectable } from "@nestjs/common";
 import { type Prisma } from "@corelearn/database";
 import {
+  COURSE_TEMPLATES,
   CourseDeleteCheckSchema,
+  CreatedFromTemplateSchema,
+  EnrolRequestSchema,
+  PublishResultSchema,
+  type CourseTemplate,
+  type CreateCourseFromTemplateRequest,
+  type CreatedFromTemplate,
+  type PublishCourseRequest,
+  type PublishResult,
   OUTLINE_REPEATED_MESSAGE,
   PublishCheckSchema,
   checkOutlinePlan,
@@ -46,6 +55,7 @@ import {
 } from "../courses/course.mappers.js";
 import { assertCanEditCourse } from "../auth/course-access.js";
 import { assertOwnTemplate } from "../certificates/certificates.service.js";
+import { EnrollmentsService } from "../enrollments/enrollments.service.js";
 import { FilesService } from "../files/files.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { assertCanPublish } from "../tenancy/limits.js";
@@ -81,56 +91,170 @@ export class AuthoringService {
     private readonly context: RequestContext,
     private readonly recalc: CourseRecalc,
     private readonly files: FilesService,
+    private readonly enrollments: EnrollmentsService,
   ) {}
 
   async create(input: CreateCourseRequest): Promise<CourseDetail> {
-    const session = this.context.requireSession();
-
     return this.prisma.transaction(async (tx) => {
-      const slug = await this.uniqueSlug(tx, input.title);
-      // What the organisation awards by default, chosen under Settings.
-      const { defaultCertificateTemplateId } = await tx.tenant.findUniqueOrThrow({
-        where: { id: session.tenantId },
-        select: { defaultCertificateTemplateId: true },
-      });
+      const course = await this.insertCourse(tx, input);
 
-      const course = await tx.course.create({
-        data: {
-          tenantId: session.tenantId,
-          title: input.title,
-          slug,
-          summary: PLACEHOLDER_SUMMARY,
-          description: "",
-          coverImageUrl: null,
-          category: input.category,
-          stage: input.stage ?? null,
-          level: input.level ?? null,
-          // Always a draft. A course that appeared in the catalogue the moment
-          // somebody typed a title would be a course published by accident.
-          status: "DRAFT",
-          // And assigned-only until somebody decides otherwise, matching the
-          // builder: a half-written course belongs to whoever was sent it,
-          // not to the catalogue.
-          visibility: "ASSIGNED_ONLY",
-          estimatedMinutes: 0,
-          unitCount: 0,
-          completionRule: "ALL_UNITS",
-          certificateTemplateId: defaultCertificateTemplateId,
-          dueInDays: null,
-          /*
-           * Whoever created it teaches it. Without this an instructor makes a
-           * course and immediately cannot edit it, because the ownership rule
-           * would find them absent from their own course.
-           */
-          instructors: { create: { userId: session.userId, tenantId: session.tenantId } },
-        },
-        select: { id: true },
-      });
-
-      // `templateId` on the request is for starting from a template, which is
-      // not built. Ignored rather than half-honoured; see the known gaps.
+      // `templateId` on the request is the old field for starting from a
+      // template, which `createFromTemplate` now does; ignored here.
       return this.load(tx, course.id);
     });
+  }
+
+  /** A blank draft, taught by whoever made it. */
+  private async insertCourse(
+    tx: Prisma.TransactionClient,
+    input: Pick<CreateCourseRequest, "title" | "category" | "stage" | "level">,
+    settings: CourseTemplate["settings"] = {
+      completionRule: "ALL_UNITS",
+      dueInDays: null,
+      lessonsInOrder: false,
+    },
+  ): Promise<{ id: string }> {
+    const session = this.context.requireSession();
+
+    const slug = await this.uniqueSlug(tx, input.title);
+    // What the organisation awards by default, chosen under Settings.
+    const { defaultCertificateTemplateId } = await tx.tenant.findUniqueOrThrow({
+      where: { id: session.tenantId },
+      select: { defaultCertificateTemplateId: true },
+    });
+
+    const course = await tx.course.create({
+      data: {
+        tenantId: session.tenantId,
+        title: input.title,
+        slug,
+        summary: PLACEHOLDER_SUMMARY,
+        description: "",
+        coverImageUrl: null,
+        category: input.category,
+        stage: input.stage ?? null,
+        level: input.level ?? null,
+        // Always a draft. A course that appeared in the catalogue the moment
+        // somebody typed a title would be a course published by accident.
+        status: "DRAFT",
+        // And assigned-only until somebody decides otherwise, matching the
+        // builder: a half-written course belongs to whoever was sent it,
+        // not to the catalogue.
+        visibility: "ASSIGNED_ONLY",
+        estimatedMinutes: 0,
+        unitCount: 0,
+        completionRule: settings.completionRule,
+        certificateTemplateId: defaultCertificateTemplateId,
+        dueInDays: settings.dueInDays,
+        lessonsInOrder: settings.lessonsInOrder,
+        /*
+         * Whoever created it teaches it. Without this an instructor makes a
+         * course and immediately cannot edit it, because the ownership rule
+         * would find them absent from their own course.
+         */
+        instructors: { create: { userId: session.userId, tenantId: session.tenantId } },
+      },
+      select: { id: true },
+    });
+
+    return course;
+  }
+
+  /**
+   * A course, its outline and its settings, from one of the templates, in one
+   * transaction. DECISIONS 302.
+   *
+   * It is an ordinary draft afterwards: `create` makes it, `planOutline`'s
+   * lesson-making fills it with the usual unfinished stand-ins, and the
+   * settings are the ones the builder's settings would have saved. Onboarding
+   * also makes a learning path with it as the first step, for the path
+   * builder to take on from — when the author may make paths.
+   */
+  async createFromTemplate(
+    input: CreateCourseFromTemplateRequest,
+  ): Promise<CreatedFromTemplate> {
+    const session = this.context.requireSession();
+    const template = COURSE_TEMPLATES[input.template];
+
+    return this.prisma.transaction(async (tx) => {
+      const course = await this.insertCourse(
+        tx,
+        {
+          title: input.title,
+          category: input.category ?? template.category,
+          stage: input.stage ?? null,
+          level: input.level ?? null,
+        },
+        template.settings,
+      );
+
+      const tenantId = session.tenantId;
+      for (const [moduleOrder, module] of template.modules.entries()) {
+        const section = await tx.section.create({
+          data: {
+            courseId: course.id,
+            tenantId,
+            title: module.title,
+            order: moduleOrder,
+          },
+          select: { id: true },
+        });
+        for (const [order, lesson] of module.lessons.entries()) {
+          await this.insertUnit(tx, {
+            sectionId: section.id,
+            title: lesson.title,
+            type: lesson.type,
+            order,
+          });
+        }
+      }
+
+      await this.recalc.recompute(tx, course.id);
+
+      let pathId: string | null = null;
+      if (template.makesPath && session.permissions.includes("path:manage")) {
+        pathId = await this.insertPath(tx, course.id, input.title);
+      }
+
+      return CreatedFromTemplateSchema.parse({
+        course: await this.load(tx, course.id),
+        pathId,
+      });
+    });
+  }
+
+  /** A draft path whose first step is this course, as the path builder saves one. */
+  private async insertPath(
+    tx: Prisma.TransactionClient,
+    courseId: string,
+    title: string,
+  ): Promise<string> {
+    const session = this.context.requireSession();
+    const slug = await this.uniqueSlug(tx, title, "path");
+
+    const { defaultCertificateTemplateId } = await tx.tenant.findUniqueOrThrow({
+      where: { id: session.tenantId },
+      select: { defaultCertificateTemplateId: true },
+    });
+
+    const path = await tx.learningPath.create({
+      data: {
+        tenantId: session.tenantId,
+        title,
+        slug,
+        description: "",
+        coverImageUrl: null,
+        // An onboarding programme is taken in order.
+        enforceOrder: true,
+        certificateTemplateId: defaultCertificateTemplateId,
+        createdById: session.userId,
+      },
+      select: { id: true },
+    });
+    await tx.pathCourse.create({
+      data: { pathId: path.id, courseId, tenantId: session.tenantId, order: 0 },
+    });
+    return path.id;
   }
 
   async update(courseId: string, input: UpdateCourseRequest): Promise<CourseDetail> {
@@ -260,39 +384,95 @@ export class AuthoringService {
     });
   }
 
-  async publish(courseId: string): Promise<CourseDetail> {
-    const check = await this.publishCheck(courseId);
+  /**
+   * Publishing, and with `assign`, giving the course to people in the same
+   * transaction: the course is live and they are enrolled, or neither.
+   * DECISIONS 302.
+   *
+   * Giving a course that is already published to people publishes nothing —
+   * edits go live as they save — so it only enrols, and the checklist is not
+   * asked again: a lesson being written is hidden from learners until it is ready
+   * (DECISIONS 233), and should not stop anybody being given the rest.
+   */
+  async publish(
+    courseId: string,
+    input: PublishCourseRequest = {},
+  ): Promise<PublishResult> {
+    const session = this.context.requireSession();
+    const assign = input.assign ?? null;
 
-    if (!check.canPublish) {
-      /*
-       * Checked again here, not only on the screen that showed the checklist.
-       * The check is a request of its own, so anything could have changed
-       * between the two — and "the button was enabled" is not a guarantee.
-       */
-      throw notAllowed(
-        "This course is not ready to publish yet. Work through the checklist first.",
-      );
+    // Giving people a course is enrolling them, whoever's button it is.
+    if (assign && !session.permissions.includes("enrollment:manage")) throw forbidden();
+
+    const current = await this.prisma.scoped.course.findUnique({
+      where: { id: courseId },
+      select: { status: true },
+    });
+    if (!current) throw notFound("That course");
+    // Giving a live course to more people publishes nothing. A plain publish
+    // of a live course is what it always was.
+    const enrolOnly = assign !== null && current.status === "PUBLISHED";
+
+    if (!enrolOnly) {
+      const check = await this.publishCheck(courseId);
+
+      if (!check.canPublish) {
+        /*
+         * Checked again here, not only on the screen that showed the checklist.
+         * The check is a request of its own, so anything could have changed
+         * between the two — and "the button was enabled" is not a guarantee.
+         */
+        throw notAllowed(
+          "This course is not ready to publish yet. Work through the checklist first.",
+        );
+      }
     }
 
-    return this.prisma.transaction(async (tx) => {
-      await this.assertCanEdit(tx, courseId);
-      const session = this.context.requireSession();
-      await assertCanPublish(tx, session.tenantId, courseId);
-      const published = await tx.course.update({
-        where: { id: courseId },
-        data: { status: "PUBLISHED" },
-        select: { title: true },
-      });
-      await logActivity(tx, {
-        tenantId: session.tenantId,
-        actorId: session.userId,
-        action: "COURSE_PUBLISHED",
-        targetType: "COURSE",
-        targetId: courseId,
-        summary: `published ${published.title}`,
-      });
-      return this.load(tx, courseId);
-    });
+    return this.prisma.transaction(
+      async (tx) => {
+        await this.assertCanEdit(tx, courseId);
+
+        if (!enrolOnly) {
+          await assertCanPublish(tx, session.tenantId, courseId);
+          const published = await tx.course.update({
+            where: { id: courseId },
+            data: { status: "PUBLISHED" },
+            select: { title: true },
+          });
+          await logActivity(tx, {
+            tenantId: session.tenantId,
+            actorId: session.userId,
+            action: "COURSE_PUBLISHED",
+            targetType: "COURSE",
+            targetId: courseId,
+            summary: `published ${published.title}`,
+          });
+        }
+
+        // The wizard's own enrolment, so its rules, its activity feed and its
+        // "you have been assigned" email are the same ones.
+        const assigned = assign
+          ? await this.enrollments.enrolIn(
+              tx,
+              EnrolRequestSchema.parse({
+                courseIds: [courseId],
+                pathIds: [],
+                userIds: assign.userIds,
+                groupIds: assign.groupIds,
+                dueAt: assign.dueAt,
+              }),
+            )
+          : { created: 0, emailed: 0 };
+
+        return PublishResultSchema.parse({
+          course: await this.load(tx, courseId),
+          enrolledCount: assigned.created,
+          emailCount: assigned.emailed,
+        });
+      },
+      // A group of a few hundred is a rollup each; as the wizard allows.
+      { timeoutMs: 60_000, maxWaitMs: 10_000 },
+    );
   }
 
   async archive(courseId: string): Promise<CourseDetail> {
@@ -725,6 +905,11 @@ export class AuthoringService {
           ...(input.completionCriteria === undefined
             ? {}
             : { completionCriteria: input.completionCriteria }),
+          // Read only under the chosen-lessons rule; the recompute below is
+          // what finishes anybody it now lets finish. DECISIONS 302.
+          ...(input.countsTowardCompletion === undefined
+            ? {}
+            : { countsTowardCompletion: input.countsTowardCompletion }),
         },
       });
 
@@ -1075,22 +1260,27 @@ export class AuthoringService {
   }
 
   /** `slugify(title)`, with a counter if that is taken in this organisation. */
-  private async uniqueSlug(tx: Prisma.TransactionClient, title: string): Promise<string> {
-    const base = slugBase(title, "course");
+  private async uniqueSlug(
+    tx: Prisma.TransactionClient,
+    title: string,
+    kind: "course" | "path" = "course",
+  ): Promise<string> {
+    const base = slugBase(title, kind);
 
     for (let suffix = 0; suffix < 50; suffix += 1) {
       const candidate = suffix === 0 ? base : `${base}-${String(suffix + 1)}`;
 
-      const taken = await tx.course.findFirst({
-        where: { slug: candidate },
-        select: { id: true },
-      });
+      const where = { where: { slug: candidate }, select: { id: true } } as const;
+      const taken =
+        kind === "course"
+          ? await tx.course.findFirst(where)
+          : await tx.learningPath.findFirst(where);
 
       if (!taken) return candidate;
     }
 
     throw conflict(
-      "There are already fifty courses with names like that one. Try something more specific.",
+      `There are already fifty ${kind}s with names like that one. Try something more specific.`,
     );
   }
 }
