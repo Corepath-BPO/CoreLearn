@@ -1,3 +1,4 @@
+import { type Request } from "express";
 import { describe, expect, it, vi } from "vitest";
 
 import { type Env } from "../config/env.js";
@@ -49,6 +50,8 @@ function frontDoor(
 }
 
 const credentials = { email: "sam@example.test", password: "a long enough password" };
+/** One office's connection, as `trust proxy` reports it. */
+const office = { ip: "203.0.113.7" } as Request;
 
 describe("the work a sign-in on the bare domain does", () => {
   it.each([
@@ -62,7 +65,7 @@ describe("the work a sign-in on the bare domain does", () => {
     async (count, real, padding) => {
       const { service, auth } = frontDoor(tenants(count), () => false);
 
-      await expect(service.signIn(credentials)).rejects.toMatchObject({ status: 401 });
+      await expect(service.signIn(credentials, office)).rejects.toMatchObject({ status: 401 });
 
       expect(auth.checkPassword).toHaveBeenCalledTimes(real);
       expect(auth.checkNothing).toHaveBeenCalledTimes(padding);
@@ -77,7 +80,7 @@ describe("the work a sign-in on the bare domain does", () => {
       return true;
     });
 
-    await service.signIn(credentials);
+    await service.signIn(credentials, office);
 
     expect(seen).toEqual(["org-0", "org-1"]);
   });
@@ -93,7 +96,7 @@ describe("the work a sign-in on the bare domain does", () => {
       return Promise.resolve("token");
     });
 
-    const answer = await service.signIn(credentials);
+    const answer = await service.signIn(credentials, office);
 
     expect(handedOffIn).toBe("org-1");
 
@@ -112,7 +115,7 @@ describe("the work a sign-in on the bare domain does", () => {
   it("makes no handoff when the answer is a choice", async () => {
     const { service, auth } = frontDoor(tenants(3), () => true);
 
-    const answer = await service.signIn(credentials);
+    const answer = await service.signIn(credentials, office);
 
     expect(answer.kind).toBe("choose");
     expect(auth.handOff).not.toHaveBeenCalled();
@@ -124,11 +127,11 @@ describe("wrong passwords at the bare domain", () => {
     const failures = new SignInFailures();
     const { service, auth } = frontDoor(tenants(1), () => false, failures);
     for (let i = 0; i < FAILURES_ALLOWED; i += 1) {
-      await expect(service.signIn(credentials)).rejects.toMatchObject({ status: 401 });
+      await expect(service.signIn(credentials, office)).rejects.toMatchObject({ status: 401 });
     }
     auth.checkPassword.mockClear();
 
-    await expect(service.signIn(credentials)).rejects.toMatchObject({ status: 429 });
+    await expect(service.signIn(credentials, office)).rejects.toMatchObject({ status: 429 });
     expect(auth.checkPassword).not.toHaveBeenCalled();
   });
 
@@ -141,7 +144,7 @@ describe("wrong passwords at the bare domain", () => {
     );
 
     const answers = await Promise.allSettled(
-      Array.from({ length: 50 }, () => service.signIn(credentials)),
+      Array.from({ length: 50 }, () => service.signIn(credentials, office)),
     );
 
     expect(auth.checkPassword).toHaveBeenCalledTimes(FAILURES_ALLOWED);
