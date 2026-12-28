@@ -10,6 +10,7 @@ import {
   newClientIp,
   sessionCookie,
 } from "../test/app-fixture.js";
+import { NETWORK_FAILURES_ALLOWED } from "./sign-in-failures.js";
 
 /**
  * Signing in, against a real database.
@@ -305,15 +306,15 @@ describe("the sign-in rate limit", () => {
     password: "guess",
   });
 
-  it("gives each client address its own five a minute, and refuses the sixth", async () => {
-    for (let i = 0; i < 5; i += 1) {
+  it("gives each client address its own seventy-five wrong passwords, and refuses the next", async () => {
+    for (let i = 0; i < NETWORK_FAILURES_ALLOWED; i += 1) {
       await from("198.51.100.10").send(guess()).expect(401);
     }
-    const sixth = await from("198.51.100.10").send(guess()).expect(429);
-    expect(sixth.body.code).toBe("TOO_MANY_REQUESTS");
+    const next = await from("198.51.100.10").send(guess()).expect(429);
+    expect(next.body.code).toBe("TOO_MANY_REQUESTS");
 
     // Behind the same proxy, a different client is still let through. If
     // `trust proxy` were wrong, both would be the proxy, and this a 429.
     await from("198.51.100.11").send(guess()).expect(401);
-  });
+  }, 60_000);
 });

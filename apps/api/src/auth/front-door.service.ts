@@ -1,4 +1,5 @@
 import { Inject, Injectable } from "@nestjs/common";
+import { type Request } from "express";
 import {
   type ForgotPasswordRequest,
   type FrontDoorOrganisation,
@@ -12,7 +13,7 @@ import { type Env } from "../config/env.js";
 import { appUrlFor } from "../notify/links.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { RequestContext, type TenantRef } from "../tenancy/request-context.js";
-import { AuthService } from "./auth.service.js";
+import { AuthService, clientAddress } from "./auth.service.js";
 import { SignInFailures } from "./sign-in-failures.js";
 
 /**
@@ -49,11 +50,15 @@ export class FrontDoorService {
     @Inject(ENV) private readonly env: Env,
   ) {}
 
-  async signIn(input: FrontDoorSignInRequest): Promise<FrontDoorSignIn> {
+  async signIn(
+    input: FrontDoorSignInRequest,
+    request: Request,
+  ): Promise<FrontDoorSignIn> {
     const credentials = { email: input.email.toLowerCase(), password: input.password };
-    // The same count as signing in at an organisation's address, so the
-    // front door is not ten more tries per address (DECISIONS 290).
-    this.failures.attempt(credentials.email);
+    // The same counts as signing in at an organisation's address, so the
+    // front door is not ten more tries per email, or seventy-five more per
+    // client address (DECISIONS 290, 310).
+    const attempt = this.failures.attempt(credentials.email, clientAddress(request));
     const memberships = await this.prisma.findMemberships(credentials.email);
 
     // One at a time, so the time taken is the sum of the checks and the
@@ -68,7 +73,7 @@ export class FrontDoorService {
     for (let checks = memberships.length; checks < CHECKS_AT_LEAST; checks += 1) {
       await this.auth.checkNothing(credentials.password);
     }
-    if (opened.length > 0) this.failures.clear(credentials.email);
+    if (opened.length > 0) this.failures.succeeded(attempt);
 
     // A choice already made is honoured only among what this password opens.
     const offered =
