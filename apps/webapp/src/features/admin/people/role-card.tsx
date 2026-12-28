@@ -200,6 +200,8 @@ function ChangeRoleDialog({
                 name={id}
                 value={role}
                 checked={chosen === role}
+                // The name alone, or the description would be read out twice.
+                aria-labelledby={`${id}-${role}-name`}
                 aria-describedby={`${id}-${role}`}
                 onChange={() => {
                   setChosen(role);
@@ -207,16 +209,14 @@ function ChangeRoleDialog({
                 }}
                 className="mt-1 size-4 shrink-0 accent-[var(--primary)] outline-none"
               />
-              <span className="min-w-0">
-                <span className="block font-medium">
-                  {ROLE_NAME[role]}
-                  {role === current ? (
-                    <span className="font-normal text-muted-foreground"> (now)</span>
-                  ) : null}
-                </span>
+              <span className="min-w-0 font-medium">
+                <span id={`${id}-${role}-name`}>{ROLE_NAME[role]}</span>
+                {role === current ? (
+                  <span className="font-normal text-muted-foreground"> (now)</span>
+                ) : null}
                 <span
                   id={`${id}-${role}`}
-                  className="block text-sm text-pretty text-muted-foreground"
+                  className="block text-sm font-normal text-pretty text-muted-foreground"
                 >
                   {ROLE_DOES[role]}
                 </span>
