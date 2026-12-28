@@ -120,6 +120,8 @@ enum CourseVisibility {
 enum CompletionRule {
   ALL_UNITS
   ALL_UNITS_AND_PASS_QUIZZES
+  /// Every lesson still marked `countsTowardCompletion`. DECISIONS 302.
+  CHOSEN_UNITS
 }
 
 enum UnitType {
@@ -608,6 +610,10 @@ model Unit {
   /// migration.
   completionCriteria Json @map("completion_criteria")
 
+  /// One of the lessons a `CHOSEN_UNITS` course asks for. True until an author
+  /// unticks it, and read by no other rule. DECISIONS 302.
+  countsTowardCompletion Boolean @default(true) @map("counts_toward_completion")
+
   tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   section Section @relation(fields: [sectionId], references: [id], onDelete: Cascade)
 
@@ -1017,6 +1023,12 @@ model Certificate {
   template CertificateTemplate @relation(fields: [templateId], references: [id])
 
   @@index([tenantId, userId])
+  // Not declared here: `certificates_tenant_user_live_idx`, the same columns
+  // WHERE revoked_at IS NULL, for "My certificates", which only ever shows
+  // live ones. It is hand-written in migration 20260923144850, because this
+  // schema cannot state a partial index. `prisma migrate diff` leaves indexes
+  // it cannot state alone, so CI's drift check does not report it; keep it
+  // when editing this model, and do not "fix" it by declaring an index here.
   @@map("certificates")
 }
 

@@ -94,3 +94,14 @@ test.describe("signing in", () => {
     await expect(page).toHaveURL(/^http:\/\/northwind\.localhost:\d+\/$/);
   });
 });
+
+/*
+ * Next's image optimiser is switched off (DECISIONS 282). Uploaded images are
+ * served by the API, never through next/image, so the route had no caller and
+ * three of Next's 2026 advisories (RCE through an SVG, SSRF) were in it. With
+ * it on, this request for an image that exists would be resized and answer 200.
+ */
+test("Next's image optimiser is not served", async ({ request }) => {
+  const response = await request.get("/_next/image?url=%2Ficon-192.png&w=64&q=75");
+  expect(response.status()).toBe(404);
+});

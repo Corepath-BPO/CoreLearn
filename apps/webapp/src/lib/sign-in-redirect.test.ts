@@ -27,17 +27,21 @@ describe("which pages need a session", () => {
     "/reset-password",
     "/invite/tok_123",
     "/verify/NW-5HD1-9R6T",
-    "/dev/kitchen-sink",
   ])("%s does not", (path) => {
     expect(isPublicPath(path)).toBe(true);
   });
 
-  it.each(["/", "/learning", "/admin", "/admin/users/usr_001", "/learn/safety/unt_1"])(
-    "%s does",
-    (path) => {
-      expect(isPublicPath(path)).toBe(false);
-    },
-  );
+  it.each([
+    "/",
+    "/learning",
+    "/admin",
+    "/admin/users/usr_001",
+    "/learn/safety/unt_1",
+    // The design-system pages: a 404 in production, and nobody's front door.
+    "/dev/kitchen-sink",
+  ])("%s does", (path) => {
+    expect(isPublicPath(path)).toBe(false);
+  });
 
   it("matches a whole segment, not a prefix of one", () => {
     expect(isPublicPath("/loginx")).toBe(false);

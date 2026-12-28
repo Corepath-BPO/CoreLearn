@@ -32,8 +32,10 @@ on:
       - ".github/workflows/images.yml"
   push:
     branches: [main]
-  # A published release: the same build and checks, then the images are
-  # tagged with its version, which is what the server deploys (DECISIONS 226).
+  # A published release: once its commit is shown to be on main with CI
+  # passed (the gate job), the same build and checks, then the images are
+  # tagged with its version, which is what the server deploys (DECISIONS 226,
+  # 300).
   release:
     types: [published]
   workflow_dispatch:
@@ -47,8 +49,33 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'release' }}
 
 jobs:
+  # A release is deployed only if its commit is on main and passed CI there
+  # (DECISIONS 300). Before anything is built: when this fails, the images job
+  # does not run, no image is tagged with the version, and the server, which
+  # deploys only versions whose images are published, never sees the release.
+  # It waits for CI when the release was published straight after a merge.
+  gate:
+    name: Release passed CI on main
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    # CI's slowest job has 45 minutes; the script gives up at 50.
+    timeout-minutes: 55
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the release's commit is on main and passed CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/release-gate.sh
+
   images:
     name: Build and start the production images
+    needs: gate
+    # The gate runs only for a release; everywhere else it is skipped, and
+    # that is not a failure.
+    if: ${{ !cancelled() && (needs.gate.result == 'success' || needs.gate.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
 

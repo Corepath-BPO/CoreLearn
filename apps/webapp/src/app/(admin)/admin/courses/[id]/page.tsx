@@ -23,6 +23,7 @@ export default async function CourseBuilderPage({
   const query = await searchParams;
   const lesson = first(query.lesson);
   const view = first(query.view);
+  const block = first(query.block);
   return (
     <CourseBuilder
       courseId={id}
@@ -31,6 +32,7 @@ export default async function CourseBuilderPage({
       initialQuery={{
         ...(lesson === undefined ? {} : { lesson }),
         ...(view === undefined ? {} : { view }),
+        ...(block === undefined ? {} : { block }),
       }}
     />
   );

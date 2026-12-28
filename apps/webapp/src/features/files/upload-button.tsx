@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { UploadSimple } from "@phosphor-icons/react/dist/ssr";
 import { useUploadFile } from "@corelearn/api-client";
 import { type StoredFile, type UploadFileParams } from "@corelearn/contracts";
@@ -10,6 +10,7 @@ import { Label } from "@corelearn/ui/components/label";
 import { ProgressBar } from "@corelearn/ui/components/progress-bar";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 
+import { useReportUpload } from "@/features/files/uploads-in-progress";
 import { acceptFor, checkUpload, type UploadRules } from "@/lib/check-upload";
 
 /**
@@ -21,7 +22,15 @@ import { acceptFor, checkUpload, type UploadRules } from "@/lib/check-upload";
  *
  * The upload starts the moment a file is chosen. The form around it saves
  * the address when it saves anything else, which is what keeps a form's one
- * Save button meaning what it says.
+ * Save button meaning what it says — and the form is told while an upload is
+ * running (`useReportUpload`), so it can hold Save and leaving until the
+ * address exists.
+ *
+ * The address is handed to the `onUploaded` of the latest render, not the one
+ * from when the file was chosen: a video takes minutes, and a callback from
+ * then would write the form as it was then over everything typed since.
+ * `mutateAsync` rather than `mutate`'s callbacks, which TanStack Query drops
+ * once the component that called it has re-rendered away from them.
  */
 export function UploadButton({
   id,
@@ -53,6 +62,21 @@ export function UploadButton({
   const [progress, setProgress] = useState(0);
   const [size, setSize] = useState(0);
 
+  useReportUpload(upload.isPending);
+
+  const latestOnUploaded = useRef(onUploaded);
+  useEffect(() => {
+    latestOnUploaded.current = onUploaded;
+  });
+  // Nothing to hand an address to once this control has gone.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
   function take(file: File | undefined) {
     if (!file) return;
 
@@ -66,23 +90,24 @@ export function UploadButton({
     setProgress(0);
     setSize(file.size);
     cancel.current = showProgress ? new AbortController() : null;
-    upload.mutate(
-      {
+    upload
+      .mutateAsync({
         params,
         file,
         ...(showProgress
           ? { onProgress: setProgress, signal: cancel.current?.signal }
           : {}),
-      },
-      {
-        onSuccess: onUploaded,
-        onError: (error) => {
-          // Stopped on purpose: nothing went wrong, so nothing to say.
-          if (error.name === "AbortError") return;
-          setProblem(error.message);
+      })
+      .then(
+        (stored) => {
+          if (mounted.current) latestOnUploaded.current(stored);
         },
-      },
-    );
+        (error: unknown) => {
+          // Stopped on purpose: nothing went wrong, so nothing to say.
+          if (!(error instanceof Error) || error.name === "AbortError") return;
+          if (mounted.current) setProblem(error.message);
+        },
+      );
   }
 
   return (

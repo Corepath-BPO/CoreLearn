@@ -326,12 +326,17 @@ export function QuizUnit({
           }}
           onCheck={() => {
             const answer = answers.get(question.id);
-            if (!answer) return;
-            checkAnswer.mutate(answer, {
-              onSuccess: (result) => {
-                setResults((current) => new Map(current).set(result.questionId, result));
+            if (!answer || !active) return;
+            checkAnswer.mutate(
+              { attemptId: active.id, answer },
+              {
+                onSuccess: (result) => {
+                  setResults((current) =>
+                    new Map(current).set(result.questionId, result),
+                  );
+                },
               },
-            });
+            );
           }}
           onNext={() => {
             if (cursor + 1 >= order.length) setPhase("review");

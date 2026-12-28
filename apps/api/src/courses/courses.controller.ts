@@ -9,9 +9,15 @@ import {
   Patch,
   Post,
   Query,
+  Req,
 } from "@nestjs/common";
+import { Throttle } from "@nestjs/throttler";
+import { type Request } from "express";
 import {
+  CreateCourseFromTemplateRequestSchema,
   CreateCourseRequestSchema,
+  ImportCourseParamsSchema,
+  PublishCourseRequestSchema,
   UpdateCourseRequestSchema,
   type CatalogParams,
   type CourseDeleteCheck,
@@ -20,7 +26,13 @@ import {
   type CourseOutline,
   type CourseStagesAndLevels,
   type CourseSummary,
+  type CreateCourseFromTemplateRequest,
   type CreateCourseRequest,
+  type CreatedFromTemplate,
+  type PublishCourseRequest,
+  type PublishResult,
+  type ImportCourseParams,
+  type ImportedCourse,
   type Paginated,
   type PublishCheck,
   type UpdateCourseRequest,
@@ -28,6 +40,7 @@ import {
 
 import { RequirePermission } from "../auth/auth.decorators.js";
 import { AuthoringService } from "../authoring/authoring.service.js";
+import { CourseImportService } from "../authoring/import/course-import.service.js";
 import { zodBody, zodQuery } from "../common/zod.pipe.js";
 import { CatalogQuerySchema, CourseListQuerySchema } from "./course.queries.js";
 import { CoursesService } from "./courses.service.js";
@@ -37,6 +50,7 @@ export class CoursesController {
   constructor(
     private readonly courses: CoursesService,
     private readonly authoring: AuthoringService,
+    private readonly imports: CourseImportService,
   ) {}
 
   /**
@@ -97,11 +111,21 @@ export class CoursesController {
    * "catalog".
    */
 
+  /**
+   * The builder's copy: every lesson with its content, drafts and all. For
+   * somebody who may edit this course — not any signed-in member, who could
+   * otherwise read a draft, or a lesson not open to them yet, by its id.
+   */
+  @RequirePermission("course:create", "course:edit", "course:publish", "course:delete")
   @Get("id/:courseId")
   byId(@Param("courseId") courseId: string): Promise<CourseDetail> {
     return this.courses.byId(courseId);
   }
 
+  /**
+   * The lesson rail, which learners use, so no course permission. Titles and
+   * statuses only; a draft's is the builders', as on the course page.
+   */
   @Get("id/:courseId/outline")
   outline(@Param("courseId") courseId: string): Promise<CourseOutline> {
     return this.courses.outline(courseId);
@@ -130,6 +154,39 @@ export class CoursesController {
     return this.authoring.create(body);
   }
 
+  /**
+   * A course with its outline and settings, from a template, in one go; and
+   * for onboarding, the learning path the builder hands over to. DECISIONS 302.
+   */
+  @RequirePermission("course:create")
+  @Post("from-template")
+  @HttpCode(HttpStatus.CREATED)
+  createFromTemplate(
+    @Body(zodBody(CreateCourseFromTemplateRequestSchema))
+    body: CreateCourseFromTemplateRequest,
+  ): Promise<CreatedFromTemplate> {
+    return this.authoring.createFromTemplate(body);
+  }
+
+  /**
+   * A draft course from a Word document or a PDF, sent as `multipart/form-data`
+   * with the part named `file`. The title and category are optional, in the
+   * query, like an upload's purpose. DECISIONS 303.
+   *
+   * Throttled harder than uploads: each one reads a whole document and
+   * builds a course from it.
+   */
+  @RequirePermission("course:create")
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post("import")
+  @HttpCode(HttpStatus.CREATED)
+  importDocument(
+    @Req() request: Request,
+    @Query(zodQuery(ImportCourseParamsSchema)) params: ImportCourseParams,
+  ): Promise<ImportedCourse> {
+    return this.imports.importDocument(request, params);
+  }
+
   @RequirePermission("course:edit", "course:create")
   @Patch("id/:courseId")
   update(
@@ -142,8 +199,18 @@ export class CoursesController {
   @RequirePermission("course:publish")
   @Post("id/:courseId/publish")
   @HttpCode(HttpStatus.OK)
-  publish(@Param("courseId") courseId: string): Promise<CourseDetail> {
-    return this.authoring.publish(courseId);
+  /**
+   * With `assign`, also enrols those people and groups in the same
+   * transaction, which needs `enrollment:manage` as the wizard does; the
+   * service checks that. DECISIONS 302.
+   */
+  publish(
+    @Param("courseId") courseId: string,
+    // Optional: the builder's plain Publish sends no body at all.
+    @Body(zodBody(PublishCourseRequestSchema.optional()))
+    body: PublishCourseRequest | undefined,
+  ): Promise<PublishResult> {
+    return this.authoring.publish(courseId, body ?? {});
   }
 
   /**

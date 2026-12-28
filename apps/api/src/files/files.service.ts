@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { type Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import { type Request, type Response } from "express";
@@ -17,9 +18,16 @@ import {
 } from "@corelearn/contracts";
 import { type Prisma } from "@corelearn/database";
 
+import { taughtBy } from "../auth/teaching.js";
 import { forbidden, notAllowed, notFound } from "../common/api-error.js";
 import { PrismaService } from "../prisma/prisma.service.js";
-import { featureOff, featuresOf, storageFull, storageOf } from "../tenancy/limits.js";
+import {
+  featureOff,
+  featuresOf,
+  lockedStorageOf,
+  storageFull,
+  storageOf,
+} from "../tenancy/limits.js";
 import { RequestContext, type SessionContext } from "../tenancy/request-context.js";
 import {
   OBJECT_STORE,
@@ -119,80 +127,124 @@ export class FilesService {
       const verdict = classify(fileName, head, rules.extensions);
       if (!verdict.ok) throw fileRejected(verdict.reason);
 
-      /*
-       * What CoreLearn's staff have set for this organisation (DECISIONS 262,
-       * 263). Checked in here rather than before the body is read, so the
-       * browser gets the sentence and not a dropped connection.
-       */
-      const { features, room } = await this.prisma.transaction(async (tx) => ({
-        features: await featuresOf(tx, session.tenantId),
-        room: await storageOf(tx, session.tenantId),
-      }));
-      if (params.purpose === "LESSON_VIDEO" && !features.videoUploads) {
-        throw featureOff("videoUploads");
-      }
-      if (room.limitBytes !== null && room.usedBytes >= room.limitBytes) {
-        throw storageFull(fileName, room.limitBytes);
-      }
-
-      const id = uuidv7();
-      const key = `${session.tenantId}/${params.purpose}/${id}`;
-
-      /*
-       * The row first, then the bytes. If the process dies between the two,
-       * what is left is a row with nothing behind it, which the daily sweep
-       * deletes like any other unused upload. The other order would leave
-       * bytes in the bucket that no row knows to delete.
-       */
-      await this.prisma.scoped.storedFile.create({
-        data: {
-          id,
-          tenantId: session.tenantId,
-          purpose: params.purpose,
-          key,
-          fileName,
-          contentType: verdict.contentType,
-          sizeBytes: 0,
-          uploadedById: session.userId,
-        },
+      return this.keep({
+        session,
+        purpose: params.purpose,
+        maxBytes: rules.maxBytes,
+        fileName,
+        contentType: verdict.contentType,
+        head,
+        rest: ended ? null : incoming.stream,
       });
+    });
+  }
 
-      const tally: Tally = { bytes: 0, overLimit: false };
-      const body = bounded(head, ended ? null : incoming.stream, rules.maxBytes, tally);
+  /**
+   * A file already read up to its head and classified, into the bucket and
+   * recorded: the second half of `upload`, for the one other way a file
+   * arrives — a PDF imported as a course (DECISIONS 303). The same limits,
+   * storage check and daily sweep apply to it as to any upload.
+   *
+   * `onChunk` sees each piece of the file on its way to the bucket.
+   */
+  async keep(input: {
+    session: SessionContext;
+    purpose: FilePurpose;
+    maxBytes: number;
+    fileName: string;
+    contentType: string;
+    head: Buffer;
+    rest: Readable | null;
+    onChunk?: (chunk: Buffer) => void;
+  }): Promise<StoredFile> {
+    const { session, purpose, maxBytes, fileName, contentType, head } = input;
 
-      try {
-        await this.store.put(key, body, verdict.contentType);
-      } catch (error) {
-        await this.store.delete(key).catch(() => undefined);
-        await this.prisma.scoped.storedFile
-          .delete({ where: { id } })
-          .catch(() => undefined);
-        if (tally.overLimit) {
-          throw fileRejected(
-            `That file is over ${formatFileLimit(rules.maxBytes)}, which is the limit here.`,
-          );
-        }
-        throw error;
+    /*
+     * What CoreLearn's staff have set for this organisation (DECISIONS 262,
+     * 263). Checked in here rather than before the body is read, so the
+     * browser gets the sentence and not a dropped connection.
+     */
+    const { features, room } = await this.prisma.transaction(async (tx) => ({
+      features: await featuresOf(tx, session.tenantId),
+      room: await storageOf(tx, session.tenantId),
+    }));
+    if (purpose === "LESSON_VIDEO" && !features.videoUploads) {
+      throw featureOff("videoUploads");
+    }
+    if (room.limitBytes !== null && room.usedBytes >= room.limitBytes) {
+      throw storageFull(fileName, room.limitBytes);
+    }
+
+    const id = uuidv7();
+    const key = `${session.tenantId}/${purpose}/${id}`;
+
+    /*
+     * The row first, then the bytes. If the process dies between the two,
+     * what is left is a row with nothing behind it, which the daily sweep
+     * deletes like any other unused upload. The other order would leave
+     * bytes in the bucket that no row knows to delete.
+     */
+    await this.prisma.scoped.storedFile.create({
+      data: {
+        id,
+        tenantId: session.tenantId,
+        purpose,
+        key,
+        fileName,
+        contentType,
+        sizeBytes: 0,
+        uploadedById: session.userId,
+      },
+    });
+
+    const tally: Tally = { bytes: 0, overLimit: false };
+    const body = bounded(head, input.rest, maxBytes, tally, input.onChunk);
+
+    try {
+      await this.store.put(key, body, contentType);
+    } catch (error) {
+      await this.store.delete(key).catch(() => undefined);
+      await this.prisma.scoped.storedFile
+        .delete({ where: { id } })
+        .catch(() => undefined);
+      if (tally.overLimit) {
+        throw fileRejected(
+          `That file is over ${formatFileLimit(maxBytes)}, which is the limit here.`,
+        );
       }
+      throw error;
+    }
 
-      // Its size is only known now. One that took the organisation past its
-      // storage is taken back out, as though it had never arrived.
-      if (room.limitBytes !== null && room.usedBytes + tally.bytes > room.limitBytes) {
-        await this.store.delete(key).catch(() => undefined);
-        await this.prisma.scoped.storedFile
-          .delete({ where: { id } })
-          .catch(() => undefined);
-        throw storageFull(fileName, room.limitBytes);
+    /*
+     * Its size is only known now. One that took the organisation past its
+     * storage is taken back out, as though it had never arrived. Counted
+     * again, in turn with any other upload finishing now: the count from
+     * before the bytes arrived does not include files that finished since,
+     * and two large uploads at once would each have fitted (DECISIONS 294).
+     */
+    const settled = await this.prisma.transaction(async (tx) => {
+      const now = await lockedStorageOf(tx, session.tenantId);
+      // This file's row still says 0 bytes, so `usedBytes` leaves it out.
+      if (now.limitBytes !== null && now.usedBytes + tally.bytes > now.limitBytes) {
+        return { fits: false as const, limitBytes: now.limitBytes };
       }
-
-      const row = await this.prisma.scoped.storedFile.update({
+      const updated = await tx.storedFile.update({
         where: { id },
         data: { sizeBytes: tally.bytes },
         select: FILE_SELECT,
       });
-
-      return toStoredFile(row);
+      return { fits: true as const, row: updated };
     });
+
+    if (!settled.fits) {
+      await this.store.delete(key).catch(() => undefined);
+      await this.prisma.scoped.storedFile
+        .delete({ where: { id } })
+        .catch(() => undefined);
+      throw storageFull(fileName, settled.limitBytes);
+    }
+
+    return toStoredFile(settled.row);
   }
 
   /**
@@ -206,7 +258,9 @@ export class FilesService {
       select: FILE_SELECT,
     });
 
-    if (!row || !this.mayRead(row, this.context.session())) throw notFound("That file");
+    if (!row || !(await this.mayRead(row, this.context.session()))) {
+      throw notFound("That file");
+    }
     return toStoredFile(row);
   }
 
@@ -224,7 +278,9 @@ export class FilesService {
       select: FILE_SELECT,
     });
 
-    if (!row || !this.mayRead(row, this.context.session())) throw notFound("That file");
+    if (!row || !(await this.mayRead(row, this.context.session()))) {
+      throw notFound("That file");
+    }
 
     const etag = `"${row.id}"`;
     const isPublic = row.purpose === "LOGO" || row.purpose === "MARK";
@@ -511,18 +567,17 @@ export class FilesService {
     return submissionRules(assignment);
   }
 
-  private mayRead(row: FileRow, session: SessionContext | null): boolean {
+  private async mayRead(row: FileRow, session: SessionContext | null): Promise<boolean> {
     switch (row.purpose) {
       case "LOGO":
       case "MARK":
         return true;
       case "SUBMISSION":
-        // The person who handed it in, and the people who mark.
-        return (
-          session !== null &&
-          (session.userId === row.uploadedById ||
-            session.permissions.includes("submission:grade"))
-        );
+        // The person who handed it in, and the people who mark it.
+        if (session === null) return false;
+        if (session.userId === row.uploadedById) return true;
+        if (!session.permissions.includes("submission:grade")) return false;
+        return session.role !== "INSTRUCTOR" || this.teachesSubmission(row.id, session);
       case "COURSE_COVER":
       case "LESSON_PDF":
       case "LESSON_AUDIO":
@@ -531,6 +586,28 @@ export class FilesService {
       case "LESSON_IMAGE":
         return session !== null;
     }
+  }
+
+  /**
+   * Whether a handed-in file belongs to an assignment on a course this
+   * instructor teaches — the rule for marking it (DECISIONS 216). Asked by
+   * role rather than `teacherId()`: a download is a plain link with no view
+   * header, and an administrator marks everything. A file not yet attached
+   * to a submission is its uploader's alone.
+   */
+  private async teachesSubmission(
+    fileId: string,
+    session: SessionContext,
+  ): Promise<boolean> {
+    const theirs = await this.prisma.scoped.submissionFile.count({
+      where: {
+        url: fileUrl(fileId),
+        submission: {
+          assignment: { unit: { section: { course: taughtBy(session.userId) } } },
+        },
+      },
+    });
+    return theirs > 0;
   }
 }
 

@@ -163,11 +163,15 @@ function NewCourseDialog({
           </div>
 
           <div>
-            <Label htmlFor="new-course-category">Category</Label>
+            <Label htmlFor="new-course-category">
+              Category{" "}
+              <span className="font-normal text-muted-foreground">(required)</span>
+            </Label>
             <CategoryField
               id="new-course-category"
               value={category}
               known={categories}
+              required
               onChange={setCategory}
             />
           </div>

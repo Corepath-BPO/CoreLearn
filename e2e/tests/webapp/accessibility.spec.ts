@@ -7,6 +7,7 @@ import {
   test,
   type Persona,
 } from "../fixtures";
+import { target } from "../backend";
 
 /**
  * An axe pass over one screen of each shape.
@@ -64,6 +65,75 @@ for (const screen of SCREENS) {
 
     // Wait for the data rather than the skeleton: an aria-busy region is
     // allowed to be incomplete, and scanning one proves nothing.
+    await expect(page.locator("[aria-busy]")).toHaveCount(0, { timeout: 15_000 });
+
+    await expectNoAxeViolations(page);
+  });
+}
+
+/**
+ * The screens somebody sees before they are anybody: signing in, signing up,
+ * a forgotten or reset password, an invitation, a certificate being checked,
+ * and the staff console's own front door. They are the first impression for
+ * every person and the only screens a stranger ever sees, and nobody is signed
+ * in to any of them here.
+ *
+ * Each at the address it is served from: an organisation's for its own sign-in
+ * and links, the front door for sign-up, and the console's. The links in an
+ * email carry a token; a made-up one renders the page as it is for an expired
+ * link, which is a screen people really land on, and the same against the mock
+ * and the real API.
+ */
+type Address = "organisation" | "front door" | "console";
+
+const SIGNED_OUT: { path: string; at: Address; name: string }[] = [
+  { name: "sign in", path: "/login", at: "organisation" },
+  { name: "forgotten password", path: "/forgot-password", at: "organisation" },
+  {
+    name: "reset password",
+    path: "/reset-password?token=made-up-reset-token",
+    at: "organisation",
+  },
+  {
+    name: "accept an invitation",
+    path: "/invite/made-up-invite-token",
+    at: "organisation",
+  },
+  { name: "certificate verification", path: "/verify/NW-1234-5678", at: "organisation" },
+  { name: "an unknown certificate", path: "/verify/NW-0000-0000", at: "organisation" },
+  { name: "sign up", path: "/signup", at: "front door" },
+  { name: "the console's sign in", path: "/login", at: "console" },
+  { name: "the console's forgotten password", path: "/forgot-password", at: "console" },
+  {
+    name: "the console's set password",
+    path: "/set-password/made-up-staff-token",
+    at: "console",
+  },
+];
+
+function addressOf(at: Address, path: string): string {
+  const url = new URL(path, test.info().project.use.baseURL);
+  // The organisation's is the project's own, northwind.localhost.
+  if (at === "front door") url.hostname = "localhost";
+  if (at === "console") url.hostname = "console.localhost";
+  return url.toString();
+}
+
+for (const screen of SIGNED_OUT) {
+  test(`${screen.name}, signed out, has no axe violations`, async ({ page }) => {
+    // On the mock the console is a page saying it needs the real API; its
+    // forms are scanned in the real-API run.
+    test.skip(
+      screen.at === "console" && target !== "api",
+      "The console needs the real API.",
+    );
+
+    await page.goto(addressOf(screen.at, screen.path));
+
+    // Rendered, not a blank page or an error passing for one.
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible({
+      timeout: 15_000,
+    });
     await expect(page.locator("[aria-busy]")).toHaveCount(0, { timeout: 15_000 });
 
     await expectNoAxeViolations(page);

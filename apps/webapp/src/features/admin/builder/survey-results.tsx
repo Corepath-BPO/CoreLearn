@@ -7,6 +7,7 @@ import { Badge } from "@corelearn/ui/components/badge";
 import { Skeleton } from "@corelearn/ui/components/skeleton";
 import { formatShortDate } from "@corelearn/ui/lib/format";
 
+import { ratingRowLabel } from "@/features/admin/builder/survey-question";
 import { HomeError } from "@/features/home/home-error";
 
 function percent(part: number, whole: number): number {
@@ -79,13 +80,7 @@ function QuestionResult({
             {result.counts.map((count, at) => (
               <Bar
                 key={at}
-                label={
-                  at === 0
-                    ? `1 — ${result.lowLabel}`
-                    : at === 4
-                      ? `5 — ${result.highLabel}`
-                      : String(at + 1)
-                }
+                label={ratingRowLabel(at + 1, result)}
                 count={count}
                 of={result.answered}
               />

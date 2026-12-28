@@ -13,6 +13,7 @@ import {
 
 import { notFound } from "../common/api-error.js";
 import { decodeCursor, paginate } from "../common/pagination.js";
+import { assertCanEditCourse } from "../auth/course-access.js";
 import { COURSE_EDITING } from "../auth/permissions.js";
 import { coursesFor } from "../auth/teaching.js";
 import { PrismaService } from "../prisma/prisma.service.js";
@@ -225,14 +226,23 @@ export class CoursesService {
     return COURSE_EDITING.some((permission) => permissions.includes(permission));
   }
 
-  /** Admin-facing: the builder works in ids, because a slug can be edited. */
+  /**
+   * Admin-facing: the builder works in ids, because a slug can be edited.
+   *
+   * Everything, unfiltered — drafts, unready lessons, locked ones — so only
+   * for somebody who may edit this course: an administrator, or an instructor
+   * who teaches it.
+   */
   async byId(courseId: string): Promise<CourseDetail> {
-    const row = await this.prisma.scoped.course.findUnique({
-      where: { id: courseId },
-      select: {
-        ...COURSE_SELECT,
-        sections: { orderBy: { order: "asc" }, select: SECTION_SELECT },
-      },
+    const row = await this.prisma.transaction(async (tx) => {
+      await assertCanEditCourse(tx, this.context.requireSession(), courseId);
+      return tx.course.findUnique({
+        where: { id: courseId },
+        select: {
+          ...COURSE_SELECT,
+          sections: { orderBy: { order: "asc" }, select: SECTION_SELECT },
+        },
+      });
     });
 
     if (!row) throw notFound("That course");
@@ -254,6 +264,7 @@ export class CoursesService {
         where: { id: courseId },
         select: {
           id: true,
+          status: true,
           sections: { orderBy: { order: "asc" }, select: SECTION_SELECT },
         },
       }),
@@ -265,7 +276,10 @@ export class CoursesService {
         : null,
     ]);
 
-    if (!course) throw notFound("That course");
+    // A draft is for the people building it, as in `bySlug`. DECISIONS 204.
+    if (!course || (course.status === "DRAFT" && !(session && this.buildsCourses()))) {
+      throw notFound("That course");
+    }
 
     const progress = enrollment
       ? await this.prisma.scoped.unitProgress.findMany({

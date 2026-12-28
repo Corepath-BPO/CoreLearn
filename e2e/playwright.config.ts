@@ -134,7 +134,16 @@ export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 2 : 0,
   workers: againstApi ? 1 : process.env.CI ? 1 : undefined,
-  reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : [["list"]],
+  // The JSON report is for flaky-summary.mjs, which lists the tests that only
+  // passed on a retry in the job summary. Outside the HTML report's folder,
+  // which that reporter empties before it writes.
+  reporter: process.env.CI
+    ? [
+        ["github"],
+        ["html", { open: "never" }],
+        ["json", { outputFile: "playwright-results.json" }],
+      ]
+    : [["list"]],
 
   /*
    * Generous, and about the dev server rather than about the app.

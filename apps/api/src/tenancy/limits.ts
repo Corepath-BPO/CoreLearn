@@ -50,6 +50,20 @@ export function featureOff(feature: OrganisationFeature): ApiException {
 /** The people who hold a place: active, and invited but not yet in. */
 export const SEAT_STATUSES = ["ACTIVE", "INVITED"] as const;
 
+/**
+ * Waits for anybody else counting the same limit for this organisation, then
+ * holds it until the transaction ends. Without it, two requests at once each
+ * count before either has written, and both fit into the last place
+ * (DECISIONS 294). One lock per limit, so an upload never waits on an invitation.
+ */
+async function queueFor(
+  tx: Prisma.TransactionClient,
+  limit: "seats" | "published" | "storage",
+  tenantId: string,
+): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${limit}:${tenantId}`}))`;
+}
+
 export type Seats = { name: string; limit: number | null; used: number };
 
 /**
@@ -61,7 +75,7 @@ export async function seatsOf(
   tx: Prisma.TransactionClient,
   tenantId: string,
 ): Promise<Seats> {
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`seats:${tenantId}`}))`;
+  await queueFor(tx, "seats", tenantId);
   const [tenant, used] = await Promise.all([
     tx.tenant.findUniqueOrThrow({
       where: { id: tenantId },
@@ -103,6 +117,7 @@ export async function assertCanPublish(
   tenantId: string,
   courseId: string,
 ): Promise<void> {
+  await queueFor(tx, "published", tenantId);
   const { publishedCourseLimit: limit } = await tx.tenant.findUniqueOrThrow({
     where: { id: tenantId },
     select: { publishedCourseLimit: true },
@@ -142,6 +157,19 @@ export async function storageOf(
       tenant.storageLimitGb === null ? null : tenant.storageLimitGb * BYTES_PER_GB,
     usedBytes: sum._sum.sizeBytes ?? 0,
   };
+}
+
+/**
+ * The storage in use, having queued behind any other upload finishing for
+ * this organisation. Called where a file's size is settled, so two uploads
+ * finishing together cannot each see the room the other is about to take.
+ */
+export async function lockedStorageOf(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+): Promise<StorageRoom> {
+  await queueFor(tx, "storage", tenantId);
+  return storageOf(tx, tenantId);
 }
 
 /** What the uploader is told when a file does not fit. */

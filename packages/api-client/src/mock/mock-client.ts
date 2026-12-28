@@ -52,7 +52,6 @@ import {
   DEFAULT_CERTIFICATE_DESIGN,
   DEFAULT_CERTIFICATE_FIELDS,
   isPageUnitType,
-  isPlaceholderBlock,
   leadTypeOf,
   newPageFor,
   newSurvey,
@@ -69,6 +68,11 @@ import {
   describeExtensions,
   extensionOf,
   formatFileLimit,
+  IMPORT_DEFAULT_CATEGORY,
+  IMPORT_EXTENSIONS,
+  IMPORT_MAX_BYTES,
+  ImportedCourseSchema,
+  PageContentSchema,
   slugProblem,
   submissionRules,
   type ApiError,
@@ -91,6 +95,18 @@ import {
   type UnitType,
   type User,
   type UserPreferences,
+  COURSE_TEMPLATES,
+  EnrolRequestSchema,
+  SavePathRequestSchema,
+  CreatedFromTemplateSchema,
+  OUTLINE_REPEATED_MESSAGE,
+  PublishResultSchema,
+  checkOutlinePlan,
+  findPageProblem,
+  publishIssues,
+  questionRowOf,
+  rollUpEnrollment,
+  type ReadinessRow,
 } from "@corelearn/contracts";
 import type { z } from "zod";
 
@@ -331,6 +347,39 @@ export class MockApiClient implements ApiClient {
     }
   }
 
+  /**
+   * As the API's `canEditCourse`: an administrator edits any course, an
+   * instructor the ones they teach, a learner none.
+   */
+  #canEditCourse(courseId: string | null): boolean {
+    const user = this.#currentUser();
+    if (user.role === "ADMIN" || user.role === "SUPER_ADMIN") return true;
+    if (user.role !== "INSTRUCTOR") return false;
+    return this.#store.courses.some(
+      (course) => course.id === courseId && course.instructorIds.includes(user.id),
+    );
+  }
+
+  #assertCanEditCourse(courseId: string | null): void {
+    if (!this.#canEditCourse(courseId)) throw forbidden();
+  }
+
+  /**
+   * As the API's `assertMayTakeQuiz`: somebody on the course, or somebody
+   * who may edit it and is previewing.
+   */
+  #assertMayTakeQuiz(unitId: string): void {
+    const courseId = this.#courseOfUnit(unitId);
+    const user = this.#currentUser();
+    const enrolled = this.#store.enrollments.some(
+      (e) => e.userId === user.id && e.courseId === courseId,
+    );
+    if (!enrolled && !this.#canEditCourse(courseId)) {
+      throw notAllowedError("Only people on the course can take its quiz.");
+    }
+    this.#assertOpen(unitId);
+  }
+
   /** An instructor manages the paths they made; an administrator, any. */
   #assertCanManagePath(pathId: string): void {
     const user = this.#currentUser();
@@ -356,6 +405,28 @@ export class MockApiClient implements ApiClient {
 
   #unitsFor(courseId: string): Unit[] {
     return this.#sectionsFor(courseId).flatMap((section) => section.units);
+  }
+
+  /** A unit as the shared readiness rules read it, with its quiz or brief. */
+  #readinessOf(unit: Unit): ReadinessRow & { title: string } {
+    const { content } = unit;
+    const quiz =
+      content.type === "QUIZ"
+        ? this.#store.quizzes.find((candidate) => candidate.id === content.quizId)
+        : undefined;
+    const assignment =
+      content.type === "ASSIGNMENT"
+        ? this.#store.assignments.find(
+            (candidate) => candidate.id === content.assignmentId,
+          )
+        : undefined;
+    return {
+      id: unit.id,
+      title: unit.title,
+      content,
+      quiz: quiz ? { questions: quiz.questions.map(questionRowOf) } : null,
+      assignment: assignment ? { instructions: assignment.instructions } : null,
+    };
   }
 
   /**
@@ -731,6 +802,20 @@ export class MockApiClient implements ApiClient {
     }
   }
 
+  /** Whether an assignment names anybody, group members included. */
+  #hasAnyone(assign: {
+    userIds: readonly string[];
+    groupIds: readonly string[];
+  }): boolean {
+    return (
+      assign.userIds.length > 0 ||
+      assign.groupIds.some(
+        (groupId) =>
+          (this.#store.groups.find((g) => g.id === groupId)?.memberIds.length ?? 0) > 0,
+      )
+    );
+  }
+
   #courseById(courseId: string): Course {
     const course = this.#store.courses.find((c) => c.id === courseId);
     if (!course) throw notFound("That course");
@@ -772,38 +857,46 @@ export class MockApiClient implements ApiClient {
     const enrollment = this.#store.enrollments[index];
     if (index === -1 || !enrollment) throw notFound("That enrolment");
 
-    const units = this.#unitsFor(enrollment.courseId);
+    // The same arithmetic as the API's rollup, completion rule and all.
+    // DECISIONS 288.
+    const course = this.#courseById(enrollment.courseId);
+    const units = this.#unitsFor(enrollment.courseId).map((unit) => ({
+      id: unit.id,
+      estimatedMinutes: unit.estimatedMinutes,
+      quizId: unit.content.type === "QUIZ" ? (unit.content.quizId as string) : null,
+      countsTowardCompletion: unit.countsTowardCompletion,
+    }));
     const progress = this.#store.unitProgress.filter(
       (p) => p.enrollmentId === enrollmentId,
     );
-    const completedIds = new Set(
-      progress.filter((p) => p.status === "COMPLETED").map((p) => p.unitId),
-    );
-
-    const remaining = units.filter((unit) => !completedIds.has(unit.id));
-    const minutesRemaining = remaining.reduce((sum, u) => sum + u.estimatedMinutes, 0);
-    const progressPercent =
-      units.length === 0 ? 0 : Math.round((completedIds.size / units.length) * 100);
-    const isComplete = remaining.length === 0 && units.length > 0;
-    const overdue =
-      !isComplete && enrollment.dueAt !== null && new Date(enrollment.dueAt) < new Date();
+    const rollup = rollUpEnrollment({
+      units,
+      completedUnitIds: new Set(
+        progress.filter((p) => p.status === "COMPLETED").map((p) => p.unitId as string),
+      ),
+      passedQuizIds: new Set(
+        this.#store.quizAttempts
+          .filter((attempt) => attempt.userId === enrollment.userId && attempt.passed)
+          .map((attempt) => attempt.quizId as string),
+      ),
+      completionRule: course.completionRule,
+      finishedBefore: enrollment.completedAt !== null,
+      // A reset puts the rows back to not started, where the API deletes them.
+      started: progress.some((p) => p.status !== "NOT_STARTED"),
+      dueAt: enrollment.dueAt === null ? null : new Date(enrollment.dueAt),
+      now: new Date(),
+    });
 
     const updated = EnrollmentSchema.parse({
       ...enrollment,
-      status: isComplete
-        ? "COMPLETED"
-        : overdue
-          ? "OVERDUE"
-          : completedIds.size === 0
-            ? "NOT_STARTED"
-            : "IN_PROGRESS",
-      progressPercent,
-      minutesRemaining,
-      unitsRemaining: remaining.length,
-      completedAt: isComplete
-        ? (enrollment.completedAt ?? new Date().toISOString())
-        : null,
-      lastUnitId: remaining[0]?.id ?? enrollment.lastUnitId,
+      status: rollup.status,
+      progressPercent: rollup.progressPercent,
+      minutesRemaining: rollup.minutesRemaining,
+      unitsRemaining: rollup.unitsRemaining,
+      completedAt: rollup.justCompleted
+        ? new Date().toISOString()
+        : enrollment.completedAt,
+      lastUnitId: rollup.nextUnitId ?? enrollment.lastUnitId,
     });
 
     this.#store.enrollments[index] = updated;
@@ -1150,6 +1243,13 @@ export class MockApiClient implements ApiClient {
 
     byId: async (courseId) => {
       await this.#settle();
+      // The builder's copy, drafts and all: for whoever may edit this course.
+      const user = this.#currentUser();
+      if (!PERMISSIONS_BY_ROLE[user.role].some((p) => p.startsWith("course:"))) {
+        throw forbidden();
+      }
+      this.#courseById(courseId);
+      this.#assertCanEditCourse(courseId);
       return this.#respond(CourseDetailSchema, {
         ...this.#courseById(courseId),
         sections: this.#sectionsFor(courseId),
@@ -1159,6 +1259,14 @@ export class MockApiClient implements ApiClient {
     outline: async (courseId) => {
       await this.#settle();
       const user = this.#currentUser();
+      // A draft's outline is the builders', as its course page is.
+      const draft = this.#store.courses.find((c) => c.id === courseId);
+      if (
+        draft?.status === "DRAFT" &&
+        !PERMISSIONS_BY_ROLE[user.role].some((p) => p.startsWith("course:"))
+      ) {
+        throw notFound("That course");
+      }
       const enrollment = this.#store.enrollments.find(
         (e) => e.userId === user.id && e.courseId === courseId,
       );
@@ -1228,6 +1336,80 @@ export class MockApiClient implements ApiClient {
       return course;
     },
 
+    /**
+     * A PDF is imported as the API does it: a draft course of one lesson
+     * showing the PDF. A Word document is refused, because reading one needs
+     * the server's .docx reader, which the demo does not carry. DECISIONS 303.
+     */
+    importDocument: async (params, file, options) => {
+      await this.#settle();
+      this.#currentUser();
+
+      const extension = extensionOf(file.name);
+      if (!(IMPORT_EXTENSIONS as readonly string[]).includes(extension)) {
+        throw fileRejected(
+          `A course can be started from ${describeExtensions(IMPORT_EXTENSIONS)} files. Save the document as one of those and try again.`,
+        );
+      }
+      if (extension === ".docx") {
+        throw fileRejected(
+          "The demo cannot read Word documents. Import a PDF here, or a Word document on a real organisation.",
+        );
+      }
+      if (file.size === 0) throw fileRejected("That file is empty.");
+      const limit = IMPORT_MAX_BYTES[".pdf"];
+      if (file.size > limit) {
+        throw fileRejected(
+          `That file is over ${formatFileLimit(limit)}, which is the limit here.`,
+        );
+      }
+      options?.onProgress?.(1);
+
+      const dot = file.name.lastIndexOf(".");
+      const stem = (dot >= 0 ? file.name.slice(0, dot) : file.name)
+        .replace(/_+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      const title =
+        params.title ?? (stem.length > 0 ? stem.slice(0, 200) : "Imported course");
+
+      const course = await this.courses.create({
+        title,
+        category: params.category ?? IMPORT_DEFAULT_CATEGORY,
+        templateId: null,
+      });
+      const withModule = await this.sections.create({
+        courseId: course.id,
+        title: "Module 1",
+      });
+      const sectionId = withModule.sections[0]?.id;
+      if (sectionId === undefined) throw notFound("That module");
+      const withLesson = await this.units.create({ sectionId, title, type: "PDF" });
+      const unitId = withLesson.sections[0]?.units[0]?.id;
+      if (unitId === undefined) throw notFound("That lesson");
+
+      const imported = await this.units.update(unitId, {
+        content: PageContentSchema.parse({
+          type: "PAGE",
+          blocks: [
+            {
+              id: `blk_${String(Date.now())}`,
+              kind: "PDF",
+              fileUrl: await standIn("LESSON_PDF", file),
+              // The mock does not read the file; the viewer counts the pages.
+              pageCount: 1,
+              downloadable: true,
+            },
+          ],
+        }),
+      });
+      return ImportedCourseSchema.parse({
+        course: imported,
+        imagesLeftOut: 0,
+        tablesAsText: 0,
+      });
+    },
+
     update: async (courseId, input) => {
       await this.#settle();
       const index = this.#store.courses.findIndex((c) => c.id === courseId);
@@ -1263,77 +1445,79 @@ export class MockApiClient implements ApiClient {
         updatedAt: new Date().toISOString(),
       });
       this.#store.courses[index] = updated;
+      // The rule can finish or unfinish people, so they are rolled up again,
+      // as the API's update does. DECISIONS 302.
+      if (input.completionRule !== undefined) {
+        for (const enrollment of this.#store.enrollments.filter(
+          (e) => e.courseId === courseId,
+        )) {
+          this.#recalculate(enrollment.id);
+        }
+      }
       this.#commit();
       return updated;
+    },
+
+    createFromTemplate: async (input) => {
+      // The mock's own steps, in the order the API takes them in one
+      // transaction. DECISIONS 302.
+      const template = COURSE_TEMPLATES[input.template];
+      const course = await this.courses.create({
+        title: input.title,
+        category: input.category ?? template.category,
+        stage: input.stage ?? null,
+        level: input.level ?? null,
+        templateId: null,
+      });
+      await this.courses.update(course.id, template.settings);
+      const detail = await this.sections.plan({
+        courseId: course.id,
+        modules: template.modules.map((module) => ({
+          id: null,
+          title: module.title,
+          lessons: module.lessons.map((lesson) => ({
+            id: null,
+            title: lesson.title,
+            type: lesson.type,
+          })),
+        })),
+      });
+
+      const mayMakePaths = this.#currentUser().role !== "LEARNER";
+      const path =
+        template.makesPath && mayMakePaths
+          ? await this.paths.save(
+              SavePathRequestSchema.parse({
+                pathId: null,
+                title: input.title,
+                description: "",
+                courseIds: [course.id],
+                enforceOrder: true,
+                certificateTemplateId:
+                  this.#store.organisation.defaultCertificateTemplateId,
+              }),
+            )
+          : null;
+
+      return this.#respond(CreatedFromTemplateSchema, {
+        course: detail,
+        pathId: path?.id ?? null,
+      });
     },
 
     publishCheck: async (courseId) => {
       await this.#settle();
       const course = this.#courseById(courseId);
-      const sections = this.#sectionsFor(courseId);
-      const issues: {
-        code: string;
-        message: string;
-        unitId: string | null;
-        sectionId?: string;
-        blocking: boolean;
-      }[] = [];
-
-      if (!course.coverImageUrl) {
-        issues.push({
-          code: "NO_COVER_IMAGE",
-          message: "No cover image. The course will use its initials in the catalog.",
-          unitId: null,
-          blocking: false,
-        });
-      }
-      if (course.summary.length < 20) {
-        issues.push({
-          code: "NO_SUMMARY",
-          message: "The summary is too short to tell anyone what this covers.",
-          unitId: null,
-          blocking: true,
-        });
-      }
-      for (const section of sections) {
-        if (section.units.length === 0) {
-          issues.push({
-            code: "EMPTY_SECTION",
-            message: `"${section.title}" has no lessons in it.`,
-            unitId: null,
-            sectionId: section.id,
-            blocking: true,
-          });
-        }
-      }
-      for (const unit of this.#unitsFor(courseId)) {
-        if (unit.content.type === "SURVEY" && unit.content.questions.length === 0) {
-          issues.push({
-            code: "EMPTY_UNIT",
-            message: `"${unit.title}" is a survey with no questions.`,
-            unitId: unit.id,
-            blocking: true,
-          });
-        }
-        if (!isPlaceholder(unit)) continue;
-        issues.push({
-          code: "EMPTY_UNIT",
-          message: `"${unit.title}" still has a part that has not been filled in.`,
-          unitId: unit.id,
-          blocking: true,
-        });
-      }
-      for (const quiz of this.#store.quizzes) {
-        const unit = this.#unitsFor(courseId).find((u) => u.id === quiz.unitId);
-        if (unit && quiz.questions.length === 0) {
-          issues.push({
-            code: "QUIZ_WITHOUT_CORRECT_ANSWER",
-            message: `"${quiz.title}" has no questions yet.`,
-            unitId: unit.id,
-            blocking: true,
-          });
-        }
-      }
+      // The API's checklist, on the same rows. DECISIONS 288.
+      const issues = publishIssues({
+        summary: course.summary,
+        coverImageUrl: course.coverImageUrl,
+        sections: this.#sectionsFor(courseId).map((section) => ({
+          id: section.id,
+          title: section.title,
+          units: section.units.map((unit) => this.#readinessOf(unit)),
+        })),
+      });
 
       return this.#respond(PublishCheckSchema, {
         issues,
@@ -1341,34 +1525,77 @@ export class MockApiClient implements ApiClient {
       });
     },
 
-    publish: async (courseId) => {
+    publish: async (courseId, input = {}) => {
       await this.#settle();
-
-      // Publishing runs the same checklist the builder shows, so the API and
-      // the UI cannot disagree about whether a course is ready.
-      const check = await this.courses.publishCheck(courseId);
-      if (!check.canPublish) {
-        throw new ApiClientError(
-          {
-            code: "PUBLISH_BLOCKED",
-            message: "Fix the blocking items on the checklist before publishing.",
-          },
-          422,
-        );
-      }
+      const assign = input.assign ?? null;
 
       const index = this.#store.courses.findIndex((c) => c.id === courseId);
       const existing = this.#store.courses[index];
       if (index === -1 || !existing) throw notFound("That course");
 
-      const updated = CourseSchema.parse({
-        ...existing,
-        status: "PUBLISHED",
-        updatedAt: new Date().toISOString(),
+      // Refused before anything changes, so a failed enrolment publishes
+      // nothing, as the API's single transaction does.
+      if (assign && !this.#hasAnyone(assign)) {
+        throw notAllowedError("Choose at least one course and one person.");
+      }
+
+      // Given to people when already live, it only enrols, as the API has it.
+      // DECISIONS 302.
+      if (assign === null || existing.status !== "PUBLISHED") {
+        // Publishing runs the same checklist the builder shows, so the API and
+        // the UI cannot disagree about whether a course is ready.
+        const check = await this.courses.publishCheck(courseId);
+        if (!check.canPublish) {
+          throw new ApiClientError(
+            {
+              code: "PUBLISH_BLOCKED",
+              message: "Fix the blocking items on the checklist before publishing.",
+            },
+            422,
+          );
+        }
+        this.#store.courses[index] = CourseSchema.parse({
+          ...existing,
+          status: "PUBLISHED",
+          updatedAt: new Date().toISOString(),
+        });
+        this.#commit();
+      }
+
+      const before = new Set(
+        this.#store.enrollments.filter((e) => e.courseId === courseId).map((e) => e.id),
+      );
+      const created = assign
+        ? (
+            await this.enrollments.create(
+              EnrolRequestSchema.parse({
+                courseIds: [courseId],
+                pathIds: [],
+                userIds: assign.userIds,
+                groupIds: assign.groupIds,
+                dueAt: assign.dueAt,
+              }),
+            )
+          ).created
+        : 0;
+      // Emailed: active, and not switched off, as the API's notifier decides.
+      const emailCount = this.#store.enrollments
+        .filter((e) => e.courseId === courseId && !before.has(e.id))
+        .filter((e) => {
+          const user = this.#store.users.find((u) => u.id === e.userId);
+          return (
+            user?.status === "ACTIVE" && user.preferences.notifications.courseAssigned
+          );
+        }).length;
+
+      return this.#respond(PublishResultSchema, {
+        course: CourseDetailSchema.parse({
+          ...this.#courseById(courseId),
+          sections: this.#sectionsFor(courseId),
+        }),
+        enrolledCount: created,
+        emailCount,
       });
-      this.#store.courses[index] = updated;
-      this.#commit();
-      return updated;
     },
 
     archive: async (courseId) => {
@@ -1503,32 +1730,19 @@ export class MockApiClient implements ApiClient {
           .flatMap((section) => section.units)
           .map((unit) => [unit.id as string, unit]),
       );
-      const keptSections = input.modules.flatMap((module) =>
-        module.id === null ? [] : [module.id as string],
-      );
-      const keptUnits = input.modules.flatMap((module) =>
-        module.lessons.flatMap((lesson) =>
-          lesson.id === null ? [] : [lesson.id as string],
-        ),
-      );
-      if (keptSections.some((id) => !sectionById.has(id))) {
-        throw notFound("One of those modules");
-      }
-      if (keptUnits.some((id) => !unitById.has(id))) {
-        throw notFound("One of those lessons");
-      }
-      if (
-        new Set(keptSections).size !== keptSections.length ||
-        new Set(keptUnits).size !== keptUnits.length
-      ) {
+      const plan = checkOutlinePlan(input, {
+        sectionIds: new Set(sectionById.keys()),
+        unitIds: new Set(unitById.keys()),
+      });
+      if (plan.problem === "UNKNOWN_MODULE") throw notFound("One of those modules");
+      if (plan.problem === "UNKNOWN_LESSON") throw notFound("One of those lessons");
+      if (plan.problem === "REPEATED") {
         throw new ApiClientError(
-          {
-            code: "NOT_ALLOWED",
-            message: "The outline names a module or a lesson twice.",
-          },
+          { code: "NOT_ALLOWED", message: OUTLINE_REPEATED_MESSAGE },
           422,
         );
       }
+      const keptUnits = plan.keptUnitIds;
 
       const kept = new Set(keptUnits);
       for (const unit of unitById.values()) {
@@ -1560,6 +1774,7 @@ export class MockApiClient implements ApiClient {
             estimatedMinutes: seeded.estimatedMinutes,
             content: seeded.content,
             completionCriteria: seeded.completionCriteria,
+            countsTowardCompletion: true,
             isLocked: false,
           });
         });
@@ -1614,6 +1829,7 @@ export class MockApiClient implements ApiClient {
         estimatedMinutes: seeded.estimatedMinutes,
         content: seeded.content,
         completionCriteria: seeded.completionCriteria,
+        countsTowardCompletion: true,
         isLocked: false,
       });
 
@@ -1638,6 +1854,13 @@ export class MockApiClient implements ApiClient {
         );
       }
 
+      // What the API refuses on a page, refused here too. The mock's files
+      // are not checked against an organisation. DECISIONS 288.
+      if (input.content?.type === "PAGE") {
+        const problem = await findPageProblem(input.content);
+        if (problem) throw validationFailed({ [problem.field]: [problem.message] });
+      }
+
       const updated = UnitSchema.parse({
         ...existing,
         // A page reads as its first video, audio, PDF or embed.
@@ -1650,6 +1873,9 @@ export class MockApiClient implements ApiClient {
         ...(input.completionCriteria === undefined
           ? {}
           : { completionCriteria: input.completionCriteria }),
+        ...(input.countsTowardCompletion === undefined
+          ? {}
+          : { countsTowardCompletion: input.countsTowardCompletion }),
       });
 
       this.#replaceSection({
@@ -1775,7 +2001,19 @@ export class MockApiClient implements ApiClient {
     selfEnrol: async (courseId) => {
       await this.#settle();
       const user = this.#currentUser();
-      const course = this.#courseById(courseId);
+
+      // The API's three checks, in the API's order: the organisation lets
+      // people join directly, the course is published and in the catalog, and
+      // only then whether they are already on it.
+      if (!this.#store.tenant.settings.selfEnrolmentEnabled) {
+        throw notAllowedError(
+          "Your organisation enrols people on courses rather than letting them join directly.",
+        );
+      }
+      const course = this.#store.courses.find((c) => c.id === courseId);
+      if (course?.status !== "PUBLISHED" || course.visibility !== "CATALOG") {
+        throw notFound("That course");
+      }
 
       const existing = this.#store.enrollments.find(
         (e) => e.userId === user.id && e.courseId === courseId,
@@ -1883,6 +2121,12 @@ export class MockApiClient implements ApiClient {
           progress.completedAt = null;
         }
       }
+      // A reset starts the course again, as in the API: finished stays
+      // finished otherwise. DECISIONS 233, 288.
+      const index = this.#store.enrollments.findIndex((e) => e.id === enrollmentId);
+      const enrollment = this.#store.enrollments[index];
+      if (enrollment)
+        this.#store.enrollments[index] = { ...enrollment, completedAt: null };
       const updated = this.#recalculate(enrollmentId);
       this.#commit();
       return updated;
@@ -2131,13 +2375,40 @@ export class MockApiClient implements ApiClient {
         .map((a) => QuizAttemptSchema.parse(a));
     },
 
-    checkAnswer: async (quizId, answer) => {
+    checkAnswer: async (quizId, attemptId, answer) => {
       await this.#settle();
       const quiz = this.#store.quizzes.find((q) => q.id === quizId);
       if (!quiz) throw notFound("That quiz");
 
+      // Within the learner's own open attempt, as on the API.
+      const index = this.#store.quizAttempts.findIndex((a) => a.id === attemptId);
+      const attempt = this.#store.quizAttempts[index];
+      if (attempt?.quizId !== quizId) {
+        throw notFound("That attempt");
+      }
+      if (attempt.userId !== this.#currentUser().id) throw forbidden();
+      if (attempt.submittedAt !== null) {
+        throw notAllowedError("You have already submitted this attempt.");
+      }
+      this.#assertMayTakeQuiz(quiz.unitId);
+      if (quiz.feedbackMode !== "INSTANT") {
+        throw notAllowedError("This quiz shows its feedback after you submit.");
+      }
+
       const question = quiz.questions.find((q) => q.id === answer.questionId);
       if (!question) throw notFound("That question");
+
+      // The first answer checked stands; asking again is about that one.
+      const earlier = attempt.answers.find((a) => a.questionId === question.id);
+      if (earlier) {
+        answer = earlier;
+      } else {
+        this.#store.quizAttempts[index] = QuizAttemptSchema.parse({
+          ...attempt,
+          answers: [...attempt.answers, answer],
+        });
+        this.#commit();
+      }
 
       const needsMarking = awaitsMarker(question, answer);
       const correct = needsMarking ? false : gradeAnswer(question, answer);
@@ -2155,7 +2426,7 @@ export class MockApiClient implements ApiClient {
       await this.#settle();
       const user = this.#currentUser();
       const lockedQuiz = this.#store.quizzes.find((q) => q.id === quizId);
-      if (lockedQuiz) this.#assertOpen(lockedQuiz.unitId);
+      if (lockedQuiz) this.#assertMayTakeQuiz(lockedQuiz.unitId);
       const previous = this.#store.quizAttempts.filter(
         (a) => a.quizId === quizId && a.userId === user.id,
       );
@@ -2181,6 +2452,7 @@ export class MockApiClient implements ApiClient {
       await this.#settle();
       const quiz = this.#store.quizzes.find((q) => q.id === quizId);
       if (!quiz) throw notFound("That quiz");
+      this.#assertCanEditCourse(this.#courseOfUnit(quiz.unitId));
       // Answer key included: this one is for whoever is writing the quiz.
       return this.#respond(QuizSchema, quiz);
     },
@@ -2190,6 +2462,7 @@ export class MockApiClient implements ApiClient {
       const index = this.#store.quizzes.findIndex((q) => q.id === input.quizId);
       const existing = this.#store.quizzes[index];
       if (index === -1 || !existing) throw notFound("That quiz");
+      this.#assertCanEditCourse(this.#courseOfUnit(existing.unitId));
 
       const saved = QuizSchema.parse({ ...existing, ...input, id: existing.id });
       this.#store.quizzes[index] = saved;
@@ -2224,10 +2497,21 @@ export class MockApiClient implements ApiClient {
 
       const quiz = this.#store.quizzes.find((q) => q.id === attempt.quizId);
       if (!quiz) throw notFound("That quiz");
-      this.#assertOpen(quiz.unitId);
+      if (attempt.userId !== this.#currentUser().id) throw forbidden();
+      if (attempt.submittedAt !== null) {
+        throw notAllowedError("You have already submitted this attempt.");
+      }
+      this.#assertMayTakeQuiz(quiz.unitId);
+
+      // Answers already checked stand, as on the API.
+      const checked = attempt.answers;
+      const final = [
+        ...checked,
+        ...answers.filter((a) => !checked.some((c) => c.questionId === a.questionId)),
+      ];
 
       const results = quiz.questions.map((question) => {
-        const answer = answers.find((a) => a.questionId === question.id);
+        const answer = final.find((a) => a.questionId === question.id);
         const needsMarking = awaitsMarker(question, answer);
         const correct = needsMarking ? false : gradeAnswer(question, answer);
         return {
@@ -2242,7 +2526,7 @@ export class MockApiClient implements ApiClient {
 
       const graded = QuizAttemptSchema.parse({
         ...attempt,
-        answers,
+        answers: final,
         results,
         ...scoreAttempt(quiz, results),
         submittedAt: new Date().toISOString(),
@@ -3133,11 +3417,22 @@ export class MockApiClient implements ApiClient {
       }
 
       const page = this.#page(list, params?.limit ?? 25);
-      return { ...page, items: page.items.map((u) => UserSchema.parse(u)) };
+      // An instructor gets a directory, without anybody's records, as on the
+      // API. DECISIONS 283.
+      const manages = PERMISSIONS_BY_ROLE[this.#currentUser().role].some(
+        (p) => p === "user:edit" || p === "user:invite",
+      );
+      return {
+        ...page,
+        items: page.items.map((u) => UserSchema.parse(manages ? u : directoryEntry(u))),
+      };
     },
 
     get: async (userId) => {
       await this.#settle();
+      if (!PERMISSIONS_BY_ROLE[this.#currentUser().role].includes("user:edit")) {
+        throw forbidden();
+      }
       const user = this.#store.users.find((u) => u.id === userId);
       if (!user) throw notFound("That person");
 
@@ -3211,7 +3506,12 @@ export class MockApiClient implements ApiClient {
       const index = this.#store.users.findIndex((u) => u.id === userId);
       const existing = this.#store.users[index];
       if (index === -1 || !existing) throw notFound("That person");
-      const updated = UserSchema.parse({ ...existing, status: "ACTIVE" });
+      // As the API: somebody who never set a password goes back to INVITED,
+      // not ACTIVE. The mock keeps no passwords, so never having signed in
+      // stands in for it. Seats are not checked because the mock's
+      // organisation has no limit (see `seats` above).
+      const status = existing.lastActiveAt === null ? "INVITED" : "ACTIVE";
+      const updated = UserSchema.parse({ ...existing, status });
       this.#store.users[index] = updated;
       this.#commit();
       return updated;
@@ -3799,6 +4099,28 @@ function personaFor(role: User["role"]): Persona {
 }
 
 /** A request that is fine on its face but cannot be done, as the API words it. */
+/** As the API's `directoryEntry`: who somebody is, their records held back. */
+function directoryEntry(user: User): User {
+  return {
+    ...user,
+    customFields: { department: null, location: null, hireDate: null },
+    lastActiveAt: null,
+    preferences: {
+      reduceMotion: false,
+      theme: "system",
+      leaderboardOptIn: true,
+      notifications: {
+        courseAssigned: true,
+        dueSoon: true,
+        overdue: true,
+        submissionGraded: true,
+        certificateEarned: true,
+        weeklySummary: true,
+      },
+    },
+  };
+}
+
 function notAllowedError(message: string): ApiClientError {
   return new ApiClientError({ code: "NOT_ALLOWED", message }, 422);
 }
@@ -3823,18 +4145,6 @@ function fileRejected(message: string, field = "file"): ApiClientError {
     { code: "VALIDATION_FAILED", message, fieldErrors: { [field]: [message] } },
     422,
   );
-}
-
-/**
- * True while a page still holds a block exactly as it was added.
- *
- * Matching on the placeholder values rather than on emptiness is what lets a
- * deliberately short lesson through while catching one nobody has filled in.
- * A quiz with no questions and an assignment with placeholder instructions
- * are caught on their own terms.
- */
-function isPlaceholder(unit: Unit): boolean {
-  return unit.content.type === "PAGE" && unit.content.blocks.some(isPlaceholderBlock);
 }
 
 /** Removes the answer key so the browser never receives it. */

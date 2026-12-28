@@ -50,7 +50,9 @@
       "outputs": [".next/types/**"]
     },
     "test": {
-      "dependsOn": ["^build"]
+      "dependsOn": ["^build"],
+      // Written only when CI asks for coverage; kept with the cached run.
+      "outputs": ["coverage/**"]
     },
     /*
      * The database package reads its own build output.

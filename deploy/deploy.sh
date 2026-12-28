@@ -9,7 +9,8 @@
 # A release is a GitHub release whose tag is a plain vX.Y.Z. The Images
 # workflow builds and checks its images and publishes them tagged X.Y.Z; this
 # finds the newest such tag through the checkout's read-only deploy key, so the
-# server holds no other GitHub credential. The corelearn-update timer runs it
+# server holds no other GitHub credential, skipping any whose images are not in
+# the registry (a tag pushed on its own is not a release). The corelearn-update timer runs it
 # every five minutes, and it is safe to run by hand: a second run while one is
 # going exits.
 #
@@ -71,8 +72,30 @@ main() {
   read_running
   tags=$(git -C .. ls-remote --tags --refs origin 'v*') \
     || die "Could not list the repository's releases. ${running_ref:-Nothing} keeps running."
-  newest=$(printf '%s\n' "$tags" | sed 's|.*refs/tags/||' \
-    | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -n 1)
+  # The newest tag whose images are published. A tag is not a release: one
+  # pushed on its own, a pre-release, or a release that failed the Images
+  # workflow's checks has no X.Y.Z images, and waiting for them would hold
+  # every later hotfix back. Those are skipped for the next one down. Nothing
+  # at or below what runs is asked about: it is never deployed on its own.
+  newest=""
+  # A release named by hand is deployed as named, and a registry that cannot
+  # be reached must not stand in the way of a rollback: only the timer's run
+  # asks.
+  [ -n "$wanted" ] && tags=""
+  while read -r tag; do
+    [ -n "$tag" ] || continue
+    if [ "$tag" = "$running_ref" ] || { is_release "$running_ref" \
+      && [ "$(printf '%s\n' "$tag" "$running_ref" | sort -V | tail -n 1)" = "$running_ref" ]; }; then
+      newest="$tag"
+      break
+    fi
+    if images_published "${tag#v}"; then
+      newest="$tag"
+      break
+    fi
+    log "$tag has no published images (a bare tag, a pre-release, or a release whose Images workflow failed or has not finished); skipping it."
+  done < <(printf '%s\n' "$tags" | sed 's|.*refs/tags/||' \
+    | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -rV)
   log "running=${running_ref:-none} newest=${newest:-none}"
 
   if [ "$check_only" -eq 1 ]; then
@@ -186,6 +209,23 @@ die() { log "FATAL: $*" >&2; exit 1; }
 setting() { grep -E "^$1=" .env | tail -n 1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//'; }
 
 is_release() { [[ "${1:-}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; }
+
+# Whether every image of version X.Y.Z is in the registry, asked without
+# pulling anything. Missing is an answer; any other failure (the registry
+# down, the login expired) stops the run rather than skipping a good release.
+images_published() {
+  local registry name out
+  registry=$(setting CORELEARN_REGISTRY)
+  for name in migrate api webapp web backup; do
+    if ! out=$(docker manifest inspect "${registry:-ghcr.io/corepath-bpo}/corelearn-$name:$1" 2>&1 </dev/null); then
+      case "$out" in
+        # Not a bare "not found", which is also how a missing docker says it.
+        *"no such manifest"* | *"manifest unknown"*) return 1 ;;
+      esac
+      die "Could not ask the registry for v$1's images: $(printf '%s' "$out" | tail -n 2 | tr '\n' ' ')${running_ref:-Nothing} keeps running."
+    fi
+  done
+}
 
 # What runs now: the last release this deployed, or, before the first, the
 # image the API container runs (a commit, from before releases).

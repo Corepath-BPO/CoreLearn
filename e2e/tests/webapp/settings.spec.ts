@@ -135,3 +135,22 @@ test("ownership is handed over, and the danger zone goes with it", async ({ page
     }),
   ).toHaveCount(0);
 });
+
+test("with self-enrolment off, the catalog offers no button that would only fail", async ({
+  page,
+}) => {
+  // COR-29 F06: the button stayed, and pressing it was refused.
+  await openSettings(page);
+  const learning = page.locator("#learning");
+  await learning.getByRole("switch", { name: "People can enrol themselves" }).click();
+  await learning.getByRole("button", { name: "Save changes" }).click();
+  await expect(learning.getByText(/^Saved$/)).toBeVisible();
+
+  await signInAs(page, "LEARNER");
+  await page.goto("/catalog");
+  await expect(page.getByText(/Your administrator enrols people on them/)).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(page.getByRole("link", { name: "Details" }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add to my learning" })).toHaveCount(0);
+});

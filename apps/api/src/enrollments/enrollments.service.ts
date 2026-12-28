@@ -184,11 +184,18 @@ export class EnrollmentsService {
 
   /** What the enrolment wizard shows before anybody presses Confirm. */
   async preview(input: EnrolRequest): Promise<EnrolPreview> {
-    const { courseIds, learnerIds } = await this.expand(input);
-
-    const existing = await this.prisma.scoped.enrollment.count({
-      where: { courseId: { in: courseIds }, userId: { in: learnerIds } },
-    });
+    const { courseIds, learnerIds, existing } = await this.prisma.transaction(
+      async (tx) => {
+        const expanded = await this.expand(input, tx);
+        const count = await tx.enrollment.count({
+          where: {
+            courseId: { in: expanded.courseIds },
+            userId: { in: expanded.learnerIds },
+          },
+        });
+        return { ...expanded, existing: count };
+      },
+    );
 
     const combinations = courseIds.length * learnerIds.length;
 
@@ -202,7 +209,32 @@ export class EnrollmentsService {
   }
 
   async create(input: EnrolRequest): Promise<{ created: number }> {
-    const { courseIds, learnerIds } = await this.expand(input);
+    return this.prisma.transaction(
+      async (tx) => {
+        const { created } = await this.enrolIn(tx, input);
+        return { created };
+      },
+      // Enrolling a group of forty on six courses is 240 rows plus a rollup
+      // each; the default ten seconds is not enough for that on a cold cache.
+      { timeoutMs: 60_000, maxWaitMs: 10_000 },
+    );
+  }
+
+  /**
+   * The wizard's enrolment, inside the caller's transaction: the wizard's own,
+   * or publishing's when a course is published and given to people in one
+   * step (DECISIONS 302), where the course is published a statement earlier
+   * in the same transaction.
+   *
+   * `emailed` is how many of the new enrolments are sent the "you have been
+   * assigned" email, as `NotifyService.notify` decides it: active people who
+   * have not switched it off.
+   */
+  async enrolIn(
+    tx: Prisma.TransactionClient,
+    input: EnrolRequest,
+  ): Promise<{ created: number; emailed: number }> {
+    const { courseIds, learnerIds } = await this.expand(input, tx);
 
     if (
       courseIds.length === 0 &&
@@ -216,86 +248,86 @@ export class EnrollmentsService {
       throw notAllowed("Choose at least one course and one person.");
     }
 
-    return this.prisma.transaction(
-      async (tx) => {
-        const courses = await tx.course.findMany({
-          where: { id: { in: courseIds } },
-          select: { id: true, title: true, dueInDays: true },
-        });
+    const courses = await tx.course.findMany({
+      where: { id: { in: courseIds } },
+      select: { id: true, title: true, dueInDays: true },
+    });
 
-        const explicitDue = input.dueAt === null ? null : new Date(input.dueAt);
+    const explicitDue = input.dueAt === null ? null : new Date(input.dueAt);
 
-        /*
-         * How each person came to be on each course, for the "How" column:
-         * through a group if they were not picked by name, through a path if
-         * the course was not picked on its own, and by hand otherwise. Every
-         * wizard enrolment used to say "manual", so a group's could not be
-         * told apart later. See DECISIONS 254.
-         */
-        const pickedPeople = new Set<string>(input.userIds);
-        const pickedCourses = new Set<string>(input.courseIds);
-        const sourceOf = (userId: string, courseId: string) =>
-          !pickedPeople.has(userId)
-            ? ("GROUP" as const)
-            : !pickedCourses.has(courseId)
-              ? ("PATH" as const)
-              : ("MANUAL" as const);
+    /*
+     * How each person came to be on each course, for the "How" column:
+     * through a group if they were not picked by name, through a path if
+     * the course was not picked on its own, and by hand otherwise. Every
+     * wizard enrolment used to say "manual", so a group's could not be
+     * told apart later. See DECISIONS 254.
+     */
+    const pickedPeople = new Set<string>(input.userIds);
+    const pickedCourses = new Set<string>(input.courseIds);
+    const sourceOf = (userId: string, courseId: string) =>
+      !pickedPeople.has(userId)
+        ? ("GROUP" as const)
+        : !pickedCourses.has(courseId)
+          ? ("PATH" as const)
+          : ("MANUAL" as const);
 
-        const rows = courses.flatMap((course) =>
-          learnerIds.map((userId) => ({
-            tenantId: this.context.tenantId(),
-            userId,
-            courseId: course.id,
-            source: sourceOf(userId, course.id),
-            status: "NOT_STARTED" as const,
-            progressPercent: 0,
-            minutesRemaining: 0,
-            unitsRemaining: 0,
-            // An explicit date on the wizard wins; otherwise each course's
-            // own "due N days after enrolment" applies, which is why this is
-            // per course rather than one date for the batch.
-            dueAt: explicitDue ?? dueDateFor(course.dueInDays),
-          })),
-        );
-
-        /*
-         * skipDuplicates, so re-running an enrolment over a group that has
-         * grown by one person adds that person rather than failing on the
-         * unique constraint for everybody else. That is the normal way this
-         * screen gets used.
-         */
-        const created = await tx.enrollment.createManyAndReturn({
-          data: rows,
-          skipDuplicates: true,
-          select: { id: true, userId: true, courseId: true },
-        });
-
-        await logActivities(
-          tx,
-          enrolledEvents(this.context.tenantId(), created, courses),
-        );
-
-        const fresh = await tx.enrollment.findMany({
-          where: { courseId: { in: courseIds }, userId: { in: learnerIds } },
-          select: { id: true },
-        });
-
-        for (const enrollment of fresh) {
-          await this.rollup.recompute(tx, enrollment.id);
-        }
-
-        // Only the new ones. Somebody already on the course was told then.
-        await this.notify.courseAssigned(
-          tx,
-          created.map((enrollment) => enrollment.id),
-        );
-
-        return { created: created.length };
-      },
-      // Enrolling a group of forty on six courses is 240 rows plus a rollup
-      // each; the default ten seconds is not enough for that on a cold cache.
-      { timeoutMs: 60_000, maxWaitMs: 10_000 },
+    const rows = courses.flatMap((course) =>
+      learnerIds.map((userId) => ({
+        tenantId: this.context.tenantId(),
+        userId,
+        courseId: course.id,
+        source: sourceOf(userId, course.id),
+        status: "NOT_STARTED" as const,
+        progressPercent: 0,
+        minutesRemaining: 0,
+        unitsRemaining: 0,
+        // An explicit date on the wizard wins; otherwise each course's
+        // own "due N days after enrolment" applies, which is why this is
+        // per course rather than one date for the batch.
+        dueAt: explicitDue ?? dueDateFor(course.dueInDays),
+      })),
     );
+
+    /*
+     * skipDuplicates, so re-running an enrolment over a group that has
+     * grown by one person adds that person rather than failing on the
+     * unique constraint for everybody else. That is the normal way this
+     * screen gets used.
+     */
+    const created = await tx.enrollment.createManyAndReturn({
+      data: rows,
+      skipDuplicates: true,
+      select: {
+        id: true,
+        userId: true,
+        courseId: true,
+        user: { select: { status: true, notifyCourseAssigned: true } },
+      },
+    });
+
+    await logActivities(tx, enrolledEvents(this.context.tenantId(), created, courses));
+
+    const fresh = await tx.enrollment.findMany({
+      where: { courseId: { in: courseIds }, userId: { in: learnerIds } },
+      select: { id: true },
+    });
+
+    for (const enrollment of fresh) {
+      await this.rollup.recompute(tx, enrollment.id);
+    }
+
+    // Only the new ones. Somebody already on the course was told then.
+    await this.notify.courseAssigned(
+      tx,
+      created.map((enrollment) => enrollment.id),
+    );
+
+    return {
+      created: created.length,
+      emailed: created.filter(
+        ({ user }) => user.status === "ACTIVE" && user.notifyCourseAssigned,
+      ).length,
+    };
   }
 
   /**
@@ -520,6 +552,7 @@ export class EnrollmentsService {
    */
   private async expand(
     input: EnrolRequest,
+    db: Prisma.TransactionClient,
   ): Promise<{ courseIds: string[]; learnerIds: string[] }> {
     /*
      * An instructor enrols people on the courses they teach and the paths
@@ -530,10 +563,10 @@ export class EnrollmentsService {
     const teacher = this.context.teacherId();
     if (teacher !== null) {
       const [taught, owned] = await Promise.all([
-        this.prisma.scoped.course.count({
+        db.course.count({
           where: { id: { in: input.courseIds }, ...taughtBy(teacher) },
         }),
-        this.prisma.scoped.learningPath.count({
+        db.learningPath.count({
           where: { id: { in: input.pathIds }, createdById: teacher },
         }),
       ]);
@@ -547,13 +580,13 @@ export class EnrollmentsService {
 
     const [pathCourses, groupMembers] = await Promise.all([
       input.pathIds.length > 0
-        ? this.prisma.scoped.pathCourse.findMany({
+        ? db.pathCourse.findMany({
             where: { pathId: { in: input.pathIds } },
             select: { courseId: true },
           })
         : [],
       input.groupIds.length > 0
-        ? this.prisma.scoped.groupMember.findMany({
+        ? db.groupMember.findMany({
             where: { groupId: { in: input.groupIds } },
             select: { userId: true },
           })
@@ -573,7 +606,7 @@ export class EnrollmentsService {
     const published =
       chosen.length === 0
         ? []
-        : await this.prisma.scoped.course.findMany({
+        : await db.course.findMany({
             where: { id: { in: chosen }, status: "PUBLISHED" },
             select: { id: true },
           });

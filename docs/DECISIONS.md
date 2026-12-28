@@ -6278,3 +6278,652 @@ video that ends in full screen leaves full screen, so Next is in front of the le
 
 **Consequence.** Display only; nothing stored changes. The band's large title was part
 of the look approved in 273; it is smaller everywhere, not just for imported courses.
+
+## 282 — Dependencies with known advisories are upgraded, and CI fails on new ones
+
+**Context.** The security review (COR-20, S-01 and S-08) found `next` 16.3.5 in both web
+apps with three critical advisories (RCE through an SVG in the image optimiser, RCE in
+`use cache`, RCE in `next/og`) and high ones (SSRF in the image optimiser, a Server
+Actions DoS); `sharp` 0.35.4 under it; `zod` 4.6.5, which the API validates with, open to
+memory exhaustion on oversized constrained collections. `pnpm audit --prod` reported 4
+critical, 16 high, 20 moderate and 3 low, and nothing in CI looked. Nothing here uses
+`next/image`, yet `/_next/image` was served by both apps, and Caddy forwards every path.
+
+**Decision.** `next` and `@next/eslint-plugin-next` go to 16.4.6 (which brings `sharp`
+0.35.6), `zod` to 4.6.7, Prisma to 7.10.1 and DOMPurify to 3.5.2, and the lockfile is
+refreshed so transitive fixes come in. Three packages that a dependency pins at a
+vulnerable version are lifted with `overrides`, each to the first fixed release of the
+same major: `multer` (pinned by `@nestjs/platform-express`; we upload with busboy, but
+it is loaded), `es-toolkit` (by `@nestjs/config`) and `fast-uri` (by `ajv`). Both
+`next.config.ts` files set `images: { unoptimized: true }`, so the optimiser route is not
+served at all, and an e2e test in each app checks it answers 404. CI runs
+`pnpm audit --prod --audit-level high` before anything else is built. Two advisories are
+ignored in `auditConfig.ignoreGhsas`, because neither can be reached: `effect`'s ReDoS in
+`Schema.TemplateLiteral` (GHSA-7589-6fvf-x4pw), pinned by `@prisma/config`, which only
+reads our own `prisma.config.ts`; and `mysql2` (GHSA-f763-mv98-7rv9), pinned by the
+Prisma CLI, whose MySQL driver a PostgreSQL project never loads.
+
+**Consequence.** The audit is down to two moderate advisories in `minimatch` under
+typescript-eslint, lint tooling that never sees user input. A new high or critical
+advisory now fails CI until it is fixed or added to the ignore list with a reason here.
+Remove an override once its parent's own pin is past it. None of this reaches users until
+a release is published.
+
+## 283 — Inside an organisation, a permission is a button; the object decides
+
+**Context.** A security review of v1.8.0 (COR-20, COR-22) found seven places where a
+permission on the role list was taken to mean "every one of these" rather than "this
+kind of thing". Any instructor could read or overwrite the answer key to any quiz, open
+any course's builder copy with every lesson's content, download any learner's hand-in,
+and read everybody's record. Any learner could read a draft course by its id and take a
+quiz on a course they were not on, and be awarded its points; and instant feedback,
+asked outside an attempt, would mark each option in turn. The reports screen's own CSV
+export quoted cells but left a name such as `=HYPERLINK(…)` to run as a formula. None of
+these crosses from one organisation into another.
+
+**Decision.** The rule of decision 216, that an instructor's reach is the courses they
+teach, is now asked of the object everywhere it was missing, through one helper
+(`assertCanEditCourse`): the quiz editor's read and save, the builder's `GET
+/courses/id/:id` (which also now needs a course permission), and — through `taughtBy`,
+as marking already did — a hand-in's download. A quiz is taken only by somebody enrolled
+on its course, or by somebody who may edit it, previewing. Checking an answer belongs to
+the learner's own open attempt, and the first answer checked for a question is kept on it
+and is the one that counts at submit; asking again returns the verdict on that answer.
+CSV cells are written by one `csvCell`, now in `@corelearn/contracts`, by the server and
+the browser alike; a name somebody gives themselves is trimmed and at most 80
+characters.
+
+**Two parts differ from the review's suggested fix.** The lesson rail, `GET
+/courses/id/:id/outline`, is the learner's: it carries titles and statuses, no content,
+so it keeps no course permission and instead refuses a draft to anybody who does not
+build courses, as `bySlug` does (decision 204). And the people list stays open to an
+instructor, because the Enrol dialog, Grading and the course-instructors field all pick
+people from it, and enrolling somebody new on a course you teach is allowed (216). For
+somebody there by `report:view` alone it is a directory — name, email, role, status —
+with custom fields, last active and preferences held back, reading as a new invitation
+has them, since the contract has no "not yours to see". A person's full record, `GET
+/users/:id`, is for people management (`user:edit`) only; an instructor's view of their
+learners is the reports, already limited to what they teach.
+
+**Consequence.** An instructor who opens another instructor's course or quiz in the
+builder now gets a refusal instead of the editor. The webapp and the mock client send the
+attempt with every instant-feedback check. Locked lesson content and the hidden reports
+export are COR-6's and are not changed here.
+
+---
+
+## 284 — CI fails when schema.prisma and the migrations disagree
+
+**Context.** The tests build the Prisma client from `schema.prisma`, and the server builds
+its database from the migrations alone. Nothing compared the two, so a model changed
+without a migration passed CI and then broke in production, and a hand-edited migration
+could leave the schema describing a database that does not exist.
+
+**Decision.** CI's check job, once the database action has run every migration, runs
+`prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code`
+in `packages/database`, and fails if there is any difference, printing the missing
+migration as SQL. It compares the database the migrations built rather than
+`--from-migrations`, which in Prisma 7 needs a separate shadow database in the config:
+the database is already there, built exactly the way the server builds it.
+
+**Consequence.** The partial index `certificates_tenant_user_live_idx` (migration
+20260923144850), which the schema cannot state, is not reported: `migrate diff` leaves
+indexes it cannot express alone. A comment on `model Certificate` says it is there and
+must not be "fixed" by declaring an index. Today the check passes on `main`: there is
+no drift. With a field added to the schema and no migration it exits 2 and prints the
+`ALTER TABLE` that is missing.
+
+## 289 — The publish checklist opens a lesson at the block still to fill in
+
+**Context.** "Finish this lesson" on the publish checklist opened the lesson at the top.
+On a long page the author then had to hunt for the one part still holding its starter
+words, which the checklist knew about but did not say (COR-2, finding C10).
+
+**Decision.** An `EMPTY_UNIT` issue carries `blockId`, the first block still unfinished
+(`firstUnfinishedBlock`, the same test as `isPlaceholderBlock`). The checklist's button
+opens `?lesson=<id>&block=<block>`, and the page editor treats that block as one just
+added: scrolled to the middle of the window and outlined. A `block` the lesson does not
+have, or one asked for on a view other than the page, is ignored and the lesson opens at
+the top. Starter words in a new list point, an image's description and an embed's
+address are placeholders rather than stored text, and a new rating question stores no
+words for its ends; stored content from before is left as it is, and the check still
+calls those blocks unfinished.
+
+"Another point", which Add a point has stored for a long time, is not starter text to the
+check and stays shown as the words it is in the builder, as on `main`. Unit readiness
+uses the same test to decide which lessons learners see, so counting it would hide live,
+published lessons that still hold it, without telling anyone. Showing it as a placeholder
+while the check lets it through would let an author publish words they never saw. Having
+Add a point store a stand-in the check does count is a follow-up.
+
+**Consequence.** `blockId` is optional on `PublishIssue`, so an older client ignores it.
+The address can be shared or reloaded and lands on the same block.
+
+---
+
+## 286 — A failed add says why, and the catalog offers no button that can only fail
+
+**Context.** Three places where the screen and the API disagreed without saying so.
+Adding a lesson, quiz or module that failed left nothing but the Add button back as it
+was: `useAddUnit` kept the error and no caller showed it, and neither Add button showed
+a failed module. The catalog offered "Add to my learning" in an organisation that had
+turned self-enrolment off, and every press was refused. And the mock, which the webapp
+is built and tested against, let anybody join any course and brought every reactivated
+person back as Active, so neither difference showed until it was live.
+
+**Decision.** Each Add control shows its own failure, beside it, as the outline's other
+actions already did. The catalog shows no join button unless the organisation's setting
+is known and on; with it off, the page says that the administrator enrols people. The
+mock's `selfEnrol` checks what the API checks, in the API's order: the setting, then a
+published catalog course. Its `reactivate` brings somebody who never signed in back as
+Invited, as the API does for somebody who never set a password; the mock keeps no
+passwords, so never having signed in stands in. The mock has no seat limit, so seats
+are still not checked there.
+
+**Consequence.** Display and mock only; nothing stored changes. A course page reached
+from the catalog still opens with self-enrolment off; it only loses the button.
+
+## 287 — An upload still running is part of the lesson it is for
+
+**Context.** A video goes up the moment it is chosen and can take minutes, and nothing
+around it knew. Save stayed on and saved the lesson without the video, or with the
+placeholder; opening another lesson, or Discard, gave no warning and dropped the upload
+with the fields it sat in; and when the upload did finish it wrote the block back as it
+was when the file was chosen — the callback had closed over that copy — over anything
+typed since. TanStack Query also drops `mutate`'s callbacks once the component that
+called it has moved on.
+
+**Decision.** An upload control reports itself to the lesson editor while it runs
+(`useReportUpload`), and the editor counts a running upload as unsaved: the builder asks
+before leaving, the browser before closing. Save is off, Discard is off, and the line
+above them says a file is still uploading and to wait or cancel it; saving from the
+builder's "save before leaving" is refused with the same words rather than saving the
+lesson as it stands. When the upload finishes, its address goes to the `onUploaded` of
+the latest render, through `mutateAsync`, so it lands on the block as it is now. Built
+on decision 282, which stopped the player's length reading marking a saved video lesson
+unsaved.
+
+**Consequence.** Display only; nothing stored changes. "Throw them away" in the builder's
+dialog still means it, and stops the upload with the lesson's other changes. Covered end
+to end (`builder-upload.spec.ts`), as the webapp's screens are.
+
+## 290 — Wrong passwords are counted per address as well as per IP
+
+**Context.** Sign-in was limited to five attempts a minute per IP, held in memory in the
+API process (COR-20 S-09). Somebody sending from many addresses could keep guessing one
+account's password well past that.
+
+**Decision.** `SignInFailures` counts wrong passwords per email address, registered or
+not: ten in fifteen minutes, and that address is refused with a 429 until the oldest of
+them is fifteen minutes old. The check runs before any password is checked, and the same
+for an address with no account, so the refusal says nothing about who has one. A right
+password clears the count. Signing in at an organisation's address and at the bare
+domain share the one count. The per-IP limit stays as it was.
+
+**Consequence.** Anybody who knows an address can keep it refused for fifteen minutes at
+a time by getting its password wrong. The person can still reset their password, which
+is not counted. Like the throttler, the count is held in memory, one per API process:
+production runs one. Before it runs more than one, both move to a shared store such as
+Redis. That is not built.
+
+**Amended after review (COR-47).** Checking the count before the password and adding to
+it afterwards let tries sent together all pass the check while the first was still being
+hashed. Now each try is counted in the same step as the check, before the password is
+looked at, and a right password clears the count, so ten is ten however the tries
+arrive. A completed password reset also clears the count. The 429 tells people to reset,
+and a reset is the way out for somebody whose address a stranger is keeping refused.
+
+## 291 — Production refuses the development session secret
+
+**Context.** `.env.example`'s `SESSION_SECRET` is 60 characters and public. The check
+was on length alone, so a production server could start with it, and anybody who had
+read the repository could sign session cookies (COR-20 S-10).
+
+**Decision.** With `NODE_ENV=production`, a `SESSION_SECRET` that starts with `dev-only`
+stops the API at start-up and says how to make a real one. Development and test still
+accept it.
+
+**Consequence.** `deploy/.env.example` leaves the secret empty, so an installation set up
+from it is not affected. One that copied the root `.env.example` will not start until it
+has a secret of its own.
+
+## 292 — An asset path is one slash, then not another
+
+**Context.** `AssetPathSchema` accepted anything that started with `/`, including
+`//other-host/x`, which a browser reads as another site's address (COR-20 S-11).
+
+**Decision.** A path starts with one `/` followed by anything except a second `/` or a
+`\`, since browsers read `/\host` the same way. Full `http(s)://` URLs are accepted as
+before.
+
+**Consequence.** The schema checks cover images, lesson files and video addresses, on
+the way in and in responses. Bundled samples (`/samples/…`) and the API's file paths each
+start with a single `/`, so none of them changes. A stored value that starts with `//`
+would now fail its response check. None is expected, because the old check let one
+through only when somebody typed it.
+
+**Amended after review (COR-47).** Browsers delete tabs and newlines from a URL before
+reading it, so `/\t/host/x` reached them as `//host/x`. A path may now contain no control
+character at all (`\x00` to `\x1f`, and `\x7f`). A plain space is still allowed, because
+browsers keep it and it cannot turn a path into an address.
+
+## 293 — A query parameter is read through a schema, even a single one
+
+**Context.** The console's address check read `?slug` with a raw `@Query("slug")`.
+`?slug=a&slug=b` reaches that as an array, and the check answered with a 500 (COR-22
+F15).
+
+**Decision.** It is read through `zodQuery`, as every other query is. A repeated `slug`
+is a 422.
+
+## 294 — Storage and published-course limits queue as the seat limit does
+
+**Context.** The seat limit takes an advisory lock before it counts (`seatsOf`). The
+published-course and storage limits did not. Two publishes at once could each see the
+last place, and two uploads finishing together were each checked against a total from
+before either arrived (COR-22 F13). Certificate templates could also still be made and
+changed with certificates switched off (F14).
+
+**Decision.** Each limit has its own transaction-scoped advisory lock, keyed by limit and
+organisation (`queueFor` in `limits.ts`). `assertCanPublish` takes it before counting.
+An upload counts the storage again, under the lock, when its size is known, and sets
+its size in the same transaction. The check made before the bytes arrive stays, so a
+full organisation is still told before it uploads. Making or changing a certificate
+template asks `assertFeature(…, "certificates")`, like the other features.
+
+**Consequence.** Uploads that finish at the same moment for one organisation settle one
+after the other, which costs a few milliseconds each. An invitation never waits for an
+upload, since the locks are separate.
+
+## 295 — The design-system pages do not exist in production
+
+**Context.** `/dev/kitchen-sink`, `/dev/type` and `/dev/data` were in production builds,
+open without signing in. The README said they existed only in development (COR-22 F16).
+
+**Decision.** `app/dev/layout.tsx` calls `notFound()` when `NODE_ENV` is `production`,
+and `/dev` is no longer on the list of pages that need no session.
+
+**Consequence.** In development, the pages need a sign-in like everything else.
+
+## 296 — Without Postgres, the API's tests say so once, and each file fails once
+
+**Context.** With no database, every API integration file failed twice: once
+connecting, and again in `afterAll`, which called `close()` on an app that was never
+made. The second error buried the first, and neither said what was missing (COR-19
+F10).
+
+**Decision.** Teardown is `app?.close()` and `fixture?.cleanUp()`. A Vitest global
+setup (`src/test/database-check.ts`) tries `DATABASE_URL`'s host and port before any
+file runs. If nothing answers, it prints "Start it: pnpm db:up && pnpm db:setup". It
+does not stop the run: unit tests need no database. The integration tests still fail
+rather than skip.
+
+## 297 — Flaky end-to-end tests are listed in the job summary
+
+**Context.** CI retries a failed Playwright test twice. A test that passes on a retry
+is green, so a test going flaky was visible only to somebody who opened the HTML report
+(COR-19 F8).
+
+**Decision.** In CI, Playwright also writes a JSON report. `e2e/flaky-summary.mjs`
+reads it and puts the flaky count and the list of flaky tests in each e2e job's summary,
+with a warning on each one. It never fails the job.
+
+**Consequence.** `failOnFlakyTests` is the next step, once the count has stayed at
+zero for a while. It is not on yet: PROGRESS.md still lists a flaky colour-contrast check
+on Reports (M20), and with it on, that one test would fail the run.
+
+## 298 — Coverage is measured in CI, and reported, not enforced
+
+**Context.** Nobody could say how much of the code the tests reach (COR-19 F9).
+
+**Decision.** `@vitest/coverage-v8`, at vitest's version, in every package that runs
+Vitest. The `check` job runs the tests with coverage on, posts each package's line,
+branch and function totals to the job summary (`scripts/coverage-summary.mjs`), and
+uploads the HTML reports as the `coverage` artifact. There is no threshold.
+
+**Consequence.** Local `pnpm test` is unchanged and writes no coverage. A threshold can
+come later, once there is a baseline to set it from.
+
+## 299 — The server deploys the newest tag that has images, not the newest tag
+
+**Context.** `deploy.sh` took the newest `vX.Y.Z` tag in the repository as the release
+to deploy. Images are only tagged `X.Y.Z` for a published release that is not a
+pre-release, so a tag pushed on its own, a pre-release or a release whose Images
+workflow failed never gets them. The server then waited 45 minutes for images that were
+never coming and after that failed every five minutes, and a hotfix published as a lower
+version behind that tag was never deployed at all.
+
+**Decision.** From the newest tag down, the server asks the registry
+(`docker manifest inspect`, without pulling) whether all five of a tag's images are
+published, and takes the first that has them. The ones it skips are named in the log.
+Nothing at or below the release that runs is asked about. "Not found" means skip;
+any other answer from the registry stops the run, so a registry outage never makes
+the server skip a good release. A release named by hand is not asked about, as before.
+
+**Consequence.** A stray tag still takes its version number: the next release has to
+be newer than it. docs/DEPLOY.md says never to push a bare tag and how to delete one.
+`deploy/test/deploy.test.sh` (in CI's check job) runs `deploy.sh --check` with fake
+`git` and `docker`. The change reaches production only when the server's checkout is
+on a release that contains it: deploy.sh runs from that checkout.
+
+## 285 — The database refusing a request is the person's 409 or 404, not our 500
+
+**Context.** A Prisma error that no service caught left as a 500, "Something went wrong
+on our side". Two of them are not our side going wrong: P2002, a unique index refusing
+a second row that two requests raced to create, and P2025, a row deleted between being
+read and being written. Only three console services translated P2002 themselves, each
+for its own field. Two quick presses of Start on a quiz hit exactly this: both counted
+the same attempts taken, both asked for the next number, and the loser got a 500.
+
+**Decision.** `ApiErrorFilter` maps P2002 to 409 `CONFLICT` and P2025 to 404 `NOT_FOUND`,
+with a plain message and without the database's text; every other Prisma error is still
+a logged 500. The three console services keep their own handling, because they name the
+field that was taken ("Another organisation has taken that address"), which the filter
+cannot. Starting a quiz goes further: when the unique index refuses the second of two presses
+that overlap, that press gets back the open attempt the first one started, so it
+neither fails nor spends an attempt. A second press that arrives after the first has
+committed still counts one attempt taken and opens the next one, as it did before;
+returning an open attempt from Start in that case would be a behaviour change of its
+own and is not made here.
+
+**Consequence.** No schema change. Responses that were 500s for these two cases are now
+409 or 404, which the webapp already shows as their message.
+
+## 300 — A release is deployed only if its commit passed CI on main
+
+**Context.** Publishing a release ran only the Images workflow, which builds the images
+and checks that they start; it runs no lint, unit, integration or end-to-end test. CI runs
+on pushes to `main` and on pull requests, and nothing linked the two. A release on a
+commit whose CI failed, was still running, or never ran (a tag on a branch) was deployed
+to production within five minutes of being published.
+
+**Decision.** The Images workflow, for a release, first runs a job of its own,
+`.github/scripts/release-gate.sh`, before anything is built. Through the GitHub API it
+requires the release's commit to be on `main` (`compare` says identical or behind), and
+CI's newest run for that commit, on a push to `main`, to have concluded `success`. A run
+still going is waited for, up to 50 minutes, because a release is often published
+straight after a merge. If the gate fails, the image job does not run, so no image gets
+the version and the server never deploys it (decision 299 makes the server skip such a
+tag rather than wait for it).
+
+**Why not `workflow_run` or a required check on the tag.** Starting Images from CI's
+completion would lose the release event's tag and pre-release flag, and GitHub's required
+checks apply to branches, not to releases.
+
+**Consequence.** A release takes as long as CI on its commit, at worst, before it ships.
+A flaky failure on `main` blocks releasing that commit until CI is re-run there.
+`.github/scripts/release-gate.test.sh`, in CI's check job, runs the gate against a fake
+`gh`. Branch protection on `main` (COR-28 F2) is the other half: it keeps an untested
+commit off `main` in the first place.
+
+**What it does not cover.** GitHub runs a release's workflow from the tagged commit
+itself. A release on a commit from before this change, or on a branch that edits or
+drops the gate, builds and publishes its version with no gate at all. Two things close
+that, and neither is done here: a tag ruleset that lets only the owner create `v*`
+tags, and the server checking for itself that a tag's commit is on `main` before
+deploying it (`git merge-base --is-ancestor`), since the server's copy of `deploy.sh`
+cannot be swapped by a release.
+
+## 301 — A migration that drops or renames fails its pull request, unless labelled
+
+**Context.** A rollback puts the previous release back against the newer schema: the
+server never undoes a migration (decision 226). The previous release breaks if a new
+migration dropped or renamed a table or column it reads. docs/DEPLOY.md asked for
+backward-compatible migrations, but nothing checked.
+
+**Decision.** A Migrations workflow runs on every pull request that touches
+`packages/database/prisma/migrations/`. It checks only the `migration.sql` files the pull
+request adds or changes, with SQL comments taken out, for `DROP COLUMN`, `DROP TABLE`,
+`RENAME` (of a table, a column or an enum value; renaming an index is harmless and
+allowed), `SET NOT NULL`, and `ADD COLUMN … NOT NULL` with no `DEFAULT` (the previous
+release inserts rows without it), and fails on any of them, pointing at the line. A pull request labelled
+`migration-not-rollback-safe` passes, with the lines as warnings: that is for a drop the
+previous release never reads, and the pull request has to say so. The workflow is
+separate from CI so that adding the label re-runs only this check.
+
+**Consequence.** Dropping something takes two releases: one that stops using it, then
+one that drops it. Migration 20261125120000, which dropped `email_from_name`, is the kind
+of change this stops; it is already released and is not checked again. A drop written
+inside a `/* */` comment or a string would be reported too; a label settles it. Other
+changes that can break the previous release (changing a column's type, dropping a
+function it calls) are not checked yet. The label has to exist in the repository before
+anyone can use it.
+
+## 288 — The demo and the server run one set of completion and page rules
+
+**Context.** Four rules were written twice, once in the API and once in the mock that
+the demo and the end-to-end suite run on, and the copies had drifted (COR-22 F08). The
+mock's rollup ignored a course's completion rule, so a course that also wants its
+quizzes passed was "Completed" in the demo the moment every lesson was, while the server
+held it at 99%. The mock checked only a page's content type, so a page with two blocks
+sharing an id, or a practice question whose answer is not an option, saved in the demo
+and was refused by the API. Its publish checklist was its own: it blocked a written
+summary under twenty characters, which the API allows, and let a quiz question with no
+right answer through, which the API refuses. Outline planning's checks were copied by
+hand. COR-9 is about to add a third completion rule, which would have had to be written
+twice again.
+
+**Decision.** The rules are pure functions in `packages/contracts`, as the lesson locks
+already were (`completion.ts`), and both sides call them:
+
+- `rollUpEnrollment` (`rollup.ts`): progress, minutes and lessons left, status, and
+  whether the course is finished under its rule. The caller reads the rows (only the
+  lessons learners can see, DECISIONS 233) and writes the answer back.
+- `findPageProblem` (`page-rules.ts`): repeated block ids, unplayable videos and
+  practice questions with no possible right answer. Whether an uploaded file is this
+  organisation's needs the database, so the caller passes that check in and it runs in
+  the order it always did. The mock passes none; its files are not an organisation's.
+- `publishIssues` and the per-lesson readiness rules (`publish.ts`), which the API's
+  `unit-readiness.ts` used to hold. They read a quiz question as the database stores it,
+  because a question that will not parse is the one to report; `questionRowOf` turns
+  the mock's parsed questions into that shape. The block an unfinished lesson's issue
+  names (DECISIONS 289) comes from the same function, `unfinishedBlockOf`.
+- `checkOutlinePlan` (`outline.ts`): a plan names only this course's modules and
+  lessons, each once. Making the changes stays with each side.
+
+The API's behaviour does not change: its messages, the order of its checks and its
+queries are the same, and its tests pass unchanged.
+
+**Consequence.** The mock changes where it disagreed with the API: its checklist is the
+API's; an enrolment's bar shows 1% after the first lesson and 99%, not 100%, while a
+quiz still has to be passed; a finished enrolment stays finished when a lesson is added,
+and a reset clears the completion date as the API's does. One difference is left: the
+API leaves lessons still being written out of an enrolment's count (DECISIONS 233), and
+the mock, which also still shows them to learners, counts them. A new completion rule
+(COR-9) is added once, in `rollUpEnrollment`.
+
+## 302 — Templates, chosen lessons, one completion sentence, and publish that assigns
+
+**Context.** Phase 2 of the course creation redesign (COR-9, from the COR-2 plan the
+owner approved on 2026-12-23) needs four things from the API: a course started from a
+template, a way for a course to ask for only some of its lessons, one plain sentence for
+how a course is completed that the builder and the learner's course home (COR-5) both
+show, and publishing that can give the course to people at the same time. The owner's
+rule for every phase: someone who has never used CoreLearn can make and publish a first
+course without learning anything first. And, on COR-2, edits to a published course go
+live as they save (Q2, option A), so nothing here holds a draft of a live course.
+
+**Decision.**
+
+- **Templates are an outline and three settings, in the contracts.**
+  `COURSE_TEMPLATES` (`course-templates.ts`) is the registry the API and the mock both
+  build from. `POST /courses/from-template` makes the course, its modules and lessons and
+  its settings in one transaction, as an ordinary draft: the lessons are the usual
+  unfinished stand-ins, so the publish checklist still asks for each to be written. Two
+  templates: **Self-paced course** (today's defaults and a final quiz, which is a lesson
+  like the rest: finishing it is passing it) and **Onboarding programme** (lessons in
+  order, due in 14 days, and a learning path with the course as its first step for the
+  path builder to take on from; only for somebody with `path:manage`, otherwise
+  `pathId` is null). The category is the template's unless the author gives one, so a
+  template adds no question. Policy to sign and Live training join the registry once
+  COR-3's features exist; they are not offered before then, not even greyed out. The
+  route is `/courses/from-template` rather than the plan's `/authoring/courses/…`,
+  because every course-level route lives under `/courses`. `CreateCourseRequest`'s old
+  `templateId` stays, ignored, so no caller breaks.
+- **Chosen lessons is a third rule and a per-lesson flag.** `CompletionRule.CHOSEN_UNITS`
+  (an enum value, so a migration) and `Unit.countsTowardCompletion`, true by default (a
+  column, in the same additive migration). Every existing course keeps its rule and every
+  existing lesson counts, which is what each meant before there was a choice; no other
+  rule reads the flag. A flag on the lesson rather than a list on the course, so a deleted
+  lesson leaves nothing behind. `countedUnits` decides what a course asks for:
+  `rollUpEnrollment` measures the bar, the lessons left and the minutes left against the
+  chosen lessons only, counts time on any lesson toward the weekly goal, and still sends
+  Continue to the first lesson not done in outline order, as the API's `nextUnit` does.
+  A course with every lesson unticked asks for all of them rather than being finished by
+  enrolling on it, so this needs no new checklist item. Changing the rule or a lesson's
+  flag rolls up everybody on the course, as any rule change already did.
+- **One sentence, `completionSentence`** (`completion-sentence.ts`), from the rule, the
+  lessons learners see, whether there is a certificate and the due period: "Learners
+  finish this course when they complete all 6 lessons. They get a certificate when they
+  do. It's due 2 weeks after someone is assigned it." The learner's version speaks to
+  them ("You finish…") and leaves out the due period, because their course home has their
+  real date. Chosen lessons are named up to four ("complete "Welcome" and "Final quiz". The
+  other lesson is optional.") and counted beyond. No rule's name appears in it.
+- **Publish takes an optional `{ assign }`** of people, groups and a due date, and returns
+  `{ course, enrolledCount, emailCount }`. The enrolment is the wizard's own —
+  `EnrollmentsService.enrolIn`, which `create` now calls too — inside publishing's
+  transaction, so the course goes live and the people are on it, or neither: an assignment
+  naming nobody refuses the publish as well. Its rules, its activity events and its "you
+  have been assigned" email are the wizard's, through `NotifyService` and the queue, so the
+  email goes where every other one does: Mailpit locally, the memory transport in tests.
+  `emailCount` is the new enrolments of active people who have not switched that email
+  off, which is the notifier's rule. Assigning needs `enrollment:manage`, as the wizard
+  does. Given to people when it is already published, it only enrols and does not ask the
+  checklist again: a lesson still being written is hidden from learners (DECISIONS 233)
+  and should not stop anybody being given the rest. A plain publish of a published course
+  is what it was.
+
+**Consequence.** `ApiClient.courses.publish` returns a `PublishResult` rather than a
+`Course`; nothing read the old result. The screens — the template picker, the lesson's
+tick, the sentence, and the assign step of Publish — are the UI task's. A third and fourth
+template are a registry entry each.
+
+## 303 — A course can be started from a Word document or a PDF, without AI
+
+**Context.** Phase 3 of the approved course creation plan (COR-2, revision 4, section 9;
+task COR-11) adds "Import a document" to the start screen. Without AI, a Word file is split
+at its headings into modules and lessons and a PDF becomes one lesson that shows it. The
+result has to be an ordinary draft course, and nothing new may be required on the way to
+a first course. Reading .docx needs a server dependency, and it parses files from outside
+in the API's own process.
+
+**Decision.** `POST /courses/import` takes one file as `multipart/form-data` (part `file`,
+like an upload), with an optional `title` and `category` in the query. It needs
+`course:create`, is throttled to 10 a minute, and returns `{ course, imagesLeftOut,
+tablesAsText }`. The course is a draft and assigned-only, taught by whoever imported it,
+in category "General" unless another is given, the same as `POST /courses`. Modules,
+lessons and course are made in one transaction, so a document arrives whole or not at
+all.
+
+- **The reader is mammoth** (1.13.1, BSD-2-Clause, maintained, released December 2026).
+  It reads a .docx by what each paragraph _is_: Heading 1–6 become `<h1>`–`<h6>`, lists
+  become lists and bold stays bold, while fonts and colours are dropped. The split needs
+  exactly that. Its options are fixed rather than left to defaults: no reading files
+  outside the document (`externalFileAccess: false`, against linked pictures pointing at
+  the server's disk), no style map from inside the document (`includeEmbeddedStyleMap:
+false`), and pictures are never unpacked. Each picture is counted and dropped, because an
+  image block needs a description that documents rarely have.
+- **The archive is opened before mammoth sees it** (`zip-guard.ts`). A .docx is a zip, and
+  the size a zip claims for its files can be a lie. Every `.xml` and `.rels` part is
+  inflated by Node's zlib with a hard output cap: 25MB of XML in total and 2,000 files at
+  most. Encrypted, Zip64 and malformed archives are refused with a sentence. Pictures are
+  not inflated, because nothing reads them. The upload itself is capped at 20MB and held in
+  memory only while it is read; the .docx is not kept.
+- **The split** (`split.ts`). The course's name is the Title paragraph if there is one.
+  Otherwise, if the shallowest heading appears once and comes first, that heading names
+  the course. Failing both, the file's name is used. With two or more heading levels left,
+  the shallowest makes modules, the next makes lessons, and deeper headings stay inside
+  their lesson. With one level, each heading is a lesson in "Module 1". With none, the
+  whole document is one lesson. Nothing is dropped. Text before the first heading becomes
+  "Introduction". Text between a module heading and its first lesson becomes a lesson
+  named after the module. A heading with nothing under it gets the stand-in text the
+  publish check already flags. A table becomes a line per row, its cells joined by " · ",
+  because the editor has no tables. Links into the document itself (footnote markers) are
+  unwrapped. Each lesson is one Text block, and its HTML goes through
+  `sanitizeRichText` (DECISIONS 171) and then through the same page check and cleaning as
+  a saved lesson. The planner's limits apply: 50 modules, and 100 lessons a module.
+- **A PDF is kept as a lesson PDF** through `FilesService.keep`, which is the second half
+  of `upload` taken out for this. The same storage limit, organisation check and daily
+  sweep apply (DECISIONS 189, 294). Its pages are counted as the bytes stream past
+  (`/Type /Page` marks), so a 50MB PDF is never held in memory. A PDF that packs its
+  objects into compressed streams counts as 1. The viewer reads the real count when it
+  opens the file, and the author can correct it.
+- **The demo** imports a PDF the same way and refuses a Word document with a sentence,
+  because the browser has no .docx reader. Carrying mammoth's browser build into the
+  webapp for the demo alone was not worth it.
+
+**Consequence.** Pictures, text boxes' layout, tables as tables, comments and tracked
+changes do not survive an import. The response's counts let the builder say so. PowerPoint
+is later, as the plan says. A PDF's text is not read, so a PDF is never split. Phase 4's
+AI import would improve this path rather than replace it. Parsing untrusted documents in
+the API process is the risk this adds. The archive guard, the fixed reader options and the
+sanitiser are the mitigations, and Sage was asked for a security review before merge.
+Reading runs on the API's event loop, so a large document holds other requests up for as
+long as it takes; the XML cap and the throttle bound that, and moving the reading to a
+worker thread is the next step if it shows.
+Footnotes come out at the end of the last lesson rather than beside their markers.
+
+## 304 — A lesson opens asking how to start it, Add is grouped, and blocks are a bar
+
+**Context.** The owner sent five pictures of TalentLMS's course screen and asked for the
+same in CoreLearn (COR-56): an Add menu in groups with the lesson builder at the top, a
+new lesson that opens on "Start from scratch", "Import from document", "Generate with AI"
+and "Use a template", and, from scratch, an empty page with a row of round block buttons
+along the bottom. CoreLearn already had nearly every block in the last picture (213); what
+it lacked was that way in. Since 276 a new lesson opened asking "What does this lesson
+start with?", five kinds of first part, and a block was added from menus inside the
+lesson. Asked on the task, the owner chose to leave AI out for now, and named the lesson
+builder "CoreTalentCraft".
+
+**Decision.**
+
+- **Add is grouped.** CoreTalentCraft is at the top, then three groups that open beside
+  the menu: "Standard content" (Reading, Video, PDF, Audio, Embed), "Learning
+  activities" (Quiz, Assignment, Survey) and "More" (Module, and Plan the outline). "Add
+  to this module" in the outline has the same choices without "More". Each choice keeps
+  its line of explanation.
+- **Standard content is a lesson that starts as one thing.** Picking Video makes a lesson
+  whose page is one video block and opens on it. It is still a page (213), so anything
+  can be added under it. This takes back one consequence of 276, "a lesson's kind can no
+  longer be picked from the Add menu": the commonest lesson there is, a video, was a
+  click further away than it needed to be. A Reading opens straight in its editor.
+- **A new lesson asks how to start, not what it starts with.** "How do you want to start
+  this lesson?" offers Start from scratch and Use a template. Only what works is offered:
+  a choice that cannot be taken is not shown, not even greyed out (302). So "Generate with
+  AI" is absent, by the owner's choice, and "Import from document" is absent until a
+  document can be read into one lesson: 303 reads a document into a whole course, which
+  belongs on the course's start screen and not on a lesson's.
+- **From scratch is an empty page.** The lesson still holds the one stand-in text block
+  every new lesson is made with, because a page with no blocks cannot be saved; the
+  editor only keeps it out of sight until the first block is picked, which replaces it.
+  Nothing is saved by choosing, and Discard brings the question back.
+- **A template is a list of blocks, in the builder.** Six of them
+  (`lesson-templates.ts`): Explain one idea, Video with a check, Step-by-step guide,
+  Policy or reference, Words to learn, Tour of a product or place. Picking one fills the
+  lesson's draft with the blocks Add makes (`newBlock`), still holding their stand-in
+  words and empty files, so the publish checklist asks for each and a template cannot be
+  published as it came. The headings between them are real text. The API never hears of
+  templates and nothing records which one a lesson came from, so there is no migration
+  and no new endpoint. A course's templates are in the contracts because the API builds
+  from them (302); these are not, because it does not.
+- **Every block is on a bar at the bottom of the lesson.** Fourteen round buttons in the
+  lesson's sticky footer, one for each kind of block except Continue (which is a part's
+  new screen, made by "Split here"). Each adds its block at the end of the lesson and
+  brings it into view. The parts are worked out from the blocks as before (276), so text
+  added under a video becomes a reading part and a video is a part of its own. The
+  buttons inside the lesson still put something in the middle. The buttons are icons with
+  their names as tooltips, because fourteen words do not fit on one line; each has its
+  name for a screen reader, and the bar scrolls sideways on a narrow screen.
+- **The name is written once.** `LESSON_BUILDER_NAME` in `unit-icons.ts` is what the top
+  of Add and the start screen show. What it makes is called a lesson everywhere else,
+  the outline and the learner's side included, and a new one is still titled "New
+  lesson". "TalentCraft" is TalentLMS's name for its own editor, so a name that contains
+  it may be one they object to; that is the owner's call, and changing it is one line.
+  None of TalentLMS's pictures or wording is used.
+
+**Consequence.** A video lesson is two clicks from Add and needs no save before its
+upload. The start question has two answers today and room for two more. The old question,
+"What does this lesson start with?", is gone, and with it `StarterPicker`; its five
+answers are the Standard content group and the first five buttons of the bar. The
+instructor course's builder lessons and the explainer video's builder scenes, which 276
+already left describing older screens, are one step further behind.

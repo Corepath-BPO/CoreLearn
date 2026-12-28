@@ -80,7 +80,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await removeTestOrganisations();
   await owner.$disconnect();
-  await app.close();
+  await app?.close();
 });
 
 beforeEach(() => {

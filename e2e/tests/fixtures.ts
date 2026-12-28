@@ -163,12 +163,21 @@ export async function freshData(page: Page): Promise<void> {
  * a third of what an audit would, so a green run is a floor rather than a
  * finish line — the contrast and keyboard work is still checked by hand.
  */
-export async function expectNoAxeViolations(page: Page): Promise<void> {
+export async function expectNoAxeViolations(
+  page: Page,
+  /** A selector to scan inside, for a test about one part of a screen. */
+  within?: string,
+): Promise<void> {
   await withoutMotion(page);
 
-  const results = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-    .analyze();
+  const scan = new AxeBuilder({ page }).withTags([
+    "wcag2a",
+    "wcag2aa",
+    "wcag21a",
+    "wcag21aa",
+    "wcag22aa",
+  ]);
+  const results = await (within === undefined ? scan : scan.include(within)).analyze();
 
   const found = results.violations.map(
     (violation) =>

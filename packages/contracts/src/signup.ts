@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { EmailSchema, SlugSchema } from "./primitives";
+import { EmailSchema, personNameSchema, SlugSchema } from "./primitives";
 
 /**
  * Creating an organisation.
@@ -56,8 +56,8 @@ export const OrganisationSlugSchema = SlugSchema.min(3, "Use at least 3 characte
 
 export const SignupRequestSchema = z
   .object({
-    firstName: z.string().trim().min(1, "Enter your first name"),
-    lastName: z.string().trim().min(1, "Enter your last name"),
+    firstName: personNameSchema("first"),
+    lastName: personNameSchema("last"),
     email: EmailSchema,
     password: z.string().min(12, "Use at least 12 characters"),
     confirmPassword: z.string().min(1, "Type the password again to confirm it"),

@@ -17,7 +17,11 @@ export type BuilderSelection =
   | { kind: "home" }
   | { kind: "outline" }
   | { kind: "settings" }
-  | { kind: "unit"; unitId: string; view: UnitView };
+  /**
+   * `block` is a block to open the lesson at, as the publish checklist does
+   * for one still to fill in. DECISIONS 289.
+   */
+  | { kind: "unit"; unitId: string; view: UnitView; block?: string };
 
 export const HOME: BuilderSelection = { kind: "home" };
 
@@ -33,19 +37,20 @@ export function allUnits(course: CourseDetail): Unit[] {
 export function sameSelection(a: BuilderSelection, b: BuilderSelection): boolean {
   if (a.kind !== b.kind) return false;
   if (a.kind === "unit" && b.kind === "unit") {
-    return a.unitId === b.unitId && a.view === b.view;
+    return a.unitId === b.unitId && a.view === b.view && a.block === b.block;
   }
   return true;
 }
 
 /**
  * The selection a URL asks for: `?view=settings`, `?view=outline`,
- * `?lesson=<id>`, or `?lesson=<id>&view=details` for a quiz's details.
+ * `?lesson=<id>`, or `?lesson=<id>&view=details` for a quiz's details, and
+ * `&block=<id>` for one block of a lesson's page.
  * Anything it cannot place — a lesson since deleted, a view that does not
  * exist — is the course home.
  */
 export function selectionFromQuery(
-  query: { lesson?: string; view?: string },
+  query: { lesson?: string; view?: string; block?: string },
   course: CourseDetail,
 ): BuilderSelection {
   if (query.lesson) {
@@ -57,7 +62,15 @@ export function selectionFromQuery(
       (unit.content.type === "SURVEY" && query.view === "results")
         ? query.view
         : defaultView(unit);
-    return { kind: "unit", unitId: unit.id, view };
+    const block =
+      view === "details" &&
+      unit.content.type === "PAGE" &&
+      unit.content.blocks.some((candidate) => candidate.id === query.block)
+        ? query.block
+        : undefined;
+    return block === undefined
+      ? { kind: "unit", unitId: unit.id, view }
+      : { kind: "unit", unitId: unit.id, view, block };
   }
   if (query.view === "settings") return { kind: "settings" };
   if (query.view === "outline") return { kind: "outline" };
@@ -77,6 +90,7 @@ export function queryFromSelection(
     params.set("lesson", selection.unitId);
     const unit = allUnits(course).find((candidate) => candidate.id === selection.unitId);
     if (unit && selection.view !== defaultView(unit)) params.set("view", selection.view);
+    if (selection.block !== undefined) params.set("block", selection.block);
   }
   const query = params.toString();
   return query === "" ? "" : `?${query}`;

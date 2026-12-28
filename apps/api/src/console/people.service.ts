@@ -10,6 +10,7 @@ import {
   type ConsolePeoplePage,
   type ConsolePerson,
   type ConsolePersonDetail,
+  toCsv,
 } from "@corelearn/contracts";
 import { leaveConsoleForTenant, type Prisma } from "@corelearn/database";
 
@@ -19,7 +20,6 @@ import { NotifyService } from "../notify/notify.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { assertSeats } from "../tenancy/limits.js";
 import { RequestContext } from "../tenancy/request-context.js";
-import { csvCell } from "./audit.service.js";
 import { AUDIT_SELECT, recordAudit, toAuditEvent } from "./console-support.js";
 import { type StaffContext } from "./console.decorators.js";
 import { displayName } from "./organisations.service.js";
@@ -147,7 +147,7 @@ export class PeopleService {
 
     return {
       fileName: `corelearn-people-${new Date().toISOString().slice(0, 10)}.csv`,
-      csv: lines.map((line) => line.map(csvCell).join(",")).join("\r\n") + "\r\n",
+      csv: toCsv(lines),
     };
   }
 

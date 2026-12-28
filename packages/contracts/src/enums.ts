@@ -21,7 +21,16 @@ export type CourseStatus = z.infer<typeof CourseStatusSchema>;
 export const CourseVisibilitySchema = z.enum(["CATALOG", "ASSIGNED_ONLY"]);
 export type CourseVisibility = z.infer<typeof CourseVisibilitySchema>;
 
-export const CompletionRuleSchema = z.enum(["ALL_UNITS", "ALL_UNITS_AND_PASS_QUIZZES"]);
+/**
+ * When a course counts as finished. `CHOSEN_UNITS` is every lesson the author
+ * has left counting (`Unit.countsTowardCompletion`), so a course can carry
+ * extra reading nobody has to open. DECISIONS 302.
+ */
+export const CompletionRuleSchema = z.enum([
+  "ALL_UNITS",
+  "ALL_UNITS_AND_PASS_QUIZZES",
+  "CHOSEN_UNITS",
+]);
 export type CompletionRule = z.infer<typeof CompletionRuleSchema>;
 
 /** SCORM is reserved for a later phase and is intentionally not built yet. */

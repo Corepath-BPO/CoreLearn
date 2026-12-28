@@ -2,13 +2,24 @@ import { randomUUID } from "node:crypto";
 import { Injectable } from "@nestjs/common";
 import { type Prisma } from "@corelearn/database";
 import {
+  COURSE_TEMPLATES,
   CourseDeleteCheckSchema,
+  CreatedFromTemplateSchema,
+  EnrolRequestSchema,
+  PublishResultSchema,
+  type CourseTemplate,
+  type CreateCourseFromTemplateRequest,
+  type CreatedFromTemplate,
+  type PublishCourseRequest,
+  type PublishResult,
+  OUTLINE_REPEATED_MESSAGE,
   PublishCheckSchema,
-  UNPLAYABLE_VIDEO_MESSAGE,
+  checkOutlinePlan,
+  findPageProblem,
   isPageUnitType,
   leadTypeOf,
   newSurvey,
-  videoSourceOf,
+  publishIssues,
   type CourseDeleteCheck,
   type CourseDetail,
   type CreateCourseRequest,
@@ -16,11 +27,9 @@ import {
   type CreateUnitRequest,
   type PlanOutlineRequest,
   type PublishCheck,
-  type PublishIssue,
   type ReorderSectionsRequest,
   type PageBlock,
   type PageContent,
-  type PracticeQuestion,
   type ReorderUnitsRequest,
   type UnitContent,
   type UnitType,
@@ -40,19 +49,13 @@ import { sanitizeRichText } from "../common/rich-text.js";
 import { slugBase } from "../common/slug.js";
 import { logActivity } from "../reports/activity-log.js";
 import {
-  hasStarterText,
-  isEmptyUnit,
-  isQuestionlessSurvey,
-  isUnwrittenAssignment,
-  lacksAnswer,
-} from "../progress/unit-readiness.js";
-import {
   COURSE_SELECT,
   SECTION_SELECT,
   toCourseDetail,
 } from "../courses/course.mappers.js";
-import { abilityFor, asCourse } from "../auth/permissions.js";
+import { assertCanEditCourse } from "../auth/course-access.js";
 import { assertOwnTemplate } from "../certificates/certificates.service.js";
+import { EnrollmentsService } from "../enrollments/enrollments.service.js";
 import { FilesService } from "../files/files.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { assertCanPublish } from "../tenancy/limits.js";
@@ -67,6 +70,16 @@ import {
   SURVEY_UNIT_MINUTES,
   placeholderFor,
 } from "./placeholders.js";
+
+/** A course made from a document: its name, and its modules of pages. DECISIONS 303. */
+export type ImportedCourseInput = {
+  title: string;
+  category: string;
+  modules: {
+    title: string;
+    lessons: { title: string; content: PageContent; estimatedMinutes: number }[];
+  }[];
+};
 
 /**
  * Building a course.
@@ -88,56 +101,212 @@ export class AuthoringService {
     private readonly context: RequestContext,
     private readonly recalc: CourseRecalc,
     private readonly files: FilesService,
+    private readonly enrollments: EnrollmentsService,
   ) {}
 
   async create(input: CreateCourseRequest): Promise<CourseDetail> {
-    const session = this.context.requireSession();
-
     return this.prisma.transaction(async (tx) => {
-      const slug = await this.uniqueSlug(tx, input.title);
-      // What the organisation awards by default, chosen under Settings.
-      const { defaultCertificateTemplateId } = await tx.tenant.findUniqueOrThrow({
-        where: { id: session.tenantId },
-        select: { defaultCertificateTemplateId: true },
-      });
+      const course = await this.insertCourse(tx, input);
 
-      const course = await tx.course.create({
-        data: {
-          tenantId: session.tenantId,
-          title: input.title,
-          slug,
-          summary: PLACEHOLDER_SUMMARY,
-          description: "",
-          coverImageUrl: null,
-          category: input.category,
-          stage: input.stage ?? null,
-          level: input.level ?? null,
-          // Always a draft. A course that appeared in the catalogue the moment
-          // somebody typed a title would be a course published by accident.
-          status: "DRAFT",
-          // And assigned-only until somebody decides otherwise, matching the
-          // builder: a half-written course belongs to whoever was sent it,
-          // not to the catalogue.
-          visibility: "ASSIGNED_ONLY",
-          estimatedMinutes: 0,
-          unitCount: 0,
-          completionRule: "ALL_UNITS",
-          certificateTemplateId: defaultCertificateTemplateId,
-          dueInDays: null,
-          /*
-           * Whoever created it teaches it. Without this an instructor makes a
-           * course and immediately cannot edit it, because the ownership rule
-           * would find them absent from their own course.
-           */
-          instructors: { create: { userId: session.userId, tenantId: session.tenantId } },
-        },
-        select: { id: true },
-      });
-
-      // `templateId` on the request is for starting from a template, which is
-      // not built. Ignored rather than half-honoured; see the known gaps.
+      // `templateId` on the request is the old field for starting from a
+      // template, which `createFromTemplate` now does; ignored here.
       return this.load(tx, course.id);
     });
+  }
+
+  /**
+   * A course made from a document: the draft, its modules and its lessons,
+   * all in one transaction, so a document either arrives whole or not at
+   * all. The pages are checked and cleaned exactly as a saved lesson's are.
+   * DECISIONS 303.
+   */
+  async createImported(input: ImportedCourseInput): Promise<CourseDetail> {
+    return this.prisma.transaction(async (tx) => {
+      const { id: courseId } = await this.insertCourse(tx, input);
+      const tenantId = this.context.tenantId();
+
+      for (const [moduleOrder, module] of input.modules.entries()) {
+        const section = await tx.section.create({
+          data: { courseId, tenantId, title: module.title, order: moduleOrder },
+          select: { id: true },
+        });
+
+        for (const [order, lesson] of module.lessons.entries()) {
+          await this.checkPage(tx, lesson.content);
+          const content = cleanContent(lesson.content);
+          if (content.type !== "PAGE") throw new Error("An imported lesson is a page.");
+
+          await tx.unit.create({
+            data: {
+              sectionId: section.id,
+              tenantId,
+              title: lesson.title,
+              order,
+              type: leadTypeOf(content),
+              estimatedMinutes: lesson.estimatedMinutes,
+              content,
+              completionCriteria: { kind: "REACHED_END" },
+            },
+          });
+        }
+      }
+
+      await this.recalc.recompute(tx, courseId);
+      return this.load(tx, courseId);
+    });
+  }
+
+  /** A blank draft, taught by whoever made it. */
+  private async insertCourse(
+    tx: Prisma.TransactionClient,
+    input: Pick<CreateCourseRequest, "title" | "category" | "stage" | "level">,
+    settings: CourseTemplate["settings"] = {
+      completionRule: "ALL_UNITS",
+      dueInDays: null,
+      lessonsInOrder: false,
+    },
+  ): Promise<{ id: string }> {
+    const session = this.context.requireSession();
+
+    const slug = await this.uniqueSlug(tx, input.title);
+    // What the organisation awards by default, chosen under Settings.
+    const { defaultCertificateTemplateId } = await tx.tenant.findUniqueOrThrow({
+      where: { id: session.tenantId },
+      select: { defaultCertificateTemplateId: true },
+    });
+
+    const course = await tx.course.create({
+      data: {
+        tenantId: session.tenantId,
+        title: input.title,
+        slug,
+        summary: PLACEHOLDER_SUMMARY,
+        description: "",
+        coverImageUrl: null,
+        category: input.category,
+        stage: input.stage ?? null,
+        level: input.level ?? null,
+        // Always a draft. A course that appeared in the catalogue the moment
+        // somebody typed a title would be a course published by accident.
+        status: "DRAFT",
+        // And assigned-only until somebody decides otherwise, matching the
+        // builder: a half-written course belongs to whoever was sent it,
+        // not to the catalogue.
+        visibility: "ASSIGNED_ONLY",
+        estimatedMinutes: 0,
+        unitCount: 0,
+        completionRule: settings.completionRule,
+        certificateTemplateId: defaultCertificateTemplateId,
+        dueInDays: settings.dueInDays,
+        lessonsInOrder: settings.lessonsInOrder,
+        /*
+         * Whoever created it teaches it. Without this an instructor makes a
+         * course and immediately cannot edit it, because the ownership rule
+         * would find them absent from their own course.
+         */
+        instructors: { create: { userId: session.userId, tenantId: session.tenantId } },
+      },
+      select: { id: true },
+    });
+
+    return course;
+  }
+
+  /**
+   * A course, its outline and its settings, from one of the templates, in one
+   * transaction. DECISIONS 302.
+   *
+   * It is an ordinary draft afterwards: `create` makes it, `planOutline`'s
+   * lesson-making fills it with the usual unfinished stand-ins, and the
+   * settings are the ones the builder's settings would have saved. Onboarding
+   * also makes a learning path with it as the first step, for the path
+   * builder to take on from — when the author may make paths.
+   */
+  async createFromTemplate(
+    input: CreateCourseFromTemplateRequest,
+  ): Promise<CreatedFromTemplate> {
+    const session = this.context.requireSession();
+    const template = COURSE_TEMPLATES[input.template];
+
+    return this.prisma.transaction(async (tx) => {
+      const course = await this.insertCourse(
+        tx,
+        {
+          title: input.title,
+          category: input.category ?? template.category,
+          stage: input.stage ?? null,
+          level: input.level ?? null,
+        },
+        template.settings,
+      );
+
+      const tenantId = session.tenantId;
+      for (const [moduleOrder, module] of template.modules.entries()) {
+        const section = await tx.section.create({
+          data: {
+            courseId: course.id,
+            tenantId,
+            title: module.title,
+            order: moduleOrder,
+          },
+          select: { id: true },
+        });
+        for (const [order, lesson] of module.lessons.entries()) {
+          await this.insertUnit(tx, {
+            sectionId: section.id,
+            title: lesson.title,
+            type: lesson.type,
+            order,
+          });
+        }
+      }
+
+      await this.recalc.recompute(tx, course.id);
+
+      let pathId: string | null = null;
+      if (template.makesPath && session.permissions.includes("path:manage")) {
+        pathId = await this.insertPath(tx, course.id, input.title);
+      }
+
+      return CreatedFromTemplateSchema.parse({
+        course: await this.load(tx, course.id),
+        pathId,
+      });
+    });
+  }
+
+  /** A draft path whose first step is this course, as the path builder saves one. */
+  private async insertPath(
+    tx: Prisma.TransactionClient,
+    courseId: string,
+    title: string,
+  ): Promise<string> {
+    const session = this.context.requireSession();
+    const slug = await this.uniqueSlug(tx, title, "path");
+
+    const { defaultCertificateTemplateId } = await tx.tenant.findUniqueOrThrow({
+      where: { id: session.tenantId },
+      select: { defaultCertificateTemplateId: true },
+    });
+
+    const path = await tx.learningPath.create({
+      data: {
+        tenantId: session.tenantId,
+        title,
+        slug,
+        description: "",
+        coverImageUrl: null,
+        // An onboarding programme is taken in order.
+        enforceOrder: true,
+        certificateTemplateId: defaultCertificateTemplateId,
+        createdById: session.userId,
+      },
+      select: { id: true },
+    });
+    await tx.pathCourse.create({
+      data: { pathId: path.id, courseId, tenantId: session.tenantId, order: 0 },
+    });
+    return path.id;
   }
 
   async update(courseId: string, input: UpdateCourseRequest): Promise<CourseDetail> {
@@ -257,123 +426,9 @@ export class AuthoringService {
      * Collected as plain values and branded by the parse at the end. The
      * contract ids are branded strings, and a row id read from the database
      * is not one until something has validated it — which is what the parse
-     * below is for.
+     * below is for. The rules are shared with the mock. DECISIONS 288.
      */
-    type DraftIssue = {
-      code: PublishIssue["code"];
-      message: string;
-      unitId: string | null;
-      sectionId?: string;
-      blocking: boolean;
-    };
-
-    const issues: DraftIssue[] = [];
-
-    /*
-     * Empty or still the placeholder. The column cannot actually be empty —
-     * the contract requires a character — so in practice this catches a
-     * course nobody has written a summary for yet.
-     */
-    if (
-      course.summary.trim().length === 0 ||
-      course.summary.trim() === PLACEHOLDER_SUMMARY
-    ) {
-      issues.push({
-        code: "NO_SUMMARY",
-        message: "Write a summary — it is what people read in the catalogue.",
-        unitId: null,
-        blocking: true,
-      });
-    }
-
-    if (course.coverImageUrl === null) {
-      issues.push({
-        code: "NO_COVER_IMAGE",
-        message: "Add a cover image. The catalogue card looks bare without one.",
-        unitId: null,
-        blocking: false,
-      });
-    }
-
-    if (course.sections.length === 0) {
-      issues.push({
-        code: "EMPTY_SECTION",
-        message: "This course has no modules yet.",
-        unitId: null,
-        blocking: true,
-      });
-    }
-
-    for (const section of course.sections) {
-      if (section.units.length === 0) {
-        issues.push({
-          code: "EMPTY_SECTION",
-          message: `"${section.title}" has no lessons in it.`,
-          unitId: null,
-          sectionId: section.id,
-          blocking: true,
-        });
-      }
-
-      for (const unit of section.units) {
-        if (isEmptyUnit(unit.content)) {
-          issues.push({
-            code: "EMPTY_UNIT",
-            message: `"${unit.title}" still has a part that has not been filled in.`,
-            unitId: unit.id,
-            blocking: true,
-          });
-        }
-
-        if (isQuestionlessSurvey(unit.content)) {
-          issues.push({
-            code: "EMPTY_UNIT",
-            message: `"${unit.title}" is a survey with no questions.`,
-            unitId: unit.id,
-            blocking: true,
-          });
-        }
-
-        if (isUnwrittenAssignment(unit.assignment)) {
-          issues.push({
-            code: "EMPTY_UNIT",
-            message: `"${unit.title}" needs a brief — what to hand in, and what good looks like.`,
-            unitId: unit.id,
-            blocking: true,
-          });
-        }
-
-        if (unit.quiz) {
-          for (const question of unit.quiz.questions) {
-            if (lacksAnswer(question)) {
-              issues.push({
-                code: "QUIZ_WITHOUT_CORRECT_ANSWER",
-                message: `A question in "${unit.title}" has no right answer set.`,
-                unitId: unit.id,
-                blocking: true,
-              });
-            }
-            if (hasStarterText(question)) {
-              issues.push({
-                code: "EMPTY_UNIT",
-                message: `A question in "${unit.title}" still has the words it was added with.`,
-                unitId: unit.id,
-                blocking: true,
-              });
-            }
-          }
-
-          if (unit.quiz.questions.length === 0) {
-            issues.push({
-              code: "EMPTY_UNIT",
-              message: `"${unit.title}" is a quiz with no questions.`,
-              unitId: unit.id,
-              blocking: true,
-            });
-          }
-        }
-      }
-    }
+    const issues = publishIssues(course);
 
     return PublishCheckSchema.parse({
       issues,
@@ -381,39 +436,95 @@ export class AuthoringService {
     });
   }
 
-  async publish(courseId: string): Promise<CourseDetail> {
-    const check = await this.publishCheck(courseId);
+  /**
+   * Publishing, and with `assign`, giving the course to people in the same
+   * transaction: the course is live and they are enrolled, or neither.
+   * DECISIONS 302.
+   *
+   * Giving a course that is already published to people publishes nothing —
+   * edits go live as they save — so it only enrols, and the checklist is not
+   * asked again: a lesson being written is hidden from learners until it is ready
+   * (DECISIONS 233), and should not stop anybody being given the rest.
+   */
+  async publish(
+    courseId: string,
+    input: PublishCourseRequest = {},
+  ): Promise<PublishResult> {
+    const session = this.context.requireSession();
+    const assign = input.assign ?? null;
 
-    if (!check.canPublish) {
-      /*
-       * Checked again here, not only on the screen that showed the checklist.
-       * The check is a request of its own, so anything could have changed
-       * between the two — and "the button was enabled" is not a guarantee.
-       */
-      throw notAllowed(
-        "This course is not ready to publish yet. Work through the checklist first.",
-      );
+    // Giving people a course is enrolling them, whoever's button it is.
+    if (assign && !session.permissions.includes("enrollment:manage")) throw forbidden();
+
+    const current = await this.prisma.scoped.course.findUnique({
+      where: { id: courseId },
+      select: { status: true },
+    });
+    if (!current) throw notFound("That course");
+    // Giving a live course to more people publishes nothing. A plain publish
+    // of a live course is what it always was.
+    const enrolOnly = assign !== null && current.status === "PUBLISHED";
+
+    if (!enrolOnly) {
+      const check = await this.publishCheck(courseId);
+
+      if (!check.canPublish) {
+        /*
+         * Checked again here, not only on the screen that showed the checklist.
+         * The check is a request of its own, so anything could have changed
+         * between the two — and "the button was enabled" is not a guarantee.
+         */
+        throw notAllowed(
+          "This course is not ready to publish yet. Work through the checklist first.",
+        );
+      }
     }
 
-    return this.prisma.transaction(async (tx) => {
-      await this.assertCanEdit(tx, courseId);
-      const session = this.context.requireSession();
-      await assertCanPublish(tx, session.tenantId, courseId);
-      const published = await tx.course.update({
-        where: { id: courseId },
-        data: { status: "PUBLISHED" },
-        select: { title: true },
-      });
-      await logActivity(tx, {
-        tenantId: session.tenantId,
-        actorId: session.userId,
-        action: "COURSE_PUBLISHED",
-        targetType: "COURSE",
-        targetId: courseId,
-        summary: `published ${published.title}`,
-      });
-      return this.load(tx, courseId);
-    });
+    return this.prisma.transaction(
+      async (tx) => {
+        await this.assertCanEdit(tx, courseId);
+
+        if (!enrolOnly) {
+          await assertCanPublish(tx, session.tenantId, courseId);
+          const published = await tx.course.update({
+            where: { id: courseId },
+            data: { status: "PUBLISHED" },
+            select: { title: true },
+          });
+          await logActivity(tx, {
+            tenantId: session.tenantId,
+            actorId: session.userId,
+            action: "COURSE_PUBLISHED",
+            targetType: "COURSE",
+            targetId: courseId,
+            summary: `published ${published.title}`,
+          });
+        }
+
+        // The wizard's own enrolment, so its rules, its activity feed and its
+        // "you have been assigned" email are the same ones.
+        const assigned = assign
+          ? await this.enrollments.enrolIn(
+              tx,
+              EnrolRequestSchema.parse({
+                courseIds: [courseId],
+                pathIds: [],
+                userIds: assign.userIds,
+                groupIds: assign.groupIds,
+                dueAt: assign.dueAt,
+              }),
+            )
+          : { created: 0, emailed: 0 };
+
+        return PublishResultSchema.parse({
+          course: await this.load(tx, courseId),
+          enrolledCount: assigned.created,
+          emailCount: assigned.emailed,
+        });
+      },
+      // A group of a few hundred is a rollup each; as the wizard allows.
+      { timeoutMs: 60_000, maxWaitMs: 10_000 },
+    );
   }
 
   async archive(courseId: string): Promise<CourseDetail> {
@@ -586,28 +697,16 @@ export class AuthoringService {
 
       const sectionIds = new Set(sections.map((row) => row.id));
       const unitTypes = new Map(units.map((row) => [row.id, row.type]));
-      const keptSections = input.modules.flatMap((module) =>
-        module.id === null ? [] : [module.id as string],
-      );
-      const keptUnits = input.modules.flatMap((module) =>
-        module.lessons.flatMap((lesson) =>
-          lesson.id === null ? [] : [lesson.id as string],
-        ),
-      );
-
       // Only this course's modules and lessons, and each of them once.
-      if (keptSections.some((id) => !sectionIds.has(id))) {
-        throw notFound("One of those modules");
-      }
-      if (keptUnits.some((id) => !unitTypes.has(id))) {
-        throw notFound("One of those lessons");
-      }
-      if (
-        new Set(keptSections).size !== keptSections.length ||
-        new Set(keptUnits).size !== keptUnits.length
-      ) {
-        throw notAllowed("The outline names a module or a lesson twice.");
-      }
+      const plan = checkOutlinePlan(input, {
+        sectionIds,
+        unitIds: new Set(unitTypes.keys()),
+      });
+      if (plan.problem === "UNKNOWN_MODULE") throw notFound("One of those modules");
+      if (plan.problem === "UNKNOWN_LESSON") throw notFound("One of those lessons");
+      if (plan.problem === "REPEATED") throw notAllowed(OUTLINE_REPEATED_MESSAGE);
+      const keptSections = plan.keptSectionIds;
+      const keptUnits = plan.keptUnitIds;
 
       // Lessons left out go first, with everyone's progress on them.
       const keptUnitSet = new Set(keptUnits);
@@ -858,6 +957,11 @@ export class AuthoringService {
           ...(input.completionCriteria === undefined
             ? {}
             : { completionCriteria: input.completionCriteria }),
+          // Read only under the chosen-lessons rule; the recompute below is
+          // what finishes anybody it now lets finish. DECISIONS 302.
+          ...(input.countsTowardCompletion === undefined
+            ? {}
+            : { countsTowardCompletion: input.countsTowardCompletion }),
         },
       });
 
@@ -892,37 +996,12 @@ export class AuthoringService {
     tx: Prisma.TransactionClient,
     page: PageContent,
   ): Promise<void> {
-    const seen = new Set<string>();
-
-    for (const [index, block] of page.blocks.entries()) {
-      const at = `content.blocks.${String(index)}`;
-
-      if (seen.has(block.id)) {
-        throw validationFailed({
-          [`${at}.id`]: ["Two blocks on this page share an id."],
-        });
-      }
-      seen.add(block.id);
-
-      for (const reference of fileReferencesOf(block)) {
-        await this.files.checkReference(
-          reference.url,
-          reference.purpose,
-          `${at}.${reference.field}`,
-          tx,
-        );
-      }
-
-      if (block.kind === "VIDEO" && videoSourceOf(block.playbackUrl) === null) {
-        // The address has to be something the player can play; see videoSourceOf.
-        throw validationFailed({ [`${at}.playbackUrl`]: [UNPLAYABLE_VIDEO_MESSAGE] });
-      }
-
-      if (block.kind === "QUESTION") {
-        const problem = practiceQuestionProblem(block.question);
-        if (problem) throw validationFailed({ [`${at}.question`]: [problem] });
-      }
-    }
+    // The rules are shared with the mock; the file check needs the database.
+    // DECISIONS 288.
+    const problem = await findPageProblem(page, (reference) =>
+      this.files.checkReference(reference.url, reference.purpose, reference.field, tx),
+    );
+    if (problem) throw validationFailed({ [problem.field]: [problem.message] });
   }
 
   /**
@@ -1065,21 +1144,7 @@ export class AuthoringService {
     tx: Prisma.TransactionClient,
     courseId: string,
   ): Promise<void> {
-    const session = this.context.requireSession();
-
-    const course = await tx.course.findUnique({
-      where: { id: courseId },
-      select: { id: true, instructors: { select: { userId: true } } },
-    });
-
-    if (!course) throw notFound("That course");
-
-    const ability = abilityFor({ id: session.userId, role: session.role });
-    const subject = asCourse({
-      instructorIds: course.instructors.map((link) => link.userId),
-    });
-
-    if (!ability.can("edit", subject)) throw forbidden();
+    await assertCanEditCourse(tx, this.context.requireSession(), courseId);
   }
 
   private async whatDeletingTakes(
@@ -1247,131 +1312,28 @@ export class AuthoringService {
   }
 
   /** `slugify(title)`, with a counter if that is taken in this organisation. */
-  private async uniqueSlug(tx: Prisma.TransactionClient, title: string): Promise<string> {
-    const base = slugBase(title, "course");
+  private async uniqueSlug(
+    tx: Prisma.TransactionClient,
+    title: string,
+    kind: "course" | "path" = "course",
+  ): Promise<string> {
+    const base = slugBase(title, kind);
 
     for (let suffix = 0; suffix < 50; suffix += 1) {
       const candidate = suffix === 0 ? base : `${base}-${String(suffix + 1)}`;
 
-      const taken = await tx.course.findFirst({
-        where: { slug: candidate },
-        select: { id: true },
-      });
+      const where = { where: { slug: candidate }, select: { id: true } } as const;
+      const taken =
+        kind === "course"
+          ? await tx.course.findFirst(where)
+          : await tx.learningPath.findFirst(where);
 
       if (!taken) return candidate;
     }
 
     throw conflict(
-      "There are already fifty courses with names like that one. Try something more specific.",
+      `There are already fifty ${kind}s with names like that one. Try something more specific.`,
     );
-  }
-}
-
-type FileReference = {
-  field: string;
-  url: string;
-  purpose: Parameters<FilesService["checkReference"]>[1];
-};
-
-/** The uploaded or linked files a block points at, with what each must be. */
-function fileReferencesOf(block: PageBlock): FileReference[] {
-  switch (block.kind) {
-    case "IMAGE":
-      return block.images.map((image, index) => ({
-        field: `images.${String(index)}.url`,
-        url: image.url,
-        purpose: "LESSON_IMAGE",
-      }));
-    case "VIDEO":
-      return [
-        { field: "playbackUrl", url: block.playbackUrl, purpose: "LESSON_VIDEO" },
-        ...(block.captionsUrl === null
-          ? []
-          : [
-              {
-                field: "captionsUrl",
-                url: block.captionsUrl,
-                purpose: "LESSON_CAPTIONS",
-              } satisfies FileReference,
-            ]),
-      ];
-    case "AUDIO":
-      return [{ field: "fileUrl", url: block.fileUrl, purpose: "LESSON_AUDIO" }];
-    case "PDF":
-      return [{ field: "fileUrl", url: block.fileUrl, purpose: "LESSON_PDF" }];
-    case "QUESTION":
-      return block.image === null
-        ? []
-        : [{ field: "image.url", url: block.image.url, purpose: "LESSON_IMAGE" }];
-    case "FLASHCARDS":
-      return block.cards.flatMap((card, index) =>
-        (["front", "back"] as const).flatMap((side) => {
-          const image = card[side].image;
-          return image === null
-            ? []
-            : [
-                {
-                  field: `cards.${String(index)}.${side}.image.url`,
-                  url: image.url,
-                  purpose: "LESSON_IMAGE" as const,
-                },
-              ];
-        }),
-      );
-    case "TABS":
-      return block.items.flatMap((item, index) =>
-        item.image === null
-          ? []
-          : [
-              {
-                field: `items.${String(index)}.image.url`,
-                url: item.image.url,
-                purpose: "LESSON_IMAGE" as const,
-              },
-            ],
-      );
-    case "PROCESS":
-      return block.steps.flatMap((step, index) =>
-        step.image === null
-          ? []
-          : [
-              {
-                field: `steps.${String(index)}.image.url`,
-                url: step.image.url,
-                purpose: "LESSON_IMAGE" as const,
-              },
-            ],
-      );
-    case "LABELLED_GRAPHIC":
-      return [{ field: "image.url", url: block.image.url, purpose: "LESSON_IMAGE" }];
-    case "CHART":
-    case "TEXT":
-    case "LIST":
-    case "EMBED":
-    case "DIVIDER":
-    case "CONTINUE":
-      return [];
-  }
-}
-
-/** Why a practice question could never be answered right, or null if it can. */
-function practiceQuestionProblem(question: PracticeQuestion): string | null {
-  switch (question.type) {
-    case "SINGLE":
-      return question.options.some((option) => option.id === question.correctOptionId)
-        ? null
-        : "Pick which option is right.";
-    case "MULTIPLE":
-      return question.correctOptionIds.every((id) =>
-        question.options.some((option) => option.id === id),
-      )
-        ? null
-        : "Each right answer has to be one of the options.";
-    case "TRUE_FALSE":
-    case "FILL_BLANK":
-    case "MATCHING":
-    case "ORDERING":
-      return null;
   }
 }
 

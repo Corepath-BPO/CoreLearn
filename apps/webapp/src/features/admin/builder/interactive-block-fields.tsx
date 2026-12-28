@@ -474,7 +474,7 @@ export function LabelledGraphicFields({
         <Label htmlFor={`${idPrefix}-graphic-alt`}>What the picture shows</Label>
         <Input
           id={`${idPrefix}-graphic-alt`}
-          value={block.image.alt}
+          {...starterField(block.image.alt)}
           className="mt-1.5"
           aria-invalid={block.image.alt.trim() === ""}
           onChange={(event) => {

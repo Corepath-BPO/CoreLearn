@@ -12,6 +12,9 @@ import {
   type SubmitSurveyRequest,
   CourseOutlineSchema,
   CourseSchema,
+  CreatedFromTemplateSchema,
+  PublishResultSchema,
+  ImportedCourseSchema,
   CourseStagesAndLevelsSchema,
   CourseSummarySchema,
   CourseCompletionSchema,
@@ -57,7 +60,10 @@ import {
   type CatalogParams,
   type CertificateListParams,
   type CourseListParams,
+  type CreateCourseFromTemplateRequest,
   type CreateCourseRequest,
+  type PublishCourseRequest,
+  type ImportCourseParams,
   type CreateNoteRequest,
   type CreateSectionRequest,
   type CreateUnitRequest,
@@ -238,15 +244,43 @@ export class HttpApiClient implements ApiClient {
         body: input,
       }),
 
+    importDocument: (params: ImportCourseParams, file: File, options?: UploadOptions) => {
+      const form = new FormData();
+      form.append("file", file, file.name);
+      const query = { title: params.title, category: params.category };
+
+      if (options?.onProgress) {
+        return this.#http.upload(ImportedCourseSchema, "/courses/import", {
+          form,
+          query,
+          signal: options.signal,
+          onProgress: options.onProgress,
+        });
+      }
+      return this.#http.request(ImportedCourseSchema, "/courses/import", {
+        method: "POST",
+        query,
+        form,
+        signal: options?.signal,
+      });
+    },
+
     publishCheck: (courseId: string) =>
       this.#http.request(
         PublishCheckSchema,
         `/courses/id/${encode(courseId)}/publish-check`,
       ),
 
-    publish: (courseId: string) =>
-      this.#http.request(CourseSchema, `/courses/id/${encode(courseId)}/publish`, {
+    createFromTemplate: (input: CreateCourseFromTemplateRequest) =>
+      this.#http.request(CreatedFromTemplateSchema, "/courses/from-template", {
         method: "POST",
+        body: input,
+      }),
+
+    publish: (courseId: string, input: PublishCourseRequest = {}) =>
+      this.#http.request(PublishResultSchema, `/courses/id/${encode(courseId)}/publish`, {
+        method: "POST",
+        body: input,
       }),
 
     archive: (courseId: string) =>
@@ -408,10 +442,10 @@ export class HttpApiClient implements ApiClient {
         method: "POST",
       }),
 
-    checkAnswer: (quizId: string, answer: QuizAnswer) =>
+    checkAnswer: (quizId: string, attemptId: string, answer: QuizAnswer) =>
       this.#http.request(QuestionResultSchema, `/quizzes/${encode(quizId)}/check`, {
         method: "POST",
-        body: { answer },
+        body: { attemptId, answer },
       }),
 
     submit: (attemptId: string, answers: QuizAnswer[]) =>

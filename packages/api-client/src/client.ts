@@ -21,7 +21,13 @@ import type {
   CourseOutline,
   CourseStagesAndLevels,
   CourseSummary,
+  CreateCourseFromTemplateRequest,
   CreateCourseRequest,
+  CreatedFromTemplate,
+  PublishCourseRequest,
+  PublishResult,
+  ImportCourseParams,
+  ImportedCourse,
   CursorParams,
   DeleteOrganisationRequest,
   CreateNoteRequest,
@@ -171,10 +177,32 @@ export interface ApiClient {
     byId(courseId: string): Promise<CourseDetail>;
     outline(courseId: string): Promise<CourseOutline>;
     create(input: CreateCourseRequest): Promise<Course>;
+    /**
+     * A draft course from a Word document (split at its headings into
+     * modules and lessons) or a PDF (one lesson showing it), with no AI.
+     * The title and category are optional. DECISIONS 303.
+     */
+    importDocument(
+      params: ImportCourseParams,
+      file: File,
+      options?: UploadOptions,
+    ): Promise<ImportedCourse>;
     update(courseId: string, input: UpdateCourseRequest): Promise<Course>;
     publishCheck(courseId: string): Promise<PublishCheck>;
-    /** Publishing an archived course is what restores it. */
-    publish(courseId: string): Promise<Course>;
+    /**
+     * A course, its outline and its settings from a template; for onboarding,
+     * the learning path the builder hands over to. DECISIONS 302.
+     */
+    createFromTemplate(
+      input: CreateCourseFromTemplateRequest,
+    ): Promise<CreatedFromTemplate>;
+    /**
+     * Publishing an archived course is what restores it. With `assign`, the
+     * people and groups are enrolled in the same step, and the result says how
+     * many will be emailed; on a course already published it only enrols.
+     * DECISIONS 302.
+     */
+    publish(courseId: string, input?: PublishCourseRequest): Promise<PublishResult>;
     archive(courseId: string): Promise<Course>;
     deleteCheck(courseId: string): Promise<CourseDeleteCheck>;
     /** Refused for a course anybody has been enrolled on; archive that instead. */
@@ -244,8 +272,16 @@ export interface ApiClient {
      * The learner's copy of a quiz has the answer key stripped, so the client
      * cannot mark its own work — which is the point. Instant feedback
      * therefore costs a round trip per question rather than being free.
+     *
+     * Within the learner's open attempt, which keeps the first answer checked
+     * for each question: that is the answer submitted for it, and checking
+     * again returns the verdict on it rather than on the new one.
      */
-    checkAnswer(quizId: string, answer: QuizAnswer): Promise<QuestionResult>;
+    checkAnswer(
+      quizId: string,
+      attemptId: string,
+      answer: QuizAnswer,
+    ): Promise<QuestionResult>;
     submit(attemptId: string, answers: QuizAnswer[]): Promise<QuizAttempt>;
     /** The authoring side: the quiz with its answer key, for an instructor. */
     forAuthor(quizId: string): Promise<Quiz>;

@@ -41,9 +41,195 @@ Updated at the end of every milestone.
 | —   | Lessons in order           | ✅ Complete — awaiting review |
 | —   | The learner flow           | ✅ Complete — awaiting review |
 | —   | The builder flow           | ✅ Complete — awaiting review |
+| —   | Course builder phase 2 API | ✅ Complete — awaiting review |
+| —   | Course import (phase 3)    | ✅ Complete — awaiting review |
+| —   | CoreTalentCraft            | ✅ Complete — awaiting review |
 
 M22 to M26 and the front door were reported in their pull requests (#10 to #18) rather than
 here; their decisions are DECISIONS 207–217.
+
+---
+
+## — CoreTalentCraft: the way into a lesson ✅
+
+The owner's five pictures of TalentLMS's course screen, in CoreLearn (COR-56): Add in
+groups with the lesson builder at the top, a new lesson that asks how to start it, and
+every block on a bar along the bottom of the lesson. The blocks themselves were already
+here (DECISIONS 213); this is the way in. Screens only: no API, contract or database
+change. DECISIONS 304.
+
+### Exit criteria
+
+| Criterion                                    | Result                                                                                         |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Add is grouped as in the first picture       | ✅ CoreTalentCraft on top, then Standard content, Learning activities and More, each a submenu |
+| A new lesson opens asking how to start       | ✅ Start from scratch and Use a template; only what works is offered                           |
+| From scratch is an empty page and a bar      | ✅ fourteen block buttons in the lesson's footer, each adding at the end of the lesson         |
+| A template gives the lesson its blocks       | ✅ six layouts, a draft until Save, and the publish checklist asks for every block             |
+| A video or a PDF is picked by name           | ✅ Standard content makes the lesson as that kind and opens on it, with nothing to save first  |
+| None of TalentLMS's artwork or words is used | ✅ CoreLearn's own icons and sentences; the name is the owner's, written in one place          |
+
+### What changed
+
+- **Add menus.** `unit-icons.ts` has `ADD_LESSON`, `ADD_CONTENT` and `ADD_ACTIVITIES` in
+  place of `ADD_KINDS`, and `LESSON_BUILDER_NAME`. `builder-outline.tsx` draws them as a
+  first item and submenus, for both the Add button and "Add to this module"; "More" holds
+  Module and Plan the outline. `course-builder.tsx` opens what was added as the kind that
+  was picked.
+- **Start screen.** `lesson-start.tsx` replaces `StarterPicker`: the two ways to start,
+  then the template list, with Back. `unit-editor.tsx` keeps where a new lesson is (asked,
+  from scratch, or being written) in state, not in the lesson.
+- **Templates.** `lesson-templates.ts`: six lists of blocks, built from `newBlock`.
+- **Block bar.** `page-editor.tsx`: `BlockBar`, drawn into the lesson's sticky footer, and
+  the empty page a lesson started from scratch shows until its first block.
+
+### Verified
+
+- Unit tests: webapp 332 in 25 files. New: `lesson-templates.test.ts` (every template is a
+  page the API's schema takes, has ids of its own, cannot be published as it came, and
+  opens in the editor) and the Add menu's words in `builder-words.test.ts`. Lint,
+  typecheck and format are clean across the repo.
+- E2E against the mock: 98 passed, 11 skipped (the API-only ones), 2 failed, neither from
+  this change. "A video still uploading holds Save" fails the same way on untouched main
+  on the machine this was built on, and "Next's image optimiser is not served" could not
+  look up `northwind.localhost` there; CI runs both. New: a lesson opens asking how to
+  start and from scratch is built from the bar (with axe scans of the start screen and
+  the bar); a video picked from Add opens on its video and a reading in its editor; a
+  lesson started from a template has its blocks and Discard puts it back. Changed to go
+  through the new menus: the planned course, the failed add, the survey and both upload
+  tests.
+- Looked at in the browser on the mock data at 1440×900, in the dark theme and at 375×812;
+  the pictures are on the pull request.
+
+### Known gaps
+
+- **Import from document** is not on the lesson's start screen. DECISIONS 303 reads a
+  document into a whole course; reading one into a single lesson needs a small endpoint of
+  its own, which is the next pull request.
+- **Generate with AI** is left out by the owner's choice on COR-56.
+- The bar adds at the end of the lesson only; a block goes in the middle with the buttons
+  inside the lesson, as before.
+- "Clone units", which TalentLMS has under More, is not built: CoreLearn cannot copy a
+  lesson yet.
+- The instructor course's builder lessons and the explainer video's builder scenes show
+  older screens (already so since the builder flow).
+
+---
+
+## — Course builder phase 3: importing a document, the API ✅
+
+The API half of "Import a document" on the new start screen (COR-11, from the approved
+COR-2 plan, phase 3): a Word document becomes a draft course split at its headings, and a
+PDF becomes a draft course of one lesson that shows it. There is no AI in it. The screens
+are a separate task. DECISIONS 303.
+
+### Exit criteria
+
+| Criterion                                      | Result                                                                                              |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| A Word file is split at its headings           | ✅ Title or a lone first heading names it; next levels make modules and lessons; deeper stay inside |
+| Its HTML is cleaned by the existing sanitiser  | ✅ every lesson through `sanitizeRichText`, then the same page check and cleaning as a saved lesson |
+| A PDF becomes a lesson with a PDF block        | ✅ kept as a lesson PDF through the upload path; pages counted as it streams                        |
+| The result is an ordinary draft course         | ✅ draft, assigned-only, taught by the importer, "General" unless a category is given               |
+| A hostile document cannot take the server down | ✅ archive inflated with a hard cap before the reader sees it; reader options pinned                |
+| Nothing new on the first-course path           | ✅ one file, and the title and category are optional                                                |
+
+### What changed
+
+- **Contracts.** `course-import.ts`: `ImportCourseParamsSchema`, `ImportedCourseSchema`,
+  the accepted extensions, size limits and default category.
+- **API.** `POST /courses/import` in `courses.controller.ts`, served by
+  `authoring/import/course-import.service.ts`. `docx.ts` reads with mammoth (the new
+  dependency), `zip-guard.ts` checks the archive first, `split.ts` does the split, and
+  `pdf-pages.ts` counts a PDF's pages. `AuthoringService.createImported` makes the course
+  in one transaction, sharing `insertCourse` with `create` and `createFromTemplate`. `FilesService.keep` is the
+  second half of `upload`, so an imported PDF is stored exactly as an uploaded one.
+- **api-client.** `courses.importDocument(params, file, options)` over HTTP, with
+  progress like `files.upload`. The mock imports a PDF and refuses a Word document.
+
+### Verified
+
+- API 800 tests in 55 files, against a scratch Postgres 18 migrated to main and seeded, 39
+  of them new. `course-import.test.ts` has 27, covering the committed sample
+  `staff-handbook.docx`: the Title, modules, lessons, a nested heading, a list, bold, a
+  link, a table and a picture. It also covers each splitting rule, a picture never
+  unpacked, a linked picture not followed, a `javascript:` link dropped, and the archive
+  guard against a zip bomb that claims a false size, too many files, a password, and
+  truncated and non-zip files. The page counter is tested on the sample
+  `two-page-guide.pdf` and with every chunk size. `course-import.integration.test.ts` has
+  12 for the endpoint: the sample imported end to end, the importer can edit it, the title
+  and category taken from the query, the stand-in text in an empty lesson, too many
+  modules and a zip bomb refused with nothing made, a .docx that is not one, a PDF kept
+  and counted, a learner refused, other file types refused, and no file.
+- api-client 134 (4 new, the mock's import) and contracts 164. Lint and typecheck are
+  clean across the repo.
+- The reader was run over the 17 real Word documents in mammoth's own test data (not
+  committed). All of them opened, including the strict-format one, and the external
+  picture was counted, not fetched.
+
+### Known gaps
+
+- Pictures are left out, and the count is returned so the builder can say so. Bringing
+  them in as image blocks needs a description for each.
+- A table becomes a line of text per row, and footnotes land at the end of the last
+  lesson.
+- A PDF's text is not read, so a PDF is never split; PowerPoint is not imported yet.
+- A PDF whose objects are compressed counts as 1 page until the viewer opens it.
+- The demo cannot import a Word document.
+
+---
+
+## — Course builder phase 2, the API ✅
+
+The API half of phase 2 of the course creation redesign (COR-9, from the approved COR-2
+plan): start from a template, a "chosen lessons" completion rule, one shared sentence for
+how a course is completed, and publishing that can give the course to people in the same
+step. The screens are a separate task. DECISIONS 302.
+
+### Exit criteria
+
+| Criterion                                      | Result                                                                                        |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| A course, its outline and settings in one call | ✅ `POST /courses/from-template`: Self-paced course and Onboarding programme, one transaction |
+| Onboarding hands over to the path builder      | ✅ also makes a path with the course as step one, for anybody who may make paths              |
+| A course can ask for only some of its lessons  | ✅ `CHOSEN_UNITS` and `Unit.countsTowardCompletion`; existing courses keep their rule         |
+| The builder and the learner say the same thing | ✅ `completionSentence` in the contracts                                                      |
+| Publish and assign in one step                 | ✅ `POST /courses/id/:id/publish` takes `{ assign }`; says how many are enrolled and emailed  |
+| Email only through the existing mailer         | ✅ the wizard's enrolment and `NotifyService`; memory transport in tests, Mailpit locally     |
+
+### What changed
+
+- **Contracts.** `CompletionRuleSchema` gains `CHOSEN_UNITS`; `UnitSchema` and
+  `UpdateUnitRequestSchema` gain `countsTowardCompletion`. `countedUnits` and
+  `rollUpEnrollment` apply the rule. `completion-sentence.ts` writes "How it's completed".
+  `course-templates.ts` holds the registry and the request and response shapes.
+  `PublishCourseRequestSchema` and `PublishResultSchema` are the publish call's.
+- **Database.** One migration, additive only: the enum value and
+  `units.counts_toward_completion`, true by default.
+- **API.** `AuthoringService.createFromTemplate`; `publish` takes `{ assign }` and returns a
+  `PublishResult`. `EnrollmentsService.enrolIn` is the wizard's enrolment inside a
+  caller's transaction, which `create` and publishing both use.
+- **Client and mock.** `courses.createFromTemplate`, `courses.publish(courseId, input?)`,
+  `useCreateCourseFromTemplate`, and `usePublishCourse` taking an optional `{ assign }`.
+  The mock does each the API's way.
+
+### Verified
+
+- Contracts 177 tests (the rule and the sentence are new), api-client 135 (templates,
+  publish and assign, chosen lessons). Typecheck across every package; lint on contracts,
+  database, api-client and api.
+- The API's new integration tests (in `authoring.integration.test.ts`) were written but not
+  run on the machine that wrote them, which had no Docker or Postgres. CI runs them.
+
+### Known gaps
+
+- No screens yet: the template picker, the "counts toward completion" tick, the sentence in
+  the builder and the course home, and the assign step of Publish are the UI task's.
+- Policy to sign and Live training are not in the template list until COR-3's signature
+  and live-session features exist.
+- `emailCount` counts the new enrolments of active people with the email switched on, as
+  the notifier decides; an email the notifier then skips for another reason (it has
+  already been sent) would still be counted.
 
 ---
 
@@ -318,6 +504,8 @@ still open; this branch is cut from it.
 - Certificate pages other than the two lists are not gated; with the feature off they
   are reachable only by an old link.
 - `support@corelearn.academy` must exist as a mailbox before a limit is set for anybody.
+- An organisation's page shows its newest 100 notes and 50 audit entries; older ones are
+  not reachable from there.
 
 ---
 
@@ -394,6 +582,7 @@ Every member of staff is signed out and sets two-factor up at their next sign-in
 - The sign-up requests list and the staff list are not paged.
 - The audit log cannot filter by exact dates, only by the periods offered.
 - Locally every address reads `::1`; in production it is the visitor's, from the proxy.
+- Console exports (organisations, people, audit log) stop at 10,000 rows.
 
 ### Proposed next
 
@@ -523,7 +712,8 @@ At an organisation's address: `/signup/confirm/<token>`, and any page once it is
 
 ### Known gaps
 
-- No two-factor sign-in for staff.
+- ~~No two-factor sign-in for staff.~~ Superseded: M30 added authenticator-app
+  two-factor for staff.
 - Lists are capped at 500 rows, not paged.
 - One end-to-end (Playwright) test goes through the console, approving a sign-up; the rest of
   it was checked by hand in a browser.
@@ -843,7 +1033,8 @@ Found by signing up a new organisation and using it as its administrator:
 ### Known gaps
 
 - **No "find my organisation"** on the bare domain: people need their address.
-- **No limit on people, and no billing.** "Free for up to 10 people" is still copy.
+- **No limit on people, and no billing.** Superseded in part: M31 added a seat limit per
+  organisation, set by CoreLearn's staff. There is still no billing.
 - **No captcha.** Sign-up is rate-limited per address and every request costs an email.
 - **One flaky accessibility check**, unrelated: a data-table row on Reports intermittently
   fails colour contrast under axe, in light and dark. Pre-existing.
@@ -923,11 +1114,11 @@ The API's tests and the e2e API server now pin `DEFAULT_TENANT_SLUG=northwind`. 
 
 ### Known gaps
 
-- **Multi-tenant routing in production.** Behind the webapp's rewrite the API sees its own
-  host and resolves the default organisation. A multi-tenant deployment should route
-  `/api/` on each organisation's host to the API.
-- **Deleting a person or an organisation** removes their file rows by cascade but leaves
-  the bytes in the bucket. Neither can be done in the product today.
+- ~~**Multi-tenant routing in production.**~~ Superseded: fixed in M20 and M27, and each
+  organisation's own address now reaches the API as that organisation.
+- **Deleting a person or an organisation.** Superseded for organisations: since M31 an
+  owner (settings) or CoreLearn's staff (console) can delete one, and its files go with it.
+  Deleting a person is still not in the product.
 - **Lesson files are readable by anyone signed in to the organisation**, not only people
   enrolled on the course. Ids are unguessable and only shown to those who can see the
   lesson.
@@ -1020,12 +1211,13 @@ build regenerated the Prisma client under it.
 
 - **The mock creates no notifications on events** (184). Nothing tests the bell after an
   event, so the backends can differ here unnoticed.
-- **Reminders run in the installation's time zone**, UTC by default. Organisations have no
-  time zone of their own.
+- **Reminders run in the installation's time zone**, UTC by default. Superseded in part:
+  M21 gave each organisation a time zone, which its emails use for dates. When the
+  reminder jobs run is still set by the installation.
 - **No unsubscribe link.** Preferences are in the app's settings, which every email says;
   a one-click `List-Unsubscribe` header would need a signed link and an endpoint.
-- **No resend button for a failed invitation.** The delivery row says it failed; an admin
-  cannot yet send it again from the screen.
+- ~~**No resend button for a failed invitation.**~~ Superseded: People and a person's page
+  can resend an invitation (`POST users/:userId/resend-invitation`).
 - **`Mail.Send` should be scoped to the one mailbox** with an Exchange application access
   policy before production — a Microsoft-side setting.
 - **The client secret was shared in a chat transcript** and should be rotated in Entra.

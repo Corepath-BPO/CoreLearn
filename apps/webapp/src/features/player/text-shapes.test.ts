@@ -124,3 +124,67 @@ describe("plainTermsOf", () => {
     expect(plainTermsOf(["Only one: item"])).toBeNull();
   });
 });
+
+/*
+ * What comes out is set with dangerouslySetInnerHTML (reading-blocks.tsx,
+ * unit-page.tsx). The API cleans lesson HTML before it is stored
+ * (rich-text.ts), and that is the defence. What this module must not do is
+ * build markup of its own out of the pieces it cuts: every tag it hands back
+ * has to be one that was in what it was given, character for character, and
+ * it must not lose the "<" that keeps an escaped tag text.
+ */
+describe("hostile HTML", () => {
+  const HOSTILE = [
+    `<p>Hi</p><script>alert(1)</script>`,
+    `<img src=x onerror="alert(1)">`,
+    `<p title="a>b<script>alert(1)</script>">quoted</p>`,
+    `<p title='<img src=x onerror=alert(1)>'>single-quoted</p>`,
+    `<ul><li><strong>Term</strong> — <img src=x onerror=alert(1)></li><li><strong>Two</strong> — <a href="javascript:alert(1)">x</a></li></ul>`,
+    `<ol><li>Step <svg onload=alert(1)></li><li>Two</li></ol>`,
+    `<ul><li><strong>a</strong> — b</li><li><strong>c</strong> — d`,
+    `</ul></li><script>alert(1)</script><ul>`,
+    `<!-- <script>alert(1)</script> --><p>x</p>`,
+    `<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>`,
+    `<ul><li><p><strong>T</strong> — x</p></li><li><p><strong>U</strong> — <iframe src="//evil"></iframe></p></li></ul>`,
+    `<p>a<</p>script>alert(1)<p>/script></p>`,
+  ];
+
+  const tagsIn = (html: string) => html.match(/<[^>]*>?/g) ?? [];
+
+  const outputsOf = (html: string): string[] => {
+    const out: string[] = [];
+    for (const shape of shapesOf(html)) {
+      if (shape.kind === "html") out.push(shape.html);
+      else if (shape.kind === "steps") out.push(...shape.items);
+      else for (const item of shape.items) out.push(item.term, item.text);
+    }
+    const lead = leadOf(html);
+    if (lead) out.push(lead.lead ?? "", lead.rest);
+    return out;
+  };
+
+  it.each(HOSTILE)("hands back only tags it was given: %s", (html) => {
+    for (const output of outputsOf(html)) {
+      for (const tag of tagsIn(output)) expect(html).toContain(tag);
+    }
+  });
+
+  it.each(HOSTILE)("adds no '<' of its own: %s", (html) => {
+    const count = (s: string) => s.split("<").length - 1;
+    const text = shapesOf(html)
+      .map((shape) =>
+        shape.kind === "html"
+          ? shape.html
+          : shape.kind === "steps"
+            ? shape.items.join("")
+            : shape.items.map((item) => item.term + item.text).join(""),
+      )
+      .join("");
+    expect(count(text)).toBeLessThanOrEqual(count(html));
+  });
+
+  it("leaves escaped markup escaped", () => {
+    const html = `<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>`;
+    expect(shapesOf(html)).toEqual([{ kind: "html", html }]);
+  });
+});

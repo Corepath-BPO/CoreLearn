@@ -17,3 +17,21 @@ export function starterField(
     ? { value: "", placeholder: value.trim() }
     : { value, placeholder };
 }
+
+/**
+ * The same for an address that starts as a stand-in, such as a new embed's
+ * `example.com/replace-this`: shown as an empty field with `placeholder`, and
+ * emptied, it goes back to the stand-in, because a block without an address is
+ * not one the lesson can save. DECISIONS 289.
+ */
+export function starterAddress(
+  value: string,
+  starter: string,
+  placeholder: string,
+): { value: string; placeholder: string; stored: (typed: string) => string } {
+  return {
+    value: value === starter ? "" : value,
+    placeholder,
+    stored: (typed) => (typed.trim() === "" ? starter : typed),
+  };
+}

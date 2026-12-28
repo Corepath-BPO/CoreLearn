@@ -21,6 +21,7 @@ import { notFound, validationFailed } from "../common/api-error.js";
 import { USER_SUMMARY_SELECT, iso, isoOrNull, toUserSummary } from "../common/mappers.js";
 import { decodeCursor, paginate } from "../common/pagination.js";
 import { PrismaService } from "../prisma/prisma.service.js";
+import { assertFeature } from "../tenancy/limits.js";
 import { RequestContext } from "../tenancy/request-context.js";
 
 const DAY_MS = 86_400_000;
@@ -258,6 +259,7 @@ export class CertificatesService {
   async createTemplate(
     input: SaveCertificateTemplateRequest,
   ): Promise<CertificateTemplateSummary> {
+    await assertFeature(this.prisma.scoped, this.context.tenantId(), "certificates");
     const row = await this.prisma.scoped.certificateTemplate.create({
       data: {
         tenantId: this.context.tenantId(),
@@ -282,6 +284,10 @@ export class CertificatesService {
     templateId: string,
     input: SaveCertificateTemplateRequest,
   ): Promise<CertificateTemplateSummary> {
+    // Switched off, certificates are not issued (course-finish.service.ts), so
+    // a template made or changed then would be work nobody can see the result
+    // of. Refused the same way as any other feature the plan does not include.
+    await assertFeature(this.prisma.scoped, this.context.tenantId(), "certificates");
     const existing = await this.prisma.scoped.certificateTemplate.findUnique({
       where: { id: templateId },
       select: { id: true },

@@ -67,7 +67,7 @@ function moveIn<T>(items: readonly T[], index: number, delta: -1 | 1): T[] {
  * A new course opens here, so it starts as a table of contents rather than as
  * "Add a section, then add a lesson, then pick what kind" nine times over.
  * Enter in a lesson's title adds the next one below it, the way a list is
- * typed anywhere else. Opened again on a course with lessons, the same list
+ * typed anywhere else; Enter in a module's title goes on to its first lesson. Opened again on a course with lessons, the same list
  * renames, reorders and adds; one that leaves a lesson out asks first, since
  * that lesson goes with everyone's progress on it.
  */
@@ -207,6 +207,18 @@ export function OutlinePlanner({
     }
   }
 
+  /** Enter in a module's title goes on to its first lesson, adding one if it has none. */
+  function onModuleKey(event: KeyboardEvent<HTMLInputElement>, moduleIndex: number) {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    const first = draft[moduleIndex]?.lessons[0];
+    if (first === undefined) {
+      addLesson(moduleIndex, 0);
+      return;
+    }
+    document.getElementById(`lesson-${first.key}`)?.focus();
+  }
+
   function submit() {
     if (removes) {
       setConfirming(true);
@@ -231,7 +243,8 @@ export function OutlinePlanner({
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="space-y-4">
           <p className="text-sm text-muted-foreground">
-            Enter in a lesson adds the next one below it.
+            Press Enter to go to the next line: from a module to its first lesson, and
+            from a lesson to a new one below it.
           </p>
 
           <ol className="space-y-4" aria-label="Modules">
@@ -268,6 +281,9 @@ export function OutlinePlanner({
                             ...current,
                             title: event.target.value,
                           }));
+                        }}
+                        onKeyDown={(event) => {
+                          onModuleKey(event, moduleIndex);
                         }}
                       />
                     </div>
@@ -472,8 +488,9 @@ export function OutlinePlanner({
             <div className="space-y-2 text-pretty">
               <p className="font-medium">Lesson, quiz, assignment or survey</p>
               <p className="text-muted-foreground">
-                A lesson is made of parts, each a screen of its own: reading, video, PDF,
-                audio or embed. You choose its first part when you open it.
+                A lesson is one page that learners scroll down: reading, video, PDF, audio
+                or embed, in the order you add them. You choose how it starts when you
+                open it.
               </p>
               <p className="text-muted-foreground">
                 A quiz, an assignment or a survey opens in its own editor.

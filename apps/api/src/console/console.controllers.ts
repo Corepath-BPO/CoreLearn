@@ -14,6 +14,7 @@ import {
 } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 import { type Request, type Response } from "express";
+import { z } from "zod";
 import {
   AddOrganisationNoteRequestSchema,
   AuditListParamsSchema,
@@ -91,6 +92,13 @@ import {
 
 import { zodBody, zodQuery } from "../common/zod.pipe.js";
 import { AuditService } from "./audit.service.js";
+
+/**
+ * `?slug=a&slug=b` reaches a raw `@Query("slug")` as an array, which the
+ * check then tried to lower-case and answered with a 500. Read through a
+ * schema, it is a 422 like any other bad input (DECISIONS 293).
+ */
+const AddressAvailableQuerySchema = z.object({ slug: z.string().default("") });
 import {
   AllowPendingStaff,
   ConsoleController,
@@ -436,9 +444,9 @@ export class ConsoleOrganisationsController {
   @Get(":id/address-available")
   addressAvailable(
     @Param("id") id: string,
-    @Query("slug") slug: string | undefined,
+    @Query(zodQuery(AddressAvailableQuerySchema)) { slug }: { slug: string },
   ): Promise<AddressAvailability> {
-    return this.management.addressAvailable(id, slug ?? "");
+    return this.management.addressAvailable(id, slug);
   }
 
   @RequireStaffPermission("organisation:edit")

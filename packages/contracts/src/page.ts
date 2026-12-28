@@ -9,7 +9,7 @@ import {
   TrueFalseQuestionSchema,
 } from "./assessment";
 import type { UnitType } from "./enums";
-import { AssetPathSchema, IdSchema, UrlSchema } from "./primitives";
+import { AssetPathSchema, IdSchema, UrlSchema, type Id } from "./primitives";
 
 /**
  * A lesson page: an ordered list of blocks (decision 213).
@@ -580,6 +580,11 @@ export function questionHasStarterText(question: {
 }
 
 const STARTER_CHART_ROWS = ["First:40", "Second:25", "Third:35"];
+
+/** The first block of a page that is not filled in yet, or null. DECISIONS 289. */
+export function firstUnfinishedBlock(content: PageContent): Id | null {
+  return content.blocks.find(isPlaceholderBlock)?.id ?? null;
+}
 
 /** Whether a block still holds what it was added with, so is not finished. */
 export function isPlaceholderBlock(block: PageBlock): boolean {

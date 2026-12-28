@@ -208,6 +208,18 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     );
   }
 
+  // Long enough is not the same as secret: the one in .env.example is 60
+  // characters and public. Every session cookie is signed with it, so a
+  // production that booted on it could be signed into by anyone who has read
+  // the repository (DECISIONS 291).
+  if (raw.NODE_ENV === "production" && raw.SESSION_SECRET.startsWith("dev-only")) {
+    throw new Error(
+      "SESSION_SECRET is the development secret from .env.example, which is " +
+        "public. Production needs its own: generate one with " +
+        "`openssl rand -base64 48` and set it in the deployment environment.",
+    );
+  }
+
   const env: Env = {
     ...raw,
     MAIL_TRANSPORT: mailTransportFor(raw),
