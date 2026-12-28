@@ -7082,3 +7082,62 @@ One document at a time and six places stay as they are, because they are what bo
 and cannot shut it out. Two authors in one organisation importing at the same moment is
 rare, and the second is told what to do. Six organisations importing at once still fill the
 queue. The 10 a minute throttle still counts by address.
+
+## 310 — An office signs in from one address; wrong passwords are what is counted
+
+**Context.** Signing in allowed five tries a minute per client address, at an
+organisation's address and at the bare domain (COR-18 F-09). CoreLearn's customers are
+contact centres, with a floor of people behind one internet connection. Forty of them
+signing in at 8 AM got five sign-ins a minute between them, and the rest were told "Too
+many attempts". Handing off from the bare domain (10), opening an invitation (10),
+accepting one (5) and resetting a password (5) counted the same way.
+
+**Decision.** The per-address limit on those steps is a bound on load, not on guessing.
+Guessing is counted where it happens, in `SignInFailures`, before any password is
+checked:
+
+- **Per email (290, unchanged):** ten wrong passwords in fifteen minutes, then that
+  email is refused until the oldest is fifteen minutes old. A right password or a
+  completed reset clears it.
+- **Per client address (new):** 75 wrong passwords in fifteen minutes, across every
+  email, then the address is refused with "Too many wrong passwords from your network.
+  Wait N minutes, then try again." 75 in fifteen minutes is the 300 an hour that the
+  old five a minute let one connection try, so guessing a few passwords at each of many
+  accounts is no easier than before. A right password takes only its own try off this
+  count, never the earlier ones. Otherwise a guesser could sign in to an account of
+  their own between guesses and keep the count at nothing.
+- **Requests (`OFFICE_PER_MINUTE`):** 200 a minute per client address, per route, on
+  sign-in at both addresses, the handoff, reset-password, and opening and accepting an
+  invitation. Reset and invitation tokens are 256 random bits and are looked up before
+  any password is hashed, so this limit has no guessing to stop there.
+
+Both counts are kept for every email, registered or not, and are checked before the
+password. A refusal reads the same whether or not the account exists.
+
+**Checked against an office of 100.** A hundred people signing in within one minute, one
+in five mistyping first, make 120 sign-in requests and 20 wrong passwords. That is inside
+200 and inside 75. At the bare domain the same office makes 120 front-door sign-ins and
+then 100 handoffs, each on its own route. The integration test
+`office-sign-in.integration.test.ts` runs both, ten people at a time, and none is
+refused. About 160 people with the same typing habits fit in one minute. A floor of 300
+spread over five minutes fits, and its 60 typos stay under 75.
+
+**Load.** argon2id at 19 MiB and t=2 (`password.ts`). One address can make at most 200
+password checks a minute at an organisation's address. At the bare domain, which does at
+least three checks a sign-in, it is 600. Before, the figures were 5 and 15.
+
+**What stays.** Forgotten password stays at three a minute per address, at both
+addresses. Every call may send an email. People who know their password never use it,
+and somebody refused waits one minute. Signing up (`signup.controller.ts`) and the
+staff console keep their limits: neither is a step a floor of agents takes together.
+
+**Consequence.** One person or one machine inside an office can stop the whole office
+signing in for up to fifteen minutes by getting 75 passwords wrong. That is the price of
+counting guessing per connection; the alternative was a guesser getting the office's
+allowance. A try counts against the address from the moment it is checked until its
+password is found right. So 75 sign-ins arriving within one hash time (tens of
+milliseconds) from one address would see the rest refused, which a floor of people does
+not do. Both counts and the throttler are still in memory in one API process (290).
+After signing in, every other route keeps the global 300 a minute per address per route
+(`app.module.ts`). A large office's use of the app itself is not covered here and is
+left to a follow-up.
