@@ -6927,3 +6927,64 @@ upload. The start question has two answers today and room for two more. The old 
 answers are the Standard content group and the first five buttons of the bar. The
 instructor course's builder lessons and the explainer video's builder scenes, which 276
 already left describing older screens, are one step further behind.
+
+## 305 — A lesson can be started from a Word document or a PDF
+
+**Context.** 304 left "Import from document" off the lesson's start screen, because the
+only reader (303) turns a document into a whole course. The owner's pictures show it as
+one of the ways to start a lesson (COR-56), and 303 is now merged. Two things had to be
+settled: what a document becomes inside one lesson, and when it is saved.
+
+**Decision.** `POST /units/import` takes one file as `multipart/form-data` (part `file`),
+exactly as `POST /courses/import` does, and answers with `{ title, estimatedMinutes,
+content, imagesLeftOut, tablesAsText }`. `content` is a page. Nothing is written to any
+lesson.
+
+- **It answers with a page and saves nothing.** A template fills the lesson's draft and
+  the author saves it (304); a document does the same. So the endpoint is not told which
+  lesson it is for, the author sees the document before it is theirs, Discard puts the
+  question back, and Save is the ordinary `PATCH /units/:id`, which checks and cleans the
+  page again like any other. It needs `course:edit` or `course:create`, as making a
+  lesson does, and is throttled to 10 a minute like a course's import.
+- **The same reader, taken out to be shared.** `received-document.ts` is the first half
+  of 303's service: the file's name and first bytes checked, a .docx read in memory
+  behind the archive guard, a PDF kept through `FilesService.keep` with its pages
+  counted. `CourseImportService` and the new `LessonImportService` both start there, so
+  the limits (20MB and 50MB), the refusals and their sentences are one set. Only the
+  sentence for a wrong kind of file says "lesson" in place of "course".
+- **A Word document is divided at its shallowest heading** (`splitLesson` in `split.ts`).
+  The lesson's title is found as a course's is: the Title paragraph, or a lone first
+  heading, or the file's name. Then each heading of the shallowest level left starts a
+  text block and stays at the top of it as a heading, because a block has no title of its
+  own. Deeper headings stay inside their block. Text before the first heading is a block,
+  and a document with no headings is one block. Each block goes through
+  `sanitizeRichText`. A block left with no words, which is a picture on its own, is
+  dropped, and a document left with no blocks is refused with a sentence. Tables and
+  pictures are treated as in 303, and the counts come back.
+- **At most 40 blocks** (`IMPORT_MAX_LESSON_BLOCKS`). Each text block is an editor of its
+  own, so a document with two hundred headings would open as two hundred editors. Past
+  the limit the rest of the document stays together in the last block. Nothing is
+  dropped.
+- **A PDF is one PDF block**, kept as a lesson PDF. It is the one thing this keeps before
+  the lesson is saved, as any upload is, and the daily sweep takes it if the lesson never
+  is (189, 294).
+- **The title is the document's unless the author has typed one.** A lesson still called
+  "New lesson" takes the document's title; one somebody has named keeps its name. The
+  reading time is set from the words, or from the PDF's pages.
+- **The start screen has three ways.** "Import from document" sits between Start from
+  scratch and Use a template. It opens a screen with one button, the two limits said
+  under it, a progress bar with Cancel while the file goes and is read, and the refusal
+  as a sentence. The name and size are checked in the browser first, in the API's own
+  words, to save the wait. Once the document is in, a line above the lesson says so, what
+  was left out, and that it is not saved yet; it goes on Save or Discard. Save and leaving
+  wait for an import as they do for an upload.
+- **The demo** reads a PDF and refuses a Word document with a sentence, as in 303.
+
+**Consequence.** A lesson written in Word is in CoreLearn from the start screen, and editable
+block by block. What 303 cannot carry, this cannot either: pictures are left out, tables
+become lines of text, and a PDF's text is not read. A document can only start a lesson,
+not be added to one that is already written; that would need the page to be merged, and
+nobody has asked. An import that is discarded leaves a PDF in storage until the sweep.
+The endpoint parses documents from outside in the API process, as 303 does, behind the
+same guard, reader options and sanitiser, so it adds a second way in to the same risk and
+no new one. "Generate with AI" is still left out, by the owner's choice.

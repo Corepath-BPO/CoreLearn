@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import type { Page } from "@playwright/test";
 
 import { target } from "../backend";
@@ -26,6 +28,20 @@ test.beforeEach(async ({ page }) => {
  * the page, which is the design system's to settle and not this screen's.
  */
 const START = '[aria-labelledby="lesson-start"]';
+
+/**
+ * The API's own sample documents (DECISIONS 303), so the browser imports
+ * exactly what the API's tests describe.
+ */
+function sampleDocument(name: string, mimeType: string) {
+  return {
+    name,
+    mimeType,
+    buffer: readFileSync(
+      new URL(`../../../apps/api/src/authoring/import/fixtures/${name}`, import.meta.url),
+    ),
+  };
+}
 
 /**
  * A lesson's row in the outline. The row and its actions menu both carry the
@@ -131,7 +147,7 @@ test("a lesson opens asking how to start, and from scratch is built from the bar
   const start = page.getByRole("region", {
     name: "How do you want to start this lesson?",
   });
-  await expect(start.getByRole("button")).toHaveCount(2);
+  await expect(start.getByRole("button")).toHaveCount(3);
   await expectNoAxeViolations(page, START);
   await start.getByRole("button", { name: /^Start from scratch/ }).click();
   await expect(start).toBeHidden();
@@ -251,6 +267,163 @@ test("a lesson started from a template has its blocks, and can be put back", asy
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText(/^Saved$/)).toBeVisible();
   await expect(page.getByText(/^Lesson · 1 part/)).toBeVisible();
+});
+
+/**
+ * DECISIONS 305: a document already written is a third way to start. A PDF
+ * becomes a lesson that shows it, on the demo as on the API. Like a template
+ * it is a draft until Save, and a file that cannot be read is refused in a
+ * sentence before anything is sent.
+ */
+test("a lesson started from a PDF shows it, and is a draft until it is saved", async ({
+  page,
+}) => {
+  await page.goto("/admin/courses/crs_workplace-safety-essentials");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^CoreTalentCraft/ }).click();
+
+  const start = page.getByRole("region", {
+    name: "How do you want to start this lesson?",
+  });
+  await start.getByRole("button", { name: /^Import from document/ }).click();
+  const importing = page.getByRole("region", { name: "Import a document" });
+  const chooser = importing.getByLabel("Choose a document to import");
+  await expect(
+    importing.getByText("A Word document (DOCX, up to 20MB) or a PDF (up to 50MB)."),
+  ).toBeVisible();
+  await expectNoAxeViolations(page, START);
+
+  // Slides are not a document this reads, and it says what is.
+  await chooser.setInputFiles({
+    name: "slides.pptx",
+    mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    buffer: Buffer.from("not empty"),
+  });
+  await expect(importing.getByRole("alert")).toHaveText(
+    "A lesson can be started from DOCX or PDF files. Save the document as one of those and try again.",
+  );
+  await chooser.setInputFiles({
+    name: "empty.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.alloc(0),
+  });
+  await expect(importing.getByRole("alert")).toHaveText("That file is empty.");
+
+  // Back is the three ways to start again.
+  await importing.getByRole("button", { name: "Back" }).click();
+  await expect(start.getByRole("button")).toHaveCount(3);
+  await start.getByRole("button", { name: /^Import from document/ }).click();
+
+  await chooser.setInputFiles(sampleDocument("two-page-guide.pdf", "application/pdf"));
+  await expect(importing).toBeHidden();
+  await expect(
+    page.getByRole("heading", { level: 3, name: "Part 1 · PDF" }),
+  ).toBeVisible();
+  // Named from the file, since nobody had named the lesson.
+  const title = page.getByRole("textbox", { name: "Title", exact: true });
+  await expect(title).toHaveValue("two-page-guide");
+  await expect(
+    page.getByText('"two-page-guide.pdf" is in the lesson. Check it over, then save.'),
+  ).toBeVisible();
+  await expect(page.getByText("Unsaved changes")).toBeVisible();
+
+  // Discard is the lesson as it was: nobody has started it.
+  await page.getByRole("button", { name: "Discard changes" }).click();
+  await expect(start).toBeVisible();
+  await expect(title).toHaveValue("New lesson");
+
+  // A title somebody typed is not replaced by the file's name.
+  await title.fill("Evacuation plan");
+  await start.getByRole("button", { name: /^Import from document/ }).click();
+  await chooser.setInputFiles(sampleDocument("two-page-guide.pdf", "application/pdf"));
+  await expect(title).toHaveValue("Evacuation plan");
+
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText(/^Saved$/)).toBeVisible();
+  await expect(page.getByText(/is in the lesson\./)).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: /^Evacuation plan \(pdf\)/i }),
+  ).toBeVisible();
+});
+
+/**
+ * DECISIONS 305: a Word document's text is the lesson, a text block to each
+ * of its sections, with what did not come across said in a sentence.
+ */
+test("a lesson started from a Word document has its text, a block to each section", async ({
+  page,
+}) => {
+  test.skip(target !== "api", "Only the API reads a Word document.");
+
+  await page.goto("/admin/courses/crs_workplace-safety-essentials");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^CoreTalentCraft/ }).click();
+  await page
+    .getByRole("region", { name: "How do you want to start this lesson?" })
+    .getByRole("button", { name: /^Import from document/ })
+    .click();
+  await page
+    .getByRole("region", { name: "Import a document" })
+    .getByLabel("Choose a document to import")
+    .setInputFiles(
+      sampleDocument(
+        "staff-handbook.docx",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      ),
+    );
+
+  // The document's own Title, and its introduction and two Heading 1s.
+  await expect(page.getByRole("textbox", { name: "Title", exact: true })).toHaveValue(
+    "Staff handbook",
+  );
+  await expect(
+    page.getByRole("heading", { level: 3, name: "Part 1 · Reading" }),
+  ).toBeVisible();
+  // The list's own items: the document has a bulleted list, whose two items
+  // are list items inside a block and not blocks.
+  await expect(
+    page.getByRole("list", { name: "Blocks in part 1" }).locator("> li"),
+  ).toHaveCount(3);
+  await expect(page.getByText("Safety is everyone's job.")).toBeVisible();
+  await expect(
+    page.getByText(
+      '"staff-handbook.docx" is in the lesson. Its 1 picture was left out; add it as an image block. Its 1 table is now a line of text for each row. Check it over, then save.',
+    ),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText(/^Saved$/)).toBeVisible();
+  await expect(lessonRow(page, "staff handbook")).toBeVisible();
+});
+
+/** DECISIONS 303, 305: the demo has no reader for Word, and says so. */
+test("the demo says it cannot read a Word document into a lesson", async ({ page }) => {
+  test.skip(target !== "mock", "The API reads Word documents.");
+
+  await page.goto("/admin/courses/crs_workplace-safety-essentials");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^CoreTalentCraft/ }).click();
+  await page
+    .getByRole("region", { name: "How do you want to start this lesson?" })
+    .getByRole("button", { name: /^Import from document/ })
+    .click();
+  const importing = page.getByRole("region", { name: "Import a document" });
+  await importing
+    .getByLabel("Choose a document to import")
+    .setInputFiles(
+      sampleDocument(
+        "staff-handbook.docx",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      ),
+    );
+
+  await expect(importing.getByRole("alert")).toHaveText(
+    "The demo cannot read Word documents. Import a PDF here, or a Word document on a real organisation.",
+  );
+  // Still asking: nothing was put in the lesson.
+  await expect(
+    importing.getByRole("button", { name: "Choose a document", exact: true }),
+  ).toBeVisible();
 });
 
 /**

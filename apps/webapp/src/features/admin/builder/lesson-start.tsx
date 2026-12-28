@@ -1,10 +1,26 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Layout, PencilSimpleLine } from "@phosphor-icons/react/dist/ssr";
+import {
+  ArrowLeft,
+  FileArrowUp,
+  Layout,
+  PencilSimpleLine,
+  UploadSimple,
+} from "@phosphor-icons/react/dist/ssr";
+import { useImportLessonDocument } from "@corelearn/api-client";
+import type { ImportedLesson } from "@corelearn/contracts";
 
 import { Button } from "@corelearn/ui/components/button";
+import { Label } from "@corelearn/ui/components/label";
+import { ProgressBar } from "@corelearn/ui/components/progress-bar";
 import { ICON_WEIGHT, type PhosphorIcon } from "@corelearn/ui/lib/icon";
+
+import {
+  IMPORT_ACCEPT,
+  IMPORT_HINT,
+  importProblem,
+} from "@/features/admin/builder/lesson-import";
 
 import {
   LESSON_TEMPLATES,
@@ -13,6 +29,7 @@ import {
 } from "@/features/admin/builder/lesson-templates";
 import { BLOCK_KINDS } from "@/features/admin/builder/page-editor";
 import { LESSON_BUILDER_NAME } from "@/features/admin/builder/unit-icons";
+import { useReportUpload } from "@/features/files/uploads-in-progress";
 
 const CARD =
   "rounded-card border border-border bg-background text-left transition-colors duration-150 hover:border-primary hover:bg-primary-soft/40 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none";
@@ -20,11 +37,13 @@ const CARD =
 /**
  * The ways a lesson can be started. Only the ones that work are here: a
  * choice that cannot be taken is not offered, not even greyed out
- * (DECISIONS 302). Importing a document and writing with AI join this list
- * when there is something behind them.
+ * (DECISIONS 302). Writing with AI joins this list when there is something
+ * behind it.
  */
+type Way = "scratch" | "import" | "template";
+
 const WAYS: {
-  id: "scratch" | "template";
+  id: Way;
   label: string;
   line: string;
   icon: PhosphorIcon;
@@ -34,6 +53,12 @@ const WAYS: {
     label: "Start from scratch",
     line: "An empty page. Add text, video, questions and the rest, a block at a time.",
     icon: PencilSimpleLine,
+  },
+  {
+    id: "import",
+    label: "Import from document",
+    line: "A Word document or a PDF. Its text becomes the lesson, ready for you to edit.",
+    icon: FileArrowUp,
   },
   {
     id: "template",
@@ -54,19 +79,23 @@ const KIND_LABEL = Object.fromEntries(
  * That question is now answered either before the lesson exists — Add offers
  * a video or a PDF by name — or by the first block picked from the bar under
  * an empty page. What is asked here is the one thing neither can answer:
- * whether to begin with nothing or with a layout.
+ * whether to begin with nothing, with a document already written, or with a
+ * layout.
  *
- * Picking is not saving. Either way the lesson is a draft in the editor until
- * Save, and Discard brings this back.
+ * Picking is not saving. Whichever it is, the lesson is a draft in the editor
+ * until Save, and Discard brings this back.
  */
 export function LessonStart({
   onScratch,
+  onImported,
   onTemplate,
 }: {
   onScratch: () => void;
+  /** A document was read: its page, and what the file was called. */
+  onImported: (lesson: ImportedLesson, fileName: string) => void;
   onTemplate: (template: LessonTemplate) => void;
 }) {
-  const [choosing, setChoosing] = useState<"way" | "template">("way");
+  const [choosing, setChoosing] = useState<"way" | "import" | "template">("way");
   const heading = useRef<HTMLHeadingElement>(null);
   const moved = useRef(false);
 
@@ -77,7 +106,7 @@ export function LessonStart({
     if (moved.current) heading.current?.focus();
   }, [choosing]);
 
-  function show(next: "way" | "template") {
+  function show(next: "way" | "import" | "template") {
     moved.current = true;
     setChoosing(next);
   }
@@ -104,7 +133,7 @@ export function LessonStart({
             Either way it is an ordinary lesson afterwards: you can add, move and remove
             anything.
           </p>
-          <div className="grid gap-3 pt-5 sm:grid-cols-2">
+          <div className="grid gap-3 pt-5 sm:grid-cols-3">
             {WAYS.map((way) => {
               const Icon = way.icon;
               return (
@@ -114,7 +143,7 @@ export function LessonStart({
                   className={`${CARD} flex flex-col items-start gap-3 p-5`}
                   onClick={() => {
                     if (way.id === "scratch") onScratch();
-                    else show("template");
+                    else show(way.id);
                   }}
                 >
                   <span className="flex size-11 items-center justify-center rounded-full bg-primary-soft text-primary-soft-foreground">
@@ -131,20 +160,35 @@ export function LessonStart({
             })}
           </div>
         </>
-      ) : (
+      ) : choosing === "import" ? (
         <>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="-mt-2 mb-2 -ml-3"
+          <Back
             onClick={() => {
               show("way");
             }}
+          />
+          <h2
+            id="lesson-start"
+            ref={heading}
+            tabIndex={-1}
+            className="font-display text-xl text-balance focus-visible:outline-none"
           >
-            <ArrowLeft weight={ICON_WEIGHT} aria-hidden />
-            Back
-          </Button>
+            Import a document
+          </h2>
+          <p className="pt-1 text-sm text-pretty text-muted-foreground">
+            A Word document&rsquo;s text becomes the lesson, a block for each of its
+            sections. A PDF becomes a lesson that shows it. Nothing is saved until you
+            save.
+          </p>
+          <ImportDocument onImported={onImported} />
+        </>
+      ) : (
+        <>
+          <Back
+            onClick={() => {
+              show("way");
+            }}
+          />
           <h2
             id="lesson-start"
             ref={heading}
@@ -194,5 +238,143 @@ export function LessonStart({
         </>
       )}
     </section>
+  );
+}
+
+function Back({ onClick }: { onClick: () => void }) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="-mt-2 mb-2 -ml-3"
+      onClick={onClick}
+    >
+      <ArrowLeft weight={ICON_WEIGHT} aria-hidden />
+      Back
+    </Button>
+  );
+}
+
+/**
+ * Choosing the document, and waiting for it to be read. DECISIONS 305.
+ *
+ * As `UploadButton`: a real file input clicked through a ref, the sending
+ * started the moment a file is chosen, and the form told while it runs so
+ * Save and leaving wait. It is its own control rather than that one because
+ * what comes back is a page and not a file's address, and the limit depends
+ * on which of the two kinds of document was chosen.
+ */
+function ImportDocument({
+  onImported,
+}: {
+  onImported: (lesson: ImportedLesson, fileName: string) => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const cancel = useRef<AbortController | null>(null);
+  const importing = useImportLessonDocument();
+  const [problem, setProblem] = useState<string | null>(null);
+  const [progress, setProgress] = useState(0);
+
+  useReportUpload(importing.isPending);
+
+  const latestOnImported = useRef(onImported);
+  useEffect(() => {
+    latestOnImported.current = onImported;
+  });
+  // Nothing to fill once this has gone: Back, or another lesson was opened.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      cancel.current?.abort();
+    };
+  }, []);
+
+  function take(file: File | undefined) {
+    if (!file) return;
+
+    const refusal = importProblem(file);
+    if (refusal !== null) {
+      setProblem(refusal);
+      return;
+    }
+
+    setProblem(null);
+    setProgress(0);
+    cancel.current = new AbortController();
+    importing
+      .mutateAsync({ file, onProgress: setProgress, signal: cancel.current.signal })
+      .then(
+        (lesson) => {
+          if (mounted.current) latestOnImported.current(lesson, file.name);
+        },
+        (error: unknown) => {
+          // Stopped on purpose: nothing went wrong, so nothing to say.
+          if (!(error instanceof Error) || error.name === "AbortError") return;
+          if (mounted.current) setProblem(error.message);
+        },
+      );
+  }
+
+  return (
+    <div className="pt-5">
+      <Label htmlFor="lesson-import-file" className="sr-only">
+        Choose a document to import
+      </Label>
+      <input
+        ref={input}
+        id="lesson-import-file"
+        type="file"
+        accept={IMPORT_ACCEPT}
+        className="sr-only"
+        onChange={(event) => {
+          take(event.target.files?.[0]);
+          // Cleared so choosing the same file again still fires a change.
+          event.target.value = "";
+        }}
+      />
+      {importing.isPending ? (
+        <div className="flex items-center gap-3">
+          <ProgressBar
+            size="sm"
+            value={Math.round(progress * 100)}
+            label="Import progress"
+            className="min-w-0 flex-1"
+          />
+          <span role="status" className="shrink-0 text-sm text-muted-foreground">
+            {progress >= 1 ? "Reading the document…" : "Sending the document…"}
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              cancel.current?.abort();
+            }}
+          >
+            Cancel
+          </Button>
+        </div>
+      ) : (
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            input.current?.click();
+          }}
+        >
+          <UploadSimple weight={ICON_WEIGHT} aria-hidden />
+          Choose a document
+        </Button>
+      )}
+      <p className="pt-2 text-sm text-muted-foreground">{IMPORT_HINT}</p>
+      {problem !== null ? (
+        <p role="alert" className="pt-1.5 text-sm text-destructive">
+          {problem}
+        </p>
+      ) : null}
+    </div>
   );
 }

@@ -28,6 +28,7 @@ import type {
   PublishResult,
   ImportCourseParams,
   ImportedCourse,
+  ImportedLesson,
   CursorParams,
   DeleteOrganisationRequest,
   CreateNoteRequest,
@@ -241,6 +242,12 @@ export interface ApiClient {
     remove(unitId: string): Promise<CourseDetail>;
     /** Also how a unit moves between sections. */
     reorder(input: ReorderUnitsRequest): Promise<CourseDetail>;
+    /**
+     * A Word document (its text, a block to each section) or a PDF (one block
+     * showing it) as the page for a lesson's editor, with no AI. Nothing is
+     * saved to any lesson; the editor saves it. DECISIONS 305.
+     */
+    importDocument(file: File, options?: UploadOptions): Promise<ImportedLesson>;
   };
 
   readonly enrollments: {
