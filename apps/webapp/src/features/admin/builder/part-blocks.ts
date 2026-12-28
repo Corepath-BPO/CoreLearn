@@ -248,6 +248,37 @@ export function isUnstartedPage(content: PageContent): boolean {
 }
 
 /**
+ * The stand-in text once an author has chosen it: the same sentence and an
+ * empty paragraph. DECISIONS 306.
+ *
+ * It is the stand-in in every way but one. The sentence is still there, so
+ * the publish check still asks for it to be written, which it would not do
+ * for a block left empty; and it is no longer what a lesson is made with, so
+ * the lesson does not count as unstarted.
+ */
+const CHOSEN_TEXT_HTML = `${TEXT_PLACEHOLDER_HTML}<p></p>`;
+
+/** Whether a text block has nothing of the author's in it yet. */
+export function isStandInText(html: string): boolean {
+  return html === TEXT_PLACEHOLDER_HTML || html === CHOSEN_TEXT_HTML;
+}
+
+/**
+ * The page to save for a lesson its author has started. The same page, unless
+ * all that is on it is an unwritten text block: saved as that, it would ask
+ * how to start again the next time it was opened.
+ */
+export function startedPage(content: PageContent): PageContent {
+  if (!isUnstartedPage(content)) return content;
+  return {
+    ...content,
+    blocks: content.blocks.map((block) =>
+      block.kind === "TEXT" ? { ...block, html: CHOSEN_TEXT_HTML } : block,
+    ),
+  };
+}
+
+/**
  * How learners will see a block, when it is not as written: a list of terms
  * as term cards, numbered steps as step cards. Null when it is shown as it
  * is. The same reading the player does (DECISIONS 274), so the author is not

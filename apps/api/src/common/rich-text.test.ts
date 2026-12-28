@@ -28,6 +28,13 @@ describe("what the editor writes", () => {
     expect(sanitizeRichText(lesson)).toBe(lesson);
   });
 
+  it("keeps an empty paragraph", () => {
+    // The builder marks a text block its author chose with one, so a lesson
+    // started with text does not ask how to start again. DECISIONS 306.
+    const chosen = "<p>Write this lesson.</p><p></p>";
+    expect(sanitizeRichText(chosen)).toBe(chosen);
+  });
+
   it("is what the seed is made of", () => {
     const seeded = "<h2>Spotting hazards</h2><p>Look up.</p><ul><li>Cables</li></ul>";
     expect(sanitizeRichText(seeded)).toBe(seeded);

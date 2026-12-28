@@ -152,8 +152,11 @@ test("a lesson opens asking how to start, and from scratch is built from the bar
   await start.getByRole("button", { name: /^Start from scratch/ }).click();
   await expect(start).toBeHidden();
 
-  // Nothing on the page, nothing to save, and every block in reach.
-  await expect(page.getByText("Nothing in this lesson yet")).toBeVisible();
+  // Nothing on the page, nothing to save, and every block in reach. The button
+  // that was pressed has gone, so focus is on what replaced it (306).
+  await expect(
+    page.getByRole("heading", { name: "Nothing in this lesson yet" }),
+  ).toBeFocused();
   await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
   const bar = page.getByRole("toolbar", {
     name: "Add a block to the end of this lesson",
@@ -182,6 +185,84 @@ test("a lesson opens asking how to start, and from scratch is built from the bar
   await expect(
     page.getByRole("button", { name: /^New lesson \(video\)/i }),
   ).toBeVisible();
+});
+
+/**
+ * DECISIONS 306: the bar is one Tab stop with arrow keys inside it, and on a
+ * phone, where nothing can be hovered, each block's name is written out.
+ */
+test("the bar of blocks works by keyboard, and is named on a phone", async ({ page }) => {
+  await page.goto("/admin/courses/crs_workplace-safety-essentials");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^CoreTalentCraft/ }).click();
+  await page.getByRole("button", { name: /^Start from scratch/ }).click();
+  await expect(
+    page.getByRole("heading", { name: "Nothing in this lesson yet" }),
+  ).toBeFocused();
+
+  const bar = page.getByRole("toolbar", {
+    name: "Add a block to the end of this lesson",
+  });
+  const button = (name: RegExp) => bar.getByRole("button", { name });
+
+  // One Tab from the heading to the bar, and one more out of it.
+  await page.keyboard.press("Tab");
+  await expect(button(/^Add text/)).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(button(/^Add list/)).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(button(/^Add divider/)).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(button(/^Add text/)).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Delete lesson" })).toBeFocused();
+
+  // With a mouse the names are tooltips; at a phone's width they are written.
+  const name = bar.getByText("Labelled graphic", { exact: true });
+  await expect(name).toBeHidden();
+  await page.setViewportSize({ width: 375, height: 740 });
+  await expect(name).toBeVisible();
+  await expectNoAxeViolations(page, '[role="toolbar"]');
+});
+
+/** DECISIONS 306: the second menu used to open off the edge of a phone. */
+test("the groups in Add open on the screen on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 740 });
+  await page.goto("/admin/courses/crs_workplace-safety-essentials");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Standard content/ }).click();
+  await expect(page.getByRole("menuitem", { name: /^Reading/ })).toBeInViewport({
+    ratio: 1,
+  });
+});
+
+/**
+ * DECISIONS 306: text is an answer to how the lesson starts, even before a
+ * word of it is written.
+ */
+test("a lesson started with text does not ask how to start again", async ({ page }) => {
+  await page.goto("/admin/courses/crs_workplace-safety-essentials");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^CoreTalentCraft/ }).click();
+  await page.getByRole("button", { name: /^Start from scratch/ }).click();
+  await page.getByRole("button", { name: /^Add text at the end/ }).click();
+  await page
+    .getByRole("textbox", { name: "Title", exact: true })
+    .fill("Words to come later");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText(/^Saved$/)).toBeVisible();
+
+  await lessonRow(page, "what a good briefing looks like").click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: /what a good briefing looks like/i }),
+  ).toBeVisible();
+  await lessonRow(page, "words to come later").click();
+  await expect(
+    page.getByRole("heading", { level: 3, name: "Part 1 · Reading" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "How do you want to start this lesson?" }),
+  ).toHaveCount(0);
 });
 
 /**
@@ -251,6 +332,10 @@ test("a lesson started from a template has its blocks, and can be put back", asy
   await expect(
     page.getByRole("heading", { level: 3, name: "Part 2 · Video" }),
   ).toBeVisible();
+  // Focus is on the first thing to fill in, not back at the top of the page.
+  await expect(
+    page.getByRole("heading", { level: 3, name: "Part 1 · Reading" }),
+  ).toBeFocused();
   await expect(
     page
       .getByRole("navigation", { name: "Parts, in the order learners see them" })
@@ -260,7 +345,7 @@ test("a lesson started from a template has its blocks, and can be put back", asy
 
   // Discard is the lesson as it was: nobody has started it.
   await page.getByRole("button", { name: "Discard changes" }).click();
-  await expect(start).toBeVisible();
+  await expect(start.getByRole("heading")).toBeFocused();
 
   await start.getByRole("button", { name: /^Use a template/ }).click();
   await templates.getByRole("button", { name: /^Words to learn/ }).click();

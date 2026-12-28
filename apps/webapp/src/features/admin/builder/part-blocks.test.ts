@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { TEXT_PLACEHOLDER_HTML, toId, type PageBlock } from "@corelearn/contracts";
+import {
+  TEXT_PLACEHOLDER_HTML,
+  isPlaceholderBlock,
+  toId,
+  type PageBlock,
+} from "@corelearn/contracts";
 
 import { partsOf } from "@/features/player/lesson-parts";
 
@@ -9,6 +14,7 @@ import {
   insertPart,
   startsScreen,
   withScreenStart,
+  isStandInText,
   isUnstartedPage,
   joinWithPrevious,
   movePart,
@@ -16,6 +22,7 @@ import {
   removePart,
   shownAsHint,
   splitPart,
+  startedPage,
 } from "./part-blocks";
 
 /** DECISIONS 276: the builder's parts are the player's, written back as blocks. */
@@ -275,6 +282,32 @@ describe("isUnstartedPage", () => {
         blocks: [text("a", TEXT_PLACEHOLDER_HTML), video("v")],
       }),
     ).toBe(false);
+  });
+});
+
+describe("startedPage", () => {
+  const unwritten = {
+    type: "PAGE" as const,
+    blocks: [text("a", TEXT_PLACEHOLDER_HTML)],
+  };
+
+  it("is no longer unstarted, though nothing has been written", () => {
+    expect(isUnstartedPage(startedPage(unwritten))).toBe(false);
+  });
+
+  it("is still shown as empty, and still stops the lesson being published", () => {
+    const [block] = startedPage(unwritten).blocks;
+    if (block?.kind !== "TEXT") throw new Error("expected the text block");
+    expect(block.id).toBe("a");
+    expect(isStandInText(block.html)).toBe(true);
+    expect(isPlaceholderBlock(block)).toBe(true);
+  });
+
+  it("leaves any other page as it is", () => {
+    const written = { type: "PAGE" as const, blocks: [text("a")] };
+    expect(startedPage(written)).toBe(written);
+    const started = startedPage(unwritten);
+    expect(startedPage(started)).toBe(started);
   });
 });
 

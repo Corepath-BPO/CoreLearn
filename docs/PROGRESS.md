@@ -171,6 +171,13 @@ change. DECISIONS 304.
 - Looked at in the browser on the mock data at 1440×900, in the dark theme and at 375×812;
   the pictures are on the pull request.
 
+### After the design review (COR-57)
+
+Focus after starting a lesson, arrow keys on the bar, the names of the blocks on a
+touchscreen, a lesson started with text asking how to start again, and the Add groups
+opening off a phone's screen. DECISIONS 306. The e2e tests for them fail on the version
+before.
+
 ### Known gaps
 
 - **Import from document** was not on the lesson's start screen in this pull request. It
