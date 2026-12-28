@@ -1159,8 +1159,17 @@ a locked-down machine needs an escape hatch, not a shrug.
 **Decision.** Four pages exist, so the footer has four links.
 
 **Consequence.** A footer padded with 404s is the oldest tell that a site is a mock-up.
-The copyright line says what this is — "a demonstration product, not a real company" —
+The copyright line said what this was — "a demonstration product, not a real company" —
 rather than implying a company behind it.
+
+**Amended when the site was live (COR-66, F-29).** There is a company behind it now, so
+the copyright line names it: CorepathBPO. The contact addresses were at `corelearn.example`,
+a reserved domain that no mail can reach. The owner gave one address for everything,
+`support@corelearn.academy`, so `lib/site.ts` has one, not a general and a sales one. On
+`/contact`, the procurement and security card opens a message with that subject instead of
+printing the same address twice. Both are plain values, not environment settings: they are
+the same in every deployment, and there is nothing to forget to set. The marketing specs
+fail if the old line, a `.example` address or any other `mailto:` comes back.
 
 ---
 
@@ -7082,6 +7091,37 @@ One document at a time and six places stay as they are, because they are what bo
 and cannot shut it out. Two authors in one organisation importing at the same moment is
 rare, and the second is told what to do. Six organisations importing at once still fill the
 queue. The 10 a minute throttle still counts by address.
+
+---
+
+## 309 — An id that links two records is checked against the organisation first
+
+**Context.** 121 keeps each organisation's rows apart with row-level security on `tenant_id`.
+That stops anybody reading or changing another organisation's rows, but not linking to
+them. Ids are global, so a foreign key accepts another organisation's group or course, and
+the link row's own `tenant_id` is the caller's, so its policy passes. Tess's review (F-23,
+COR-18) found two places that answered 200 and wrote such a row: inviting somebody into a
+group, and a group's "Everyone in this group takes" list. Nothing leaked, because reads
+stayed apart, but the link rows were wrong.
+
+**Decision.** Every id a request sends that is written into a link row is counted first,
+inside the caller's transaction, where row-level security hides every other organisation's
+rows (`assertOwn` in `apps/api/src/tenancy/own-records.ts`). If any is missing, the request
+is refused with a 422 on that field, saying "One of those groups no longer exists." (or
+courses, paths, people), and nothing is written. That now covers an invitation's groups, a
+group's courses and paths, a course's prerequisites, and the people named by id when
+enrolling or when publishing and assigning. A path's courses, a course's instructors and a
+group's members were already checked this way. Ids that are only read from, such as the
+groups and paths chosen when enrolling, find nothing of another organisation's and add
+nobody, so they are left as they are.
+
+**Consequence.** The same answer for an id that belongs to another organisation and one that
+was never real, so it confirms nothing. A screen that is out of date, such as a group
+deleted in another tab, now gets that message instead of a save that half applies. Each
+checked list costs one count. A second barrier in the database, keys on `(tenant_id, id)`
+that each link row's foreign keys would use, is a follow-up to agree with Rowan.
+
+---
 
 ## 310 — An office signs in from one address; wrong passwords are what is counted
 
