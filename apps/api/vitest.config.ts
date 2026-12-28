@@ -50,6 +50,9 @@ export default defineConfig({
       APP_BASE_DOMAIN: "corelearn.app",
     },
     include: ["src/**/*.test.ts"],
+    // Reading a Word document starts a thread (DECISIONS 307), which inherits
+    // this and so can load the source rather than a build of it.
+    execArgv: ["--import", "./src/test/typescript-threads.ts"],
     // Says "start Postgres" once when it is not running, instead of leaving
     // every integration file to fail with a connection error.
     globalSetup: ["./src/test/database-check.ts"],

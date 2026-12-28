@@ -19,9 +19,7 @@ import {
   type Tally,
 } from "../../files/multipart.js";
 import { type SessionContext } from "../../tenancy/request-context.js";
-import { readDocx } from "./docx.js";
 import { PdfPageCounter } from "./pdf-pages.js";
-import { ArchiveRefused } from "./zip-guard.js";
 
 /** Words a minute, for a lesson's reading time. */
 const READING_SPEED = 200;
@@ -34,14 +32,13 @@ type ImportExtension = (typeof IMPORT_EXTENSIONS)[number];
  * A document as it arrives for an import, whichever import it is for: a
  * course (DECISIONS 303) or one lesson (305).
  *
- * - **Word (.docx):** read into memory (up to 20MB), its archive checked, and
- *   turned into HTML. The file itself is not kept. The HTML is *not* safe; the
- *   caller sanitises what it makes of it.
+ * - **Word (.docx):** held in memory (up to 20MB) for the caller to give to
+ *   `readWord`. The file itself is not kept.
  * - **PDF:** kept as a lesson PDF, through the same path as any upload, its
  *   pages counted on the way.
  */
 export type ReceivedDocument =
-  | { kind: "docx"; fileName: string; html: string; imagesLeftOut: number }
+  | { kind: "docx"; fileName: string; upload: Buffer }
   | { kind: "pdf"; fileName: string; url: string; pages: number };
 
 /**
@@ -82,16 +79,8 @@ export function receiveDocument(
       return { kind: "pdf", fileName, url: stored.url, pages: counter.pages };
     }
 
-    const buffer = await readAll(head, rest, IMPORT_MAX_BYTES[".docx"]);
-    try {
-      const read = await readDocx(buffer);
-      return { kind: "docx", fileName, ...read };
-    } catch (error) {
-      if (error instanceof ArchiveRefused) throw fileRejected(error.message);
-      throw fileRejected(
-        "That file could not be read as a Word document. Open it in Word, save it as .docx and try again.",
-      );
-    }
+    const upload = await readAll(head, rest, IMPORT_MAX_BYTES[".docx"]);
+    return { kind: "docx", fileName, upload };
   });
 }
 

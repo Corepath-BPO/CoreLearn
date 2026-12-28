@@ -2,13 +2,11 @@ import { randomUUID } from "node:crypto";
 import { Injectable } from "@nestjs/common";
 import { type Request } from "express";
 import {
-  IMPORT_MAX_LESSON_BLOCKS,
   ImportedLessonSchema,
   lessonImportTypeProblem,
   type ImportedLesson,
 } from "@corelearn/contracts";
 
-import { sanitizeRichText } from "../../common/rich-text.js";
 import { FilesService } from "../../files/files.service.js";
 import { fileRejected } from "../../files/multipart.js";
 import { RequestContext } from "../../tenancy/request-context.js";
@@ -19,7 +17,7 @@ import {
   textOf,
   titleFromFileName,
 } from "./received-document.js";
-import { splitLesson } from "./split.js";
+import { readWord } from "./read-word.js";
 
 /** What a document with nothing to bring in is told. */
 export const NOTHING_TO_IMPORT =
@@ -75,14 +73,9 @@ export class LessonImportService {
       });
     }
 
-    const split = splitLesson(document.html, {
-      fallbackTitle,
-      maxSections: IMPORT_MAX_LESSON_BLOCKS,
-    });
-    // A section the sanitiser leaves nothing of was a picture on its own.
-    const sections = split.sections
-      .map((section) => sanitizeRichText(section))
-      .filter((html) => textOf(html).length > 0);
+    const split = await readWord("lesson", document.upload, fallbackTitle);
+    // A section the sanitiser left nothing of was a picture on its own.
+    const sections = split.sections.filter((html) => textOf(html).length > 0);
     if (sections.length === 0) throw fileRejected(NOTHING_TO_IMPORT);
 
     return ImportedLessonSchema.parse({
@@ -97,7 +90,7 @@ export class LessonImportService {
           html,
         })),
       },
-      imagesLeftOut: document.imagesLeftOut,
+      imagesLeftOut: split.imagesLeftOut,
       tablesAsText: split.tablesAsText,
     });
   }

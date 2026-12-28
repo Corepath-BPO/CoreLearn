@@ -17,7 +17,7 @@ import { titleFromFileName } from "./received-document.js";
 import { readDocx } from "./docx.js";
 import { PdfPageCounter } from "./pdf-pages.js";
 import { splitDocument } from "./split.js";
-import { ArchiveRefused, repackArchive } from "./zip-guard.js";
+import { DocumentRefused, repackArchive } from "./zip-guard.js";
 
 /**
  * Importing a document, without the database: reading a .docx, splitting it
@@ -306,7 +306,7 @@ describe("the archive guard", () => {
       trailer,
     ]);
 
-    expect(() => repackArchive(overlapping)).toThrow(/could not be opened/);
+    expect(() => repackArchive(overlapping)).toThrow(/could not be read/);
   });
 
   it("refuses XML that unpacks past the limit, whatever size the zip claims", () => {
@@ -321,7 +321,7 @@ describe("the archive guard", () => {
 
     expect(() => {
       repackArchive(bomb, { maxEntries: 10, maxXmlBytes: 1024 * 1024 });
-    }).toThrow(ArchiveRefused);
+    }).toThrow(DocumentRefused);
     expect(() => {
       repackArchive(bomb, { maxEntries: 10, maxXmlBytes: 1024 * 1024 });
     }).toThrow(/too large/);
@@ -365,12 +365,12 @@ describe("the archive guard", () => {
   it("refuses what is not a zip at all, or is cut short", () => {
     expect(() => {
       repackArchive(Buffer.from("PK\u0003\u0004 not really"));
-    }).toThrow(/could not be opened/);
+    }).toThrow(/could not be read/);
 
     const whole = docx([para.text("Hello")]);
     expect(() => {
       repackArchive(whole.subarray(0, whole.length - 30));
-    }).toThrow(ArchiveRefused);
+    }).toThrow(DocumentRefused);
   });
 });
 

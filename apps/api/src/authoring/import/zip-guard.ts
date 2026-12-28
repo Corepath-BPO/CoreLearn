@@ -32,7 +32,13 @@ export const DOCX_LIMITS: ArchiveLimits = {
   maxXmlBytes: 8 * 1024 * 1024,
 };
 
-export class ArchiveRefused extends Error {}
+/** A document turned away, with a sentence that tells its author why. */
+export class DocumentRefused extends Error {}
+
+export const TOO_LARGE =
+  "That document is too large to import. Split it into smaller documents and import each one.";
+export const UNREADABLE =
+  "That file could not be read as a Word document. Open it in Word, save it as .docx and try again.";
 
 const EOCD_SIGNATURE = 0x06054b50;
 const CENTRAL_SIGNATURE = 0x02014b50;
@@ -60,7 +66,7 @@ function isXml(name: string): boolean {
 
 /**
  * The upload's XML parts in an archive of our own, for the reader to open.
- * Throws `ArchiveRefused`, with a sentence for the author, if the upload is
+ * Throws `DocumentRefused`, with a sentence for the author, if the upload is
  * not one to open.
  */
 export function repackArchive(
@@ -142,10 +148,10 @@ function centralDirectory(buffer: Buffer, maxEntries: number): Entry[] {
 
   // Zip64 marks its fields with all-ones; no Word document needs it.
   if (count === 0xffff || size === 0xffffffff || offset === 0xffffffff) {
-    throw new ArchiveRefused("That document is too large to import.");
+    throw new DocumentRefused("That document is too large to import.");
   }
   if (count > maxEntries) {
-    throw new ArchiveRefused("That document holds too many files to import.");
+    throw new DocumentRefused("That document holds too many files to import.");
   }
   if (offset + size > end) throw unreadable();
 
@@ -166,7 +172,7 @@ function centralDirectory(buffer: Buffer, maxEntries: number): Entry[] {
 
     // Encrypted parts cannot be read by anybody without the password.
     if ((flags & 0x1) !== 0) {
-      throw new ArchiveRefused(
+      throw new DocumentRefused(
         "That document is password-protected. Remove the password in Word and try again.",
       );
     }
@@ -218,14 +224,10 @@ function isBufferTooLarge(error: unknown): boolean {
   );
 }
 
-function tooBig(): ArchiveRefused {
-  return new ArchiveRefused(
-    "That document is too large to import. Split it into smaller documents and import each one.",
-  );
+function tooBig(): DocumentRefused {
+  return new DocumentRefused(TOO_LARGE);
 }
 
-function unreadable(): ArchiveRefused {
-  return new ArchiveRefused(
-    "That file could not be opened as a Word document. Open it in Word, save it as .docx and try again.",
-  );
+function unreadable(): DocumentRefused {
+  return new DocumentRefused(UNREADABLE);
 }
