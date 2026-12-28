@@ -36,8 +36,6 @@ type Lesson = { courseId: string; unitId: string };
 let first: Lesson;
 let second: Lesson;
 
-const DAY_MS = 86_400_000;
-
 const api = () => {
   const ip = newClientIp();
   const agent = request(app.getHttpServer());
@@ -64,7 +62,7 @@ async function shortCourse(title: string): Promise<Lesson> {
       tenantId: fixture.tenantId,
       title,
       slug: title.toLowerCase().replaceAll(" ", "-"),
-      summary: "",
+      summary: "Exists to be finished again.",
       description: "",
       coverImageUrl: null,
       category: "Compliance",
@@ -142,12 +140,21 @@ async function revoke(certificateId: string): Promise<void> {
     .expect(204);
 }
 
-/** Moves a certificate's life into the past, so that it lapsed yesterday. */
-async function expire(certificateId: string): Promise<void> {
-  await fixture.owner.certificate.update({
-    where: { id: certificateId },
-    data: { expiresAt: new Date(Date.now() - DAY_MS) },
-  });
+/**
+ * Lets time go by: everything finished and issued so far happened that many days
+ * earlier. The template's certificates last 365.
+ */
+async function daysPass(days: number): Promise<void> {
+  const { owner, tenantId } = fixture;
+  await owner.$executeRaw`
+    UPDATE certificates
+    SET issued_at = issued_at - make_interval(days => ${days}::int),
+        expires_at = expires_at - make_interval(days => ${days}::int)
+    WHERE tenant_id = ${tenantId}`;
+  await owner.$executeRaw`
+    UPDATE enrollments
+    SET completed_at = completed_at - make_interval(days => ${days}::int)
+    WHERE tenant_id = ${tenantId}`;
 }
 
 /** Ada's, oldest first, revoked and expired ones included. */
@@ -261,8 +268,8 @@ describe("a course's certificate", () => {
   it("is earned again after it expired, and emailed", async () => {
     await finish(first);
     const [old] = await certificates({ courseId: first.courseId });
-    await expire(old!.id);
     expect(await certificateEmails("First course")).toHaveLength(1);
+    await daysPass(366);
 
     const { completion } = await retake(first);
 
@@ -289,7 +296,7 @@ describe("a course's certificate", () => {
 
   it("is issued once when two finishes arrive together", async () => {
     await finish(first);
-    await expire((await certificates({ courseId: first.courseId }))[0]!.id);
+    await daysPass(366);
     await reset(first);
 
     await Promise.all([finish(first), finish(first), finish(first)]);
@@ -347,8 +354,9 @@ describe("a path's certificate", () => {
     const pathId = await earn();
     const [old] = await certificates({ pathId });
     // The reminder comes before the expiry, so the first course is retaken then.
+    await daysPass(364);
     await retake(first);
-    await expire(old!.id);
+    await daysPass(2);
     await savePath(pathId);
     expect(await certificates({ pathId })).toHaveLength(1);
 
