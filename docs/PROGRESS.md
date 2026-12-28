@@ -43,9 +43,76 @@ Updated at the end of every milestone.
 | —   | The builder flow           | ✅ Complete — awaiting review |
 | —   | Course builder phase 2 API | ✅ Complete — awaiting review |
 | —   | Course import (phase 3)    | ✅ Complete — awaiting review |
+| —   | CoreTalentCraft            | ✅ Complete — awaiting review |
 
 M22 to M26 and the front door were reported in their pull requests (#10 to #18) rather than
 here; their decisions are DECISIONS 207–217.
+
+---
+
+## — CoreTalentCraft: the way into a lesson ✅
+
+The owner's five pictures of TalentLMS's course screen, in CoreLearn (COR-56): Add in
+groups with the lesson builder at the top, a new lesson that asks how to start it, and
+every block on a bar along the bottom of the lesson. The blocks themselves were already
+here (DECISIONS 213); this is the way in. Screens only: no API, contract or database
+change. DECISIONS 304.
+
+### Exit criteria
+
+| Criterion                                    | Result                                                                                         |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Add is grouped as in the first picture       | ✅ CoreTalentCraft on top, then Standard content, Learning activities and More, each a submenu |
+| A new lesson opens asking how to start       | ✅ Start from scratch and Use a template; only what works is offered                           |
+| From scratch is an empty page and a bar      | ✅ fourteen block buttons in the lesson's footer, each adding at the end of the lesson         |
+| A template gives the lesson its blocks       | ✅ six layouts, a draft until Save, and the publish checklist asks for every block             |
+| A video or a PDF is picked by name           | ✅ Standard content makes the lesson as that kind and opens on it, with nothing to save first  |
+| None of TalentLMS's artwork or words is used | ✅ CoreLearn's own icons and sentences; the name is the owner's, written in one place          |
+
+### What changed
+
+- **Add menus.** `unit-icons.ts` has `ADD_LESSON`, `ADD_CONTENT` and `ADD_ACTIVITIES` in
+  place of `ADD_KINDS`, and `LESSON_BUILDER_NAME`. `builder-outline.tsx` draws them as a
+  first item and submenus, for both the Add button and "Add to this module"; "More" holds
+  Module and Plan the outline. `course-builder.tsx` opens what was added as the kind that
+  was picked.
+- **Start screen.** `lesson-start.tsx` replaces `StarterPicker`: the two ways to start,
+  then the template list, with Back. `unit-editor.tsx` keeps where a new lesson is (asked,
+  from scratch, or being written) in state, not in the lesson.
+- **Templates.** `lesson-templates.ts`: six lists of blocks, built from `newBlock`.
+- **Block bar.** `page-editor.tsx`: `BlockBar`, drawn into the lesson's sticky footer, and
+  the empty page a lesson started from scratch shows until its first block.
+
+### Verified
+
+- Unit tests: webapp 332 in 25 files. New: `lesson-templates.test.ts` (every template is a
+  page the API's schema takes, has ids of its own, cannot be published as it came, and
+  opens in the editor) and the Add menu's words in `builder-words.test.ts`. Lint,
+  typecheck and format are clean across the repo.
+- E2E against the mock: 98 passed, 11 skipped (the API-only ones), 2 failed, neither from
+  this change. "A video still uploading holds Save" fails the same way on untouched main
+  on the machine this was built on, and "Next's image optimiser is not served" could not
+  look up `northwind.localhost` there; CI runs both. New: a lesson opens asking how to
+  start and from scratch is built from the bar (with axe scans of the start screen and
+  the bar); a video picked from Add opens on its video and a reading in its editor; a
+  lesson started from a template has its blocks and Discard puts it back. Changed to go
+  through the new menus: the planned course, the failed add, the survey and both upload
+  tests.
+- Looked at in the browser on the mock data at 1440×900, in the dark theme and at 375×812;
+  the pictures are on the pull request.
+
+### Known gaps
+
+- **Import from document** is not on the lesson's start screen. DECISIONS 303 reads a
+  document into a whole course; reading one into a single lesson needs a small endpoint of
+  its own, which is the next pull request.
+- **Generate with AI** is left out by the owner's choice on COR-56.
+- The bar adds at the end of the lesson only; a block goes in the middle with the buttons
+  inside the lesson, as before.
+- "Clone units", which TalentLMS has under More, is not built: CoreLearn cannot copy a
+  lesson yet.
+- The instructor course's builder lessons and the explainer video's builder scenes show
+  older screens (already so since the builder flow).
 
 ---
 

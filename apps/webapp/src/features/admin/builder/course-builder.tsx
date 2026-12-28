@@ -69,7 +69,7 @@ import {
 import { useAreaHref } from "@/lib/area";
 import { QuizEditor } from "@/features/admin/builder/quiz-editor";
 import { SurveyResults } from "@/features/admin/builder/survey-results";
-import { lessonKind } from "@/features/admin/builder/unit-icons";
+import { lessonKind, type AddKind } from "@/features/admin/builder/unit-icons";
 import { UnitEditor, type EditorHandle } from "@/features/admin/builder/unit-editor";
 
 const STATUS_TONE: Record<CourseStatus, "default" | "secondary" | "outline"> = {
@@ -303,6 +303,9 @@ export function CourseBuilder({
   const [pending, setPending] = useState<BuilderSelection | null>(null);
   const [savingFirst, setSavingFirst] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  // The lesson just added as a Reading: it opens in its editor rather than
+  // asking how to start, because that has been answered. DECISIONS 304.
+  const [writing, setWriting] = useState<string | null>(null);
 
   if (course.isPending) return <BuilderSkeleton />;
 
@@ -350,6 +353,19 @@ export function CourseBuilder({
   function selectUnit(unit: Unit, view?: UnitView) {
     select({ kind: "unit", unitId: unit.id, view: view ?? defaultView(unit) });
   }
+
+  /** Opens a lesson Add has just made, as the kind that was picked. */
+  function openAdded(unit: Unit, kind: AddKind) {
+    setWriting(kind.write ? unit.id : null);
+    selectUnit(unit);
+  }
+
+  const planOutline =
+    selection.kind === "outline"
+      ? null
+      : () => {
+          select({ kind: "outline" });
+        };
 
   async function saveThenGo() {
     if (!pending) return;
@@ -484,9 +500,8 @@ export function CourseBuilder({
               <BuilderAddMenu
                 course={data}
                 activeSectionId={openUnit?.sectionId ?? null}
-                onAdded={(unit) => {
-                  selectUnit(unit);
-                }}
+                onAdded={openAdded}
+                onPlanOutline={planOutline}
               />
               <div className="ml-auto flex items-center gap-1">
                 {rights.delete || (rights.archive && data.status === "PUBLISHED") ? (
@@ -598,13 +613,8 @@ export function CourseBuilder({
               selectedUnitId={openUnit?.id ?? null}
               problemUnitIds={problemUnitIds}
               onSelectUnit={selectUnit}
-              onPlanOutline={
-                selection.kind === "outline"
-                  ? null
-                  : () => {
-                      select({ kind: "outline" });
-                    }
-              }
+              onAdded={openAdded}
+              onPlanOutline={planOutline}
             />
           </div>
         </aside>
@@ -712,6 +722,7 @@ export function CourseBuilder({
                   unit={openUnit}
                   courseId={courseId}
                   arriveAt={selection.kind === "unit" ? selection.block : undefined}
+                  startWriting={writing === openUnit.id}
                   handle={editor}
                   onDirtyChange={setDirty}
                   onDeleted={() => {

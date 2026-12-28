@@ -1,13 +1,17 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import {
   ArrowsDownUp,
   DotsThree,
+  FileText,
   ListDashes,
+  ListNumbers,
   PencilSimple,
   Plus,
+  PuzzlePiece,
   Question,
+  SquaresFour,
   Trash,
 } from "@phosphor-icons/react/dist/ssr";
 import {
@@ -27,15 +31,19 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuPortal,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@corelearn/ui/components/dropdown-menu";
+import { ICON_WEIGHT, type PhosphorIcon } from "@corelearn/ui/lib/icon";
 import {
   InlineEditableText,
   type InlineEditableTextHandle,
 } from "@corelearn/ui/components/inline-editable-text";
 import { SortableGroups } from "@corelearn/ui/components/sortable-groups";
-import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { ConfirmDialog } from "@corelearn/ui/components/confirm-dialog";
 import { formatUnitCount } from "@corelearn/ui/lib/format";
 import { cn } from "@corelearn/ui/lib/utils";
@@ -43,9 +51,17 @@ import { cn } from "@corelearn/ui/lib/utils";
 import { allUnits, type UnitView } from "@/features/admin/builder/builder-selection";
 import { latestFailure } from "@/features/admin/builder/latest-failure";
 import { isUnstartedPage } from "@/features/admin/builder/part-blocks";
-import { ADD_KINDS, UNIT_ICONS, UNIT_LABELS } from "@/features/admin/builder/unit-icons";
+import {
+  ADD_ACTIVITIES,
+  ADD_CONTENT,
+  ADD_LESSON,
+  UNIT_ICONS,
+  UNIT_LABELS,
+  type AddKind,
+} from "@/features/admin/builder/unit-icons";
 
-type AddKind = (typeof ADD_KINDS)[number];
+/** Told about a lesson Add has just made, and the kind that was picked for it. */
+export type OnAdded = (unit: Unit, kind: AddKind) => void;
 
 /**
  * Adding a lesson, and handing back the one that was added.
@@ -59,7 +75,7 @@ type AddKind = (typeof ADD_KINDS)[number];
  * button itself go away — and `mutate`'s callbacks are dropped once the
  * component that called it has unmounted. The new lesson then stayed shut.
  */
-function useAddUnit(course: CourseDetail, onAdded: (unit: Unit) => void) {
+function useAddUnit(course: CourseDetail, onAdded: OnAdded) {
   const createUnit = useCreateUnit(course.id);
 
   function add(sectionId: string, kind: AddKind) {
@@ -68,7 +84,7 @@ function useAddUnit(course: CourseDetail, onAdded: (unit: Unit) => void) {
       .mutateAsync({ sectionId: toId(sectionId), title: kind.title, type: kind.type })
       .then((next) => {
         const added = allUnits(next).find((unit) => !before.has(unit.id));
-        if (added) onAdded(added);
+        if (added) onAdded(added, kind);
       })
       // A failure stays on the mutation, as it did with `mutate`.
       .catch(() => undefined);
@@ -82,34 +98,102 @@ function useAddUnit(course: CourseDetail, onAdded: (unit: Unit) => void) {
   };
 }
 
+/** A name and a line under it: how every choice on the Add menus is written. */
+function Choice({
+  icon: Icon,
+  label,
+  line,
+}: {
+  icon: PhosphorIcon;
+  label: string;
+  line: string;
+}) {
+  return (
+    <>
+      <Icon weight={ICON_WEIGHT} aria-hidden className="mt-0.5" />
+      <span className="flex flex-col gap-0.5">
+        <span className="font-medium">{label}</span>
+        <span className="text-xs text-pretty text-muted-foreground">{line}</span>
+      </span>
+    </>
+  );
+}
+
+/** One group of the Add menu, opening beside it. */
+function AddGroup({
+  icon,
+  label,
+  line,
+  children,
+}: {
+  icon: PhosphorIcon;
+  label: string;
+  line: string;
+  children: ReactNode;
+}) {
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger className="items-start py-2">
+        <Choice icon={icon} label={label} line={line} />
+      </DropdownMenuSubTrigger>
+      {/* In a portal: the menu it opens from scrolls, and would clip it. */}
+      <DropdownMenuPortal>
+        <DropdownMenuSubContent className="w-72">{children}</DropdownMenuSubContent>
+      </DropdownMenuPortal>
+    </DropdownMenuSub>
+  );
+}
+
+function AddKindItem({
+  kind,
+  onPick,
+}: {
+  kind: AddKind;
+  onPick: (kind: AddKind) => void;
+}) {
+  return (
+    <DropdownMenuItem
+      className="items-start py-2"
+      onSelect={() => {
+        onPick(kind);
+      }}
+    >
+      <Choice icon={kind.icon} label={kind.label} line={kind.line} />
+    </DropdownMenuItem>
+  );
+}
+
 /**
- * Lesson, quiz, assignment or survey, each with a line on what it is. Shared
- * by both Add menus. What a lesson starts with — reading, a video, a PDF — is
- * picked inside it, as its first part. DECISIONS 276.
+ * What both Add menus make, grouped. DECISIONS 304.
+ *
+ * A lesson first, which opens asking how to start it. Then the two groups:
+ * "Standard content" is a lesson that starts as one thing — a video, a PDF —
+ * and opens on it, and "Learning activities" are what learners do rather than
+ * read. A lesson's kind used to be picked only once it was open (276), which
+ * was a click more for the commonest lesson there is, a video.
  */
 function AddKindItems({ onPick }: { onPick: (kind: AddKind) => void }) {
   return (
     <DropdownMenuGroup>
-      {ADD_KINDS.map((kind) => {
-        const Icon = kind.icon;
-        return (
-          <DropdownMenuItem
-            key={kind.type}
-            className="items-start py-2"
-            onSelect={() => {
-              onPick(kind);
-            }}
-          >
-            <Icon weight={ICON_WEIGHT} aria-hidden className="mt-0.5" />
-            <span className="flex flex-col gap-0.5">
-              <span className="font-medium">{kind.label}</span>
-              <span className="text-xs text-pretty text-muted-foreground">
-                {kind.line}
-              </span>
-            </span>
-          </DropdownMenuItem>
-        );
-      })}
+      <AddKindItem kind={ADD_LESSON} onPick={onPick} />
+      <AddGroup
+        icon={FileText}
+        label="Standard content"
+        line="A lesson that starts as one thing: reading, video, PDF, audio or embed."
+      >
+        {ADD_CONTENT.map((kind) => (
+          <AddKindItem key={kind.label} kind={kind} onPick={onPick} />
+        ))}
+      </AddGroup>
+      <AddGroup
+        icon={PuzzlePiece}
+        label="Learning activities"
+        line="A quiz, an assignment or a survey."
+      >
+        {ADD_ACTIVITIES.map((kind) => (
+          <AddKindItem key={kind.label} kind={kind} onPick={onPick} />
+        ))}
+      </AddGroup>
     </DropdownMenuGroup>
   );
 }
@@ -126,11 +210,14 @@ export function BuilderAddMenu({
   course,
   activeSectionId,
   onAdded,
+  onPlanOutline,
 }: {
   course: CourseDetail;
   /** The open lesson's module, if a lesson is open. */
   activeSectionId: string | null;
-  onAdded: (unit: Unit) => void;
+  onAdded: OnAdded;
+  /** Opens the outline planner; null while it is the page that is open. */
+  onPlanOutline: (() => void) | null;
 }) {
   const createSection = useCreateSection(course.id);
   const addUnit = useAddUnit(course, onAdded);
@@ -176,16 +263,28 @@ export function BuilderAddMenu({
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
           <AddKindItems onPick={addLesson} />
-          <DropdownMenuSeparator />
-          <DropdownMenuItem className="items-start py-2" onSelect={addSection}>
-            <ListDashes weight={ICON_WEIGHT} aria-hidden className="mt-0.5" />
-            <span className="flex flex-col gap-0.5">
-              <span className="font-medium">Module</span>
-              <span className="text-xs text-muted-foreground">
-                A new chapter, after the last one
-              </span>
-            </span>
-          </DropdownMenuItem>
+          <AddGroup
+            icon={SquaresFour}
+            label="More"
+            line={onPlanOutline ? "A new module, or the whole outline." : "A new module."}
+          >
+            <DropdownMenuItem className="items-start py-2" onSelect={addSection}>
+              <Choice
+                icon={ListDashes}
+                label="Module"
+                line="A new chapter, after the last one."
+              />
+            </DropdownMenuItem>
+            {onPlanOutline ? (
+              <DropdownMenuItem className="items-start py-2" onSelect={onPlanOutline}>
+                <Choice
+                  icon={ListNumbers}
+                  label="Plan the outline"
+                  line="Every module and lesson, typed in one list."
+                />
+              </DropdownMenuItem>
+            ) : null}
+          </AddGroup>
         </DropdownMenuContent>
       </DropdownMenu>
       {failure ? (
@@ -205,7 +304,7 @@ function AddToSection({
 }: {
   course: CourseDetail;
   sectionId: string;
-  onAdded: (unit: Unit) => void;
+  onAdded: OnAdded;
 }) {
   const addUnit = useAddUnit(course, onAdded);
 
@@ -257,6 +356,7 @@ export function BuilderOutline({
   selectedUnitId,
   problemUnitIds,
   onSelectUnit,
+  onAdded,
   onPlanOutline,
 }: {
   course: CourseDetail;
@@ -264,6 +364,8 @@ export function BuilderOutline({
   problemUnitIds: ReadonlySet<string>;
   /** Opens a lesson, or for a quiz one of its two views. */
   onSelectUnit: (unit: Unit, view?: UnitView) => void;
+  /** Opens a lesson "Add to this module" has just made. */
+  onAdded: OnAdded;
   /** Opens the outline planner; null while it is the page that is open. */
   onPlanOutline: (() => void) | null;
 }) {
@@ -574,13 +676,7 @@ export function BuilderOutline({
         renderEmptyGroup={(sectionId) => (
           <div className="pt-0.5">
             <p className="pb-0.5 pl-8 text-xs text-muted-foreground">No lessons yet</p>
-            <AddToSection
-              course={course}
-              sectionId={sectionId}
-              onAdded={(unit) => {
-                onSelectUnit(unit);
-              }}
-            />
+            <AddToSection course={course} sectionId={sectionId} onAdded={onAdded} />
           </div>
         )}
         // Only under the module being worked in: on every module it would
@@ -589,13 +685,7 @@ export function BuilderOutline({
         renderGroupBody={(sectionId) =>
           sectionId === activeSectionId &&
           (sectionOf(sectionId)?.units.length ?? 0) > 0 ? (
-            <AddToSection
-              course={course}
-              sectionId={sectionId}
-              onAdded={(unit) => {
-                onSelectUnit(unit);
-              }}
-            />
+            <AddToSection course={course} sectionId={sectionId} onAdded={onAdded} />
           ) : null
         }
       />

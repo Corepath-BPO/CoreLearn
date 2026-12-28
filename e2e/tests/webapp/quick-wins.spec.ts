@@ -90,7 +90,8 @@ test("a survey is added, answered by a learner, and its results read", async ({
   await page.goto("/admin/courses/crs_workplace-safety-essentials");
 
   await page.getByRole("button", { name: "Add", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Survey" }).click();
+  await page.getByRole("menuitem", { name: /^Learning activities/ }).click();
+  await page.getByRole("menuitem", { name: /^Survey/ }).click();
   await expect(page.getByRole("heading", { level: 1, name: "New survey" })).toBeVisible();
   // It starts with a question worth keeping.
   await expect(page.getByRole("textbox", { name: "Question" })).toHaveValue(

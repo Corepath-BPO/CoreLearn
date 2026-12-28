@@ -9,7 +9,7 @@ import {
   TextAlignLeft,
   VideoCamera,
 } from "@phosphor-icons/react/dist/ssr";
-import type { PlannedUnitType, UnitType } from "@corelearn/contracts";
+import type { UnitType } from "@corelearn/contracts";
 import type { PhosphorIcon } from "@corelearn/ui/lib/icon";
 
 /** One place where a unit type becomes an icon and a word. */
@@ -53,25 +53,87 @@ export function lessonKind(type: UnitType): "Lesson" | "Quiz" | "Assignment" | "
   }
 }
 
-/**
- * The four things Add makes, each with what it is and the title it starts
- * with. A lesson is made of parts, picked inside it, so a video is no longer
- * a kind of lesson of its own. DECISIONS 276.
- */
-export const ADD_KINDS: {
-  type: PlannedUnitType;
+/** Something Add makes: what it is called, a line on it, and the title it starts with. */
+export type AddKind = {
+  type: UnitType;
   label: string;
   line: string;
   title: string;
   icon: PhosphorIcon;
-}[] = [
+  /**
+   * Whether the lesson opens straight in its editor rather than asking how to
+   * start. Only a Reading needs saying so: any other kind is already a lesson
+   * somebody has started, because it begins with its video or its PDF.
+   */
+  write?: true;
+};
+
+/**
+ * What the lesson builder is called, where it is offered: the top of Add and
+ * the screen a new lesson opens on. The owner's name for it (COR-56). What it
+ * makes is still a lesson everywhere else, the outline and the learner's side
+ * included, so this is the one place the name is written. DECISIONS 304.
+ */
+export const LESSON_BUILDER_NAME = "CoreTalentCraft";
+
+/**
+ * A lesson, at the top of Add: a page built from blocks, which opens asking
+ * how to start it. DECISIONS 276, 304.
+ */
+export const ADD_LESSON: AddKind = {
+  type: "TEXT",
+  label: LESSON_BUILDER_NAME,
+  line: "A lesson built from blocks: start from scratch or from a template.",
+  title: "New lesson",
+  icon: BookOpenText,
+};
+
+/**
+ * "Standard content": a lesson that starts as one thing. Each is still a page
+ * (DECISIONS 213), so more can be added under it; picking here only skips
+ * the question of how to start. DECISIONS 304.
+ */
+export const ADD_CONTENT: readonly AddKind[] = [
   {
     type: "TEXT",
-    label: "Lesson",
-    line: "Made of parts: reading, video, PDF, audio or embed.",
+    label: "Reading",
+    line: "Text to write, with lists, pictures and questions.",
     title: "New lesson",
-    icon: BookOpenText,
+    icon: TextAlignLeft,
+    write: true,
   },
+  {
+    type: "VIDEO",
+    label: "Video",
+    line: "Uploaded, or from YouTube or Vimeo.",
+    title: "New lesson",
+    icon: VideoCamera,
+  },
+  {
+    type: "PDF",
+    label: "PDF",
+    line: "A document in the built-in viewer.",
+    title: "New lesson",
+    icon: FilePdf,
+  },
+  {
+    type: "AUDIO",
+    label: "Audio",
+    line: "A recording and its transcript.",
+    title: "New lesson",
+    icon: SpeakerHigh,
+  },
+  {
+    type: "EMBED",
+    label: "Embed",
+    line: "A page from another site.",
+    title: "New lesson",
+    icon: FrameCorners,
+  },
+];
+
+/** "Learning activities": what learners do rather than read or watch. */
+export const ADD_ACTIVITIES: readonly AddKind[] = [
   {
     type: "QUIZ",
     label: "Quiz",

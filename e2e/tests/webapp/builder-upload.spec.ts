@@ -37,21 +37,20 @@ test.beforeEach(async ({ page }) => {
   await signInAs(page, "ADMIN");
 });
 
-/** A new video lesson in a seeded course, open in the builder. */
+/**
+ * A new video lesson in a seeded course, open in the builder. Picked as a
+ * video from Add, it is made as one (DECISIONS 304), so there is nothing to
+ * save before the upload.
+ */
 async function newVideoLesson(page: Page) {
   await page.goto("/admin/courses/crs_workplace-safety-essentials");
   await page.getByRole("button", { name: "Add", exact: true }).click();
-  await page.getByRole("menuitem", { name: /^Lesson/ }).click();
-  await page
-    .getByRole("region", { name: "What does this lesson start with?" })
-    .getByRole("button", { name: /^Video/ })
-    .click();
+  await page.getByRole("menuitem", { name: /^Standard content/ }).click();
+  await page.getByRole("menuitem", { name: /^Video/ }).click();
   await expect(
     page.getByRole("heading", { level: 3, name: "Part 1 · Video" }),
   ).toBeVisible();
-  // Saved once as a video lesson, so what follows is about the upload alone.
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText(/^Saved$/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
 }
 
 async function slowRequests(page: Page) {
