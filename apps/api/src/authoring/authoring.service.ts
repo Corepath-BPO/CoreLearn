@@ -59,6 +59,7 @@ import { EnrollmentsService } from "../enrollments/enrollments.service.js";
 import { FilesService } from "../files/files.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { assertCanPublish } from "../tenancy/limits.js";
+import { assertOwn } from "../tenancy/own-records.js";
 import { RequestContext } from "../tenancy/request-context.js";
 import { CourseRecalc } from "./course-recalc.service.js";
 import {
@@ -1255,6 +1256,9 @@ export class AuthoringService {
     if (prerequisiteIds.includes(courseId)) {
       throw notAllowed("A course cannot be its own prerequisite.");
     }
+
+    // A prerequisite has to be a course of this organisation's. F-23.
+    await assertOwn(tx, "course", "prerequisiteCourseIds", prerequisiteIds);
 
     await tx.coursePrerequisite.deleteMany({ where: { courseId } });
 

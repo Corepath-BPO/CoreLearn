@@ -30,6 +30,7 @@ import { NotifyService } from "../notify/notify.service.js";
 import { logActivity } from "../reports/activity-log.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { assertSeats, seatsOf } from "../tenancy/limits.js";
+import { assertOwn } from "../tenancy/own-records.js";
 import { RequestContext } from "../tenancy/request-context.js";
 
 const INVITE_VALID_DAYS = 14;
@@ -180,6 +181,10 @@ export class UsersService {
 
     return this.prisma.transaction(
       async (tx) => {
+        // Before anybody is created: one group that is not this
+        // organisation's refuses the whole invitation. F-23.
+        await assertOwn(tx, "group", "groupIds", input.groupIds);
+
         const existing = await tx.user.findMany({
           where: { email: { in: addresses } },
           select: { email: true },

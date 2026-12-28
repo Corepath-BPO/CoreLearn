@@ -408,3 +408,274 @@ describe("another organisation's records in a list", () => {
     }
   });
 });
+
+/**
+ * Writes that link two records, given another organisation's id for one of
+ * them. F-23 (COR-67): these used to answer 200 and write the link. Foreign
+ * keys do not stop it, because ids are global, and row-level security checks
+ * only the row's own `tenant_id` — which is the caller's — so a membership
+ * row could join Eastwind's person to Northwind's group.
+ *
+ * Each must be refused with a 422 that writes nothing, and each has a control
+ * beside it doing the same with Eastwind's own records, which must still work.
+ *
+ * Last in the file on purpose: it gives Eastwind a course, a path, a group and
+ * an invited person, and the dashboard check above expects Eastwind to have
+ * none of those.
+ */
+describe("another organisation's record, linked to one of ours", () => {
+  const ours = { courseId: "", pathId: "", groupId: "", adminId: "" };
+  const theirsToo = { courseId: "", pathId: "" };
+
+  const asEastwindPatch = (url: string) =>
+    request(app.getHttpServer())
+      .patch(url)
+      .set("X-Forwarded-For", newClientIp())
+      .set("Host", OTHER_HOST)
+      .set("Cookie", eastwindCookie);
+
+  /** No link row anywhere that names Northwind's records under Eastwind. */
+  const crossRows = async () => ({
+    members: await owner.groupMember.count({
+      where: { tenantId: otherTenantId, groupId: theirs.groupId },
+    }),
+    groupCourses: await owner.groupAutoEnrollCourse.count({
+      where: { tenantId: otherTenantId, courseId: theirsToo.courseId },
+    }),
+    groupPaths: await owner.groupAutoEnrollPath.count({
+      where: { tenantId: otherTenantId, pathId: theirsToo.pathId },
+    }),
+    prerequisites: await owner.coursePrerequisite.count({
+      where: { tenantId: otherTenantId, prerequisiteId: theirsToo.courseId },
+    }),
+    enrolments: await owner.enrollment.count({
+      where: { tenantId: otherTenantId, userId: theirs.learnerId },
+    }),
+  });
+  const NONE = {
+    members: 0,
+    groupCourses: 0,
+    groupPaths: 0,
+    prerequisites: 0,
+    enrolments: 0,
+  };
+
+  const saveGroup = (body: {
+    groupId: string | null;
+    name: string;
+    autoEnrollCourseIds: string[];
+    autoEnrollPathIds: string[];
+  }) => asEastwind.post("/api/v1/groups").send({ description: "", ...body });
+
+  beforeAll(async () => {
+    const northwind = await owner.tenant.findFirstOrThrow({
+      where: { slug: "northwind" },
+      select: { id: true },
+    });
+    theirsToo.courseId = (
+      await owner.course.findFirstOrThrow({
+        where: { tenantId: northwind.id, status: "PUBLISHED" },
+        select: { id: true },
+      })
+    ).id;
+    theirsToo.pathId = (
+      await owner.learningPath.findFirstOrThrow({
+        where: { tenantId: northwind.id },
+        select: { id: true },
+      })
+    ).id;
+
+    ours.adminId = (
+      await owner.user.findFirstOrThrow({
+        where: { tenantId: otherTenantId, email: OTHER_EMAIL },
+        select: { id: true },
+      })
+    ).id;
+
+    const course = await asEastwind
+      .post("/api/v1/courses")
+      .send({ title: "Eastwind induction", category: "Onboarding", templateId: null })
+      .expect(201);
+    ours.courseId = course.body.id as string;
+    // Published directly: enrolling needs a published course, and publishing
+    // through the API needs a finished outline this test has no use for.
+    await owner.course.update({
+      where: { id: ours.courseId },
+      data: { status: "PUBLISHED" },
+    });
+
+    const path = await asEastwind
+      .post("/api/v1/paths")
+      .send({
+        pathId: null,
+        title: "Eastwind first week",
+        description: "",
+        courseIds: [ours.courseId],
+        enforceOrder: false,
+        certificateTemplateId: null,
+      })
+      .expect(200);
+    ours.pathId = path.body.id as string;
+
+    const group = await saveGroup({
+      groupId: null,
+      name: "Eastwind drivers",
+      autoEnrollCourseIds: [],
+      autoEnrollPathIds: [],
+    }).expect(200);
+    ours.groupId = group.body.id as string;
+  });
+
+  describe("inviting somebody", () => {
+    const invite = (email: string, groupIds: string[]) =>
+      asEastwind
+        .post("/api/v1/users/invite")
+        .send({ emails: [email], role: "LEARNER", groupIds });
+
+    it("into their group is a 422 that invites nobody", async () => {
+      const email = "cross-group@eastwind.example";
+      const response = await invite(email, [theirs.groupId]).expect(422);
+      expect(response.body.code).toBe("VALIDATION_FAILED");
+
+      expect(await owner.user.count({ where: { email } })).toBe(0);
+      expect(await crossRows()).toEqual(NONE);
+    });
+
+    it("into their group alongside ours is refused as a whole", async () => {
+      const email = "cross-group-mixed@eastwind.example";
+      await invite(email, [ours.groupId, theirs.groupId]).expect(422);
+
+      expect(await owner.user.count({ where: { email } })).toBe(0);
+      expect(await owner.groupMember.count({ where: { groupId: ours.groupId } })).toBe(0);
+      expect(await crossRows()).toEqual(NONE);
+    });
+
+    it("into our own group still works", async () => {
+      const email = "own-group@eastwind.example";
+      await invite(email, [ours.groupId]).expect(200);
+
+      const invited = await owner.user.findFirstOrThrow({
+        where: { tenantId: otherTenantId, email },
+        select: { id: true },
+      });
+      expect(
+        await owner.groupMember.count({
+          where: { groupId: ours.groupId, userId: invited.id },
+        }),
+      ).toBe(1);
+    });
+  });
+
+  describe("a group's courses and paths", () => {
+    it("with their course is a 422 that saves nothing", async () => {
+      const response = await saveGroup({
+        groupId: ours.groupId,
+        name: "Eastwind drivers, renamed",
+        autoEnrollCourseIds: [theirsToo.courseId],
+        autoEnrollPathIds: [],
+      }).expect(422);
+      expect(response.body.code).toBe("VALIDATION_FAILED");
+      expect(response.body.fieldErrors).toHaveProperty("autoEnrollCourseIds");
+
+      const group = await owner.group.findUniqueOrThrow({
+        where: { id: ours.groupId },
+        select: { name: true },
+      });
+      expect(group.name).toBe("Eastwind drivers");
+      expect(await crossRows()).toEqual(NONE);
+    });
+
+    it("with their path is a 422 that saves nothing", async () => {
+      const response = await saveGroup({
+        groupId: ours.groupId,
+        name: "Eastwind drivers",
+        autoEnrollCourseIds: [],
+        autoEnrollPathIds: [theirsToo.pathId],
+      }).expect(422);
+      expect(response.body.fieldErrors).toHaveProperty("autoEnrollPathIds");
+      expect(await crossRows()).toEqual(NONE);
+    });
+
+    it("on a new group creates no group at all", async () => {
+      await saveGroup({
+        groupId: null,
+        name: "Eastwind cross-org group",
+        autoEnrollCourseIds: [theirsToo.courseId],
+        autoEnrollPathIds: [theirsToo.pathId],
+      }).expect(422);
+
+      expect(
+        await owner.group.count({
+          where: { tenantId: otherTenantId, name: "Eastwind cross-org group" },
+        }),
+      ).toBe(0);
+      expect(await crossRows()).toEqual(NONE);
+    });
+
+    it("with our own course and path still saves", async () => {
+      const response = await saveGroup({
+        groupId: ours.groupId,
+        name: "Eastwind drivers",
+        autoEnrollCourseIds: [ours.courseId],
+        autoEnrollPathIds: [ours.pathId],
+      }).expect(200);
+
+      expect(response.body.autoEnrollCourseIds).toEqual([ours.courseId]);
+      expect(response.body.autoEnrollPathIds).toEqual([ours.pathId]);
+    });
+  });
+
+  describe("a course's prerequisites", () => {
+    it("naming their course is a 422 that saves nothing", async () => {
+      const response = await asEastwindPatch(`/api/v1/courses/id/${ours.courseId}`)
+        .send({ prerequisiteCourseIds: [theirsToo.courseId] })
+        .expect(422);
+      expect(response.body.fieldErrors).toHaveProperty("prerequisiteCourseIds");
+      expect(await crossRows()).toEqual(NONE);
+    });
+  });
+
+  describe("enrolling people", () => {
+    it("naming their person is a 422 that enrols nobody", async () => {
+      const response = await asEastwind
+        .post("/api/v1/enrollments")
+        .send({
+          courseIds: [ours.courseId],
+          pathIds: [],
+          userIds: [theirs.learnerId],
+          groupIds: [],
+          dueAt: null,
+        })
+        .expect(422);
+      expect(response.body.fieldErrors).toHaveProperty("userIds");
+      expect(await crossRows()).toEqual(NONE);
+    });
+
+    it("naming their person when publishing and assigning is a 422", async () => {
+      await asEastwind
+        .post(`/api/v1/courses/id/${ours.courseId}/publish`)
+        .send({ assign: { userIds: [theirs.learnerId], groupIds: [], dueAt: null } })
+        .expect(422);
+      expect(await crossRows()).toEqual(NONE);
+    });
+
+    it("naming our own person still works", async () => {
+      await asEastwind
+        .post("/api/v1/enrollments")
+        .send({
+          courseIds: [ours.courseId],
+          pathIds: [],
+          userIds: [ours.adminId],
+          groupIds: [],
+          dueAt: null,
+        })
+        .expect(201);
+
+      expect(
+        await owner.enrollment.count({
+          where: { userId: ours.adminId, courseId: ours.courseId },
+        }),
+      ).toBe(1);
+    });
+  });
+});

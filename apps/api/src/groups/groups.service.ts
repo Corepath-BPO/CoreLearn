@@ -11,6 +11,7 @@ import { conflict, notFound } from "../common/api-error.js";
 import { iso } from "../common/mappers.js";
 import { EnrollmentsService } from "../enrollments/enrollments.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
+import { assertOwn } from "../tenancy/own-records.js";
 import { RequestContext } from "../tenancy/request-context.js";
 
 const GROUP_SELECT = {
@@ -80,6 +81,11 @@ export class GroupsService {
     const tenantId = this.context.tenantId();
 
     return this.prisma.transaction(async (tx) => {
+      // Before the group is created or renamed, so a refusal changes nothing.
+      // F-23.
+      await assertOwn(tx, "course", "autoEnrollCourseIds", input.autoEnrollCourseIds);
+      await assertOwn(tx, "path", "autoEnrollPathIds", input.autoEnrollPathIds);
+
       const clash = await tx.group.findFirst({
         where: {
           name: input.name,
