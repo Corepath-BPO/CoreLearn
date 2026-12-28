@@ -47,8 +47,9 @@ export class CourseImportService {
     request: Request,
     params: ImportCourseParams,
   ): Promise<ImportedCourse> {
+    const session = this.context.requireSession();
     const document = await receiveDocument(request, {
-      session: this.context.requireSession(),
+      session,
       files: this.files,
       wrongType: `A course can be started from ${describeExtensions(IMPORT_EXTENSIONS)} files. Save the document as one of those and try again.`,
     });
@@ -87,7 +88,12 @@ export class CourseImportService {
       return { course, imagesLeftOut: 0, tablesAsText: 0 };
     }
 
-    const split = await readWord("course", document.upload, fallbackTitle);
+    const split = await readWord(
+      "course",
+      document.upload,
+      fallbackTitle,
+      session.tenantId,
+    );
     const input = toCourseInput(split, {
       title: params.title ?? split.title,
       category,

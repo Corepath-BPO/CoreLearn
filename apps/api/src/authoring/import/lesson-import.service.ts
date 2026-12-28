@@ -45,8 +45,9 @@ export class LessonImportService {
   ) {}
 
   async importDocument(request: Request): Promise<ImportedLesson> {
+    const session = this.context.requireSession();
     const document = await receiveDocument(request, {
-      session: this.context.requireSession(),
+      session,
       files: this.files,
       wrongType: lessonImportTypeProblem(),
     });
@@ -73,7 +74,12 @@ export class LessonImportService {
       });
     }
 
-    const split = await readWord("lesson", document.upload, fallbackTitle);
+    const split = await readWord(
+      "lesson",
+      document.upload,
+      fallbackTitle,
+      session.tenantId,
+    );
     // A section the sanitiser left nothing of was a picture on its own.
     const sections = split.sections.filter((html) => textOf(html).length > 0);
     if (sections.length === 0) throw fileRejected(NOTHING_TO_IMPORT);

@@ -11,7 +11,7 @@ export type WordLimits = {
   heapMb: number;
   /** How long one document may take. */
   timeoutMs: number;
-  /** How many may be read or waiting at once, each holding its upload. */
+  /** How many organisations may have one read or waiting, each holding its upload. */
   queue: number;
 };
 
@@ -19,7 +19,8 @@ export const WORD_LIMITS: WordLimits = { heapMb: 768, timeoutMs: 20_000, queue: 
 
 /** Settles when the documents ahead have been read. */
 let ahead: Promise<unknown> = Promise.resolve();
-let queued = 0;
+/** The organisations with a document being read or waiting. */
+const importing = new Set<string>();
 
 /**
  * A Word document, read as a course or as one lesson, its HTML cleaned.
@@ -29,20 +30,28 @@ let queued = 0;
  * a small file can need a great deal of both (DECISIONS 307). A document that
  * passes a limit loses its thread, and everybody else's requests carry on.
  * One is read at a time, so that limit is also the limit for the whole API.
+ * An organisation has one place in the queue, so no organisation can fill it
+ * and keep the others out (DECISIONS 308).
  */
 export async function readWord<As extends keyof WordResults>(
   as: As,
   upload: Buffer,
   fallbackTitle: string,
+  tenantId: string,
   limits: WordLimits = WORD_LIMITS,
 ): Promise<WordResults[As]> {
-  if (queued >= limits.queue) {
+  if (importing.has(tenantId)) {
+    throw fileRejected(
+      "Your organisation is already importing a document. Try again in a minute.",
+    );
+  }
+  if (importing.size >= limits.queue) {
     throw fileRejected(
       "Several documents are being imported right now. Try again in a minute.",
     );
   }
 
-  queued += 1;
+  importing.add(tenantId);
   const turn = ahead.then(() => inThread({ as, upload, fallbackTitle }, limits));
   ahead = turn.catch(() => undefined);
   try {
@@ -50,7 +59,7 @@ export async function readWord<As extends keyof WordResults>(
     if (!reply.ok) throw fileRejected(reply.reason ?? UNREADABLE);
     return reply.result as WordResults[As];
   } finally {
-    queued -= 1;
+    importing.delete(tenantId);
   }
 }
 

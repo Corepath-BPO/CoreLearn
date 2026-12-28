@@ -7064,3 +7064,21 @@ A very large or densely formatted one that used to be read may now be refused, a
 author is told to split it. One organisation importing many heavy documents can make
 another wait. An imported course is still cleaned again when it is saved, on the event
 loop, as any saved lesson is. The 10 a minute throttle still counts by address.
+
+---
+
+## 308 — An organisation has one place in the Word import queue
+
+**Context.** 307 reads one Word document at a time for the whole API, with six at most being
+read or waiting. Sage's re-check (COR-62) measured what one author could do with that: six
+small, heavy documents held every place for 80 seconds, and sending more kept it so. Every
+other organisation's Word imports were refused for as long as that went on.
+
+**Decision.** An organisation has one document being read or waiting at a time. A second is
+refused with "Your organisation is already importing a document. Try again in a minute."
+One document at a time and six places stay as they are, because they are what bounds memory.
+
+**Consequence.** One organisation can hold another up by one document, 20 seconds at most,
+and cannot shut it out. Two authors in one organisation importing at the same moment is
+rare, and the second is told what to do. Six organisations importing at once still fill the
+queue. The 10 a minute throttle still counts by address.
