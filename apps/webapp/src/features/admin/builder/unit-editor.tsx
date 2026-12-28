@@ -344,7 +344,8 @@ export function UnitEditor({
       variant="ghost"
       size="sm"
       className={cn(
-        "text-destructive hover:text-destructive touch:h-11",
+        // Not text-destructive, which is a fill: 4.4:1 as text on a light page.
+        "text-tone-red hover:text-tone-red touch:h-11",
         // In a page lesson, its icon lines up with the lesson above it.
         isPage ? "-ml-3" : "ml-auto",
       )}
