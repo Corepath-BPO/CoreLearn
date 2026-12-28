@@ -27,7 +27,7 @@ export class FrontDoorController {
    * The same limits as signing in at an organisation's address, and the same
    * count of wrong passwords, shared with it: one guess here is a guess at
    * every organisation the address is at, so it must not be extra guesses
-   * (DECISIONS 290, 309).
+   * (DECISIONS 290, 310).
    */
   @Throttle(OFFICE_PER_MINUTE)
   @Post("sign-in")

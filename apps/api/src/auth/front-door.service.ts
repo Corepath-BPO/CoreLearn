@@ -50,11 +50,14 @@ export class FrontDoorService {
     @Inject(ENV) private readonly env: Env,
   ) {}
 
-  async signIn(input: FrontDoorSignInRequest, request: Request): Promise<FrontDoorSignIn> {
+  async signIn(
+    input: FrontDoorSignInRequest,
+    request: Request,
+  ): Promise<FrontDoorSignIn> {
     const credentials = { email: input.email.toLowerCase(), password: input.password };
     // The same counts as signing in at an organisation's address, so the
     // front door is not ten more tries per email, or seventy-five more per
-    // client address (DECISIONS 290, 309).
+    // client address (DECISIONS 290, 310).
     const attempt = this.failures.attempt(credentials.email, clientAddress(request));
     const memberships = await this.prisma.findMemberships(credentials.email);
 

@@ -65,7 +65,9 @@ describe("the work a sign-in on the bare domain does", () => {
     async (count, real, padding) => {
       const { service, auth } = frontDoor(tenants(count), () => false);
 
-      await expect(service.signIn(credentials, office)).rejects.toMatchObject({ status: 401 });
+      await expect(service.signIn(credentials, office)).rejects.toMatchObject({
+        status: 401,
+      });
 
       expect(auth.checkPassword).toHaveBeenCalledTimes(real);
       expect(auth.checkNothing).toHaveBeenCalledTimes(padding);
@@ -127,11 +129,15 @@ describe("wrong passwords at the bare domain", () => {
     const failures = new SignInFailures();
     const { service, auth } = frontDoor(tenants(1), () => false, failures);
     for (let i = 0; i < FAILURES_ALLOWED; i += 1) {
-      await expect(service.signIn(credentials, office)).rejects.toMatchObject({ status: 401 });
+      await expect(service.signIn(credentials, office)).rejects.toMatchObject({
+        status: 401,
+      });
     }
     auth.checkPassword.mockClear();
 
-    await expect(service.signIn(credentials, office)).rejects.toMatchObject({ status: 429 });
+    await expect(service.signIn(credentials, office)).rejects.toMatchObject({
+      status: 429,
+    });
     expect(auth.checkPassword).not.toHaveBeenCalled();
   });
 

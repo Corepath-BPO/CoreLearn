@@ -47,7 +47,7 @@ export class AuthController {
 
   /**
    * A whole office signs in from one address, so the per-address limit here
-   * is about load, not guessing (DECISIONS 309). Wrong passwords are what is
+   * is about load, not guessing (DECISIONS 310). Wrong passwords are what is
    * counted tightly: ten per email and seventy-five per client address in
    * fifteen minutes, in SignInFailures, before any password is checked.
    */
@@ -108,7 +108,7 @@ export class AuthController {
   /**
    * Still three a minute from one address: every call may send an email, and
    * somebody refused here waits a minute, not a shift — knowing your
-   * password, you never come this way (DECISIONS 309).
+   * password, you never come this way (DECISIONS 310).
    */
   @Public()
   @Throttle({ default: { limit: 3, ttl: 60_000 } })

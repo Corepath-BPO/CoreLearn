@@ -2,7 +2,7 @@
  * Requests a minute from one client address on the steps every person in an
  * office may take in the same minute: signing in, at an organisation's
  * address or the bare domain, trading the handoff, and opening and accepting
- * an invitation or a reset link (DECISIONS 309).
+ * an invitation or a reset link (DECISIONS 310).
  *
  * Counted per client address, and contact centres put a whole floor behind
  * one. 200 is a hundred people signing in in the same minute, twice over.

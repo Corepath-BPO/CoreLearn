@@ -28,13 +28,15 @@ describe("wrong passwords, per address", () => {
 
   it("counts an address however it is written", () => {
     const { failures } = counter();
-    for (let i = 0; i < FAILURES_ALLOWED; i += 1) failures.attempt("Ada@Example.com ", NET);
+    for (let i = 0; i < FAILURES_ALLOWED; i += 1)
+      failures.attempt("Ada@Example.com ", NET);
     expect(() => failures.attempt("ada@example.com", NET)).toThrow();
   });
 
   it("leaves other addresses alone", () => {
     const { failures } = counter();
-    for (let i = 0; i < FAILURES_ALLOWED; i += 1) failures.attempt("ada@example.com", NET);
+    for (let i = 0; i < FAILURES_ALLOWED; i += 1)
+      failures.attempt("ada@example.com", NET);
     expect(() => failures.attempt("bo@example.com", NET)).not.toThrow();
   });
 
@@ -42,7 +44,8 @@ describe("wrong passwords, per address", () => {
     const { failures, advance } = counter();
     failures.attempt("ada@example.com", NET);
     advance(60_000);
-    for (let i = 1; i < FAILURES_ALLOWED; i += 1) failures.attempt("ada@example.com", NET);
+    for (let i = 1; i < FAILURES_ALLOWED; i += 1)
+      failures.attempt("ada@example.com", NET);
     advance(FAILURE_WINDOW_MS - 60_000 - 1);
     expect(() => failures.attempt("ada@example.com", NET)).toThrow(/Wait 1 minute,/);
     advance(1);
@@ -51,7 +54,8 @@ describe("wrong passwords, per address", () => {
 
   it("is not counted again by a refused try, so the wait does not grow", () => {
     const { failures, advance } = counter();
-    for (let i = 0; i < FAILURES_ALLOWED; i += 1) failures.attempt("ada@example.com", NET);
+    for (let i = 0; i < FAILURES_ALLOWED; i += 1)
+      failures.attempt("ada@example.com", NET);
     for (let i = 0; i < 5; i += 1) {
       expect(() => failures.attempt("ada@example.com", NET)).toThrow();
     }
@@ -61,7 +65,8 @@ describe("wrong passwords, per address", () => {
 
   it("forgets the count after a right password or a reset", () => {
     const { failures } = counter();
-    for (let i = 0; i < FAILURES_ALLOWED - 1; i += 1) failures.attempt("ada@example.com", NET);
+    for (let i = 0; i < FAILURES_ALLOWED - 1; i += 1)
+      failures.attempt("ada@example.com", NET);
     failures.clear("ada@example.com");
     failures.attempt("ada@example.com", NET);
     expect(() => failures.attempt("ada@example.com", NET)).not.toThrow();
@@ -89,12 +94,15 @@ describe("wrong passwords, per client address", () => {
       /from your network\. Wait 15 minutes, then try again\./,
     );
     // Another connection is not affected.
-    expect(() => failures.attempt("somebody-new@example.com", "198.51.100.1")).not.toThrow();
+    expect(() =>
+      failures.attempt("somebody-new@example.com", "198.51.100.1"),
+    ).not.toThrow();
   });
 
   it("refuses in the same words whatever the email, so it says nothing about accounts", () => {
     const { failures } = counter();
-    for (let n = 0; n < NETWORK_FAILURES_ALLOWED; n += 1) failures.attempt(person(n), NET);
+    for (let n = 0; n < NETWORK_FAILURES_ALLOWED; n += 1)
+      failures.attempt(person(n), NET);
     const refusal = (email: string) => {
       try {
         failures.attempt(email, NET);
@@ -108,7 +116,8 @@ describe("wrong passwords, per client address", () => {
 
   it("does not let a right password wipe out the wrong ones before it", () => {
     const { failures } = counter();
-    for (let n = 0; n < NETWORK_FAILURES_ALLOWED - 1; n += 1) failures.attempt(person(n), NET);
+    for (let n = 0; n < NETWORK_FAILURES_ALLOWED - 1; n += 1)
+      failures.attempt(person(n), NET);
     // The guesser signs in to an account of their own: only that try comes off.
     failures.succeeded(failures.attempt("guesser@example.com", NET));
     failures.attempt(person(999), NET);
@@ -131,7 +140,8 @@ describe("wrong passwords, per client address", () => {
 
   it("lets the connection try again as the oldest wrong password ages out", () => {
     const { failures, advance } = counter();
-    for (let n = 0; n < NETWORK_FAILURES_ALLOWED; n += 1) failures.attempt(person(n), NET);
+    for (let n = 0; n < NETWORK_FAILURES_ALLOWED; n += 1)
+      failures.attempt(person(n), NET);
     advance(FAILURE_WINDOW_MS - 1);
     expect(() => failures.attempt(person(-1), NET)).toThrow(/Wait 1 minute,/);
     advance(1);
@@ -140,7 +150,8 @@ describe("wrong passwords, per client address", () => {
 
   it("does not count a try the email's own limit refused", () => {
     const { failures } = counter();
-    for (let i = 0; i < FAILURES_ALLOWED; i += 1) failures.attempt("ada@example.com", NET);
+    for (let i = 0; i < FAILURES_ALLOWED; i += 1)
+      failures.attempt("ada@example.com", NET);
     for (let i = 0; i < 100; i += 1) {
       expect(() => failures.attempt("ada@example.com", NET)).toThrow(/for this address/);
     }

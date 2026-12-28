@@ -8,7 +8,7 @@ export const FAILURES_ALLOWED = 10;
  * Wrong passwords allowed from one client address (one office's connection)
  * inside the window, across every email address. 75 in fifteen minutes is the
  * 300 an hour the old five-a-minute limit let one connection try, so guessing
- * across many accounts is no easier than it was (DECISIONS 309).
+ * across many accounts is no easier than it was (DECISIONS 310).
  */
 export const NETWORK_FAILURES_ALLOWED = 75;
 /** How far back they are counted, and so how long the wait is at worst. */
@@ -29,7 +29,7 @@ export interface SignInTry {
 
 /**
  * Wrong passwords, counted per email address (DECISIONS 290) and per client
- * address (DECISIONS 309).
+ * address (DECISIONS 310).
  *
  * Per email: somebody sending from many addresses cannot work through a list
  * of passwords for one account. Ten in fifteen minutes, and that email is
