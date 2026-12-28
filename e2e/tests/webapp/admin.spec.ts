@@ -251,14 +251,18 @@ test("the bar of blocks works by keyboard, and is named on a phone", async ({ pa
   await expect(name).toBeVisible();
   await expectNoAxeViolations(page, '[role="toolbar"]');
 
-  // The last button is hard against the bar's edge once it has scrolled.
+  // The name is already under the icon, so no tooltip says it again. Attached
+  // first, because one that never opened would count as hidden too, and before
+  // the bar scrolls, because scrolling closes it.
   await button(/^Add text/).focus();
+  const tooltip = page.locator('[data-slot="tooltip-content"]');
+  await expect(tooltip).toBeAttached();
+  await expect(tooltip).toBeHidden();
+
+  // The last button is hard against the bar's edge once it has scrolled.
   await page.keyboard.press("End");
   await expect(button(/^Add divider/)).toBeFocused();
   await expectFocusRingInside(bar);
-
-  // The name is already under the icon, so no tooltip says it again.
-  await expect(page.locator('[data-slot="tooltip-content"]')).toBeHidden();
 });
 
 /** DECISIONS 306: the second menu used to open off the edge of a phone. */
