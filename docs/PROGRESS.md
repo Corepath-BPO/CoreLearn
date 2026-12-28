@@ -252,7 +252,7 @@ are a separate task. DECISIONS 303.
 - A PDF's text is not read, so a PDF is never split; PowerPoint is not imported yet.
 - A PDF whose objects are compressed counts as 1 page until the viewer opens it.
 - Word documents are read one at a time for the whole API, so a heavy one makes others wait
-  (DECISIONS 307).
+  (DECISIONS 307). An organisation can import one at a time (DECISIONS 308).
 - The demo cannot import a Word document.
 
 ---
