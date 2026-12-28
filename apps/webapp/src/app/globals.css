@@ -17,6 +17,10 @@
  */
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
+/* A finger, or a phone's width: nothing to hover with, so a name that would be
+   a tooltip has to be written out. */
+@custom-variant touch (@media (pointer: coarse), (width < 48rem));
+
 /*
  * Printing.
  *

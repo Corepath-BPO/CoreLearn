@@ -33,7 +33,6 @@ import {
   FILE_RULES,
   PDF_PLACEHOLDER_URL,
   PageBlockSchema,
-  TEXT_PLACEHOLDER_HTML,
   newBlock,
   type AudioBlock,
   type ChartBlock,
@@ -72,6 +71,7 @@ import {
   SelectValue,
 } from "@corelearn/ui/components/select";
 import { Textarea } from "@corelearn/ui/components/textarea";
+import { Toolbar, ToolbarButton } from "@corelearn/ui/components/toolbar";
 import {
   Tooltip,
   TooltipContent,
@@ -87,6 +87,7 @@ import {
   blocksOfParts,
   editorPartsOf,
   insertPart,
+  isStandInText,
   startsScreen,
   withScreenStart,
   joinWithPrevious,
@@ -374,6 +375,20 @@ function styleChoice(block: PageBlock): {
   }
 }
 
+const EMPTY_PAGE_HEADING = "empty-page-heading";
+
+/**
+ * Puts focus on the first heading of the page: the first part's, or the one
+ * that says there is nothing yet. For when the editor takes the place of the
+ * button that opened it.
+ */
+export function focusPageStart() {
+  const heading =
+    document.getElementById("part-1-heading") ??
+    document.getElementById(EMPTY_PAGE_HEADING);
+  heading?.focus();
+}
+
 /** A part's icon, in its header, the strip and the New part menu. */
 const PART_ICON: Record<PartKind, PhosphorIcon> = {
   reading: TextAlignLeft,
@@ -552,7 +567,13 @@ export function PageEditor({
 
       {parts.length > 0 ? null : (
         <div className="rounded-card border border-dashed border-border px-6 py-12 text-center">
-          <p className="font-display text-lg">Nothing in this lesson yet</p>
+          <h3
+            id={EMPTY_PAGE_HEADING}
+            tabIndex={-1}
+            className="font-display text-lg focus-visible:outline-none"
+          >
+            Nothing in this lesson yet
+          </h3>
           <p className="mx-auto max-w-md pt-1 text-sm text-pretty text-muted-foreground">
             Pick what it starts with from the bar at the bottom of the page: text, a
             video, a question, or anything else there.
@@ -576,18 +597,18 @@ const BAR_KINDS = BLOCK_KINDS.filter((entry) => entry.kind !== "CONTINUE");
  * part", "New part here", a block's own plus) are still how something is put
  * in the middle.
  *
- * Icons with their names as tooltips, because fourteen words do not fit on
- * one line: each button is named for a screen reader, and the name shows on
- * hover and on keyboard focus. On a narrow screen the bar scrolls sideways
- * rather than wrapping over the lesson.
+ * With a mouse, icons with their names as tooltips, because fourteen words do
+ * not fit on one line; the name shows on hover and on keyboard focus. A finger
+ * can do neither, so on a touchscreen or a phone's width the name is written
+ * under the icon, and the bar scrolls sideways rather than wrapping over the
+ * lesson. For a keyboard it is one Tab stop. DECISIONS 306.
  */
 function BlockBar({ onAdd }: { onAdd: (kind: PageBlockKind) => void }) {
   return (
     <TooltipProvider>
-      <div
-        role="toolbar"
+      <Toolbar
         aria-label="Add a block to the end of this lesson"
-        className="flex items-center gap-1 overflow-x-auto px-0.5 pt-0.5 pb-3"
+        className="flex items-center gap-1 overflow-x-auto px-0.5 pt-0.5 pb-2"
       >
         <span className="shrink-0 pr-1 text-sm font-medium text-muted-foreground">
           Add
@@ -595,26 +616,29 @@ function BlockBar({ onAdd }: { onAdd: (kind: PageBlockKind) => void }) {
         {BAR_KINDS.map(({ kind, label, icon: KindIcon }) => (
           <Tooltip key={kind}>
             <TooltipTrigger asChild>
-              <Button
-                type="button"
-                variant="outline"
-                // The small size: fourteen fit beside the outline at 1280px.
-                size="icon-sm"
-                className="shrink-0 rounded-full"
-                aria-label={`Add ${label.toLowerCase()} at the end of the lesson`}
-                onClick={() => {
-                  onAdd(kind);
-                }}
-              >
-                <KindIcon weight={ICON_WEIGHT} aria-hidden />
-              </Button>
+              <ToolbarButton asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  // The small size: fourteen fit beside the outline at 1280px.
+                  size="icon-sm"
+                  className="shrink-0 rounded-full touch:h-auto touch:w-auto touch:min-w-14 touch:flex-col touch:gap-1 touch:rounded-control touch:px-2 touch:py-1.5"
+                  aria-label={`Add ${label.toLowerCase()} at the end of the lesson`}
+                  onClick={() => {
+                    onAdd(kind);
+                  }}
+                >
+                  <KindIcon weight={ICON_WEIGHT} aria-hidden />
+                  <span className="hidden text-xs touch:inline">{label}</span>
+                </Button>
+              </ToolbarButton>
             </TooltipTrigger>
             <TooltipContent side="top" sideOffset={6}>
               {label}
             </TooltipContent>
           </Tooltip>
         ))}
-      </div>
+      </Toolbar>
     </TooltipProvider>
   );
 }
@@ -1249,9 +1273,9 @@ function BlockFields({
         <RichTextEditor
           label="Text"
           // Still the stand-in: shown empty, so typing replaces it. DECISIONS 238.
-          content={block.html === TEXT_PLACEHOLDER_HTML ? "" : block.html}
+          content={isStandInText(block.html) ? "" : block.html}
           placeholder={
-            block.html === TEXT_PLACEHOLDER_HTML
+            isStandInText(block.html)
               ? "Write this lesson."
               : "Write this part of the lesson."
           }

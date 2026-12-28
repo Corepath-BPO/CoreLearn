@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useImperativeHandle, useState, type Ref } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Trash } from "@phosphor-icons/react/dist/ssr";
 import {
   useAssignment,
@@ -22,11 +22,15 @@ import {
   briefProblem,
   type BriefDraft,
 } from "@/features/admin/builder/assignment-brief-editor";
-import { PageEditor, pageProblem } from "@/features/admin/builder/page-editor";
+import {
+  PageEditor,
+  focusPageStart,
+  pageProblem,
+} from "@/features/admin/builder/page-editor";
 import { newId } from "@/features/admin/builder/block-id";
 import { LessonStart } from "@/features/admin/builder/lesson-start";
 import { blocksOfTemplate } from "@/features/admin/builder/lesson-templates";
-import { isUnstartedPage } from "@/features/admin/builder/part-blocks";
+import { isUnstartedPage, startedPage } from "@/features/admin/builder/part-blocks";
 import { SurveyEditor, surveyProblem } from "@/features/admin/builder/survey-editor";
 import { UploadsReport, useUploadCount } from "@/features/files/uploads-in-progress";
 import { useUnsavedChangesWarning } from "@/lib/use-unsaved-changes";
@@ -161,6 +165,18 @@ export function UnitEditor({
 
   useUnsavedChangesWarning(dirty);
 
+  // Starting a lesson takes away the button that was pressed, and so does
+  // Discard when it brings the question back. Focus goes to the heading of
+  // what took its place, or a keyboard is sent to the top of the page. Only
+  // on the change: opening a lesson should not move focus. DECISIONS 306.
+  const wasAsking = useRef(asking);
+  useEffect(() => {
+    if (wasAsking.current === asking) return;
+    wasAsking.current = asking;
+    if (asking) document.getElementById("lesson-start")?.focus();
+    else focusPageStart();
+  }, [asking]);
+
   useEffect(() => {
     onDirtyChange(dirty);
   }, [dirty, onDirtyChange]);
@@ -178,7 +194,12 @@ export function UnitEditor({
     // Refused rather than saved as it stands, which would store the lesson
     // without the video — or, for a new one, with the placeholder.
     if (uploading > 0) throw new Error(STILL_UPLOADING);
-    const next: Draft = { title: title.trim(), estimate, content };
+    const next: Draft = {
+      title: title.trim(),
+      estimate,
+      content:
+        content.type === "PAGE" && start === "write" ? startedPage(content) : content,
+    };
     // The lesson unless only the brief changed, so the builder's "save before
     // leaving" still saves an untouched lesson as it always did.
     if (lessonDirty || !briefDirty) {
@@ -192,6 +213,8 @@ export function UnitEditor({
       });
       setSaved(next);
       setTitle(next.title);
+      // Unless more was written while it was saving, which is still to save.
+      setContent((current) => (current === content ? next.content : current));
     }
     if (brief !== null && briefDirty) {
       const nextBrief = { ...brief, instructions: brief.instructions.trim() };
