@@ -19,6 +19,7 @@ import { PrismaService } from "../prisma/prisma.service.js";
 import { unreadyUnitIds } from "../progress/unit-readiness.js";
 import { logActivities, logActivity } from "../reports/activity-log.js";
 import { EnrollmentRollup } from "../progress/rollup.service.js";
+import { assertOwn } from "../tenancy/own-records.js";
 import { RequestContext } from "../tenancy/request-context.js";
 import {
   ENROLLMENT_SELECT,
@@ -577,6 +578,14 @@ export class EnrollmentsService {
         throw forbidden();
       }
     }
+
+    /*
+     * People named one by one have to be this organisation's: their ids go
+     * straight into enrolment rows. Groups, paths and courses are only read
+     * from, so another organisation's is simply not found and adds nobody.
+     * F-23.
+     */
+    await assertOwn(db, "person", "userIds", input.userIds);
 
     const [pathCourses, groupMembers] = await Promise.all([
       input.pathIds.length > 0
