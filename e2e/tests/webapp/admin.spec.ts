@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { target } from "../backend";
 import { expect, expectNoAxeViolations, freshData, signInAs, test } from "../fixtures";
@@ -172,6 +172,32 @@ test("a lesson opens asking how to start, and from scratch is built from the bar
 });
 
 /**
+ * The bar scrolls sideways, so it cuts off whatever is drawn outside it, and a
+ * focus ring is drawn outside its button. This is the room the ring needs.
+ */
+async function expectFocusRingInside(bar: Locator) {
+  await expect
+    .poll(() =>
+      bar.evaluate((element) => {
+        const focused = document.activeElement;
+        if (!focused || !element.contains(focused)) return "focus is not in the bar";
+        const style = getComputedStyle(focused);
+        const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+        const outer = element.getBoundingClientRect();
+        const inner = focused.getBoundingClientRect();
+        const cut = Object.entries({
+          top: inner.top - outer.top,
+          right: outer.right - inner.right,
+          bottom: outer.bottom - inner.bottom,
+          left: inner.left - outer.left,
+        }).filter(([, room]) => room < ring - 0.5);
+        return cut.map(([side]) => side).join(", ") || "whole";
+      }),
+    )
+    .toBe("whole");
+}
+
+/**
  * DECISIONS 306: the bar is one Tab stop with arrow keys inside it, and on a
  * phone, where nothing can be hovered, each block's name is written out.
  */
@@ -196,6 +222,7 @@ test("the bar of blocks works by keyboard, and is named on a phone", async ({ pa
   await expect(button(/^Add list/)).toBeFocused();
   await page.keyboard.press("End");
   await expect(button(/^Add divider/)).toBeFocused();
+  await expectFocusRingInside(bar);
   await page.keyboard.press("Home");
   await expect(button(/^Add text/)).toBeFocused();
   await page.keyboard.press("Tab");
@@ -207,6 +234,15 @@ test("the bar of blocks works by keyboard, and is named on a phone", async ({ pa
   await page.setViewportSize({ width: 375, height: 740 });
   await expect(name).toBeVisible();
   await expectNoAxeViolations(page, '[role="toolbar"]');
+
+  // The last button is hard against the bar's edge once it has scrolled.
+  await button(/^Add text/).focus();
+  await page.keyboard.press("End");
+  await expect(button(/^Add divider/)).toBeFocused();
+  await expectFocusRingInside(bar);
+
+  // The name is already under the icon, so no tooltip says it again.
+  await expect(page.locator('[data-slot="tooltip-content"]')).toBeHidden();
 });
 
 /** DECISIONS 306: the second menu used to open off the edge of a phone. */

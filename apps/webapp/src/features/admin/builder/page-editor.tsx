@@ -608,7 +608,9 @@ function BlockBar({ onAdd }: { onAdd: (kind: PageBlockKind) => void }) {
     <TooltipProvider>
       <Toolbar
         aria-label="Add a block to the end of this lesson"
-        className="flex items-center gap-1 overflow-x-auto px-0.5 pt-0.5 pb-2"
+        // 4px of room all round: a focus ring is drawn that far outside its
+        // button, and a bar that scrolls cuts off anything past its own edge.
+        className="flex scroll-px-1 items-center gap-1 overflow-x-auto px-1 pt-1 pb-2"
       >
         <span className="shrink-0 pr-1 text-sm font-medium text-muted-foreground">
           Add
@@ -633,7 +635,7 @@ function BlockBar({ onAdd }: { onAdd: (kind: PageBlockKind) => void }) {
                 </Button>
               </ToolbarButton>
             </TooltipTrigger>
-            <TooltipContent side="top" sideOffset={6}>
+            <TooltipContent side="top" sideOffset={6} className="touch:hidden">
               {label}
             </TooltipContent>
           </Tooltip>
