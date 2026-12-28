@@ -6924,6 +6924,41 @@ builder "CoreTalentCraft".
 **Consequence.** A video lesson is two clicks from Add and needs no save before its
 upload. The start question has two answers today and room for two more. The old question,
 "What does this lesson start with?", is gone, and with it `StarterPicker`; its five
-answers are the Standard content group and the first five buttons of the bar. The
+answers are the Standard content group, and all of them are on the bar. The
 instructor course's builder lessons and the explainer video's builder scenes, which 276
 already left describing older screens, are one step further behind.
+
+---
+
+## 306 — Starting a lesson keeps focus, the bar is one Tab stop, and its names show on touch
+
+**Context.** 304 was reviewed for design and accessibility (COR-57) and merged before the
+review's points were fixed. Four mattered. Start from scratch and picking a template took
+away the button that had focus, and a keyboard was left at the top of the page. The bar of
+blocks said it was a toolbar but was fourteen Tab stops, all before Save. Its names were
+tooltips, which a finger cannot open. And a lesson started with a text block, saved before
+a word was written, was the same as one nobody had started, so it asked how to start again.
+
+**Decision.**
+
+- **Focus goes to what took the button's place.** The first part's heading after a
+  template, "Nothing in this lesson yet" after Start from scratch, and the start question
+  when Discard brings it back. Only on the change: opening a lesson does not move focus.
+- **The bar is one Tab stop.** Left, Right, Home and End move along it. `toolbar.tsx` in
+  the UI package is Radix's toolbar, already installed with the rest of Radix.
+- **Its names are written on a touchscreen or a phone's width.** A `touch` variant in
+  `globals.css`: a coarse pointer, or narrower than 48rem. With a mouse on a wide screen
+  they stay tooltips, because fourteen names do not fit on one line.
+- **An unwritten text block the author chose is marked in its text.** It is saved as the
+  stand-in sentence and an empty paragraph, which is not what a new lesson is made with,
+  so the lesson counts as started. The review suggested leaving the text empty. That would
+  have let the lesson be published with nothing in it: the publish check looks for the
+  sentence, not for empty text. Making it look for empty text was turned down too, because
+  the same rule hides a lesson of a live course from its learners (233), and could hide
+  lessons that are there today.
+- **On a phone, a group of Add opens over the menu.** Beside it there is no room, and it
+  opened off the edge of the screen.
+
+**Consequence.** Nothing changes in the API, the contracts or the database. An untouched
+text block saved by an older version still asks once more, until it is saved again. A
+lesson from scratch that is only renamed still asks, because nothing was picked.

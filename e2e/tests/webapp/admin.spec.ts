@@ -209,6 +209,17 @@ test("the bar of blocks works by keyboard, and is named on a phone", async ({ pa
   await expectNoAxeViolations(page, '[role="toolbar"]');
 });
 
+/** DECISIONS 306: the second menu used to open off the edge of a phone. */
+test("the groups in Add open on the screen on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 740 });
+  await page.goto("/admin/courses/crs_workplace-safety-essentials");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Standard content/ }).click();
+  await expect(page.getByRole("menuitem", { name: /^Reading/ })).toBeInViewport({
+    ratio: 1,
+  });
+});
+
 /**
  * DECISIONS 306: text is an answer to how the lesson starts, even before a
  * word of it is written.
