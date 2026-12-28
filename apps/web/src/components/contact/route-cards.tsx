@@ -9,7 +9,7 @@ import { ICON_WEIGHT, type PhosphorIcon } from "@corelearn/ui/lib/icon";
 
 import { useMediaQuery } from "@/lib/use-media-query";
 import { EASE_OUT } from "@/lib/motion";
-import { CONTACT_EMAIL, SALES_EMAIL } from "@/lib/site";
+import { CONTACT_EMAIL } from "@/lib/site";
 import type { Tone } from "@/lib/tone";
 
 const ROUTES: { icon: PhosphorIcon; tone: Tone; title: string; body: ReactNode }[] = [
@@ -30,12 +30,14 @@ const ROUTES: { icon: PhosphorIcon; tone: Tone; title: string; body: ReactNode }
     icon: ShieldCheck,
     tone: "violet",
     title: "Procurement and security reviews",
+    // The same inbox as the card above, so this opens a message about a review
+    // rather than printing the address a second time.
     body: (
       <a
-        href={`mailto:${SALES_EMAIL}`}
+        href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent("Procurement or security review")}`}
         className="font-medium underline-offset-4 hover:underline"
       >
-        {SALES_EMAIL}
+        Email us about a review
       </a>
     ),
   },
