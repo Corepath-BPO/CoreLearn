@@ -198,11 +198,10 @@ export function splitLesson(
  */
 function flattenTables(fragment: DocumentFragment): number {
   let count = 0;
-  for (
-    let table = fragment.querySelector("table");
-    table !== null;
-    table = fragment.querySelector("table")
-  ) {
+  // Listed once: searching again after each table is slow in a document of many.
+  for (const table of Array.from(fragment.querySelectorAll("table"))) {
+    // A table inside another went with it, as part of its cell's text.
+    if (!fragment.contains(table)) continue;
     const document = table.ownerDocument;
     const lines = Array.from(table.querySelectorAll("tr"))
       .map((row) =>
