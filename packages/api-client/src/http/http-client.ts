@@ -15,6 +15,7 @@ import {
   CreatedFromTemplateSchema,
   PublishResultSchema,
   ImportedCourseSchema,
+  ImportedLessonSchema,
   CourseStagesAndLevelsSchema,
   CourseSummarySchema,
   CourseCompletionSchema,
@@ -365,6 +366,24 @@ export class HttpApiClient implements ApiClient {
         method: "POST",
         body: input,
       }),
+
+    importDocument: (file: File, options?: UploadOptions) => {
+      const form = new FormData();
+      form.append("file", file, file.name);
+
+      if (options?.onProgress) {
+        return this.#http.upload(ImportedLessonSchema, "/units/import", {
+          form,
+          signal: options.signal,
+          onProgress: options.onProgress,
+        });
+      }
+      return this.#http.request(ImportedLessonSchema, "/units/import", {
+        method: "POST",
+        form,
+        signal: options?.signal,
+      });
+    },
   };
 
   /* ---- enrolment and progress ------------------------------------------ */

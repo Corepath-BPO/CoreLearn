@@ -58,3 +58,48 @@ describe("importing a document in the demo", () => {
     ).rejects.toThrow("A course can be started from DOCX or PDF files.");
   });
 });
+
+/**
+ * The same, into one lesson (DECISIONS 305): a PDF comes back as the page for
+ * the lesson's editor, and nothing in the demo's courses changes.
+ */
+describe("importing a document into a lesson in the demo", () => {
+  it("answers with a page of one PDF block, named from the file", async () => {
+    const api = client();
+    const before = (await api.courses.list()).total;
+    const lesson = await api.units.importDocument(
+      new File(["%PDF-1.7"], "Fire_safety guide.pdf", { type: "application/pdf" }),
+    );
+
+    expect(lesson.title).toBe("Fire safety guide");
+    expect(lesson.estimatedMinutes).toBe(2);
+    expect(lesson.content.blocks.map((block) => block.kind)).toEqual(["PDF"]);
+    expect(lesson.imagesLeftOut).toBe(0);
+    expect(lesson.tablesAsText).toBe(0);
+    // Not a course, and not a saved lesson: only what the editor is given.
+    expect((await api.courses.list()).total).toBe(before);
+  });
+
+  it("reports the file as sent, for the progress bar", async () => {
+    const seen: number[] = [];
+    await client().units.importDocument(new File(["%PDF-1.7"], "x.pdf"), {
+      onProgress: (fraction) => seen.push(fraction),
+    });
+    expect(seen).toEqual([1]);
+  });
+
+  it("says plainly that it cannot read a Word document", async () => {
+    await expect(
+      client().units.importDocument(new File(["PK"], "handbook.docx")),
+    ).rejects.toThrow("The demo cannot read Word documents");
+  });
+
+  it("refuses other kinds of file, and an empty one, in the API's words", async () => {
+    await expect(
+      client().units.importDocument(new File(["x"], "slides.pptx")),
+    ).rejects.toThrow("A lesson can be started from DOCX or PDF files.");
+    await expect(
+      client().units.importDocument(new File([], "empty.pdf")),
+    ).rejects.toThrow("That file is empty.");
+  });
+});
