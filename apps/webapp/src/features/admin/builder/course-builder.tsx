@@ -619,12 +619,25 @@ export function CourseBuilder({
           </div>
         </aside>
 
-        <div className="min-w-0">
+        {/*
+          A page lesson fills the window down to its bottom edge, past the
+          shell's own padding, so its bar of blocks is docked there however
+          short the lesson is. 5.5rem is the shell's header and that padding,
+          as for the outline above. DECISIONS 309.
+        */}
+        <div
+          className={cn(
+            "min-w-0",
+            selection.kind === "unit" &&
+              openUnit?.content.type === "PAGE" &&
+              "-mb-6 flex min-h-[calc(100dvh-5.5rem)] flex-col items-stretch",
+          )}
+        >
           {selection.kind !== "home" ? (
             <Button
               variant="ghost"
               size="sm"
-              className="mb-3 -ml-3 lg:hidden"
+              className="mb-3 -ml-3 self-start lg:hidden"
               onClick={() => {
                 select(HOME);
               }}
@@ -697,7 +710,7 @@ export function CourseBuilder({
           ) : null}
 
           {selection.kind === "unit" && openUnit ? (
-            <div className="space-y-6">
+            <div className="flex flex-1 flex-col gap-6">
               <LessonHeader
                 course={data}
                 unit={openUnit}
