@@ -248,7 +248,8 @@ export function UnitEditor({
     problem ??
     (uploading > 0 ? null : (updateUnit.error?.message ?? updateBrief.error?.message));
   const status = (
-    <div className="min-w-0 flex-1 text-sm">
+    // Beside Save either way: a page lesson has Save on the right, others on the left.
+    <div className={cn("min-w-0 text-sm", isPage ? "mr-1 ml-auto" : "flex-1")}>
       {trouble ? (
         <p role="alert" className="text-destructive">
           {trouble}
@@ -273,10 +274,9 @@ export function UnitEditor({
   const saveButton = (
     <Button
       type="button"
-      size="sm"
       // Grey rather than a faded green, whose dark label could not be read on
       // a dark page.
-      className="disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none touch:h-11 touch:px-4"
+      className="disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none"
       disabled={
         !dirty || title.trim().length === 0 || problem !== null || saving || uploading > 0
       }
@@ -292,14 +292,7 @@ export function UnitEditor({
   const discardButton = dirty ? (
     // Not while uploading: starting the fields again would drop the upload
     // with them, silently. Its own Cancel stops it.
-    <Button
-      type="button"
-      variant="ghost"
-      size="sm"
-      className="touch:h-11"
-      disabled={uploading > 0}
-      onClick={discard}
-    >
+    <Button type="button" variant="ghost" disabled={uploading > 0} onClick={discard}>
       Discard changes
     </Button>
   ) : null;
@@ -348,11 +341,12 @@ export function UnitEditor({
   const deleteButton = (
     <Button
       type="button"
-      variant={isPage ? "outline" : "ghost"}
+      variant="ghost"
       size="sm"
       className={cn(
         "text-destructive hover:text-destructive touch:h-11",
-        isPage ? null : "ml-auto",
+        // In a page lesson, its icon lines up with the lesson above it.
+        isPage ? "-ml-3" : "ml-auto",
       )}
       onClick={() => {
         setConfirmingDelete(true);
@@ -374,7 +368,7 @@ export function UnitEditor({
       {isPage ? (
         <div
           data-slot="lesson-actions"
-          className="sticky top-16 z-20 -mt-6 mb-6 flex min-h-14 items-center gap-2 border-b border-border bg-background/95 py-2 backdrop-blur"
+          className="sticky top-16 z-20 -mt-6 mb-6 flex items-center gap-2 border-b border-border bg-background/95 py-2 backdrop-blur"
         >
           {status}
           {discardButton}

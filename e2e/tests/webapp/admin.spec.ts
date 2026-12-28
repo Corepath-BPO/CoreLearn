@@ -323,12 +323,22 @@ test("the bar of blocks is docked, centred, and covers nothing", async ({ page }
     await expect(longestName).toBeVisible({ visible: named });
   }
 
+  // On a short window too, Delete is clear of the bar before anything scrolls.
+  const deleteLesson = page.getByRole("button", { name: "Delete lesson" });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect
+    .poll(async () => {
+      const box = await deleteLesson.boundingBox();
+      const dock = await bar.boundingBox();
+      return (dock?.y ?? 0) - (box?.y ?? 0) - (box?.height ?? 0);
+    })
+    .toBeGreaterThanOrEqual(16);
+
   // A long lesson: still there half way down and at the end, with Save.
   await page.setViewportSize({ width: 1280, height: 800 });
   for (const kind of ["text", "question", "flashcards", "chart"]) {
     await bar.getByRole("button", { name: new RegExp(`^Add ${kind}`) }).click();
   }
-  const deleteLesson = page.getByRole("button", { name: "Delete lesson" });
   for (const share of [0.5, 1]) {
     await page.evaluate((part) => {
       window.scrollTo(0, (document.documentElement.scrollHeight - innerHeight) * part);

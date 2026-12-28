@@ -566,7 +566,7 @@ export function PageEditor({
       </ol>
 
       {parts.length > 0 ? null : (
-        <div className="rounded-card border border-dashed border-border px-6 py-12 text-center">
+        <div className="rounded-card border border-dashed border-border px-6 py-10 text-center">
           <h3
             id={EMPTY_PAGE_HEADING}
             tabIndex={-1}
@@ -575,7 +575,7 @@ export function PageEditor({
             Nothing in this lesson yet
           </h3>
           <p className="mx-auto max-w-md pt-1 text-sm text-pretty text-muted-foreground">
-            Pick what it starts with from the bar at the bottom of the page: text, a
+            Pick what it starts with from the bar at the bottom of the screen: text, a
             video, a question, or anything else there.
           </p>
         </div>

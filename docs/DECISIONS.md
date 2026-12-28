@@ -7136,8 +7136,8 @@ that could not be pressed was a faded green nobody could read on a dark page. Wi
 - **The bar is docked on the window's bottom edge**, however short the lesson is, and nothing
   else is there. A page lesson's column now fills the window. Its icons are centred and
   evenly spaced, on soft circles rather than outlined ones.
-- **A page lesson's Save is pinned to the top**, under the app's header, with Discard and one
-  line that says where the draft stands or what is stopping it. Keeping both rows at the
+- **A page lesson's Save is pinned to the top right**, under the app's header, beside Discard
+  and one line that says where the draft stands or what is stopping it. Keeping both rows at the
   bottom, further apart, was turned down: it is two bars again, and takes the same height.
   Every other lesson and page of the builder has no bar of blocks, and keeps Save at the
   bottom.
