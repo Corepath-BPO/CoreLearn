@@ -31,7 +31,7 @@
   @media (pointer: coarse), (width < 48rem) {
     @slot;
   }
-  @container blocks (width >= 62rem) {
+  @container blocks (width >= 65rem) {
     @slot;
   }
 }

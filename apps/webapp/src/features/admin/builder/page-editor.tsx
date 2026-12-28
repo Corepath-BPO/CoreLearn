@@ -648,37 +648,41 @@ function BlockButton({
   const written = useRef<HTMLSpanElement>(null);
 
   return (
-    <Tooltip
-      open={open}
-      onOpenChange={(next) => {
-        // Only where the name is not under the icon already. Asked of the page
-        // because the tooltip is drawn outside the bar, where the bar's width
-        // cannot style it.
-        setOpen(next && written.current?.getClientRects().length === 0);
-      }}
-    >
-      <TooltipTrigger asChild>
-        <ToolbarButton
-          type="button"
-          className="group flex min-w-10 shrink-0 flex-col items-center gap-1 rounded-full named:min-w-14 named:flex-1 named:rounded-control named:px-1 named:py-0.5"
-          aria-label={`Add ${inSentence(label)} at the end of the lesson`}
-          onClick={onAdd}
-        >
-          <span className="grid size-10 place-items-center rounded-full bg-foreground/8 transition-[background-color,color,scale] duration-150 ease-out group-hover:bg-primary-soft group-hover:text-primary-soft-foreground group-active:scale-92 group-active:bg-primary group-active:text-primary-foreground">
-            <KindIcon size={20} weight={ICON_WEIGHT} aria-hidden />
-          </span>
-          <span
-            ref={written}
-            className="hidden text-xs whitespace-nowrap text-muted-foreground group-hover:text-foreground named:inline"
+    // Equal places in a wide bar, so the icons are evenly spaced however long
+    // their names are; the longest is a little wider than its place.
+    <div className="flex shrink-0 justify-center @min-[65rem]/blocks:min-w-0 @min-[65rem]/blocks:flex-1">
+      <Tooltip
+        open={open}
+        onOpenChange={(next) => {
+          // Only where the name is not under the icon already. Asked of the page
+          // because the tooltip is drawn outside the bar, where the bar's width
+          // cannot style it.
+          setOpen(next && written.current?.getClientRects().length === 0);
+        }}
+      >
+        <TooltipTrigger asChild>
+          <ToolbarButton
+            type="button"
+            className="group flex min-w-10 shrink-0 flex-col items-center gap-1 rounded-full named:rounded-control named:px-1 named:py-0.5"
+            aria-label={`Add ${inSentence(label)} at the end of the lesson`}
+            onClick={onAdd}
           >
-            {label}
-          </span>
-        </ToolbarButton>
-      </TooltipTrigger>
-      <TooltipContent side="top" sideOffset={6}>
-        Add {inSentence(label)}
-      </TooltipContent>
-    </Tooltip>
+            <span className="grid size-10 place-items-center rounded-full bg-foreground/8 transition-[background-color,color,scale] duration-150 ease-out group-hover:bg-primary/25 group-active:scale-92 group-active:bg-primary group-active:text-primary-foreground">
+              <KindIcon size={20} weight={ICON_WEIGHT} aria-hidden />
+            </span>
+            <span
+              ref={written}
+              className="hidden min-w-12 text-center text-xs whitespace-nowrap text-muted-foreground group-hover:text-foreground named:block"
+            >
+              {label}
+            </span>
+          </ToolbarButton>
+        </TooltipTrigger>
+        <TooltipContent side="top" sideOffset={6}>
+          Add {inSentence(label)}
+        </TooltipContent>
+      </Tooltip>
+    </div>
   );
 }
 

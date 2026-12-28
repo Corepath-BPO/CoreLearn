@@ -265,7 +265,7 @@ export function UnitEditor({
             ? "Unsaved changes"
             : justSaved
               ? "Saved"
-              : ""}
+              : "No changes to save"}
       </p>
     </div>
   );
