@@ -44,9 +44,79 @@ Updated at the end of every milestone.
 | —   | Course builder phase 2 API | ✅ Complete — awaiting review |
 | —   | Course import (phase 3)    | ✅ Complete — awaiting review |
 | —   | CoreTalentCraft            | ✅ Complete — awaiting review |
+| —   | A lesson from a document   | ✅ Complete — awaiting review |
 
 M22 to M26 and the front door were reported in their pull requests (#10 to #18) rather than
 here; their decisions are DECISIONS 207–217.
+
+---
+
+## — CoreTalentCraft: a lesson from a document ✅
+
+"Import from document", the third way to start a lesson in the owner's pictures (COR-56),
+which the pull request before this one left out. A Word document's text becomes the
+lesson, a text block to each of its sections, and a PDF becomes a lesson that shows it.
+There is no AI in it and no database change. DECISIONS 305.
+
+### Exit criteria
+
+| Criterion                                      | Result                                                                                    |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| The start screen offers a document             | ✅ "Import from document", between Start from scratch and Use a template                  |
+| A Word document becomes the lesson's text      | ✅ divided at its shallowest heading into text blocks, 40 at most, every one sanitised    |
+| A PDF becomes a lesson that shows it           | ✅ one PDF block, kept as a lesson PDF through the upload path, its pages counted         |
+| Nothing is saved until the author saves        | ✅ the endpoint answers with a page; Save is the ordinary one and Discard puts it back    |
+| What did not come across is said               | ✅ a line above the lesson counts the pictures left out and the tables that became text   |
+| A file that cannot be read is refused in words | ✅ the kind and size are checked in the browser first, then by the API, in the same words |
+| The course import still behaves as it did      | ✅ its 39 tests pass on the reader it now shares, with one import path changed            |
+
+### What changed
+
+- **Contracts.** `course-import.ts`: `ImportedLessonSchema`, `IMPORT_MAX_LESSON_BLOCKS`
+  and `lessonImportTypeProblem`, the one sentence the API, the demo and the browser's own
+  check all say.
+- **API.** `POST /units/import` in `authoring.controller.ts`, served by the new
+  `authoring/import/lesson-import.service.ts`. `received-document.ts` is the reading half
+  of `course-import.service.ts`, taken out so both imports start from it, and `split.ts`
+  has `splitLesson` beside `splitDocument`. No migration and no new dependency.
+- **api-client.** `units.importDocument(file, options)` over HTTP with progress, and
+  `useImportLessonDocument`. The mock imports a PDF and refuses a Word document.
+- **Webapp.** `lesson-start.tsx` has the third way and the screen that chooses the file.
+  `lesson-import.ts` holds its words and two small rules (which title wins, what the
+  author is told). `unit-editor.tsx` fills the draft from what comes back.
+
+### Verified
+
+- Unit and integration tests, all passing: API 828 in 57 files against a scratch Postgres 18
+  migrated and seeded, contracts 177, api-client 143, webapp 341, ui 458, database 24. New:
+  `lesson-import.test.ts` (how a document divides into a lesson) and
+  `lesson-import.integration.test.ts` (the endpoint: the page it answers with, that the
+  ordinary save takes it, what is cleaned, the refusals, who may) in the API;
+  the demo's import in `mock/import.test.ts`; and the webapp's `lesson-import.test.ts`.
+  Lint, typecheck and format are clean across the repo.
+- E2E against the mock: 110 passed, 12 skipped (the API-only ones), 1 failed, not from this
+  change: "A video still uploading holds Save" fails the same way on untouched main on the
+  machine this was built on, and CI runs it. 23 of the 110 passed only on a second run,
+  the first having timed out on pages this does not touch while the machine was busy with
+  other work. New: a lesson started from a PDF shows it and is a draft until saved (with
+  an axe scan of the import screen, the two refusals said in the browser, Back, Discard,
+  and a typed title kept); the demo says it cannot read a Word document.
+- E2E against the API, the start screen's tests only: from scratch, from a template, from
+  the sample PDF and from the sample Word document all pass. The Word one is API-only: the
+  handbook opens as three text blocks under its own title, with the line about its picture
+  and its table, and saves. Run with file storage in memory, since the machine has no
+  S3Mock; CI runs the whole API suite with it.
+- Looked at in the browser against the API at 1440×900, in the dark theme and at 375×812;
+  the pictures are on the pull request.
+
+### Known gaps
+
+- A document can start a lesson but cannot be added to one that is already written.
+- Pictures are left out and a table becomes a line of text per row, as in the course
+  import; the line above the lesson says how many.
+- A PDF's text is not read, so a PDF is always one block.
+- A PDF from an import that is then discarded stays in storage until the daily sweep.
+- **Generate with AI** is still left out by the owner's choice.
 
 ---
 
@@ -110,9 +180,8 @@ before.
 
 ### Known gaps
 
-- **Import from document** is not on the lesson's start screen. DECISIONS 303 reads a
-  document into a whole course; reading one into a single lesson needs a small endpoint of
-  its own, which is the next pull request.
+- **Import from document** was not on the lesson's start screen in this pull request. It
+  is the next section, DECISIONS 305.
 - **Generate with AI** is left out by the owner's choice on COR-56.
 - The bar adds at the end of the lesson only; a block goes in the middle with the buttons
   inside the lesson, as before.
