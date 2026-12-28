@@ -11,8 +11,11 @@ export const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3001
 /** The site's own canonical origin, for metadata and the sitemap. */
 export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
 
-export const CONTACT_EMAIL = "hello@corelearn.example";
-export const SALES_EMAIL = "sales@corelearn.example";
+/** The company behind CoreLearn, as it writes its own name. */
+export const COMPANY_NAME = "CorepathBPO";
+
+/** One inbox for everything: general, sales, procurement and security. */
+export const CONTACT_EMAIL = "support@corelearn.academy";
 
 export const signInUrl = `${APP_URL}/login`;
 export const signUpUrl = `${APP_URL}/signup`;

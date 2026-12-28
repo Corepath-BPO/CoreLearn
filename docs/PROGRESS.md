@@ -1961,8 +1961,9 @@ written in the app and the whole site prerenders.
 
 **The contact form composes an email** rather than posting into nothing (DECISIONS 072).
 
-**Every footer link goes somewhere that exists** (073), and the copyright line says
-plainly that this is a demonstration product.
+**Every footer link goes somewhere that exists** (073). The copyright line names the
+company, CorepathBPO, and every email link goes to `support@corelearn.academy`. Until
+COR-66 it said this was a demonstration product, and the addresses could not receive mail.
 
 **URLs come from the environment** (074), and the sitemap is generated from the same
 nav the header renders (075).
