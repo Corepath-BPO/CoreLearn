@@ -51,10 +51,10 @@ export class AuthService {
     request: Request,
     response: Response,
   ): Promise<Session> {
-    this.failures.attempt(input.email);
+    const attempt = this.failures.attempt(input.email, clientAddress(request));
     const userId = await this.checkPassword(input);
     if (!userId) throw signInFailed();
-    this.failures.clear(input.email);
+    this.failures.succeeded(attempt);
 
     await this.sessions.issue(response, request, {
       id: userId,
@@ -517,4 +517,13 @@ function buildDummyHash(): string {
   const salt = randomBytes(16).toString("base64").replace(/=+$/, "");
   const digest = randomBytes(32).toString("base64").replace(/=+$/, "");
   return `$argon2id$v=19$m=19456,t=2,p=1$${salt}$${digest}`;
+}
+
+/**
+ * Who a sign-in comes from, as the throttler sees it: `trust proxy` makes
+ * this the client in front of the load balancer, not the load balancer. An
+ * office behind one connection is one address.
+ */
+export function clientAddress(request: Request): string {
+  return request.ip ?? "unknown";
 }
