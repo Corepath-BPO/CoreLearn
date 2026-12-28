@@ -581,7 +581,7 @@ const BAR_KINDS = BLOCK_KINDS.filter((entry) => entry.kind !== "CONTINUE");
  * hover and on keyboard focus. On a narrow screen the bar scrolls sideways
  * rather than wrapping over the lesson.
  */
-function BlockBar({ onAdd }: { onAdd: (kind: PageBlockKind) => void }) {
+export function BlockBar({ onAdd }: { onAdd: (kind: PageBlockKind) => void }) {
   return (
     <TooltipProvider>
       <div

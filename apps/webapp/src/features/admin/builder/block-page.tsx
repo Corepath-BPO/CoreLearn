@@ -41,8 +41,8 @@ import {
   BLOCK_GROUP_NAMES,
   BLOCK_TOOLBAR,
 } from "@/features/admin/builder/block-kinds";
-import { BlockSearch, BlockToolbar } from "@/features/admin/builder/block-toolbar";
-import { BlockFields, styleChoice } from "@/features/admin/builder/page-editor";
+import { BlockSearch } from "@/features/admin/builder/block-toolbar";
+import { BlockBar, BlockFields, styleChoice } from "@/features/admin/builder/page-editor";
 import { WatchShare } from "@/features/admin/builder/watch-share";
 
 /** Whether a text block's HTML is nothing but a typed "/". */
@@ -79,10 +79,10 @@ function typingInto(target: EventTarget | null): boolean {
  * and its own settings beside them (a video's watch share). A Continue block
  * is a visible "New screen" line, where learners press Continue.
  *
- * Adding is one click on the toolbar pinned to the bottom of the window, or
- * "/" on an empty line (or anywhere that is not a field) to search the same
- * list. A new block goes after the one being worked on, or at the end, and
- * takes the cursor.
+ * Adding is one click on PR 67's block bar (DECISIONS 304), pinned to the
+ * bottom of the window, which adds at the end; or "/" on an empty line (or
+ * anywhere that is not a field) to search the same blocks, which adds after
+ * the one being worked on. Either way the new block takes the cursor.
  *
  * Every change is the page's blocks, so nothing new is stored, and opening a
  * lesson never changes it: a block is only written back when it is edited.
@@ -113,7 +113,11 @@ export function BlockPage({
     }
   }
 
-  function insert(kind: PageBlockKind) {
+  /**
+   * A new block. From the "/" search it goes after the block being worked on;
+   * from the bar it goes at the end, as the bar says it does (DECISIONS 304).
+   */
+  function insert(kind: PageBlockKind, where: "here" | "end" = "here") {
     const block = newBlock(kind, newId());
     const replacing = slashFrom.current;
     slashFrom.current = null;
@@ -124,7 +128,7 @@ export function BlockPage({
       );
       return;
     }
-    const at = blocks.findIndex((item) => item.id === selected);
+    const at = where === "end" ? -1 : blocks.findIndex((item) => item.id === selected);
     // An empty line where the block would go becomes the block, as in a
     // document: a new lesson's first click on Video is a video, not a video
     // under an empty paragraph.
@@ -237,19 +241,16 @@ export function BlockPage({
         )}
       </ol>
 
-      <BlockToolbar
-        label="Add a block"
-        items={BLOCK_TOOLBAR.map((entry) => ({
-          id: entry.kind,
-          label: entry.label,
-          icon: entry.icon,
-          hint: entry.hint,
-          group: entry.group,
-          keywords: entry.keywords,
-        }))}
-        onPick={insert}
-        className={cn("mx-auto w-fit max-w-full", toolbarClassName)}
-      />
+      {/* PR 67's bar, as the lesson editor has it, pinned where the shell says. */}
+      <div className={cn("mx-auto w-fit max-w-full", toolbarClassName)}>
+        <div className="rounded-full border border-border bg-background/95 px-2 pt-2 shadow-sm backdrop-blur">
+          <BlockBar
+            onAdd={(kind) => {
+              insert(kind, "end");
+            }}
+          />
+        </div>
+      </div>
 
       <BlockSearch
         open={searching}

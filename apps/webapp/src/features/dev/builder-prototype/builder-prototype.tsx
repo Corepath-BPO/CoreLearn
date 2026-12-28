@@ -12,7 +12,6 @@ import {
   ClipboardText,
   DotsThree,
   Eye,
-  FileArrowUp,
   GearSix,
   ListChecks,
   ListNumbers,
@@ -65,7 +64,10 @@ import { Textarea } from "@corelearn/ui/components/textarea";
 import { ICON_WEIGHT, type PhosphorIcon } from "@corelearn/ui/lib/icon";
 import { cn } from "@corelearn/ui/lib/utils";
 
+import { newId } from "@/features/admin/builder/block-id";
 import { BlockPage } from "@/features/admin/builder/block-page";
+import { LessonStart } from "@/features/admin/builder/lesson-start";
+import { blocksOfTemplate } from "@/features/admin/builder/lesson-templates";
 import { BlockToolbar } from "@/features/admin/builder/block-toolbar";
 import {
   AnswerFields,
@@ -159,100 +161,50 @@ export function BuilderPrototype() {
 
 /* ------------------------------------------------------------------ start */
 
-type StartWay = "scratch" | "template" | "import";
-
+/**
+ * What a new course opens on: its title. Course templates (phase 2, COR-10)
+ * and importing a document (COR-11) join here when the build has them; until
+ * then they are not offered at all, not even greyed out (DECISIONS 302).
+ */
 function StartScreen({ onStart }: { onStart: (title: string) => void }) {
-  const [way, setWay] = useState<StartWay>("scratch");
   const [title, setTitle] = useState("");
-  const ways: { id: StartWay; title: string; line: string; icon: PhosphorIcon }[] = [
-    {
-      id: "scratch",
-      title: "Start from scratch",
-      line: "An empty course. Add lessons as you go.",
-      icon: PencilSimpleLine,
-    },
-    {
-      id: "template",
-      title: "Use a template",
-      line: "A self-paced course or an onboarding programme, ready to fill in.",
-      icon: Rows,
-    },
-    {
-      id: "import",
-      title: "Import a document",
-      line: "A Word file split into lessons at its headings, or a PDF as a lesson.",
-      icon: FileArrowUp,
-    },
-  ];
   const ready = title.trim() !== "";
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-4xl flex-col justify-center gap-8 px-4 py-10 sm:px-6">
+    <main className="mx-auto flex min-h-dvh max-w-2xl flex-col justify-center gap-8 px-4 py-10 sm:px-6">
       <div>
         <p className="text-sm text-muted-foreground">New course</p>
-        <h1 className="mt-1 font-display text-3xl sm:text-4xl">How do you want to start?</h1>
-      </div>
-
-      <div role="radiogroup" aria-label="How to start" className="grid gap-3 sm:grid-cols-3">
-        {ways.map((option) => {
-          const Icon = option.icon;
-          const chosen = way === option.id;
-          return (
-            <button
-              key={option.id}
-              type="button"
-              role="radio"
-              aria-checked={chosen}
-              onClick={() => {
-                setWay(option.id);
-              }}
-              className={cn(
-                "flex flex-col items-start gap-2 rounded-card border p-4 text-left transition-colors duration-150 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none",
-                chosen
-                  ? "border-primary bg-primary-soft/40 ring-1 ring-primary"
-                  : "border-border bg-card hover:bg-muted",
-              )}
-            >
-              <Icon size={24} weight={ICON_WEIGHT} aria-hidden className="text-primary-strong" />
-              <span className="font-medium">{option.title}</span>
-              <span className="text-sm text-pretty text-muted-foreground">{option.line}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {way === "scratch" ? (
-        <form
-          className="flex flex-col gap-3 sm:flex-row sm:items-end"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (ready) onStart(title.trim());
-          }}
-        >
-          <div className="flex-1">
-            <Label htmlFor="start-title">Course title</Label>
-            <Input
-              id="start-title"
-              // eslint-disable-next-line jsx-a11y/no-autofocus -- the one field on the screen.
-              autoFocus
-              value={title}
-              placeholder="e.g. Handling customer complaints"
-              className="mt-2"
-              onChange={(event) => {
-                setTitle(event.target.value);
-              }}
-            />
-          </div>
-          <Button type="submit" disabled={!ready}>
-            Start building
-          </Button>
-        </form>
-      ) : (
-        <p className="rounded-card border border-dashed border-border p-4 text-sm text-muted-foreground">
-          Not in this prototype: templates come in phase 2 and importing in phase 3. Pick
-          &ldquo;Start from scratch&rdquo; to try the editor.
+        <h1 className="mt-1 font-display text-3xl sm:text-4xl">What is your course called?</h1>
+        <p className="mt-2 text-pretty text-muted-foreground">
+          You can change it at any time. Everything else is added as you go.
         </p>
-      )}
+      </div>
+
+      <form
+        className="flex flex-col gap-3 sm:flex-row sm:items-end"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (ready) onStart(title.trim());
+        }}
+      >
+        <div className="flex-1">
+          <Label htmlFor="start-title">Course title</Label>
+          <Input
+            id="start-title"
+            // eslint-disable-next-line jsx-a11y/no-autofocus -- the one field on the screen.
+            autoFocus
+            value={title}
+            placeholder="e.g. Handling customer complaints"
+            className="mt-2"
+            onChange={(event) => {
+              setTitle(event.target.value);
+            }}
+          />
+        </div>
+        <Button type="submit" disabled={!ready}>
+          Start building
+        </Button>
+      </form>
     </main>
   );
 }
@@ -798,6 +750,21 @@ function LessonEditor({
       <div id="lesson-page" className="flex flex-1 flex-col">
         {lesson.kind === "QUIZ" ? (
           <QuizPage lesson={lesson} onChange={onChange} />
+        ) : !lesson.started ? (
+          <div className="mx-auto w-full max-w-3xl">
+            <LessonStart
+              onScratch={() => {
+                onChange({ ...lesson, started: true });
+              }}
+              onTemplate={(template) => {
+                onChange({
+                  ...lesson,
+                  started: true,
+                  page: { type: "PAGE", blocks: blocksOfTemplate(template, newId) },
+                });
+              }}
+            />
+          </div>
         ) : (
           <BlockPage
             content={lesson.page}

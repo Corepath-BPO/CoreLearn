@@ -23,6 +23,12 @@ export type ProtoLesson = {
   page: PageContent;
   /** Quizzes. */
   questions: Question[];
+  /**
+   * Whether a lesson has been started, from scratch or a template. Until it
+   * is, it opens on PR 67's "How do you want to start this lesson?" screen.
+   * Quizzes, assignments and surveys start straight away.
+   */
+  started: boolean;
 };
 
 export type ProtoModule = { id: string; title: string; lessons: ProtoLesson[] };
@@ -48,6 +54,7 @@ export function newLesson(kind: LessonKind): ProtoLesson {
     title: "",
     page: { type: "PAGE", blocks: [newBlock("TEXT", newId())] },
     questions: [],
+    started: kind !== "LESSON",
   };
 }
 
