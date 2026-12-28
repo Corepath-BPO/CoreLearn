@@ -4,8 +4,6 @@ import { type Request } from "express";
 import {
   IMPORT_DEFAULT_CATEGORY,
   IMPORT_EXTENSIONS,
-  IMPORT_MAX_LESSONS_PER_MODULE,
-  IMPORT_MAX_MODULES,
   PageContentSchema,
   TEXT_PLACEHOLDER_HTML,
   describeExtensions,
@@ -13,9 +11,7 @@ import {
   type ImportedCourse,
 } from "@corelearn/contracts";
 
-import { sanitizeRichText } from "../../common/rich-text.js";
 import { FilesService } from "../../files/files.service.js";
-import { fileRejected } from "../../files/multipart.js";
 import { RequestContext } from "../../tenancy/request-context.js";
 import { AuthoringService, type ImportedCourseInput } from "../authoring.service.js";
 import {
@@ -25,7 +21,8 @@ import {
   textOf,
   titleFromFileName,
 } from "./received-document.js";
-import { DEFAULT_MODULE_TITLE, splitDocument } from "./split.js";
+import { readWord } from "./read-word.js";
+import { DEFAULT_MODULE_TITLE, type SplitDocument } from "./split.js";
 
 /**
  * A course started from a document, without AI. DECISIONS 303.
@@ -90,7 +87,7 @@ export class CourseImportService {
       return { course, imagesLeftOut: 0, tablesAsText: 0 };
     }
 
-    const split = splitDocument(document.html, { fallbackTitle });
+    const split = await readWord("course", document.upload, fallbackTitle);
     const input = toCourseInput(split, {
       title: params.title ?? split.title,
       category,
@@ -98,42 +95,27 @@ export class CourseImportService {
     const course = await this.authoring.createImported(input);
     return {
       course,
-      imagesLeftOut: document.imagesLeftOut,
+      imagesLeftOut: split.imagesLeftOut,
       tablesAsText: split.tablesAsText,
     };
   }
 }
 
 /**
- * The split document as the course to create: each lesson's HTML cleaned,
- * and a lesson with nothing left given the stand-in text the publish check
- * looks for, so the author sees it needs writing.
+ * The split document as the course to create. A lesson with nothing in it is
+ * given the stand-in text the publish check looks for, so the author sees it
+ * needs writing.
  */
 function toCourseInput(
-  split: ReturnType<typeof splitDocument>,
+  split: SplitDocument,
   course: { title: string; category: string },
 ): ImportedCourseInput {
-  if (split.modules.length > IMPORT_MAX_MODULES) {
-    throw fileRejected(
-      `That document would make ${String(split.modules.length)} modules, and a course can have ${String(IMPORT_MAX_MODULES)}. Split it into smaller documents and import each one.`,
-    );
-  }
-  const crowded = split.modules.find(
-    (module) => module.lessons.length > IMPORT_MAX_LESSONS_PER_MODULE,
-  );
-  if (crowded) {
-    throw fileRejected(
-      `"${crowded.title}" would have ${String(crowded.lessons.length)} lessons, and a module can have ${String(IMPORT_MAX_LESSONS_PER_MODULE)}. Split it into smaller documents and import each one.`,
-    );
-  }
-
   return {
     ...course,
     modules: split.modules.map((module) => ({
       title: module.title,
       lessons: module.lessons.map((lesson) => {
-        const clean = sanitizeRichText(lesson.html);
-        const html = textOf(clean).length > 0 ? clean : TEXT_PLACEHOLDER_HTML;
+        const html = textOf(lesson.html).length > 0 ? lesson.html : TEXT_PLACEHOLDER_HTML;
         const content = PageContentSchema.parse({
           type: "PAGE",
           blocks: [{ id: randomUUID(), kind: "TEXT", style: "PLAIN", html }],

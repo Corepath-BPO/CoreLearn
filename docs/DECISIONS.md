@@ -7023,3 +7023,44 @@ a word was written, was the same as one nobody had started, so it asked how to s
 **Consequence.** Nothing changes in the API, the contracts or the database. An untouched
 text block saved by an older version still asks once more, until it is saved again. A
 lesson from scratch that is only renamed still asks, because nothing was picked.
+
+---
+
+## 307 — A Word document is repacked before it is read, in a thread with limits
+
+**Context.** Sage's security review of 303 (COR-55) found two ways round the archive guard,
+which 305 shares. The guard measured the `.xml` and `.rels` files and then handed mammoth
+the upload. But the document itself names the files mammoth opens, so its text could be in
+a file the guard had skipped. And the guard and JSZip could each find a different archive in
+the same file. Either way a small upload could use up the server's memory, for every
+organisation. The review also found that a document inside the limits needs many times its
+size in memory. Neither import was in a release.
+
+**Decision.**
+
+- **The reader never opens the upload** (`zip-guard.ts`). The XML parts are unpacked once,
+  against the cap, and mammoth is given a new uncompressed archive of those parts and
+  nothing else. What was measured is what is read, so how two readers might disagree about
+  the upload no longer matters. The review suggested unpacking every file, pictures too.
+  Leaving out what no import uses is simpler, and does not refuse a document for the size
+  of pictures it was going to drop. It also closes a third way in, found while fixing the
+  two: mammoth unpacks its own `mammoth/style-map` even when told to ignore it.
+- **Entries that overlap are refused.** Thousands of them could name the same bytes and
+  have the guard itself unpack them once each.
+- **8MB of XML, down from 25MB.** By the review's estimate a 200-page document has 2 to 5MB.
+- **Reading, splitting and cleaning happen in a worker thread** (`read-word.ts`), with 768MB
+  of heap and 20 seconds. A document that passes either is refused as too large, and only
+  its thread ends. At 8MB, splitting and cleaning held the event loop for seconds, which is
+  why they moved with the reading.
+- **One document at a time for the whole API,** with six at most being read or waiting. The
+  seventh is asked to try again in a minute. That makes one document's limit the limit for
+  all of them. The review suggested one per organisation; one in all is a firmer bound on
+  memory, at the cost of a wait.
+- **The tests start the thread from the TypeScript source.** `src/test/typescript-threads.ts`
+  tells Node that `x.js` is `x.ts` there. The application does not load it.
+
+**Consequence.** A small document takes about a second longer, which is the thread starting.
+A very large or densely formatted one that used to be read may now be refused, and its
+author is told to split it. One organisation importing many heavy documents can make
+another wait. An imported course is still cleaned again when it is saved, on the event
+loop, as any saved lesson is. The 10 a minute throttle still counts by address.
