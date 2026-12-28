@@ -7082,3 +7082,33 @@ One document at a time and six places stay as they are, because they are what bo
 and cannot shut it out. Two authors in one organisation importing at the same moment is
 rare, and the second is told what to do. Six organisations importing at once still fill the
 queue. The 10 a minute throttle still counts by address.
+
+---
+
+## 312 — A certificate that was revoked or has expired can be earned again
+
+**Context.** Finishing a course looked for any certificate the learner had for it, and
+issued nothing if there was one (232). A path did the same (245). One that had been revoked
+or had expired counted too, so somebody who took the course again got no certificate and no
+email, although the expiry reminder says "Taking the course again renews it" (F-08).
+
+**Decision.** Only a certificate that still counts stops another: not revoked, and not
+expired. `liveCertificate` is that rule, and it draws the line where the public check does.
+
+- **The old one is kept as it was.** The new one is a new record with its own code. The old
+  code still answers as it did: "expired", or not found for a revoked one.
+- **A path has to be finished again.** Somebody who has had its certificate before is given
+  another only when every course on it was finished after the last one was issued, or after
+  it was revoked if it was. Without that, saving the path (245) would hand a withdrawn
+  certificate straight back.
+- **After an expiry the count starts at the issue date, not the expiry.** The reminder comes
+  before the certificate lapses, so a course retaken because of it has to count.
+- **Path certificates are decided one at a time per person and path,** behind an advisory
+  lock. Two courses finished at once, or one finished while the path is saved, share no row
+  to queue on. A course needs no lock: its finishes already queue on the enrolment.
+
+**Consequence.** Retaking a course while its certificate still counts issues nothing, so
+somebody who renews early has to finish again after it lapses. Taking a course again still
+needs an administrator to reset it, because finished stays finished (233). Nobody is issued
+anything by the release itself: a course finished again before it needs one more reset, but a
+path whose courses were all finished again gives its certificate the next time it is saved.

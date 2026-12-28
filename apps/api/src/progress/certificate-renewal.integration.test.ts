@@ -16,7 +16,7 @@ import { buildLearningFixture, type LearningFixture } from "../test/learning-fix
 
 /**
  * Earning a certificate again, once the last one has been revoked or has
- * expired (F-08, DECISIONS 311).
+ * expired (F-08, DECISIONS 312).
  *
  * Any certificate at all used to stop another being issued, so somebody whose
  * certificate had lapsed could take the course again, as the reminder email
