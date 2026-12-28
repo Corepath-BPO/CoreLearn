@@ -140,12 +140,14 @@ export type Tally = { bytes: number; overLimit: boolean };
  *
  * The source is iterated without being destroyed on the way out: it belongs
  * to busboy, which needs to drain it to reach the end of the request.
+ * `onChunk` sees each piece that is let through, as it is.
  */
 export function bounded(
   head: Buffer,
   rest: Readable | null,
   maxBytes: number,
   tally: Tally,
+  onChunk?: (chunk: Buffer) => void,
 ): Readable {
   const take = (bytes: Buffer): Buffer => {
     tally.bytes += bytes.length;
@@ -153,6 +155,7 @@ export function bounded(
       tally.overLimit = true;
       throw new Error("The file is over its limit.");
     }
+    onChunk?.(bytes);
     return bytes;
   };
 

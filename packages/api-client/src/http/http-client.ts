@@ -14,6 +14,7 @@ import {
   CourseSchema,
   CreatedFromTemplateSchema,
   PublishResultSchema,
+  ImportedCourseSchema,
   CourseStagesAndLevelsSchema,
   CourseSummarySchema,
   CourseCompletionSchema,
@@ -62,6 +63,7 @@ import {
   type CreateCourseFromTemplateRequest,
   type CreateCourseRequest,
   type PublishCourseRequest,
+  type ImportCourseParams,
   type CreateNoteRequest,
   type CreateSectionRequest,
   type CreateUnitRequest,
@@ -241,6 +243,27 @@ export class HttpApiClient implements ApiClient {
         method: "PATCH",
         body: input,
       }),
+
+    importDocument: (params: ImportCourseParams, file: File, options?: UploadOptions) => {
+      const form = new FormData();
+      form.append("file", file, file.name);
+      const query = { title: params.title, category: params.category };
+
+      if (options?.onProgress) {
+        return this.#http.upload(ImportedCourseSchema, "/courses/import", {
+          form,
+          query,
+          signal: options.signal,
+          onProgress: options.onProgress,
+        });
+      }
+      return this.#http.request(ImportedCourseSchema, "/courses/import", {
+        method: "POST",
+        query,
+        form,
+        signal: options?.signal,
+      });
+    },
 
     publishCheck: (courseId: string) =>
       this.#http.request(

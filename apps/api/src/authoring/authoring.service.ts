@@ -71,6 +71,16 @@ import {
   placeholderFor,
 } from "./placeholders.js";
 
+/** A course made from a document: its name, and its modules of pages. DECISIONS 303. */
+export type ImportedCourseInput = {
+  title: string;
+  category: string;
+  modules: {
+    title: string;
+    lessons: { title: string; content: PageContent; estimatedMinutes: number }[];
+  }[];
+};
+
 /**
  * Building a course.
  *
@@ -101,6 +111,48 @@ export class AuthoringService {
       // `templateId` on the request is the old field for starting from a
       // template, which `createFromTemplate` now does; ignored here.
       return this.load(tx, course.id);
+    });
+  }
+
+  /**
+   * A course made from a document: the draft, its modules and its lessons,
+   * all in one transaction, so a document either arrives whole or not at
+   * all. The pages are checked and cleaned exactly as a saved lesson's are.
+   * DECISIONS 303.
+   */
+  async createImported(input: ImportedCourseInput): Promise<CourseDetail> {
+    return this.prisma.transaction(async (tx) => {
+      const { id: courseId } = await this.insertCourse(tx, input);
+      const tenantId = this.context.tenantId();
+
+      for (const [moduleOrder, module] of input.modules.entries()) {
+        const section = await tx.section.create({
+          data: { courseId, tenantId, title: module.title, order: moduleOrder },
+          select: { id: true },
+        });
+
+        for (const [order, lesson] of module.lessons.entries()) {
+          await this.checkPage(tx, lesson.content);
+          const content = cleanContent(lesson.content);
+          if (content.type !== "PAGE") throw new Error("An imported lesson is a page.");
+
+          await tx.unit.create({
+            data: {
+              sectionId: section.id,
+              tenantId,
+              title: lesson.title,
+              order,
+              type: leadTypeOf(content),
+              estimatedMinutes: lesson.estimatedMinutes,
+              content,
+              completionCriteria: { kind: "REACHED_END" },
+            },
+          });
+        }
+      }
+
+      await this.recalc.recompute(tx, courseId);
+      return this.load(tx, courseId);
     });
   }
 

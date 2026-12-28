@@ -9,10 +9,14 @@ import {
   Patch,
   Post,
   Query,
+  Req,
 } from "@nestjs/common";
+import { Throttle } from "@nestjs/throttler";
+import { type Request } from "express";
 import {
   CreateCourseFromTemplateRequestSchema,
   CreateCourseRequestSchema,
+  ImportCourseParamsSchema,
   PublishCourseRequestSchema,
   UpdateCourseRequestSchema,
   type CatalogParams,
@@ -27,6 +31,8 @@ import {
   type CreatedFromTemplate,
   type PublishCourseRequest,
   type PublishResult,
+  type ImportCourseParams,
+  type ImportedCourse,
   type Paginated,
   type PublishCheck,
   type UpdateCourseRequest,
@@ -34,6 +40,7 @@ import {
 
 import { RequirePermission } from "../auth/auth.decorators.js";
 import { AuthoringService } from "../authoring/authoring.service.js";
+import { CourseImportService } from "../authoring/import/course-import.service.js";
 import { zodBody, zodQuery } from "../common/zod.pipe.js";
 import { CatalogQuerySchema, CourseListQuerySchema } from "./course.queries.js";
 import { CoursesService } from "./courses.service.js";
@@ -43,6 +50,7 @@ export class CoursesController {
   constructor(
     private readonly courses: CoursesService,
     private readonly authoring: AuthoringService,
+    private readonly imports: CourseImportService,
   ) {}
 
   /**
@@ -158,6 +166,25 @@ export class CoursesController {
     body: CreateCourseFromTemplateRequest,
   ): Promise<CreatedFromTemplate> {
     return this.authoring.createFromTemplate(body);
+  }
+
+  /**
+   * A draft course from a Word document or a PDF, sent as `multipart/form-data`
+   * with the part named `file`. The title and category are optional, in the
+   * query, like an upload's purpose. DECISIONS 303.
+   *
+   * Throttled harder than uploads: each one reads a whole document and
+   * builds a course from it.
+   */
+  @RequirePermission("course:create")
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post("import")
+  @HttpCode(HttpStatus.CREATED)
+  importDocument(
+    @Req() request: Request,
+    @Query(zodQuery(ImportCourseParamsSchema)) params: ImportCourseParams,
+  ): Promise<ImportedCourse> {
+    return this.imports.importDocument(request, params);
   }
 
   @RequirePermission("course:edit", "course:create")
