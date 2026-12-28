@@ -207,7 +207,7 @@ are a separate task. DECISIONS 303.
 | Its HTML is cleaned by the existing sanitiser  | ✅ every lesson through `sanitizeRichText`, then the same page check and cleaning as a saved lesson |
 | A PDF becomes a lesson with a PDF block        | ✅ kept as a lesson PDF through the upload path; pages counted as it streams                        |
 | The result is an ordinary draft course         | ✅ draft, assigned-only, taught by the importer, "General" unless a category is given               |
-| A hostile document cannot take the server down | ✅ archive inflated with a hard cap before the reader sees it; reader options pinned                |
+| A hostile document cannot take the server down | ✅ after 307: only measured XML reaches the reader, in a thread with memory and time limits         |
 | Nothing new on the first-course path           | ✅ one file, and the title and category are optional                                                |
 
 ### What changed
@@ -251,6 +251,8 @@ are a separate task. DECISIONS 303.
   lesson.
 - A PDF's text is not read, so a PDF is never split; PowerPoint is not imported yet.
 - A PDF whose objects are compressed counts as 1 page until the viewer opens it.
+- Word documents are read one at a time for the whole API, so a heavy one makes others wait
+  (DECISIONS 307).
 - The demo cannot import a Word document.
 
 ---

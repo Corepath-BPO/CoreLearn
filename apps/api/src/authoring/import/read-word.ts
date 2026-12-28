@@ -59,6 +59,9 @@ async function inThread(job: WordJob, limits: WordLimits): Promise<WordReply> {
     workerData: job,
     resourceLimits: { maxOldGenerationSizeMb: limits.heapMb },
   });
+  // `once` stops listening when time runs out. If the thread then failed on its
+  // way out, nobody would handle the error, and that would stop the whole API.
+  worker.on("error", () => undefined);
   try {
     const signal = AbortSignal.timeout(limits.timeoutMs);
     const [reply] = (await once(worker, "message", { signal })) as [WordReply];
