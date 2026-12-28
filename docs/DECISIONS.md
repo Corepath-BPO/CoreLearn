@@ -6862,3 +6862,68 @@ Reading runs on the API's event loop, so a large document holds other requests u
 long as it takes; the XML cap and the throttle bound that, and moving the reading to a
 worker thread is the next step if it shows.
 Footnotes come out at the end of the last lesson rather than beside their markers.
+
+## 304 — A lesson opens asking how to start it, Add is grouped, and blocks are a bar
+
+**Context.** The owner sent five pictures of TalentLMS's course screen and asked for the
+same in CoreLearn (COR-56): an Add menu in groups with the lesson builder at the top, a
+new lesson that opens on "Start from scratch", "Import from document", "Generate with AI"
+and "Use a template", and, from scratch, an empty page with a row of round block buttons
+along the bottom. CoreLearn already had nearly every block in the last picture (213); what
+it lacked was that way in. Since 276 a new lesson opened asking "What does this lesson
+start with?", five kinds of first part, and a block was added from menus inside the
+lesson. Asked on the task, the owner chose to leave AI out for now, and named the lesson
+builder "CoreTalentCraft".
+
+**Decision.**
+
+- **Add is grouped.** CoreTalentCraft is at the top, then three groups that open beside
+  the menu: "Standard content" (Reading, Video, PDF, Audio, Embed), "Learning
+  activities" (Quiz, Assignment, Survey) and "More" (Module, and Plan the outline). "Add
+  to this module" in the outline has the same choices without "More". Each choice keeps
+  its line of explanation.
+- **Standard content is a lesson that starts as one thing.** Picking Video makes a lesson
+  whose page is one video block and opens on it. It is still a page (213), so anything
+  can be added under it. This takes back one consequence of 276, "a lesson's kind can no
+  longer be picked from the Add menu": the commonest lesson there is, a video, was a
+  click further away than it needed to be. A Reading opens straight in its editor.
+- **A new lesson asks how to start, not what it starts with.** "How do you want to start
+  this lesson?" offers Start from scratch and Use a template. Only what works is offered:
+  a choice that cannot be taken is not shown, not even greyed out (302). So "Generate with
+  AI" is absent, by the owner's choice, and "Import from document" is absent until a
+  document can be read into one lesson: 303 reads a document into a whole course, which
+  belongs on the course's start screen and not on a lesson's.
+- **From scratch is an empty page.** The lesson still holds the one stand-in text block
+  every new lesson is made with, because a page with no blocks cannot be saved; the
+  editor only keeps it out of sight until the first block is picked, which replaces it.
+  Nothing is saved by choosing, and Discard brings the question back.
+- **A template is a list of blocks, in the builder.** Six of them
+  (`lesson-templates.ts`): Explain one idea, Video with a check, Step-by-step guide,
+  Policy or reference, Words to learn, Tour of a product or place. Picking one fills the
+  lesson's draft with the blocks Add makes (`newBlock`), still holding their stand-in
+  words and empty files, so the publish checklist asks for each and a template cannot be
+  published as it came. The headings between them are real text. The API never hears of
+  templates and nothing records which one a lesson came from, so there is no migration
+  and no new endpoint. A course's templates are in the contracts because the API builds
+  from them (302); these are not, because it does not.
+- **Every block is on a bar at the bottom of the lesson.** Fourteen round buttons in the
+  lesson's sticky footer, one for each kind of block except Continue (which is a part's
+  new screen, made by "Split here"). Each adds its block at the end of the lesson and
+  brings it into view. The parts are worked out from the blocks as before (276), so text
+  added under a video becomes a reading part and a video is a part of its own. The
+  buttons inside the lesson still put something in the middle. The buttons are icons with
+  their names as tooltips, because fourteen words do not fit on one line; each has its
+  name for a screen reader, and the bar scrolls sideways on a narrow screen.
+- **The name is written once.** `LESSON_BUILDER_NAME` in `unit-icons.ts` is what the top
+  of Add and the start screen show. What it makes is called a lesson everywhere else,
+  the outline and the learner's side included, and a new one is still titled "New
+  lesson". "TalentCraft" is TalentLMS's name for its own editor, so a name that contains
+  it may be one they object to; that is the owner's call, and changing it is one line.
+  None of TalentLMS's pictures or wording is used.
+
+**Consequence.** A video lesson is two clicks from Add and needs no save before its
+upload. The start question has two answers today and room for two more. The old question,
+"What does this lesson start with?", is gone, and with it `StarterPicker`; its five
+answers are the Standard content group and the first five buttons of the bar. The
+instructor course's builder lessons and the explainer video's builder scenes, which 276
+already left describing older screens, are one step further behind.

@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import { target } from "../backend";
-import { expect, freshData, signInAs, test } from "../fixtures";
+import { expect, expectNoAxeViolations, freshData, signInAs, test } from "../fixtures";
 
 /** The name off a picker row, without depending on which element holds it. */
 function firstLine(text: string): string {
@@ -19,6 +19,13 @@ test.beforeEach(async ({ page }) => {
   await freshData(page);
   await signInAs(page, "ADMIN");
 });
+
+/**
+ * The start screen of a lesson, for an axe scan of it alone. The lesson's
+ * footer is left out: "Delete lesson" is `--destructive` as text, 4.37:1 on
+ * the page, which is the design system's to settle and not this screen's.
+ */
+const START = '[aria-labelledby="lesson-start"]';
 
 /**
  * A lesson's row in the outline. The row and its actions menu both carry the
@@ -104,28 +111,146 @@ test("saving from the question carries on to where you were going", async ({ pag
 });
 
 /**
- * DECISIONS 276: a lesson is one kind on the Add menu, and opens asking what
- * it starts with. Picking is the first part, not a type it is stuck with.
+ * DECISIONS 304: a lesson opens as soon as it is added, asking how to start
+ * it. From scratch is an empty page and a bar of every kind of block; what is
+ * picked first is the lesson's first part, not a type it is stuck with.
  */
-test("a lesson opens as soon as it is added, asking what it starts with", async ({
+test("a lesson opens asking how to start, and from scratch is built from the bar", async ({
   page,
 }) => {
   await page.goto("/admin/courses/crs_workplace-safety-essentials");
 
   await page.getByRole("button", { name: "Add", exact: true }).click();
-  await page.getByRole("menuitem", { name: /^Lesson/ }).click();
+  await page.getByRole("menuitem", { name: /^CoreTalentCraft/ }).click();
 
   await expect(page.getByRole("heading", { level: 1, name: "New lesson" })).toBeVisible();
   await expect(
     page.getByRole("button", { name: /^New lesson \(reading\)/i }),
   ).toHaveAttribute("aria-current", "true");
 
-  const starter = page.getByRole("region", { name: "What does this lesson start with?" });
-  await starter.getByRole("button", { name: /^Video/ }).click();
-  await expect(starter).toBeHidden();
+  const start = page.getByRole("region", {
+    name: "How do you want to start this lesson?",
+  });
+  await expect(start.getByRole("button")).toHaveCount(2);
+  await expectNoAxeViolations(page, START);
+  await start.getByRole("button", { name: /^Start from scratch/ }).click();
+  await expect(start).toBeHidden();
+
+  // Nothing on the page, nothing to save, and every block in reach.
+  await expect(page.getByText("Nothing in this lesson yet")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+  const bar = page.getByRole("toolbar", {
+    name: "Add a block to the end of this lesson",
+  });
+  await expect(bar.getByRole("button")).toHaveCount(14);
+  await expectNoAxeViolations(page, '[role="toolbar"]');
+
+  await bar.getByRole("button", { name: /^Add video/ }).click();
   await expect(
     page.getByRole("heading", { level: 3, name: "Part 1 · Video" }),
   ).toBeVisible();
+
+  // Text and a question after it are one reading part, under the video.
+  await bar.getByRole("button", { name: /^Add text/ }).click();
+  await bar.getByRole("button", { name: /^Add question/ }).click();
+  await expect(
+    page.getByRole("heading", { level: 3, name: "Part 2 · Reading" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("list", { name: "Blocks in part 2" }).getByRole("listitem"),
+  ).toHaveCount(2);
+  await expect(page.getByRole("heading", { level: 3, name: /^Part 3/ })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText(/^Saved$/)).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /^New lesson \(video\)/i }),
+  ).toBeVisible();
+});
+
+/**
+ * DECISIONS 304: "Standard content" is a lesson that starts as one thing, and
+ * opens on it. Nothing is asked: the menu was the question.
+ */
+test("a video picked from Add opens on its video, and a reading in its editor", async ({
+  page,
+}) => {
+  await page.goto("/admin/courses/crs_workplace-safety-essentials");
+
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Standard content/ }).click();
+  await page.getByRole("menuitem", { name: /^Video/ }).click();
+
+  await expect(page.getByRole("heading", { level: 1, name: "New lesson" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 3, name: "Part 1 · Video" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "How do you want to start this lesson?" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: /^New lesson \(video\)/i }),
+  ).toHaveAttribute("aria-current", "true");
+
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Standard content/ }).click();
+  await page.getByRole("menuitem", { name: /^Reading/ }).click();
+
+  await expect(
+    page.getByRole("button", { name: /^New lesson \(reading\)/i }),
+  ).toHaveAttribute("aria-current", "true");
+  await expect(
+    page.getByRole("heading", { level: 3, name: "Part 1 · Reading" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "How do you want to start this lesson?" }),
+  ).toHaveCount(0);
+});
+
+/**
+ * DECISIONS 304: a template is its blocks, put in the lesson to fill in. It
+ * is a draft until Save, and the publish checklist asks for each block.
+ */
+test("a lesson started from a template has its blocks, and can be put back", async ({
+  page,
+}) => {
+  await page.goto("/admin/courses/crs_workplace-safety-essentials");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^CoreTalentCraft/ }).click();
+
+  const start = page.getByRole("region", {
+    name: "How do you want to start this lesson?",
+  });
+  await start.getByRole("button", { name: /^Use a template/ }).click();
+  const templates = page.getByRole("region", { name: "Pick a template" });
+  await expect(templates.getByRole("listitem")).toHaveCount(6);
+  await expectNoAxeViolations(page, START);
+
+  // Back is the two ways to start again.
+  await templates.getByRole("button", { name: "Back" }).click();
+  await start.getByRole("button", { name: /^Use a template/ }).click();
+
+  await templates.getByRole("button", { name: /^Video with a check/ }).click();
+  await expect(templates).toBeHidden();
+  await expect(
+    page.getByRole("heading", { level: 3, name: "Part 2 · Video" }),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole("navigation", { name: "Parts, in the order learners see them" })
+      .getByRole("button"),
+  ).toHaveCount(3);
+  await expect(page.getByText("Unsaved changes")).toBeVisible();
+
+  // Discard is the lesson as it was: nobody has started it.
+  await page.getByRole("button", { name: "Discard changes" }).click();
+  await expect(start).toBeVisible();
+
+  await start.getByRole("button", { name: /^Use a template/ }).click();
+  await templates.getByRole("button", { name: /^Words to learn/ }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText(/^Saved$/)).toBeVisible();
+  await expect(page.getByText(/^Lesson · 1 part/)).toBeVisible();
 });
 
 /**
@@ -166,11 +291,12 @@ test("a course is planned in one list, then a lesson built part by part", async 
     page.getByRole("button", { name: /^Check yourself \(quiz\)/i }),
   ).toBeVisible();
 
-  // An empty lesson asks what it starts with, once.
+  // An empty lesson asks how to start, once; a video is the first block picked.
   await page
-    .getByRole("region", { name: "What does this lesson start with?" })
-    .getByRole("button", { name: /^Video/ })
+    .getByRole("region", { name: "How do you want to start this lesson?" })
+    .getByRole("button", { name: /^Start from scratch/ })
     .click();
+  await page.getByRole("button", { name: /^Add video at the end/ }).click();
   await expect(
     page.getByRole("heading", { level: 3, name: "Part 1 · Video" }),
   ).toBeVisible();
@@ -478,7 +604,7 @@ test("adding a lesson that fails says so beside the Add button", async ({ page }
   await page.getByRole("button", { name: "Close the mock data toolbar" }).click();
 
   await page.getByRole("button", { name: "Add", exact: true }).click();
-  await page.getByRole("menuitem", { name: /^Lesson/ }).click();
+  await page.getByRole("menuitem", { name: /^CoreTalentCraft/ }).click();
 
   await expect(
     page.getByRole("alert").filter({ hasText: "The server did not respond" }),
@@ -489,6 +615,7 @@ test("adding a lesson that fails says so beside the Add button", async ({ page }
 
   // A later add that works clears it, even though it is a different action.
   await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^More/ }).click();
   await page.getByRole("menuitem", { name: /^Module/ }).click();
   await expect(
     page.getByRole("alert").filter({ hasText: "The server did not respond" }),

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowDown,
   ArrowUp,
@@ -71,6 +72,12 @@ import {
   SelectValue,
 } from "@corelearn/ui/components/select";
 import { Textarea } from "@corelearn/ui/components/textarea";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@corelearn/ui/components/tooltip";
 import { ICON_WEIGHT, type PhosphorIcon } from "@corelearn/ui/lib/icon";
 import { cn } from "@corelearn/ui/lib/utils";
 
@@ -376,11 +383,8 @@ const PART_ICON: Record<PartKind, PhosphorIcon> = {
   embed: FrameCorners,
 };
 
-/**
- * The five kinds of part, each with what learners get from it. Shared by
- * "New part" and the question a new lesson opens on. DECISIONS 276.
- */
-export const PART_KINDS: { kind: PartKind; label: string; line: string }[] = [
+/** The five kinds of part, each with what learners get from it: "New part". */
+const PART_KINDS: { kind: PartKind; label: string; line: string }[] = [
   {
     kind: "reading",
     label: "Reading",
@@ -403,8 +407,6 @@ export const PART_KINDS: { kind: PartKind; label: string; line: string }[] = [
     line: "A page from another site, shown in the lesson.",
   },
 ];
-
-export { PART_ICON };
 
 const PART_NAME = Object.fromEntries(
   PART_KINDS.map((entry) => [entry.kind, entry.label]),
@@ -448,14 +450,25 @@ function shareOf(part: EditorPart): number | null {
 export function PageEditor({
   content,
   arriveAt,
+  blockBar,
   onChange,
 }: {
+  /**
+   * The page. Its blocks may be none at all, for a lesson started from
+   * scratch: the editor is then an empty page waiting for its first block.
+   */
   content: PageContent;
   /**
    * A block to bring into view and mark when the page opens, as one just
    * added is: where the publish checklist sent the author. DECISIONS 289.
    */
   arriveAt?: string | undefined;
+  /**
+   * Where to draw the bar of blocks, which adds to the end of the lesson:
+   * an element the lesson editor keeps in its footer. Null until that
+   * element exists. DECISIONS 304.
+   */
+  blockBar: HTMLElement | null;
   onChange: (next: PageContent) => void;
 }) {
   const [arrived, setArrived] = useState<string | null>(arriveAt ?? null);
@@ -479,9 +492,21 @@ export function PageEditor({
     setParts(insertPart(parts, at, part), part.blocks[0]?.id);
   }
 
+  /**
+   * A block from the bar: the last thing in the lesson. Written as a block
+   * rather than through the parts, which work the rest out — it joins a
+   * reading part it lands under, and a video, recording, PDF or embed is a
+   * part of its own.
+   */
+  function addAtEnd(kind: PageBlockKind) {
+    const block = newBlock(kind, newId());
+    onChange({ ...content, blocks: [...content.blocks, block] });
+    setArrived(block.id);
+  }
+
   return (
     <div className="space-y-4">
-      <PartStrip parts={parts} />
+      {parts.length > 0 ? <PartStrip parts={parts} /> : null}
 
       <ol className="space-y-3" aria-label="Parts of this lesson">
         {parts.map((part, index) => (
@@ -525,16 +550,72 @@ export function PageEditor({
         ))}
       </ol>
 
-      {parts.length === 0 ? (
-        <NewPartMenu
-          number={1}
-          last
-          onPick={(kind) => {
-            addPart(0, kind);
-          }}
-        />
-      ) : null}
+      {parts.length > 0 ? null : (
+        <div className="rounded-card border border-dashed border-border px-6 py-12 text-center">
+          <p className="font-display text-lg">Nothing in this lesson yet</p>
+          <p className="mx-auto max-w-md pt-1 text-sm text-pretty text-muted-foreground">
+            Pick what it starts with from the bar at the bottom of the page: text, a
+            video, a question, or anything else there.
+          </p>
+        </div>
+      )}
+
+      {blockBar ? createPortal(<BlockBar onAdd={addAtEnd} />, blockBar) : null}
     </div>
+  );
+}
+
+/** Every block the bar offers: all of them but Continue, which is a part's new screen. */
+const BAR_KINDS = BLOCK_KINDS.filter((entry) => entry.kind !== "CONTINUE");
+
+/**
+ * The bar of blocks along the bottom of a lesson. DECISIONS 304.
+ *
+ * Every kind of block, one click away wherever the lesson has been scrolled
+ * to, each added at the end. The buttons inside the lesson ("Add to this
+ * part", "New part here", a block's own plus) are still how something is put
+ * in the middle.
+ *
+ * Icons with their names as tooltips, because fourteen words do not fit on
+ * one line: each button is named for a screen reader, and the name shows on
+ * hover and on keyboard focus. On a narrow screen the bar scrolls sideways
+ * rather than wrapping over the lesson.
+ */
+function BlockBar({ onAdd }: { onAdd: (kind: PageBlockKind) => void }) {
+  return (
+    <TooltipProvider>
+      <div
+        role="toolbar"
+        aria-label="Add a block to the end of this lesson"
+        className="flex items-center gap-1 overflow-x-auto px-0.5 pt-0.5 pb-3"
+      >
+        <span className="shrink-0 pr-1 text-sm font-medium text-muted-foreground">
+          Add
+        </span>
+        {BAR_KINDS.map(({ kind, label, icon: KindIcon }) => (
+          <Tooltip key={kind}>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                // The small size: fourteen fit beside the outline at 1280px.
+                size="icon-sm"
+                className="shrink-0 rounded-full"
+                aria-label={`Add ${label.toLowerCase()} at the end of the lesson`}
+                onClick={() => {
+                  onAdd(kind);
+                }}
+              >
+                <KindIcon weight={ICON_WEIGHT} aria-hidden />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="top" sideOffset={6}>
+              {label}
+            </TooltipContent>
+          </Tooltip>
+        ))}
+      </div>
+    </TooltipProvider>
   );
 }
 

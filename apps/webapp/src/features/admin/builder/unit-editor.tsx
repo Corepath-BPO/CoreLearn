@@ -22,15 +22,11 @@ import {
   briefProblem,
   type BriefDraft,
 } from "@/features/admin/builder/assignment-brief-editor";
-import {
-  PART_ICON,
-  PART_KINDS,
-  PageEditor,
-  pageProblem,
-} from "@/features/admin/builder/page-editor";
+import { PageEditor, pageProblem } from "@/features/admin/builder/page-editor";
 import { newId } from "@/features/admin/builder/block-id";
-import { isUnstartedPage, newPart } from "@/features/admin/builder/part-blocks";
-import type { PartKind } from "@/features/player/lesson-parts";
+import { LessonStart } from "@/features/admin/builder/lesson-start";
+import { blocksOfTemplate } from "@/features/admin/builder/lesson-templates";
+import { isUnstartedPage } from "@/features/admin/builder/part-blocks";
 import { SurveyEditor, surveyProblem } from "@/features/admin/builder/survey-editor";
 import { UploadsReport, useUploadCount } from "@/features/files/uploads-in-progress";
 import { useUnsavedChangesWarning } from "@/lib/use-unsaved-changes";
@@ -48,58 +44,18 @@ export const STILL_UPLOADING =
   "A file is still uploading. Wait for it to finish, or cancel it, before saving or leaving.";
 
 /**
- * The question a lesson nobody has started opens on: what its first part is.
- * DECISIONS 276.
+ * Where a lesson nobody has started is, in its editor. DECISIONS 304.
  *
- * A planned lesson is made as a page with one text block, which used to open
- * as an empty editor and a toolbar of fifteen kinds of block. Asking first
- * means the lesson starts as what the author meant it to be, and the kind of
- * lesson is never asked for twice.
+ * - `ask`: it opens on "How do you want to start this lesson?".
+ * - `scratch`: an empty page and the bar of blocks. The lesson itself still
+ *   holds the one text block every new lesson is made with, because a page
+ *   cannot be saved with nothing on it; it is only not shown.
+ * - `write`: the editor, on whatever the lesson holds.
+ *
+ * None of it is stored. A lesson with anything of its own on it is `write`
+ * whatever this says.
  */
-function StarterPicker({ onPick }: { onPick: (kind: PartKind) => void }) {
-  return (
-    <section
-      aria-labelledby="starter-question"
-      className="rounded-card border border-border bg-card p-6"
-    >
-      <h2 id="starter-question" className="font-display text-xl text-balance">
-        What does this lesson start with?
-      </h2>
-      <p className="pt-1 text-sm text-pretty text-muted-foreground">
-        Pick its first part. Learners read a lesson as one page, top to bottom, and you
-        can add more parts after this one.
-      </p>
-      <div className="grid gap-3 pt-5 sm:grid-cols-2 2xl:grid-cols-3">
-        {PART_KINDS.map((entry) => {
-          const Icon = PART_ICON[entry.kind];
-          return (
-            <button
-              key={entry.kind}
-              type="button"
-              className="flex items-start gap-3 rounded-card border border-border bg-background p-4 text-left transition-colors duration-150 hover:border-primary hover:bg-primary-soft/40 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-              onClick={() => {
-                onPick(entry.kind);
-              }}
-            >
-              <Icon
-                size={22}
-                weight={ICON_WEIGHT}
-                aria-hidden
-                className="mt-0.5 shrink-0 text-primary"
-              />
-              <span className="flex flex-col gap-1">
-                <span className="font-medium">{entry.label}</span>
-                <span className="text-sm text-pretty text-muted-foreground">
-                  {entry.line}
-                </span>
-              </span>
-            </button>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
+type Start = "ask" | "scratch" | "write";
 
 function draftOf(unit: Unit): Draft {
   return { title: unit.title, estimate: unit.estimatedMinutes, content: unit.content };
@@ -124,6 +80,7 @@ export function UnitEditor({
   unit,
   courseId,
   arriveAt,
+  startWriting = false,
   handle,
   onDirtyChange,
   onDeleted,
@@ -132,6 +89,11 @@ export function UnitEditor({
   courseId: string;
   /** A block of the page to open at, from the publish checklist. */
   arriveAt?: string | undefined;
+  /**
+   * Whether a lesson nobody has started opens in its editor rather than
+   * asking how to start: it was added as a Reading, which is the answer.
+   */
+  startWriting?: boolean;
   handle?: Ref<EditorHandle>;
   /** Told whenever there starts or stops being something to lose. */
   onDirtyChange: (dirty: boolean) => void;
@@ -166,9 +128,13 @@ export function UnitEditor({
   const [revision, setRevision] = useState(0);
   const [justSaved, setJustSaved] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  // "Reading" picked for a lesson nobody has started: its text block stays.
-  const [readingChosen, setReadingChosen] = useState(false);
-  const unstarted = content.type === "PAGE" && isUnstartedPage(content) && !readingChosen;
+  const [start, setStart] = useState<Start>(startWriting ? "write" : "ask");
+  const untouched = content.type === "PAGE" && isUnstartedPage(content);
+  const asking = untouched && start === "ask";
+  // Where the bar of blocks is drawn: in the footer, so it is in reach
+  // wherever the lesson has been scrolled to. A state, not a ref, so the page
+  // editor draws it once the footer exists.
+  const [blockBar, setBlockBar] = useState<HTMLElement | null>(null);
 
   const estimate = Math.max(1, Number(minutes) || 1);
   const lessonDirty =
@@ -243,6 +209,7 @@ export function UnitEditor({
     setMinutes(String(saved.estimate));
     setContent(saved.content);
     setBrief(savedBrief);
+    setStart(startWriting ? "write" : "ask");
     setRevision((current) => current + 1);
   }
 
@@ -292,27 +259,32 @@ export function UnitEditor({
             the other view, so there is nothing below to divide off. */}
         {unit.type === "QUIZ" ? null : <Separator />}
 
-        {content.type === "PAGE" && unstarted ? (
-          <StarterPicker
-            onPick={(kind) => {
-              if (kind === "reading") {
-                setReadingChosen(true);
-                return;
-              }
-              // The stand-in text goes: the lesson starts with what was picked,
-              // and its type follows it when it is saved.
-              setContent({ type: "PAGE", blocks: newPart(kind, newId).blocks });
+        {content.type === "PAGE" && asking ? (
+          <LessonStart
+            onScratch={() => {
+              setStart("scratch");
+            }}
+            onTemplate={(template) => {
+              // The stand-in text goes: the lesson is the template's blocks,
+              // and its type follows what they lead with when it is saved.
+              setContent({ type: "PAGE", blocks: blocksOfTemplate(template, newId) });
+              setStart("write");
               setJustSaved(false);
             }}
           />
         ) : null}
 
-        {content.type === "PAGE" && !unstarted ? (
+        {content.type === "PAGE" && !asking ? (
           <UploadsReport value={report}>
             <PageEditor
               key={revision}
-              content={content}
+              // From scratch, the stand-in text is kept out of sight: the page
+              // is empty until a block is picked, and that block replaces it.
+              content={
+                untouched && start === "scratch" ? { ...content, blocks: [] } : content
+              }
               arriveAt={arriveAt}
+              blockBar={blockBar}
               onChange={(next) => {
                 // A page that is one video takes about as long as the video;
                 // it can still be changed by hand afterwards.
@@ -327,6 +299,9 @@ export function UnitEditor({
                   setMinutes(String(Math.max(1, Math.ceil(only.durationSeconds / 60))));
                 }
                 setContent(next);
+                // Whatever was picked is shown from here on, a text block
+                // that looks like the stand-in included.
+                setStart("write");
                 setJustSaved(false);
               }}
             />
@@ -368,6 +343,7 @@ export function UnitEditor({
         long lesson as well as at the start of one.
       */}
       <div className="sticky bottom-0 border-t border-border bg-background/95 py-3 backdrop-blur">
+        {content.type === "PAGE" && !asking ? <div ref={setBlockBar} /> : null}
         {problem ? (
           <p role="alert" className="pb-2 text-sm text-destructive">
             {problem}
