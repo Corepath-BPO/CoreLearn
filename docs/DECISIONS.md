@@ -7181,3 +7181,49 @@ not do. Both counts and the throttler are still in memory in one API process (29
 After signing in, every other route keeps the global 300 a minute per address per route
 (`app.module.ts`). A large office's use of the app itself is not covered here and is
 left to a follow-up.
+
+---
+
+## 313 — An administrator can change a person's role, and only the owner another administrator's
+
+**Context.** Nobody's role could be changed after they were invited, though the app told
+people to do it: handing over ownership answered "Make them an administrator first", and
+deactivating the last administrator "Promote somebody else first" (F-02, COR-18). Inviting
+them again did nothing, because they were already there. So ownership could not move, and
+nobody could cover for an organisation's only administrator.
+
+**Decision.** `PATCH /users/:id/role`, for whoever holds `user:edit`, makes somebody a
+learner, an instructor or an administrator.
+
+- **Who may change whose.** Never your own, and never the owner's: ownership moves only by
+  being handed over (196). Another administrator's role is the owner's alone to change.
+  That is already the rule for deactivating one, and without it here any administrator could
+  make another a learner first and deactivate them second. Any administrator can make
+  somebody an administrator, as any can already invite one.
+- **The owner is always an active administrator**, so an organisation always has at least
+  one. Everything that could break that waits its turn for one lock per organisation
+  (`tenancy/administrators.ts`): changing a role, deactivating somebody, and handing over
+  ownership, from the app or from the console. Before, ownership could be given to somebody
+  at the moment they were being deactivated. Once it has the lock, a request also checks that
+  whoever sent it is still an administrator.
+- **It applies at once.** A session has never carried a role: it is read from the person's
+  row on every request. So nobody is signed out, and somebody made a learner is refused on
+  their next click. Their open tab may show the old
+  menu until it next asks who they are, but nothing in it works.
+- **An instructor's courses are left alone.** Made a learner, they stay named on the courses
+  they taught, which gives a learner no rights. Nothing is lost, and they teach the same
+  courses again if they are made an instructor again. "Who teaches it" shows them as a
+  learner who cannot teach it, so an administrator can choose somebody else and take them
+  off. Saving that list no longer refuses somebody who was already on it (217); a learner
+  still cannot be added. Learning paths they made stay theirs in the same way.
+- **It is recorded** in the dashboard's "Lately" feed, as invitations are (241): who, whom,
+  from what and to what. Only administrators see it. This is a new value of
+  `ActivityAction`, `ROLE_CHANGED`.
+
+**Consequence.** Somebody invited or deactivated can be given a role too, which they have
+when they accept or come back. The person is not emailed. An organisation with no owner can
+promote people but not demote an administrator until the console gives it one.
+Going back to a release from before this one breaks the dashboard of any
+organisation whose latest twelve events include a change of role, because that release does not know the
+value, until twelve newer ones have happened. The same was true of each lesson type and
+completion rule added before (217, 302).
