@@ -43,18 +43,34 @@ export function VideoContentEditor({
   idPrefix,
   onChange,
   durationField,
+  linkFirst = false,
+  focusOnMount = false,
 }: {
   content: VideoBlock;
   idPrefix: string;
   onChange: (next: VideoBlock) => void;
   /** The length field, which the preview fills in once it knows. */
   durationField: (refresh: number) => React.ReactNode;
+  /**
+   * A video with nothing in it yet opens on "Use a link", and keeps its length
+   * and captions out of sight until it has a video: the one-page editor, where
+   * pasting a link is the whole of adding one.
+   */
+  linkFirst?: boolean;
+  /** Puts the cursor in the link field as it mounts. */
+  focusOnMount?: boolean;
 }) {
   const unset = content.playbackUrl === VIDEO_PLACEHOLDER_URL;
   const source = unset ? null : videoSourceOf(content.playbackUrl);
 
   const [mode, setMode] = useState<Mode>(
-    source === null || source.kind === "UPLOAD" ? "upload" : "link",
+    source === null
+      ? linkFirst
+        ? "link"
+        : "upload"
+      : source.kind === "UPLOAD"
+        ? "upload"
+        : "link",
   );
   // What is typed, which may not be a video yet; the lesson only takes it once
   // it is one.
@@ -85,9 +101,12 @@ export function VideoContentEditor({
   return (
     <div className="space-y-5">
       <div>
-        <p aria-hidden className="pb-2 text-sm font-medium">
-          Video
-        </p>
+        {/* On the page the block already says Video above this. */}
+        {linkFirst ? null : (
+          <p aria-hidden className="pb-2 text-sm font-medium">
+            Video
+          </p>
+        )}
         <SegmentedControl<Mode>
           label="Where the video comes from"
           options={[
@@ -141,6 +160,8 @@ export function VideoContentEditor({
             />
             <Input
               id={`${idPrefix}-video-link`}
+              // eslint-disable-next-line jsx-a11y/no-autofocus -- only for a video the author has just added, which is where they meant to be.
+              autoFocus={focusOnMount}
               value={link}
               className="pl-9"
               placeholder="https://www.youtube.com/watch?v=…"
@@ -209,9 +230,9 @@ export function VideoContentEditor({
         </div>
       )}
 
-      {durationField(lengthRead)}
+      {linkFirst && !source ? null : durationField(lengthRead)}
 
-      {ownCaptions ? (
+      {linkFirst && !source ? null : ownCaptions ? (
         <p className="max-w-reading text-sm text-pretty text-muted-foreground">
           Captions come from {source.kind === "YOUTUBE" ? "YouTube" : "Vimeo"}: add them
           there and they show in the player.

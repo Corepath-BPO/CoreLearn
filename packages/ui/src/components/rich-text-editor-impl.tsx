@@ -117,7 +117,7 @@ function toggleTone(editor: Editor, tone: TextTone): void {
 
 /** How the document itself is set, inside the editing surface. */
 const PROSE_CLASS = cn(
-  "min-h-40 max-w-reading px-4 py-3 text-reading outline-none",
+  "max-w-reading text-reading outline-none",
   // The sizes a learner sees, so a heading is as much of one here as there.
   "[&_h1]:mt-6 [&_h1]:mb-2 [&_h1]:font-display [&_h1]:text-4xl [&_h1]:font-semibold",
   "[&_h2]:mt-5 [&_h2]:mb-2 [&_h2]:font-display [&_h2]:text-3xl [&_h2]:font-semibold",
@@ -144,7 +144,10 @@ export default function RichTextEditorImpl({
   label,
   editable = true,
   className,
+  chrome = "boxed",
+  focusOnMount = false,
 }: RichTextEditorProps) {
+  const bare = chrome === "bare";
   /*
    * `useEditor` compares its non-callback options by identity on every render
    * and calls `editor.setOptions` when any of them changed. A fresh extensions
@@ -159,14 +162,20 @@ export default function RichTextEditorImpl({
     [placeholder],
   );
   const editorProps = useMemo(
-    () => ({ attributes: { class: PROSE_CLASS, "aria-label": label } }),
-    [label],
+    () => ({
+      attributes: {
+        class: cn(PROSE_CLASS, bare ? "min-h-8 py-1" : "min-h-40 px-4 py-3"),
+        "aria-label": label,
+      },
+    }),
+    [label, bare],
   );
 
   const editor = useEditor({
     extensions,
     content,
     editable,
+    autofocus: focusOnMount ? "end" : false,
     // Tiptap renders on the client only; rendering immediately would mismatch
     // the server HTML during hydration.
     immediatelyRender: false,
@@ -179,10 +188,21 @@ export default function RichTextEditorImpl({
   if (!editor) return null;
 
   return (
-    <div className={cn("rounded-card border border-border bg-card", className)}>
+    <div
+      className={cn(
+        bare ? "group/rte relative" : "rounded-card border border-border bg-card",
+        className,
+      )}
+    >
       {editable ? (
         <div
-          className="flex flex-wrap items-center gap-1 border-b border-border p-2"
+          className={cn(
+            "flex flex-wrap items-center gap-1",
+            bare
+              ? // Out of the way until the text is being edited, then just above it.
+                "absolute -top-11 left-0 z-10 hidden rounded-control border border-border bg-card p-1 shadow-raised group-focus-within/rte:flex"
+              : "border-b border-border p-2",
+          )}
           role="toolbar"
           aria-label={`${label} formatting`}
         >

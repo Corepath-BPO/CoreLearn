@@ -14,6 +14,15 @@ export type RichTextEditorProps = {
   label: string;
   editable?: boolean;
   className?: string;
+  /**
+   * "boxed" (the default) is a bordered card with its formatting bar always
+   * showing. "bare" sits on the page with no box, and shows the formatting bar
+   * only while the text is being edited: the one-page lesson editor, where a
+   * box and a bar on every text block was most of what an author saw.
+   */
+  chrome?: "boxed" | "bare";
+  /** Puts the cursor in the text as it mounts, for a block just added. */
+  focusOnMount?: boolean;
 };
 
 /**

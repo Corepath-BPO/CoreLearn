@@ -234,7 +234,7 @@ export function pageProblem(content: PageContent): string | null {
 }
 
 /** The style choices a block offers in its header, or null for those it has none. */
-function styleChoice(block: PageBlock): {
+export function styleChoice(block: PageBlock): {
   label: string;
   value: string;
   options: [string, string][];
@@ -1145,21 +1145,33 @@ function BlockCard({
   );
 }
 
-/** The fields that differ per kind of block. */
-function BlockFields({
+/**
+ * The fields that differ per kind of block.
+ *
+ * `onPage` is the one-page editor (block-page.tsx): text sits on the page with
+ * no box round it, a block just added takes the cursor, and a new video asks
+ * for its link first.
+ */
+export function BlockFields({
   block,
   idPrefix,
   onChange,
+  onPage = false,
+  focusOnMount = false,
 }: {
   block: PageBlock;
   idPrefix: string;
   onChange: (next: PageBlock) => void;
+  onPage?: boolean;
+  focusOnMount?: boolean;
 }) {
   switch (block.kind) {
     case "TEXT":
       return (
         <RichTextEditor
           label="Text"
+          chrome={onPage ? "bare" : "boxed"}
+          focusOnMount={focusOnMount}
           // Still the stand-in: shown empty, so typing replaces it. DECISIONS 238.
           content={block.html === TEXT_PLACEHOLDER_HTML ? "" : block.html}
           placeholder={
@@ -1177,7 +1189,15 @@ function BlockFields({
     case "IMAGE":
       return <ImageFields block={block} idPrefix={idPrefix} onChange={onChange} />;
     case "VIDEO":
-      return <VideoFields block={block} idPrefix={idPrefix} onChange={onChange} />;
+      return (
+        <VideoFields
+          block={block}
+          idPrefix={idPrefix}
+          onChange={onChange}
+          linkFirst={onPage}
+          focusOnMount={focusOnMount}
+        />
+      );
     case "AUDIO":
       return <AudioFields block={block} idPrefix={idPrefix} onChange={onChange} />;
     case "PDF":
@@ -1430,10 +1450,14 @@ function VideoFields({
   block,
   idPrefix,
   onChange,
+  linkFirst = false,
+  focusOnMount = false,
 }: {
   block: VideoBlock;
   idPrefix: string;
   onChange: (next: VideoBlock) => void;
+  linkFirst?: boolean;
+  focusOnMount?: boolean;
 }) {
   return (
     <div className="space-y-5">
@@ -1441,6 +1465,8 @@ function VideoFields({
         content={block}
         idPrefix={idPrefix}
         onChange={onChange}
+        linkFirst={linkFirst}
+        focusOnMount={focusOnMount}
         durationField={(lengthRead) => (
           <SecondsField
             // Remounted when the preview reads the length, so it shows it.
