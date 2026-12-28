@@ -1159,8 +1159,17 @@ a locked-down machine needs an escape hatch, not a shrug.
 **Decision.** Four pages exist, so the footer has four links.
 
 **Consequence.** A footer padded with 404s is the oldest tell that a site is a mock-up.
-The copyright line says what this is — "a demonstration product, not a real company" —
+The copyright line said what this was — "a demonstration product, not a real company" —
 rather than implying a company behind it.
+
+**Amended when the site was live (COR-66, F-29).** There is a company behind it now, so
+the copyright line names it: CorepathBPO. The contact addresses were at `corelearn.example`,
+a reserved domain that no mail can reach. The owner gave one address for everything,
+`support@corelearn.academy`, so `lib/site.ts` has one, not a general and a sales one. On
+`/contact`, the procurement and security card opens a message with that subject instead of
+printing the same address twice. Both are plain values, not environment settings: they are
+the same in every deployment, and there is nothing to forget to set. The marketing specs
+fail if the old line, a `.example` address or any other `mailto:` comes back.
 
 ---
 

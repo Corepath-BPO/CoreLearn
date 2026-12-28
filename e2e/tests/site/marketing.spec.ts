@@ -55,6 +55,64 @@ test("the contact form says what is wrong before it composes anything", async ({
   await expect(form.getByRole("alert")).toHaveCount(0);
 });
 
+/*
+ * Who runs the site and where its mail goes (DECISIONS 073, COR-66). The site
+ * went live calling itself a demonstration, with addresses at a reserved
+ * domain that no mail can reach. The company and the address are written out
+ * here rather than imported from lib/site.ts, so changing one there has to be
+ * meant twice.
+ */
+const COMPANY = "CorepathBPO";
+const CONTACT_ADDRESS = "support@corelearn.academy";
+
+for (const path of PAGES) {
+  test(`${path} gives the real company and an address that can receive mail`, async ({
+    page,
+  }) => {
+    await page.goto(path);
+
+    await expect(page.getByRole("contentinfo")).toContainText(
+      new RegExp(`© \\d{4} ${COMPANY}$`),
+    );
+
+    const text = await page.locator("body").innerText();
+    expect(text).not.toMatch(/demonstration product|not a real company/i);
+    // An address, not the `corelearn.example/v/…` in the landing page's pictures.
+    expect(text).not.toMatch(/@\S+\.example\b/i);
+
+    // Every one of them, wherever it is on the page.
+    const links = await page
+      .locator('a[href^="mailto:"]')
+      .evaluateAll((found) => found.map((link) => link.getAttribute("href") ?? ""));
+    expect(links.length).toBeGreaterThan(0);
+    for (const link of links) expect(new URL(link).pathname).toBe(CONTACT_ADDRESS);
+  });
+}
+
+test("the contact form composes to the real address", async ({ page }) => {
+  await page.goto("/contact");
+
+  // A mailto: leaves the browser, so there is no page or request to look at.
+  // The browser does say where it was asked to go.
+  const browser = await page.context().newCDPSession(page);
+  await browser.send("Page.enable");
+  const asked = new Promise<string>((resolve) => {
+    browser.on("Page.frameRequestedNavigation", ({ url }) => {
+      if (url.startsWith("mailto:")) resolve(url);
+    });
+  });
+
+  const form = page.locator("form").first();
+  await form.getByLabel("Your name").fill("Priya Raman");
+  await form.getByLabel("Email").fill("priya@example.org");
+  await form.getByLabel("Message").fill("Forty field engineers and a yearly refresher.");
+  await form.getByRole("button", { name: /compose the email/i }).click();
+
+  const message = new URL(await asked);
+  expect(message.pathname).toBe(CONTACT_ADDRESS);
+  expect(message.searchParams.get("body")).toContain("Forty field engineers");
+});
+
 test("every page is reachable from the footer", async ({ page }) => {
   await page.goto("/");
 
