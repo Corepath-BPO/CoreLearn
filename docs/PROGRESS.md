@@ -182,7 +182,7 @@ before.
 
 The bar of blocks is docked on the window's bottom edge, centred and evenly spaced, with the
 names under the icons on a wide window. A page lesson's Save is pinned above the lesson and
-Delete lesson is after its last part. DECISIONS 309. The e2e test for the bar's place and
+Delete lesson is after its last part. DECISIONS 311. The e2e test for the bar's place and
 spacing fails on the version before.
 
 ### Known gaps

@@ -369,7 +369,7 @@ export function UnitEditor({
     <div className="flex flex-1 flex-col">
       {/*
         The bottom of a page lesson belongs to the bar of blocks, so its Save
-        is pinned to the top, under the app's own header. DECISIONS 309.
+        is pinned to the top, under the app's own header. DECISIONS 311.
       */}
       {isPage ? (
         <div

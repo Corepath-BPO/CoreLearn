@@ -595,7 +595,7 @@ function inSentence(label: string): string {
 }
 
 /**
- * The bar of blocks docked along the bottom of a lesson. DECISIONS 304, 309.
+ * The bar of blocks docked along the bottom of a lesson. DECISIONS 304, 311.
  *
  * Every kind of block, one click away wherever the lesson has been scrolled
  * to, each added at the end. The buttons inside the lesson ("Add to this

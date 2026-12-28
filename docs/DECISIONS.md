@@ -7085,7 +7085,7 @@ queue. The 10 a minute throttle still counts by address.
 
 ---
 
-## 309 — The bar of blocks has the bottom of a lesson to itself, and Save is above it
+## 311 — The bar of blocks has the bottom of a lesson to itself, and Save is above it
 
 **Context.** The owner saw 304's bar in v1.10.0 and said the buttons were off (COR-65). They
 were packed to the left of a half-empty row. On a short lesson the bar floated under it, in

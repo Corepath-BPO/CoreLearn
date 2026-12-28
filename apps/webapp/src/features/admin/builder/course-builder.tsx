@@ -625,7 +625,7 @@ export function CourseBuilder({
           A page lesson fills the window down to its bottom edge, past the
           shell's own padding, so its bar of blocks is docked there however
           short the lesson is. What is taken off is the shell's header, its line
-          and that padding. DECISIONS 309.
+          and that padding. DECISIONS 311.
         */}
         <div
           className={cn(

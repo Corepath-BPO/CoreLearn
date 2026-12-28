@@ -294,7 +294,7 @@ async function layoutOf(bar: Locator) {
 }
 
 /**
- * DECISIONS 309: the bar is on the window's bottom edge however short or long
+ * DECISIONS 311: the bar is on the window's bottom edge however short or long
  * the lesson is, its icons are centred and evenly spaced, and neither it nor
  * Save hides what is being worked on.
  */
