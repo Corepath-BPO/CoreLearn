@@ -43,6 +43,7 @@ import type {
   EnrollmentListParams,
   EnrolPreview,
   EnrolRequest,
+  ImportedLesson,
   ForgotPasswordRequest,
   FrontDoorSignIn,
   FrontDoorSignInRequest,
@@ -1799,6 +1800,23 @@ export function useUploadFile(): UseMutationResult<
       ...options
     }: { params: UploadFileParams; file: File } & UploadOptions) =>
       api.files.upload(params, file, options),
+  });
+}
+
+/**
+ * A document read into the page for a lesson's editor (DECISIONS 305). Not
+ * an authoring mutation: nothing about the course changes until the editor
+ * saves, so there is nothing to refresh.
+ */
+export function useImportLessonDocument(): UseMutationResult<
+  ImportedLesson,
+  Error,
+  { file: File } & UploadOptions
+> {
+  const api = useApiClient();
+  return useMutation({
+    mutationFn: ({ file, ...options }: { file: File } & UploadOptions) =>
+      api.units.importDocument(file, options),
   });
 }
 

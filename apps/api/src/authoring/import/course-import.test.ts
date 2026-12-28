@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { sanitizeRichText } from "../../common/rich-text.js";
 import { TINY_PNG, docx, para, pdf, zip } from "../../test/docx-builder.js";
-import { titleFromFileName } from "./course-import.service.js";
+import { titleFromFileName } from "./received-document.js";
 import { readDocx } from "./docx.js";
 import { PdfPageCounter } from "./pdf-pages.js";
 import { splitDocument } from "./split.js";

@@ -53,6 +53,7 @@ import {
   DEFAULT_CERTIFICATE_FIELDS,
   isPageUnitType,
   leadTypeOf,
+  lessonImportTypeProblem,
   newPageFor,
   newSurvey,
   surveyAnswersProblem,
@@ -72,6 +73,7 @@ import {
   IMPORT_EXTENSIONS,
   IMPORT_MAX_BYTES,
   ImportedCourseSchema,
+  ImportedLessonSchema,
   PageContentSchema,
   slugProblem,
   submissionRules,
@@ -1970,6 +1972,57 @@ export class MockApiClient implements ApiClient {
       }
 
       return this.#resyncCourse(target.courseId);
+    },
+
+    // As the API's, for a PDF. A Word document is refused with a sentence:
+    // the browser has no .docx reader (DECISIONS 303, 305).
+    importDocument: async (file, options) => {
+      await this.#settle();
+      this.#currentUser();
+
+      const extension = extensionOf(file.name);
+      if (!(IMPORT_EXTENSIONS as readonly string[]).includes(extension)) {
+        throw fileRejected(lessonImportTypeProblem());
+      }
+      if (extension === ".docx") {
+        throw fileRejected(
+          "The demo cannot read Word documents. Import a PDF here, or a Word document on a real organisation.",
+        );
+      }
+      if (file.size === 0) throw fileRejected("That file is empty.");
+      const limit = IMPORT_MAX_BYTES[".pdf"];
+      if (file.size > limit) {
+        throw fileRejected(
+          `That file is over ${formatFileLimit(limit)}, which is the limit here.`,
+        );
+      }
+      options?.onProgress?.(1);
+
+      const dot = file.name.lastIndexOf(".");
+      const stem = (dot >= 0 ? file.name.slice(0, dot) : file.name)
+        .replace(/_+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+
+      return ImportedLessonSchema.parse({
+        title: stem.length > 0 ? stem.slice(0, 200) : "Imported lesson",
+        // The mock does not read the file; the viewer counts the pages.
+        estimatedMinutes: 2,
+        content: {
+          type: "PAGE",
+          blocks: [
+            {
+              id: `blk_${String(Date.now())}`,
+              kind: "PDF",
+              fileUrl: await standIn("LESSON_PDF", file),
+              pageCount: 1,
+              downloadable: true,
+            },
+          ],
+        },
+        imagesLeftOut: 0,
+        tablesAsText: 0,
+      });
     },
   };
 

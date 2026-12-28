@@ -24,6 +24,7 @@ import {
 } from "@/features/admin/builder/assignment-brief-editor";
 import { PageEditor, pageProblem } from "@/features/admin/builder/page-editor";
 import { newId } from "@/features/admin/builder/block-id";
+import { importNotice, titleAfterImport } from "@/features/admin/builder/lesson-import";
 import { LessonStart } from "@/features/admin/builder/lesson-start";
 import { blocksOfTemplate } from "@/features/admin/builder/lesson-templates";
 import { isUnstartedPage } from "@/features/admin/builder/part-blocks";
@@ -129,6 +130,8 @@ export function UnitEditor({
   const [justSaved, setJustSaved] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [start, setStart] = useState<Start>(startWriting ? "write" : "ask");
+  // What to say about a document just imported, until it is saved or discarded.
+  const [imported, setImported] = useState<string | null>(null);
   const untouched = content.type === "PAGE" && isUnstartedPage(content);
   const asking = untouched && start === "ask";
   // Where the bar of blocks is drawn: in the footer, so it is in reach
@@ -199,6 +202,7 @@ export function UnitEditor({
       setSavedBrief(nextBrief);
       setBrief(nextBrief);
     }
+    setImported(null);
     setJustSaved(true);
   }
 
@@ -210,6 +214,7 @@ export function UnitEditor({
     setContent(saved.content);
     setBrief(savedBrief);
     setStart(startWriting ? "write" : "ask");
+    setImported(null);
     setRevision((current) => current + 1);
   }
 
@@ -260,18 +265,41 @@ export function UnitEditor({
         {unit.type === "QUIZ" ? null : <Separator />}
 
         {content.type === "PAGE" && asking ? (
-          <LessonStart
-            onScratch={() => {
-              setStart("scratch");
-            }}
-            onTemplate={(template) => {
-              // The stand-in text goes: the lesson is the template's blocks,
-              // and its type follows what they lead with when it is saved.
-              setContent({ type: "PAGE", blocks: blocksOfTemplate(template, newId) });
-              setStart("write");
-              setJustSaved(false);
-            }}
-          />
+          // Inside the report, so Save and leaving wait for a document that
+          // is still being read as they do for any upload.
+          <UploadsReport value={report}>
+            <LessonStart
+              onScratch={() => {
+                setStart("scratch");
+              }}
+              onImported={(lesson, fileName) => {
+                // As a template: the document's blocks are the lesson's draft,
+                // and nothing is saved until Save. DECISIONS 305.
+                setContent(lesson.content);
+                setTitle((current) => titleAfterImport(current, lesson.title));
+                setMinutes(String(lesson.estimatedMinutes));
+                setImported(importNotice(fileName, lesson));
+                setStart("write");
+                setJustSaved(false);
+              }}
+              onTemplate={(template) => {
+                // The stand-in text goes: the lesson is the template's blocks,
+                // and its type follows what they lead with when it is saved.
+                setContent({ type: "PAGE", blocks: blocksOfTemplate(template, newId) });
+                setStart("write");
+                setJustSaved(false);
+              }}
+            />
+          </UploadsReport>
+        ) : null}
+
+        {content.type === "PAGE" && !asking && imported !== null ? (
+          <p
+            role="status"
+            className="rounded-card border border-border bg-primary-soft/40 px-4 py-3 text-sm text-pretty"
+          >
+            {imported}
+          </p>
         ) : null}
 
         {content.type === "PAGE" && !asking ? (

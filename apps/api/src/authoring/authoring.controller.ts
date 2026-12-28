@@ -7,7 +7,10 @@ import {
   Param,
   Patch,
   Post,
+  Req,
 } from "@nestjs/common";
+import { Throttle } from "@nestjs/throttler";
+import { type Request } from "express";
 import { z } from "zod";
 import {
   CreateSectionRequestSchema,
@@ -20,6 +23,7 @@ import {
   type CourseDetail,
   type CreateSectionRequest,
   type CreateUnitRequest,
+  type ImportedLesson,
   type PlanOutlineRequest,
   type ReorderSectionsRequest,
   type ReorderUnitsRequest,
@@ -30,6 +34,7 @@ import {
 import { RequirePermission } from "../auth/auth.decorators.js";
 import { zodBody } from "../common/zod.pipe.js";
 import { AuthoringService } from "./authoring.service.js";
+import { LessonImportService } from "./import/lesson-import.service.js";
 
 const RenameSchema = z.object({ title: z.string().min(1, "Give the module a title") });
 type Rename = z.infer<typeof RenameSchema>;
@@ -43,7 +48,10 @@ type Rename = z.infer<typeof RenameSchema>;
  */
 @Controller({ version: "1" })
 export class AuthoringController {
-  constructor(private readonly authoring: AuthoringService) {}
+  constructor(
+    private readonly authoring: AuthoringService,
+    private readonly lessonImports: LessonImportService,
+  ) {}
 
   /* ---- sections -------------------------------------------------------- */
 
@@ -109,6 +117,24 @@ export class AuthoringController {
     @Body(zodBody(CreateUnitRequestSchema)) body: CreateUnitRequest,
   ): Promise<CourseDetail> {
     return this.authoring.createUnit(body);
+  }
+
+  /**
+   * A Word document or a PDF as the page for a lesson's editor: `multipart/
+   * form-data` with the part named `file`, like an upload. It answers with
+   * the page and saves nothing to any lesson; the author saves it the
+   * ordinary way. DECISIONS 305.
+   *
+   * Two segments under a POST, so it shadows no unit's id, which only PATCH
+   * and DELETE take. Throttled as a course's import is: each one reads a
+   * whole document.
+   */
+  @RequirePermission("course:edit", "course:create")
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post("units/import")
+  @HttpCode(HttpStatus.OK)
+  importLesson(@Req() request: Request): Promise<ImportedLesson> {
+    return this.lessonImports.importDocument(request);
   }
 
   /** Also how a unit moves between sections. */

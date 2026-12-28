@@ -1,7 +1,8 @@
 import { z } from "zod";
 
 import { CourseDetailSchema } from "./course";
-import { FILE_RULES } from "./files";
+import { FILE_RULES, describeExtensions } from "./files";
+import { PageContentSchema } from "./page";
 
 /**
  * Starting a course from a document, without AI (DECISIONS 303).
@@ -54,3 +55,38 @@ export const ImportedCourseSchema = z.object({
   tablesAsText: z.number().int().nonnegative(),
 });
 export type ImportedCourse = z.infer<typeof ImportedCourseSchema>;
+
+/**
+ * Starting one lesson from a document (DECISIONS 305).
+ *
+ * The same files, the same limits and the same reader as a course's import.
+ * What differs is what comes back: not a course that now exists, but the page
+ * a lesson's editor is filled with, as a template fills it. Nothing about the
+ * lesson is saved until the author saves.
+ */
+
+/**
+ * The most blocks a document is divided into. Each is a text block with an
+ * editor of its own, so a document with a hundred headings would open as a
+ * hundred editors; past this, the rest of the document stays together in the
+ * last block.
+ */
+export const IMPORT_MAX_LESSON_BLOCKS = 40;
+
+/** Why a document cannot be read here, said the same way wherever it is checked. */
+export function lessonImportTypeProblem(): string {
+  return `A lesson can be started from ${describeExtensions(IMPORT_EXTENSIONS)} files. Save the document as one of those and try again.`;
+}
+
+export const ImportedLessonSchema = z.object({
+  /** The document's own title, or its file's name. The author may not take it. */
+  title: z.string().min(1).max(200),
+  /** From the words in a Word document, or the pages of a PDF. */
+  estimatedMinutes: z.number().int().positive(),
+  /** A Word document's text, a block to each of its sections; or one PDF block. */
+  content: PageContentSchema,
+  /** What could not be brought across, as for a course. */
+  imagesLeftOut: z.number().int().nonnegative(),
+  tablesAsText: z.number().int().nonnegative(),
+});
+export type ImportedLesson = z.infer<typeof ImportedLessonSchema>;
