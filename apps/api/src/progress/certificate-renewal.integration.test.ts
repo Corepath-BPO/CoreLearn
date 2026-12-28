@@ -16,7 +16,7 @@ import { buildLearningFixture, type LearningFixture } from "../test/learning-fix
 
 /**
  * Earning a certificate again, once the last one has been revoked or has
- * expired (F-08, DECISIONS 310).
+ * expired (F-08, DECISIONS 311).
  *
  * Any certificate at all used to stop another being issued, so somebody whose
  * certificate had lapsed could take the course again, as the reminder email
@@ -209,7 +209,9 @@ beforeAll(async () => {
   ada = await signIn(fixture.learnerEmail);
   eve = await signIn(fixture.adminEmail);
   adaId = (
-    await fixture.owner.user.findFirstOrThrow({ where: { email: fixture.learnerEmail } })
+    await fixture.owner.user.findFirstOrThrow({
+      where: { tenantId: fixture.tenantId, email: fixture.learnerEmail },
+    })
   ).id;
 
   const template = await fixture.owner.certificateTemplate.create({
