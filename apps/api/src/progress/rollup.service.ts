@@ -74,6 +74,7 @@ export class EnrollmentRollup {
           type: true,
           section: { select: { order: true } },
           order: true,
+          countsTowardCompletion: true,
           quiz: { select: { id: true, passMark: true } },
         },
         orderBy: [{ section: { order: "asc" } }, { order: "asc" }],
@@ -97,6 +98,7 @@ export class EnrollmentRollup {
       id: unit.id,
       estimatedMinutes: unit.estimatedMinutes,
       quizId: unit.quiz?.id ?? null,
+      countsTowardCompletion: unit.countsTowardCompletion,
     }));
     const rollup = rollUpEnrollment({
       units: rollupUnits,

@@ -8,6 +8,7 @@ import {
   LogoSourceSchema,
 } from "./primitives";
 import {
+  CompletionRuleSchema,
   CourseStatusSchema,
   EnrollmentStatusSchema,
   FeedbackModeSchema,
@@ -17,7 +18,12 @@ import {
   UnitTypeSchema,
   UserStatusSchema,
 } from "./enums";
-import { CompletionCriteriaSchema, CourseLabelSchema, UnitContentSchema } from "./course";
+import {
+  CompletionCriteriaSchema,
+  CourseDetailSchema,
+  CourseLabelSchema,
+  UnitContentSchema,
+} from "./course";
 import { CertificateDesignSchema, CertificateSchema } from "./enrollment";
 import { TenantSettingsSchema, TimeZoneSchema, UserSummarySchema } from "./org";
 import { ASSIGNMENT_FILE_EXTENSIONS, QuestionSchema } from "./assessment";
@@ -135,6 +141,8 @@ export const UpdateUnitRequestSchema = z.object({
   /** Must stay the same variant as the unit's type. */
   content: UnitContentSchema.optional(),
   completionCriteria: CompletionCriteriaSchema.optional(),
+  /** Whether it is one of the chosen lessons. DECISIONS 302. */
+  countsTowardCompletion: z.boolean().optional(),
 });
 export type UpdateUnitRequest = z.infer<typeof UpdateUnitRequestSchema>;
 
@@ -255,7 +263,7 @@ export const UpdateCourseRequestSchema = z.object({
   /** An uploaded cover's address, or any image address; null takes it down. */
   coverImageUrl: AssetPathSchema.nullable().optional(),
   visibility: z.enum(["CATALOG", "ASSIGNED_ONLY"]).optional(),
-  completionRule: z.enum(["ALL_UNITS", "ALL_UNITS_AND_PASS_QUIZZES"]).optional(),
+  completionRule: CompletionRuleSchema.optional(),
   certificateTemplateId: IdSchema.nullable().optional(),
   dueInDays: z.number().int().positive().nullable().optional(),
   lessonsInOrder: z.boolean().optional(),
@@ -347,6 +355,40 @@ export const EnrolPreviewSchema = z.object({
   newEnrollmentCount: z.number().int().nonnegative(),
 });
 export type EnrolPreview = z.infer<typeof EnrolPreviewSchema>;
+
+/**
+ * Publishing, and optionally giving the course to people in the same step.
+ * DECISIONS 302.
+ *
+ * `assign` is the enrolment wizard's people and groups, for this one course,
+ * enrolled in the same transaction as the publish: either both happen or
+ * neither does. On a course already published it only enrols.
+ */
+export const PublishAssignSchema = z.object({
+  userIds: z.array(IdSchema),
+  groupIds: z.array(IdSchema),
+  /** Null for the course's own "due N days after", if it has one. */
+  dueAt: IsoDateTimeSchema.nullable(),
+});
+export type PublishAssign = z.infer<typeof PublishAssignSchema>;
+
+export const PublishCourseRequestSchema = z.object({
+  assign: PublishAssignSchema.nullable().optional(),
+});
+export type PublishCourseRequest = z.infer<typeof PublishCourseRequestSchema>;
+
+export const PublishResultSchema = z.object({
+  course: CourseDetailSchema,
+  /** New enrolments; anybody already on the course is skipped. */
+  enrolledCount: z.number().int().nonnegative(),
+  /**
+   * How many of them are sent the "you have been assigned" email: active
+   * people who have not switched it off. Somebody still invited is told by
+   * their invitation instead.
+   */
+  emailCount: z.number().int().nonnegative(),
+});
+export type PublishResult = z.infer<typeof PublishResultSchema>;
 
 /* ---- People and delivery administration --------------------------------- */
 

@@ -12,6 +12,8 @@ import {
   type SubmitSurveyRequest,
   CourseOutlineSchema,
   CourseSchema,
+  CreatedFromTemplateSchema,
+  PublishResultSchema,
   ImportedCourseSchema,
   CourseStagesAndLevelsSchema,
   CourseSummarySchema,
@@ -58,7 +60,9 @@ import {
   type CatalogParams,
   type CertificateListParams,
   type CourseListParams,
+  type CreateCourseFromTemplateRequest,
   type CreateCourseRequest,
+  type PublishCourseRequest,
   type ImportCourseParams,
   type CreateNoteRequest,
   type CreateSectionRequest,
@@ -267,9 +271,16 @@ export class HttpApiClient implements ApiClient {
         `/courses/id/${encode(courseId)}/publish-check`,
       ),
 
-    publish: (courseId: string) =>
-      this.#http.request(CourseSchema, `/courses/id/${encode(courseId)}/publish`, {
+    createFromTemplate: (input: CreateCourseFromTemplateRequest) =>
+      this.#http.request(CreatedFromTemplateSchema, "/courses/from-template", {
         method: "POST",
+        body: input,
+      }),
+
+    publish: (courseId: string, input: PublishCourseRequest = {}) =>
+      this.#http.request(PublishResultSchema, `/courses/id/${encode(courseId)}/publish`, {
+        method: "POST",
+        body: input,
       }),
 
     archive: (courseId: string) =>

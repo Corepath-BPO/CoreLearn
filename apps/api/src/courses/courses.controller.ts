@@ -14,8 +14,10 @@ import {
 import { Throttle } from "@nestjs/throttler";
 import { type Request } from "express";
 import {
+  CreateCourseFromTemplateRequestSchema,
   CreateCourseRequestSchema,
   ImportCourseParamsSchema,
+  PublishCourseRequestSchema,
   UpdateCourseRequestSchema,
   type CatalogParams,
   type CourseDeleteCheck,
@@ -24,7 +26,11 @@ import {
   type CourseOutline,
   type CourseStagesAndLevels,
   type CourseSummary,
+  type CreateCourseFromTemplateRequest,
   type CreateCourseRequest,
+  type CreatedFromTemplate,
+  type PublishCourseRequest,
+  type PublishResult,
   type ImportCourseParams,
   type ImportedCourse,
   type Paginated,
@@ -149,6 +155,20 @@ export class CoursesController {
   }
 
   /**
+   * A course with its outline and settings, from a template, in one go; and
+   * for onboarding, the learning path the builder hands over to. DECISIONS 302.
+   */
+  @RequirePermission("course:create")
+  @Post("from-template")
+  @HttpCode(HttpStatus.CREATED)
+  createFromTemplate(
+    @Body(zodBody(CreateCourseFromTemplateRequestSchema))
+    body: CreateCourseFromTemplateRequest,
+  ): Promise<CreatedFromTemplate> {
+    return this.authoring.createFromTemplate(body);
+  }
+
+  /**
    * A draft course from a Word document or a PDF, sent as `multipart/form-data`
    * with the part named `file`. The title and category are optional, in the
    * query, like an upload's purpose. DECISIONS 303.
@@ -179,8 +199,18 @@ export class CoursesController {
   @RequirePermission("course:publish")
   @Post("id/:courseId/publish")
   @HttpCode(HttpStatus.OK)
-  publish(@Param("courseId") courseId: string): Promise<CourseDetail> {
-    return this.authoring.publish(courseId);
+  /**
+   * With `assign`, also enrols those people and groups in the same
+   * transaction, which needs `enrollment:manage` as the wizard does; the
+   * service checks that. DECISIONS 302.
+   */
+  publish(
+    @Param("courseId") courseId: string,
+    // Optional: the builder's plain Publish sends no body at all.
+    @Body(zodBody(PublishCourseRequestSchema.optional()))
+    body: PublishCourseRequest | undefined,
+  ): Promise<PublishResult> {
+    return this.authoring.publish(courseId, body ?? {});
   }
 
   /**

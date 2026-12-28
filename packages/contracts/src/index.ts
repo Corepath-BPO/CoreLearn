@@ -15,6 +15,8 @@ export * from "./course";
 export * from "./page";
 export * from "./completion";
 export * from "./rollup";
+export * from "./completion-sentence";
+export * from "./course-templates";
 export * from "./page-rules";
 export * from "./publish";
 export * from "./outline";

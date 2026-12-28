@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   allQuizzesPassed,
+  countedUnits,
   quizIdsOf,
   rollUpEnrollment,
   type RollupInput,
@@ -142,5 +143,76 @@ describe("allQuizzesPassed", () => {
     expect(allQuizzesPassed(units, new Set())).toBe(false);
     expect(allQuizzesPassed(units, new Set(["quiz-1"]))).toBe(true);
     expect(quizIdsOf(units)).toEqual(["quiz-1"]);
+  });
+});
+
+describe("the chosen lessons rule", () => {
+  /** "b" is extra reading; "a" and the quiz are what the course asks for. */
+  const chosen = [
+    { id: "a", estimatedMinutes: 10, quizId: null, countsTowardCompletion: true },
+    { id: "b", estimatedMinutes: 10, quizId: null, countsTowardCompletion: false },
+    { id: "q", estimatedMinutes: 10, quizId: "quiz-1", countsTowardCompletion: true },
+  ];
+
+  it("finishes once every chosen lesson is done, whatever else is not", () => {
+    const rollup = rollUpEnrollment(
+      input({
+        units: chosen,
+        completionRule: "CHOSEN_UNITS",
+        completedUnitIds: new Set(["a", "q"]),
+      }),
+    );
+    expect(rollup).toMatchObject({
+      finished: true,
+      justCompleted: true,
+      status: "COMPLETED",
+      progressPercent: 100,
+      unitsTotal: 2,
+      unitsRemaining: 0,
+      minutesRemaining: 0,
+      // The extra lesson is still where Continue goes.
+      nextUnitId: "b",
+    });
+  });
+
+  it("measures the bar and what is left against the chosen lessons only", () => {
+    const rollup = rollUpEnrollment(
+      input({
+        units: chosen,
+        completionRule: "CHOSEN_UNITS",
+        completedUnitIds: new Set(["a", "b"]),
+      }),
+    );
+    expect(rollup).toMatchObject({
+      finished: false,
+      progressPercent: 50,
+      unitsTotal: 2,
+      unitsCompleted: 1,
+      unitsRemaining: 1,
+      minutesRemaining: 10,
+      // Time spent on the extra lesson still counts toward the weekly goal.
+      minutesDone: 20,
+      nextUnitId: "q",
+    });
+  });
+
+  it("is ignored by the other rules", () => {
+    const rollup = rollUpEnrollment(
+      input({ units: chosen, completedUnitIds: new Set(["a", "q"]) }),
+    );
+    expect(rollup.finished).toBe(false);
+    expect(rollup.unitsTotal).toBe(3);
+  });
+
+  it("asks for every lesson when none is chosen, rather than none", () => {
+    const none = chosen.map((unit) => ({ ...unit, countsTowardCompletion: false }));
+    expect(countedUnits(none, "CHOSEN_UNITS")).toHaveLength(3);
+    expect(
+      rollUpEnrollment(input({ units: none, completionRule: "CHOSEN_UNITS" })).finished,
+    ).toBe(false);
+  });
+
+  it("counts a lesson that does not say, as every lesson counts until unticked", () => {
+    expect(countedUnits(units, "CHOSEN_UNITS")).toHaveLength(3);
   });
 });

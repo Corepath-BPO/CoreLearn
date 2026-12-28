@@ -120,6 +120,8 @@ enum CourseVisibility {
 enum CompletionRule {
   ALL_UNITS
   ALL_UNITS_AND_PASS_QUIZZES
+  /// Every lesson still marked `countsTowardCompletion`. DECISIONS 302.
+  CHOSEN_UNITS
 }
 
 enum UnitType {
@@ -607,6 +609,10 @@ model Unit {
   /// it travels with the content it belongs to and a new rule does not need a
   /// migration.
   completionCriteria Json @map("completion_criteria")
+
+  /// One of the lessons a `CHOSEN_UNITS` course asks for. True until an author
+  /// unticks it, and read by no other rule. DECISIONS 302.
+  countsTowardCompletion Boolean @default(true) @map("counts_toward_completion")
 
   tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   section Section @relation(fields: [sectionId], references: [id], onDelete: Cascade)

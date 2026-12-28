@@ -18,6 +18,11 @@ export type RollupUnit = {
   estimatedMinutes: number;
   /** The unit's quiz, when it is a quiz. */
   quizId: string | null;
+  /**
+   * One of the lessons the course asks for, under `CHOSEN_UNITS`. Left out,
+   * it counts, as every lesson does until an author unticks it.
+   */
+  countsTowardCompletion?: boolean;
 };
 
 export type RollupInput = {
@@ -74,9 +79,33 @@ export function quizIdsOf(units: readonly Pick<RollupUnit, "quizId">[]): string[
   return units.flatMap((unit) => (unit.quizId === null ? [] : [unit.quizId]));
 }
 
+/**
+ * The lessons a course asks for under its rule: under `CHOSEN_UNITS`, the ones
+ * still counting, and every lesson under the others. A course whose author has
+ * unticked every lesson asks for all of them, rather than being finished by
+ * enrolling on it. DECISIONS 302.
+ */
+export function countedUnits<T extends { countsTowardCompletion?: boolean; id?: string }>(
+  units: readonly T[],
+  completionRule: CompletionRule,
+): readonly T[] {
+  if (completionRule !== "CHOSEN_UNITS") return units;
+  const chosen = units.filter((unit) => unit.countsTowardCompletion !== false);
+  return chosen.length === 0 ? units : chosen;
+}
+
 export function rollUpEnrollment(input: RollupInput): Rollup {
-  const { units, completedUnitIds } = input;
+  const { completedUnitIds } = input;
   const isDone = (unitId: string) => completedUnitIds.has(unitId);
+
+  /*
+   * Under `CHOSEN_UNITS` the bar, the lessons left and the minutes left are
+   * the chosen lessons', because those are what stand between a learner and
+   * finishing; an optional lesson read is still time spent, so `minutesDone`
+   * counts every lesson, and "Continue" still goes to the first lesson not done
+   * in outline order, as the API's `nextUnit` does.
+   */
+  const units = countedUnits(input.units, input.completionRule);
 
   const completed = units.filter((unit) => isDone(unit.id));
   const remaining = units.filter((unit) => !isDone(unit.id));
@@ -86,7 +115,9 @@ export function rollUpEnrollment(input: RollupInput): Rollup {
     (sum, unit) => sum + unit.estimatedMinutes,
     0,
   );
-  const minutesDone = completed.reduce((sum, unit) => sum + unit.estimatedMinutes, 0);
+  const minutesDone = input.units
+    .filter((unit) => isDone(unit.id))
+    .reduce((sum, unit) => sum + unit.estimatedMinutes, 0);
 
   /*
    * Rounded rather than floored. Flooring makes the last unit of a long
@@ -112,7 +143,7 @@ export function rollUpEnrollment(input: RollupInput): Rollup {
   const finished =
     input.finishedBefore ||
     (allUnitsDone &&
-      (input.completionRule === "ALL_UNITS" ||
+      (input.completionRule !== "ALL_UNITS_AND_PASS_QUIZZES" ||
         allQuizzesPassed(units, input.passedQuizIds)));
 
   /*
@@ -139,7 +170,7 @@ export function rollUpEnrollment(input: RollupInput): Rollup {
     unitsTotal,
     unitsCompleted: completed.length,
     unitsRemaining: remaining.length,
-    nextUnitId: remaining[0]?.id ?? null,
+    nextUnitId: input.units.find((unit) => !isDone(unit.id))?.id ?? null,
   };
 }
 

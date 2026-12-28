@@ -4,7 +4,9 @@ import { type INestApplication } from "@nestjs/common";
 import {
   CourseDeleteCheckSchema,
   CourseDetailSchema,
+  CreatedFromTemplateSchema,
   PublishCheckSchema,
+  PublishResultSchema,
 } from "@corelearn/contracts";
 
 import {
@@ -14,6 +16,9 @@ import {
   sessionCookie,
 } from "../test/app-fixture.js";
 import { buildLearningFixture, type LearningFixture } from "../test/learning-fixture.js";
+import { MAIL_TRANSPORT, type MemoryTransport } from "../mail/transport.js";
+import { DeliveryService } from "../notify/delivery.service.js";
+import { RequestContext } from "../tenancy/request-context.js";
 
 /**
  * Building a course.
@@ -963,7 +968,10 @@ describe("publishing", () => {
       .set("Cookie", admin)
       .expect(200);
 
-    expect(CourseDetailSchema.parse(published.body).status).toBe("PUBLISHED");
+    const result = PublishResultSchema.parse(published.body);
+    expect(result.course.status).toBe("PUBLISHED");
+    // Nobody was given it, so nobody was enrolled or emailed.
+    expect(result).toMatchObject({ enrolledCount: 0, emailCount: 0 });
   });
 
   it("archives without touching anybody's record of having taken it", async () => {
@@ -1080,5 +1088,333 @@ describe("deleting a course", () => {
       .expect(403);
     await api().delete(`/api/v1/courses/id/${id}`).set("Cookie", cleo).expect(403);
     expect(await fixture.owner.course.count({ where: { id } })).toBe(1);
+  });
+});
+
+/* ---- phase 2: templates, chosen lessons, publish and assign (DECISIONS 302) */
+
+/** What the queue would do: send everything waiting, in the fixture tenant. */
+function sendQueued(): Promise<number> {
+  return app.get(RequestContext).run(
+    {
+      tenant: { id: fixture.tenantId, slug: "fixture-academy", name: "Fixture Academy" },
+      session: null,
+    },
+    () => app.get(DeliveryService).deliverQueued(),
+  );
+}
+
+/** A draft with one written lesson and a summary: ready to publish. */
+async function publishableDraft(
+  cookie: string,
+  title = "Ready To Go",
+): Promise<{ courseId: string; unitIds: string[] }> {
+  const courseId = await newCourse(cookie, title);
+  await api()
+    .patch(`/api/v1/courses/id/${courseId}`)
+    .set("Cookie", cookie)
+    .send({ summary: "A real summary, written by a person." })
+    .expect(200);
+  const withSection = await api()
+    .post("/api/v1/sections")
+    .set("Cookie", cookie)
+    .send({ courseId, title: "Part one" })
+    .expect(201);
+  const sectionId = CourseDetailSchema.parse(withSection.body).sections[0]!.id;
+
+  for (const title of ["First", "Second"]) {
+    await api()
+      .post("/api/v1/units")
+      .set("Cookie", cookie)
+      .send({ sectionId, title, type: "TEXT" })
+      .expect(201);
+  }
+  const units = await fixture.owner.unit.findMany({
+    where: { sectionId },
+    orderBy: { order: "asc" },
+    select: { id: true },
+  });
+  for (const unit of units) {
+    await api()
+      .patch(`/api/v1/units/${unit.id}`)
+      .set("Cookie", cookie)
+      .send({
+        content: page({
+          id: "t",
+          kind: "TEXT",
+          style: "PLAIN",
+          html: "<p>Something worth reading.</p>",
+        }),
+      })
+      .expect(200);
+  }
+  return { courseId, unitIds: units.map((unit) => unit.id) };
+}
+
+async function userId(email: string): Promise<string> {
+  return (
+    await fixture.owner.user.findFirstOrThrow({
+      where: { tenantId: fixture.tenantId, email },
+      select: { id: true },
+    })
+  ).id;
+}
+
+describe("starting from a template", () => {
+  it("makes a self-paced course with its outline and a final quiz, as a draft", async () => {
+    const response = await api()
+      .post("/api/v1/courses/from-template")
+      .set("Cookie", cleo)
+      .send({ template: "SELF_PACED", title: "Handling Returns" })
+      .expect(201);
+
+    const { course, pathId } = CreatedFromTemplateSchema.parse(response.body);
+    expect(pathId).toBeNull();
+    expect(course).toMatchObject({
+      title: "Handling Returns",
+      status: "DRAFT",
+      visibility: "ASSIGNED_ONLY",
+      // Left out, the template's own.
+      category: "General",
+      completionRule: "ALL_UNITS",
+      lessonsInOrder: false,
+      dueInDays: null,
+      unitCount: 3,
+      instructorIds: [await userId(fixture.instructorEmail)],
+    });
+    expect(course.sections.map((section) => section.title)).toEqual([
+      "Introduction",
+      "The essentials",
+      "Check your understanding",
+    ]);
+    expect(course.sections.at(-1)?.units.map((unit) => unit.type)).toEqual(["QUIZ"]);
+    // The quiz is a real one, titled as its lesson.
+    const quizUnit = course.sections.at(-1)!.units[0]!;
+    await expect(
+      fixture.owner.quiz.findFirstOrThrow({
+        where: { unitId: quizUnit.id },
+        select: { title: true },
+      }),
+    ).resolves.toEqual({ title: "Final quiz" });
+    // Its lessons are the usual stand-ins, so the checklist still asks for them.
+    const check = await api()
+      .get(`/api/v1/courses/id/${course.id}/publish-check`)
+      .set("Cookie", cleo)
+      .expect(200);
+    expect(PublishCheckSchema.parse(check.body).canPublish).toBe(false);
+  });
+
+  it("makes onboarding a course in order, due in two weeks, and a path for it", async () => {
+    const response = await api()
+      .post("/api/v1/courses/from-template")
+      .set("Cookie", admin)
+      .send({ template: "ONBOARDING", title: "Starting at Fixture" })
+      .expect(201);
+
+    const { course, pathId } = CreatedFromTemplateSchema.parse(response.body);
+    expect(course).toMatchObject({
+      category: "Onboarding",
+      lessonsInOrder: true,
+      dueInDays: 14,
+      unitCount: 5,
+    });
+    expect(pathId).not.toBeNull();
+
+    const path = await fixture.owner.learningPath.findUniqueOrThrow({
+      where: { id: pathId! },
+      select: {
+        title: true,
+        enforceOrder: true,
+        courses: { select: { courseId: true, order: true } },
+      },
+    });
+    expect(path).toEqual({
+      title: "Starting at Fixture",
+      enforceOrder: true,
+      courses: [{ courseId: course.id, order: 0 }],
+    });
+
+    await fixture.owner.learningPath.delete({ where: { id: pathId! } });
+  });
+
+  it("refuses a template that does not exist yet, and a learner", async () => {
+    await api()
+      .post("/api/v1/courses/from-template")
+      .set("Cookie", admin)
+      .send({ template: "POLICY", title: "Sign this" })
+      .expect(422);
+    await api()
+      .post("/api/v1/courses/from-template")
+      .set("Cookie", learner)
+      .send({ template: "SELF_PACED", title: "Mine" })
+      .expect(403);
+  });
+});
+
+describe("publishing and giving it to people in one step", () => {
+  let mail: MemoryTransport;
+  beforeAll(() => {
+    mail = app.get<MemoryTransport>(MAIL_TRANSPORT);
+  });
+
+  it("publishes, enrols, and says how many will be emailed", async () => {
+    const { courseId } = await publishableDraft(admin, "Assigned At Once");
+    const ada = await userId(fixture.learnerEmail);
+    const bo = await userId(fixture.otherLearnerEmail);
+    // Bo has switched the email off: enrolled and told in the bell, not emailed.
+    await fixture.owner.user.update({
+      where: { id: bo },
+      data: { notifyCourseAssigned: false },
+    });
+
+    try {
+      const response = await api()
+        .post(`/api/v1/courses/id/${courseId}/publish`)
+        .set("Cookie", admin)
+        .send({
+          assign: {
+            userIds: [ada, bo],
+            groupIds: [],
+            dueAt: "2027-01-31T00:00:00.000Z",
+          },
+        })
+        .expect(200);
+
+      const result = PublishResultSchema.parse(response.body);
+      expect(result.course.status).toBe("PUBLISHED");
+      expect(result).toMatchObject({ enrolledCount: 2, emailCount: 1 });
+
+      const enrolments = await fixture.owner.enrollment.findMany({
+        where: { courseId },
+        select: { userId: true, source: true, dueAt: true },
+        orderBy: { userId: "asc" },
+      });
+      expect(enrolments.map((row) => row.userId).sort()).toEqual([ada, bo].sort());
+      expect(enrolments.every((row) => row.source === "MANUAL")).toBe(true);
+      expect(enrolments[0]?.dueAt?.toISOString()).toBe("2027-01-31T00:00:00.000Z");
+
+      // Through the ordinary mailer: the memory transport in tests, Mailpit
+      // locally. Nothing here can reach a real inbox.
+      await sendQueued();
+      expect(mail.to(fixture.learnerEmail).map((email) => email.subject)).toContain(
+        "New course: Assigned At Once",
+      );
+      expect(
+        mail.to(fixture.otherLearnerEmail).map((email) => email.subject),
+      ).not.toContain("New course: Assigned At Once");
+    } finally {
+      await fixture.owner.user.update({
+        where: { id: bo },
+        data: { notifyCourseAssigned: true },
+      });
+    }
+  });
+
+  it("publishes nothing when the enrolling fails, because it is one transaction", async () => {
+    const { courseId } = await publishableDraft(admin, "All Or Nothing");
+
+    const response = await api()
+      .post(`/api/v1/courses/id/${courseId}/publish`)
+      .set("Cookie", admin)
+      .send({ assign: { userIds: [], groupIds: [], dueAt: null } })
+      .expect(422);
+    expect(response.body.message).toContain("one person");
+
+    const course = await fixture.owner.course.findUniqueOrThrow({
+      where: { id: courseId },
+      select: { status: true },
+    });
+    expect(course.status).toBe("DRAFT");
+  });
+
+  it("only enrols on a course already published, without publishing it again", async () => {
+    const { courseId } = await publishableDraft(admin, "Already Live");
+    await api()
+      .post(`/api/v1/courses/id/${courseId}/publish`)
+      .set("Cookie", admin)
+      .expect(200);
+
+    const ada = await userId(fixture.learnerEmail);
+    const response = await api()
+      .post(`/api/v1/courses/id/${courseId}/publish`)
+      .set("Cookie", admin)
+      .send({ assign: { userIds: [ada], groupIds: [], dueAt: null } })
+      .expect(200);
+    expect(PublishResultSchema.parse(response.body).enrolledCount).toBe(1);
+
+    // Once: the second call published nothing.
+    await expect(
+      fixture.owner.activityEvent.count({
+        where: { targetId: courseId, action: "COURSE_PUBLISHED" },
+      }),
+    ).resolves.toBe(1);
+
+    // And giving it again to somebody already on it enrols nobody new.
+    const again = await api()
+      .post(`/api/v1/courses/id/${courseId}/publish`)
+      .set("Cookie", admin)
+      .send({ assign: { userIds: [ada], groupIds: [], dueAt: null } })
+      .expect(200);
+    expect(PublishResultSchema.parse(again.body)).toMatchObject({
+      enrolledCount: 0,
+      emailCount: 0,
+    });
+  });
+});
+
+describe("the chosen lessons rule", () => {
+  it("finishes a course once the chosen lessons are done, and keeps the others' rule", async () => {
+    const { courseId, unitIds } = await publishableDraft(cleo, "Pick And Choose");
+    const [first, second] = unitIds as [string, string];
+    const ada = await userId(fixture.learnerEmail);
+    await api()
+      .post(`/api/v1/courses/id/${courseId}/publish`)
+      .set("Cookie", cleo)
+      .send({ assign: { userIds: [ada], groupIds: [], dueAt: null } })
+      .expect(200);
+
+    const enrollment = await fixture.owner.enrollment.findFirstOrThrow({
+      where: { courseId, userId: ada },
+      select: { id: true },
+    });
+    await fixture.owner.unitProgress.create({
+      data: {
+        enrollmentId: enrollment.id,
+        unitId: first,
+        tenantId: fixture.tenantId,
+        status: "COMPLETED",
+        completedAt: new Date(),
+      },
+    });
+
+    // Every lesson counts until somebody says otherwise.
+    const unticked = await api()
+      .patch(`/api/v1/units/${second}`)
+      .set("Cookie", cleo)
+      .send({ countsTowardCompletion: false })
+      .expect(200);
+    const lessons = CourseDetailSchema.parse(unticked.body).sections[0]!.units;
+    expect(lessons.map((unit) => unit.countsTowardCompletion)).toEqual([true, false]);
+
+    // Under "all lessons", the unticked one still has to be done.
+    const before = await fixture.owner.enrollment.findUniqueOrThrow({
+      where: { id: enrollment.id },
+      select: { status: true, progressPercent: true },
+    });
+    expect(before).toEqual({ status: "IN_PROGRESS", progressPercent: 50 });
+
+    await api()
+      .patch(`/api/v1/courses/id/${courseId}`)
+      .set("Cookie", cleo)
+      .send({ completionRule: "CHOSEN_UNITS" })
+      .expect(200);
+
+    const after = await fixture.owner.enrollment.findUniqueOrThrow({
+      where: { id: enrollment.id },
+      select: { status: true, progressPercent: true, completedAt: true },
+    });
+    expect(after.status).toBe("COMPLETED");
+    expect(after.progressPercent).toBe(100);
+    expect(after.completedAt).not.toBeNull();
   });
 });
