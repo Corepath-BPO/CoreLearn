@@ -97,7 +97,7 @@ export class CourseFinish {
    * Somebody who has had one before is due another only once it has expired or
    * been revoked, and they have finished every course on the path again: since
    * it was issued, or since it was revoked if it was. Otherwise saving the path
-   * would hand a withdrawn certificate straight back. DECISIONS 309.
+   * would hand a withdrawn certificate straight back. DECISIONS 310.
    */
   async awardPath(
     tx: Prisma.TransactionClient,
@@ -195,7 +195,7 @@ export class CourseFinish {
      * first still counts. One that has expired or been revoked does not, so
      * finishing again earns a new one and leaves the old as it was. Two
      * finishes at once queue on the enrolment, which the rollup has just
-     * written, so the second sees the first's certificate. DECISIONS 309.
+     * written, so the second sees the first's certificate. DECISIONS 310.
      */
     const holding = await tx.certificate.findFirst({
       where: {
