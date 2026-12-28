@@ -198,7 +198,9 @@ async function certificateEmails(title: string): Promise<string[]> {
     () => app.get(DeliveryService).deliverQueued(),
   );
   return mail.sent
-    .filter((email) => email.text.includes("/certificates/") && email.text.includes(title))
+    .filter(
+      (email) => email.text.includes("/certificates/") && email.text.includes(title),
+    )
     .map((email) => email.text);
 }
 
@@ -258,7 +260,10 @@ describe("a course's certificate", () => {
     const held = await certificates({ courseId: first.courseId });
     expect(held).toHaveLength(2);
     // The old one is kept as it was, and its code still finds nothing.
-    expect(held[0]).toMatchObject({ id: old!.id, verificationCode: old!.verificationCode });
+    expect(held[0]).toMatchObject({
+      id: old!.id,
+      verificationCode: old!.verificationCode,
+    });
     expect(held[0]!.revokedAt).not.toBeNull();
     expect(await verify(old!.verificationCode)).toBe("NOT_FOUND");
     // The new one has its own, and is the one the celebration opens.
