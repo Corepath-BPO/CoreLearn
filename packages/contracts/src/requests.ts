@@ -335,6 +335,10 @@ export const InviteUsersRequestSchema = z.object({
 });
 export type InviteUsersRequest = z.infer<typeof InviteUsersRequestSchema>;
 
+/** The same three an invitation can offer, for the same reason. DECISIONS 313. */
+export const ChangeRoleRequestSchema = InviteUsersRequestSchema.pick({ role: true });
+export type ChangeRoleRequest = z.infer<typeof ChangeRoleRequestSchema>;
+
 export const EnrolRequestSchema = z.object({
   courseIds: z.array(IdSchema),
   pathIds: z.array(IdSchema),

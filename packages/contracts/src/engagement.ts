@@ -153,6 +153,7 @@ export const ActivityActionSchema = z.enum([
   "CERTIFICATE_ISSUED",
   "USER_INVITED",
   "GROUP_CREATED",
+  "ROLE_CHANGED",
 ]);
 export type ActivityAction = z.infer<typeof ActivityActionSchema>;
 

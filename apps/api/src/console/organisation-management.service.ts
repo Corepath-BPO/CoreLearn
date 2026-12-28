@@ -25,6 +25,7 @@ import { appUrlFor } from "../notify/links.js";
 import { NotifyService } from "../notify/notify.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { OBJECT_STORE, type ObjectStore } from "../storage/object-store.js";
+import { lockAdministrators } from "../tenancy/administrators.js";
 import { assertSeats } from "../tenancy/limits.js";
 import { RequestContext } from "../tenancy/request-context.js";
 import { ConsoleMailer, recordAudit } from "./console-support.js";
@@ -319,6 +320,7 @@ export class OrganisationManagementService {
     actor: StaffContext,
   ): Promise<ConsoleOrganisationDetail> {
     const done = await this.prisma.console(async (tx) => {
+      await lockAdministrators(tx, id);
       const before = await this.existing(tx, id);
       if (before.ownerId === input.userId) {
         throw notAllowed("They already own this organisation.");
