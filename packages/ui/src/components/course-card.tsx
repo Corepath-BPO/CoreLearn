@@ -171,7 +171,15 @@ export function CourseCard({
         )}
 
         <div className="min-w-0 flex-1">
-          <p className="truncate font-medium">{title}</p>
+          {/* Two lines on a phone, so the name is never cut to a few letters. */}
+          <p className="line-clamp-2 font-medium sm:line-clamp-1">{title}</p>
+          {/* On a phone the badge goes under the title, not beside it. */}
+          <DueBadge
+            due={due}
+            completed={completed}
+            className="mt-1 w-fit sm:hidden"
+            {...(now ? { now } : {})}
+          />
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
             {progressPercent > 0 || completed ? (
               <span className="font-semibold text-primary-strong tabular-nums">
@@ -187,7 +195,12 @@ export function CourseCard({
           </div>
         </div>
 
-        <DueBadge due={due} completed={completed} {...(now ? { now } : {})} />
+        <DueBadge
+          due={due}
+          completed={completed}
+          className="hidden shrink-0 sm:inline-flex"
+          {...(now ? { now } : {})}
+        />
         {action ? <div className="shrink-0">{action}</div> : null}
       </article>
     );

@@ -252,17 +252,23 @@ test("J and K do not leave a running quiz", async ({ page }) => {
     .first()
     .click();
 
-  // The first question takes several answers, so these are checkboxes.
+  // The first question takes several answers, so its choices are checkboxes.
   const choice = page.getByRole("checkbox").first();
   await choice.check();
-  // Off the checkbox: the shortcuts do not listen while an input has focus.
+  // Off the choice: the shortcuts do not listen while an input has focus.
   await page.evaluate(() => {
     (document.activeElement as HTMLElement | null)?.blur();
   });
 
-  await page.keyboard.press("j");
-  await page.keyboard.press("k");
-  // The shortcuts still listen: "?" opens their list, after J and K ran.
+  // One at a time, and long enough to have left: K would undo J, and the
+  // address changes only a moment after the key.
+  for (const key of ["j", "k"]) {
+    await page.keyboard.press(key);
+    await expect(
+      page.waitForURL((to) => !to.pathname.endsWith("_2_2"), { timeout: 2_000 }),
+    ).rejects.toThrow();
+  }
+  // The shortcuts still listen: "?" opens their list.
   await page.keyboard.press("?");
   await expect(page.getByRole("dialog")).toBeVisible();
 
