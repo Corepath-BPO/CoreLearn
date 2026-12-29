@@ -63,7 +63,7 @@ function courseOfVideos({
       type: "PAGE",
       blocks: [
         {
-          id: `${unit.id}_b1`,
+          id: `${unit.id}_b1` as typeof unit.id,
           kind: "VIDEO",
           playbackUrl: CLIP_URL,
           durationSeconds: CLIP_SECONDS,
