@@ -6,6 +6,7 @@ export type PlayerShortcutHandlers = {
   onPrevious: () => void;
   onNext: () => void;
   onTogglePlay: () => void;
+  onToggleFullScreen: () => void;
   onNewNote: () => void;
   onShowShortcuts: () => void;
 };
@@ -35,7 +36,9 @@ function isTyping(target: EventTarget | null): boolean {
  * wins when the focus is not already somewhere that wants the key.
  */
 const ACTIVATES_ON_SPACE =
-  'a[href], button, input, select, textarea, summary, [contenteditable], [role="button"], [role="checkbox"], [role="radio"], [role="switch"], [role="menuitem"], [role="option"], [role="tab"]';
+  // The video player has its own Space: taking it here as well would play and
+  // pause on the same press.
+  'a[href], button, input, select, textarea, summary, media-controller, [contenteditable], [role="button"], [role="checkbox"], [role="radio"], [role="switch"], [role="menuitem"], [role="option"], [role="tab"]';
 
 function ownsSpace(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -43,7 +46,14 @@ function ownsSpace(target: EventTarget | null): boolean {
 }
 
 export function usePlayerShortcuts(handlers: PlayerShortcutHandlers, enabled = true) {
-  const { onPrevious, onNext, onTogglePlay, onNewNote, onShowShortcuts } = handlers;
+  const {
+    onPrevious,
+    onNext,
+    onTogglePlay,
+    onToggleFullScreen,
+    onNewNote,
+    onShowShortcuts,
+  } = handlers;
 
   useEffect(() => {
     if (!enabled) return;
@@ -68,6 +78,12 @@ export function usePlayerShortcuts(handlers: PlayerShortcutHandlers, enabled = t
           event.preventDefault();
           onTogglePlay();
           break;
+        case "f":
+        case "F":
+          event.preventDefault();
+          // Held down, it would flicker in and out.
+          if (!event.repeat) onToggleFullScreen();
+          break;
         case "n":
         case "N":
           event.preventDefault();
@@ -86,5 +102,13 @@ export function usePlayerShortcuts(handlers: PlayerShortcutHandlers, enabled = t
     return () => {
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [enabled, onNewNote, onNext, onPrevious, onShowShortcuts, onTogglePlay]);
+  }, [
+    enabled,
+    onNewNote,
+    onNext,
+    onPrevious,
+    onShowShortcuts,
+    onToggleFullScreen,
+    onTogglePlay,
+  ]);
 }

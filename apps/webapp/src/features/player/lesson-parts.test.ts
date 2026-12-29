@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { toId, type PageBlock } from "@corelearn/contracts";
 
-import { gatesOf, partTitle, partWith, partsOf } from "./lesson-parts";
+import { gatesOf, partTitle, partWith, partsOf, stagedVideoIn } from "./lesson-parts";
 
 const text = (id: string, html = "<p>Words.</p>"): PageBlock => ({
   id: toId(id),
@@ -118,5 +118,24 @@ describe("partTitle", () => {
     const [watch, reading] = partsOf([video("v"), carryOn("k"), text("a")]);
     expect(watch && partTitle(watch)).toBe("The video");
     expect(reading && partTitle(reading)).toBe("More to read");
+  });
+});
+
+describe("stagedVideoIn", () => {
+  it("is the video a part is", () => {
+    const [part] = partsOf([video("v")]);
+    expect(stagedVideoIn(part, "another")?.id).toBe("v");
+  });
+
+  it("is not a video a reading has in it, unless its button was pressed", () => {
+    const [part] = partsOf([text("t"), video("v"), video("w")]);
+    expect(stagedVideoIn(part, "another")).toBeNull();
+    expect(stagedVideoIn(part, null)).toBeNull();
+    expect(stagedVideoIn(part, "w")?.id).toBe("w");
+  });
+
+  it("is nothing on a part without one, or without a part", () => {
+    expect(stagedVideoIn(partsOf([pdf("p")])[0], null)).toBeNull();
+    expect(stagedVideoIn(undefined, "v")).toBeNull();
   });
 });

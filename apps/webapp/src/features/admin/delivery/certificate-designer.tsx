@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, Check, Plus, Trash } from "@phosphor-icons/react/dist/ssr";
 import {
   useCertificateTemplates,
@@ -191,6 +191,15 @@ function DesignerForm({
   const [draft, setDraft] = useState(initial);
   const [saved, setSaved] = useState(false);
 
+  // Whether this form is still the one on the page when its save answers.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
   const dirty = !same(draft, initial) || template === null;
   useUnsavedChangesWarning(dirty && template !== null);
 
@@ -247,9 +256,15 @@ function DesignerForm({
         design: designCheck.success ? designCheck.data : design,
       },
     });
-    if (template === null && window.location.pathname === NEW_TEMPLATE) {
+    if (
+      template === null &&
+      mounted.current &&
+      window.location.pathname === NEW_TEMPLATE
+    ) {
       // Its own address, without opening the page again: that would start from
       // the stored copy, and lose what was typed while it was being made.
+      // Both checks: Back changes the address before this form has gone, and
+      // another new template can be open at the same address after it has.
       window.history.replaceState(null, "", `/admin/certificates/templates/${result.id}`);
     }
     setTemplate(result);

@@ -52,6 +52,7 @@ export const PLAYER_SHORTCUTS: readonly ShortcutGroup[] = [
       { keys: ["Space"], description: "Play or pause" },
       { keys: ["ArrowLeft"], description: "Back 10 seconds" },
       { keys: ["ArrowRight"], description: "Forward 10 seconds" },
+      { keys: ["F"], description: "Video full screen, on or off" },
     ],
   },
   {

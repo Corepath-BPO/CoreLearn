@@ -43,7 +43,8 @@ const TYPE_ICONS: Record<UnitType, PhosphorIcon> = {
   SURVEY: ChatCircleText,
 };
 
-const TYPE_LABELS: Record<UnitType, string> = {
+/** What a lesson is, in a word, wherever its type is written out. */
+export const UNIT_TYPE_LABELS: Record<UnitType, string> = {
   VIDEO: "Video",
   TEXT: "Reading",
   PDF: "PDF",
@@ -91,7 +92,7 @@ export function UnitStatusIcon({
       <Icon
         size={size}
         weight={state === "completed" ? ICON_WEIGHT_ACTIVE : ICON_WEIGHT}
-        aria-label={`${TYPE_LABELS[type]}, ${STATE_LABELS[state]}`}
+        aria-label={`${UNIT_TYPE_LABELS[type]}, ${STATE_LABELS[state]}`}
       />
     </span>
   );

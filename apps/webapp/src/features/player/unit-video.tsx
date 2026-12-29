@@ -14,6 +14,7 @@ import { ErrorIllustration } from "@corelearn/ui/components/illustrations";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { cn } from "@corelearn/ui/lib/utils";
 
+import { useHoldBars, useLessonStage } from "@/features/player/lesson-stage";
 import { Transcript } from "@/features/player/transcript";
 import { formatClock, useWatchFrontier } from "@/features/player/use-watch-frontier";
 import { VideoPlayer } from "@/features/player/video-player";
@@ -22,7 +23,12 @@ import { WatchedLine } from "@/features/player/watched-line";
 export type UnitVideoProps = {
   content: Pick<
     VideoBlock,
-    "playbackUrl" | "captionsUrl" | "transcript" | "durationSeconds" | "requiredPercent"
+    | "id"
+    | "playbackUrl"
+    | "captionsUrl"
+    | "transcript"
+    | "durationSeconds"
+    | "requiredPercent"
   >;
   /** Where the learner got to last time, in seconds. */
   resumeAt: number;
@@ -37,6 +43,12 @@ export type UnitVideoProps = {
   /** Its requirement is already met: watching is free from here. */
   alreadyComplete: boolean;
   showTranscript: boolean;
+  /** Off where the footer, always in sight, says the same. */
+  showWatchedLine: boolean;
+  /** This is the video in full screen: it covers the window, and only it shows. */
+  staged: boolean;
+  /** On the player. */
+  className?: string;
 };
 
 /**
@@ -55,7 +67,13 @@ export function UnitVideo({
   onComplete,
   alreadyComplete,
   showTranscript,
+  showWatchedLine,
+  staged,
+  className,
 }: UnitVideoProps) {
+  const { enter, exit, setVideo } = useLessonStage();
+  // Opened with the screen already full: Next was pressed to go on watching.
+  const [arrivedStaged] = useState(staged);
   const source = videoSourceOf(content.playbackUrl);
   const required = requiredWatchSeconds(content);
   const guarded = isMustWatch(content) && !alreadyComplete;
@@ -74,6 +92,25 @@ export function UnitVideo({
     guarded,
     onBlocked,
   });
+
+  useEffect(() => {
+    if (!staged) return;
+    setVideo(videoRef.current);
+    return () => {
+      setVideo(null);
+    };
+  }, [setVideo, staged]);
+
+  // The button that opened it went with the last lesson, and took the focus:
+  // the picture has it now, and Space and the arrows with it.
+  useEffect(() => {
+    if (!arrivedStaged || document.activeElement !== document.body) return;
+    videoRef.current
+      ?.closest<HTMLElement>("media-controller")
+      ?.focus({ preventScroll: true });
+  }, [arrivedStaged]);
+
+  useHoldBars(staged && putBackTo !== null);
 
   // The notice says what happened, then gets out of the way.
   useEffect(() => {
@@ -117,9 +154,16 @@ export function UnitVideo({
   }
 
   return (
-    <div className={cn("grid gap-6", showTranscript && content.transcript && "lg:gap-8")}>
+    <div
+      className={cn(
+        "grid gap-6",
+        !staged && showTranscript && content.transcript && "lg:gap-8",
+      )}
+    >
       <div className="grid gap-3">
-        <div className="relative">
+        <div
+          className={cn("@container/player", staged ? "fixed inset-0 z-10" : "relative")}
+        >
           <VideoPlayer
             source={source}
             captionsUrl={content.captionsUrl}
@@ -128,11 +172,26 @@ export function UnitVideo({
             mediaRef={videoRef}
             clampSeek={guarded ? clampSeek : undefined}
             onSeekBlocked={onBlocked}
+            fullScreen={{
+              on: staged,
+              onToggle: () => {
+                if (staged) exit();
+                else enter(content.id);
+              },
+            }}
+            autoPlay={arrivedStaged}
+            className={className}
           />
           {putBackTo !== null ? (
             <p
               role="status"
-              className="absolute bottom-16 left-1/2 flex max-w-[90%] -translate-x-1/2 items-center gap-2.5 rounded-card bg-card px-3.5 py-2.5 text-sm text-card-foreground shadow-overlay"
+              className={cn(
+                "absolute left-1/2 flex w-max max-w-[90%] -translate-x-1/2 items-center gap-2.5 rounded-card bg-card px-3.5 py-2.5 text-sm text-card-foreground shadow-overlay",
+                // In full screen, under the top bar: captions have the foot.
+                staged
+                  ? "top-[calc(5rem+env(safe-area-inset-top))]"
+                  : "bottom-16 @max-[30rem]/player:bottom-26",
+              )}
             >
               <Lock
                 size={18}
@@ -146,7 +205,7 @@ export function UnitVideo({
           ) : null}
         </div>
 
-        {required > 0 ? (
+        {showWatchedLine && !staged && required > 0 ? (
           <WatchedLine
             watched={watched}
             required={required}
@@ -158,7 +217,7 @@ export function UnitVideo({
         ) : null}
       </div>
 
-      {showTranscript && content.transcript ? (
+      {!staged && showTranscript && content.transcript ? (
         <Transcript
           cues={content.transcript}
           currentTime={currentTime}

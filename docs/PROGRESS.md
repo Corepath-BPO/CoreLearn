@@ -47,9 +47,33 @@ Updated at the end of every milestone.
 | —   | A lesson from a document   | ✅ Complete — awaiting review |
 | —   | Learner To do list API     | ✅ Complete — awaiting review |
 | —   | Learner To do screens      | ✅ Complete — awaiting review |
+| —   | Larger video, full screen  | ✅ Complete — awaiting review |
 
 M22 to M26 and the front door were reported in their pull requests (#10 to #18) rather than
 here; their decisions are DECISIONS 207–217.
+
+---
+
+## — A larger video, and full screen with Next ✅
+
+The owner found the video small, and in full screen there was no Next (COR-115, built in
+COR-118 to the design on COR-117). DECISIONS 326.
+
+### Exit criteria
+
+| Criterion                               | Result                                                    |
+| --------------------------------------- | --------------------------------------------------------- |
+| The video fills the height that is left | ✅ 1326 px wide in a 1920 × 970 window, with no scrolling |
+| Next and every control in full screen   | ✅ the lesson's own footer, Contents, Notes and shortcuts |
+| Must-watch holds in full screen         | ✅ the same lock and the same limit on seeking            |
+| Next to a video stays in full screen    | ✅ and plays; anything else leaves full screen first      |
+| Where there is no full screen (iPhone)  | ✅ fills the window instead                               |
+| Nothing overlaps in the lesson's header | ✅ every kind of lesson and preview, 320 to 1280 px       |
+
+### Not done
+
+- Tried in Chromium and Firefox only: not in Safari, on a real iPhone, iPad, Android phone or
+  Mac, or with a screen reader.
 
 ---
 

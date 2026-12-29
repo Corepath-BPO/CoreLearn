@@ -343,7 +343,9 @@
 
   /* WCAG 2.2 AA: focus must always be visible, on every interactive thing. */
   :focus-visible {
-    outline: 2px solid var(--color-ring);
+    /* The raw token: --color-ring has the page's colour in it, which is the
+       wrong one inside an element that sets its own data-theme. */
+    outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
 
