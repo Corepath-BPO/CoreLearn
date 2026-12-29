@@ -68,6 +68,7 @@ COR-118 to the design on COR-117). DECISIONS 326.
 | Must-watch holds in full screen         | ✅ the same lock and the same limit on seeking            |
 | Next to a video stays in full screen    | ✅ and plays; anything else leaves full screen first      |
 | Where there is no full screen (iPhone)  | ✅ fills the window instead                               |
+| Nothing overlaps in the lesson's header | ✅ every kind of lesson and preview, 320 to 1280 px       |
 
 ### Not done
 

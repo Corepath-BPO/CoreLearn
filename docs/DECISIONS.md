@@ -7715,7 +7715,10 @@ design, with Remy's research, is on COR-117.
   there, and never while paused, ended, loading, or while the pointer or keyboard focus is in
   one, a drawer or dialog is open, or the skip-ahead notice shows.
 - **Moving on to a video stays in full screen and plays it.** Moving on to anything else leaves
-  full screen and opens at the title. Previous, J, K and Contents do the same.
+  full screen and opens at the title. Previous, J, K and Contents do the same. Which it is
+  goes by the part the lesson opens on, not by the lesson's type: `stagedVideoIn` decides it on
+  the way in, and for the end panel's "Opens outside full screen". The panel says nothing while
+  the next lesson is locked, because what is in it has not been sent.
 - **A video that ends stays in full screen**, with what is next and Watch again over its last
   frame. Nothing starts by itself. This replaces 281's rule that the end of a video leaves full
   screen, which stays in the builder: there it is still the player alone that enlarges.
@@ -7727,6 +7730,10 @@ design, with Remy's research, is on COR-117.
 - **Outside full screen** a video part gives the picture all the height the header, one title
   row and the footer leave (`14rem`). The "Watched" line under it is gone, since the footer
   says the same; a video inside a reading keeps it.
+- **Focus rings on the stage are the dark theme's, at full strength.** The base rule uses
+  `--ring` and not `--color-ring`, which holds the page's colour even inside an element with a
+  `data-theme` of its own. The ring round the picture has a dark line inside it, since green
+  on a white picture is 2.2:1 however strong it is.
 - **F** goes in and out. A video inside a reading can go full screen too.
 
 **Consequence.** Leaving full screen for a reading or a quiz means pressing the button again on

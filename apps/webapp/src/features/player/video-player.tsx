@@ -279,7 +279,9 @@ export function VideoPlayer({
           "h-full rounded-none -outline-offset-4 outline-ring group-data-[bars=hidden]/stage:cursor-none focus-visible:outline-4",
           // Green is 2.2:1 on a white picture, so its ring has a dark line
           // inside it, which stands out from the picture and the green alike.
-          "after:pointer-events-none after:absolute after:inset-0 focus-visible:after:shadow-[inset_0_0_0_7px_#0b0d09]",
+          // Both are drawn here, over the outline, which is left for a system
+          // whose own colours take shadows away.
+          "after:pointer-events-none after:absolute after:inset-0 focus-visible:after:shadow-[inset_0_0_0_4px_var(--ring),inset_0_0_0_7px_#0b0d09]",
         ],
         className,
       )}

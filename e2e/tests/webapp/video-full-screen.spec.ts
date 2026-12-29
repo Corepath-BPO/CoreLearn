@@ -264,7 +264,7 @@ test("on the last lesson the words match its button", async ({ page }) => {
     timeout: 20_000,
   });
   await expect(
-    page.getByRole("contentinfo").getByRole("button", { name: "Finish lesson" }),
+    stage(page).locator("footer").getByRole("button", { name: "Finish lesson" }),
   ).toBeEnabled();
 });
 
@@ -374,7 +374,7 @@ test("full screen has every control, and Next waits there for the must-watch amo
   await expect(notice).toBeVisible();
   // Under the top bar, and well clear of the captions at the foot.
   const box = await notice.boundingBox();
-  const topBar = await page.getByRole("banner").boundingBox();
+  const topBar = await stage(page).locator("header").boundingBox();
   expect(box?.y ?? 0).toBeGreaterThan((topBar?.y ?? 0) + (topBar?.height ?? 0));
   expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThan(
     (page.viewportSize()?.height ?? 0) / 3,
