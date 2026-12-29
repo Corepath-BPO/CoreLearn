@@ -2,11 +2,20 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   CaretLeft,
   CaretRight,
   CheckCircle,
+  CircleNotch,
   Keyboard,
   ListBullets,
   Lock,
@@ -39,6 +48,7 @@ import {
   ErrorIllustration,
   NoCoursesIllustration,
 } from "@corelearn/ui/components/illustrations";
+import { UNIT_TYPE_LABELS } from "@corelearn/ui/components/unit-status-icon";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { cn } from "@corelearn/ui/lib/utils";
 
@@ -49,7 +59,14 @@ import {
   modulesOf,
 } from "@/features/course/outline-progress";
 import { CourseCompleteDialog } from "@/features/player/course-complete-dialog";
-import { gatesOf, partWith, partsOf } from "@/features/player/lesson-parts";
+import {
+  gatesOf,
+  PART_LABEL,
+  partTitle,
+  partWith,
+  partsOf,
+} from "@/features/player/lesson-parts";
+import { useHoldBars, useLessonStage } from "@/features/player/lesson-stage";
 import { ModuleBand } from "@/features/player/module-band";
 import { NotesDrawer } from "@/features/player/notes-drawer";
 import {
@@ -57,9 +74,11 @@ import {
   usePlayerFooterSlot,
 } from "@/features/player/player-footer";
 import { PlayerOutline } from "@/features/player/player-outline";
+import { StageEndPanel, type NextStop } from "@/features/player/stage-end-panel";
 import { SurveyUnit } from "@/features/player/survey-unit";
-import { UnitPage, type PartReadiness } from "@/features/player/unit-page";
+import { MustWatchChip, UnitPage, type PartReadiness } from "@/features/player/unit-page";
 import { usePlayerShortcuts } from "@/features/player/use-player-shortcuts";
+import { STAGE_BAR } from "@/features/player/use-stage-bars";
 import { useUnitProgressReporter } from "@/features/player/use-unit-progress";
 import { QuizUnit } from "@/features/quiz/quiz-unit";
 import { workAreaFor } from "@/lib/navigation";
@@ -89,7 +108,36 @@ function storedPart(key: string): number | null {
   }
 }
 
+/** The bars over a video in full screen: a dark panel, and how they come and go. */
+const STAGE_BAR_CLASS =
+  "fixed inset-x-0 z-20 bg-background/80 transition-opacity duration-200 motion-reduce:transition-none group-data-[bars=hidden]/stage:pointer-events-none group-data-[bars=hidden]/stage:opacity-0";
+/** Clear of the edges, where a phone's own gestures are. */
+const STAGE_BAR_SIDES =
+  "pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))] sm:pl-[max(1.5rem,env(safe-area-inset-left))]";
+
+function playFromStart(video: HTMLVideoElement) {
+  video.currentTime = 0;
+  void video.play();
+}
+
 function PlayerSkeleton() {
+  const { mode, headingTo } = useLessonStage();
+  if (mode !== "normal") {
+    return (
+      <div
+        aria-busy
+        className="fixed inset-0 flex flex-col items-center justify-center gap-3"
+      >
+        <CircleNotch
+          size={36}
+          weight={ICON_WEIGHT}
+          aria-hidden
+          className="animate-spin motion-reduce:animate-none"
+        />
+        <p>Loading {headingTo ?? "the lesson"}…</p>
+      </div>
+    );
+  }
   return (
     <div className="flex min-h-dvh flex-col" aria-busy>
       <div className="h-16 border-b border-border" />
@@ -116,6 +164,13 @@ export function LessonPlayer({
   unitId: string;
 }) {
   const player = usePlayerUnit(courseSlug, unitId);
+  const { mode, exit } = useLessonStage();
+
+  // What went wrong is not a video.
+  const failed = player.error !== null;
+  useEffect(() => {
+    if (failed && mode !== "normal") exit({ toTop: true });
+  }, [exit, failed, mode]);
 
   if (player.isPending) return <PlayerSkeleton />;
 
@@ -274,6 +329,7 @@ function LessonScreen({
   data: PlayerUnit;
 }) {
   const router = useRouter();
+  const stage = useLessonStage();
   const searchParams = useSearchParams();
   const session = useSession();
   const outline = useCourseOutline(data.courseId);
@@ -356,6 +412,29 @@ function LessonScreen({
     return Math.min(last, storedPart(partKey(enrollmentId, unitId)) ?? 0);
   });
   const onLastPart = part >= partCount - 1;
+
+  /*
+   * The video in full screen, if the screen is full: the one whose button was
+   * pressed, or, having moved on from it, the video this part is. A part that
+   * is not a video leaves full screen on the way in, and starts at its title:
+   * it has nothing to gain from the whole screen. DECISIONS 325.
+   */
+  const { mode: stageMode, enter: enterStage, exit: exitStage } = stage;
+  const current = parts[part];
+  const videos = current?.blocks.filter((block) => block.kind === "VIDEO") ?? [];
+  const stagedVideo =
+    stageMode === "normal"
+      ? null
+      : (videos.find((block) => block.id === stage.blockId) ??
+        (current?.kind === "video" ? videos[0] : undefined) ??
+        null);
+  const staged = stagedVideo !== null;
+  const mainRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (stageMode === "normal" || staged) return;
+    exitStage({ toTop: true });
+    mainRef.current?.querySelector("h1")?.focus({ preventScroll: true });
+  }, [exitStage, stageMode, staged]);
 
   useEffect(() => {
     if (preview || !page) return;
@@ -443,16 +522,26 @@ function LessonScreen({
   // unless it is still locked, when there is nothing in it to fetch.
   usePrefetchPlayerUnit(courseSlug, nextLocked ? null : nextId);
 
+  const outlineData = outline.data;
+  const { setHeadingTo } = stage;
+  const headTo = useCallback(
+    (target: string) => {
+      const units = outlineData?.sections.flatMap((section) => section.units) ?? [];
+      const at = units.findIndex((entry) => entry.id === target);
+      setHeadingTo(at < 0 ? "the lesson" : `Lesson ${String(at + 1)}`);
+    },
+    [outlineData, setHeadingTo],
+  );
   const goToLesson = useCallback(
     (target: string | null, query = "") => {
       if (target) {
+        headTo(target);
         router.push(`/learn/${courseSlug}/${target}${query}` as never);
       }
     },
-    [courseSlug, router],
+    [courseSlug, headTo, router],
   );
 
-  const outlineData = outline.data;
   const moduleIndex = outlineData ? moduleIndexOf(outlineData, unitId) : -1;
   const nextModuleIndex =
     outlineData && nextId ? moduleIndexOf(outlineData, nextId) : moduleIndex;
@@ -515,6 +604,7 @@ function LessonScreen({
     }
     const leave = () => {
       if (nextId === null) {
+        exitStage({ toTop: true });
         router.push(`/courses/${courseSlug}` as never);
         return;
       }
@@ -524,6 +614,7 @@ function LessonScreen({
     else leave();
   }, [
     courseSlug,
+    exitStage,
     finishLesson,
     finishesOnNext,
     goToLesson,
@@ -535,7 +626,13 @@ function LessonScreen({
     router,
   ]);
 
+  const stageVideo = stage.video;
   const togglePlay = useCallback(() => {
+    if (stageVideo) {
+      if (stageVideo.paused) void stageVideo.play();
+      else stageVideo.pause();
+      return;
+    }
     // `hls-video` is a custom element that keeps its <video> in shadow DOM, so
     // a plain "video" selector walks straight past it and the space bar did
     // nothing on the one unit type it was written for. The custom element
@@ -557,9 +654,32 @@ function LessonScreen({
       return box.bottom > 0 && box.top < window.innerHeight;
     });
     void (onScreen ?? media[0])?.play();
-  }, []);
+  }, [stageVideo]);
+
+  // The part's first video, from the keyboard; a part without one has none.
+  const firstVideoId = videos[0]?.id;
+  const toggleFullScreen = useCallback(() => {
+    if (stageMode !== "normal") exitStage();
+    else if (firstVideoId) enterStage(firstVideoId);
+  }, [enterStage, exitStage, firstVideoId, stageMode]);
 
   const drawerOpen = contentsOpen || notesOpen;
+  const overlayOpen = drawerOpen || shortcutsOpen || completion !== null;
+  useHoldBars(staged && overlayOpen);
+
+  // Filling the window is not something the browser has an Escape for. With
+  // something open over the video, Escape closes that first.
+  useEffect(() => {
+    if (stageMode !== "window" || overlayOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") exitStage();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [exitStage, overlayOpen, stageMode]);
+
   usePlayerShortcuts(
     useMemo(
       () => ({
@@ -572,6 +692,7 @@ function LessonScreen({
           if (canGoOn && !ownsFooter) goOn();
         },
         onTogglePlay: togglePlay,
+        onToggleFullScreen: toggleFullScreen,
         onNewNote: () => {
           setContentsOpen(false);
           setNotesOpen(true);
@@ -581,10 +702,36 @@ function LessonScreen({
           setShortcutsOpen(true);
         },
       }),
-      [canGoBack, canGoOn, goBack, goOn, ownsFooter, togglePlay],
+      [canGoBack, canGoOn, goBack, goOn, ownsFooter, toggleFullScreen, togglePlay],
     ),
     !shortcutsOff && !drawerOpen,
   );
+
+  /*
+   * Enough of the video is watched while the bars are hidden: a word about it
+   * over the picture, which neither stops the video nor brings the bars back.
+   */
+  const [pillShown, setPillShown] = useState(false);
+  const wasWaiting = useRef(false);
+  const { barsShown } = stage;
+  useEffect(() => {
+    const opened = wasWaiting.current && partReady;
+    wasWaiting.current = waitingHint !== null;
+    if (opened && staged && !barsShown) setPillShown(true);
+  }, [barsShown, partReady, staged, waitingHint]);
+  useEffect(() => {
+    if (!pillShown) return;
+    const timer = window.setTimeout(() => {
+      setPillShown(false);
+    }, 4000);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [pillShown]);
+
+  const watchAgain = useCallback(() => {
+    if (stageVideo) playFromStart(stageVideo);
+  }, [stageVideo]);
 
   const closeContents = useCallback(() => {
     setContentsOpen(false);
@@ -656,6 +803,7 @@ function LessonScreen({
           seekTo={seekTo}
           alreadyComplete={isComplete}
           preview={preview}
+          stagedBlockId={stagedVideo?.id ?? null}
           onPosition={onPosition}
           onGoToPart={goToPart}
           onReadiness={onReadiness}
@@ -732,7 +880,10 @@ function LessonScreen({
           <p className="text-sm text-muted-foreground">
             <span className="font-semibold text-foreground">{lessonLabel}</span> · {kind}
           </p>
-          <h1 className="font-display text-[clamp(1.5rem,3vw,1.875rem)] leading-tight font-semibold tracking-[-0.01em] text-balance">
+          <h1
+            tabIndex={-1}
+            className="font-display text-[clamp(1.5rem,3vw,1.875rem)] leading-tight font-semibold tracking-[-0.01em] text-balance outline-none"
+          >
             {unit.title}
           </h1>
         </div>
@@ -740,6 +891,16 @@ function LessonScreen({
       </div>
     );
   }
+
+  // The must-watch video on this part, and whether it is what Next waits for.
+  const gate = gatesOf(current).find((block) => block.kind === "VIDEO");
+  const gateOpen = said !== null && (said.ready || !said.here);
+  const enoughWatched =
+    gate !== undefined &&
+    (current?.kind === "video" || staged) &&
+    partReady &&
+    !isComplete &&
+    !preview;
 
   // What the footer says between its buttons, most pressing first.
   let status: {
@@ -753,6 +914,11 @@ function LessonScreen({
   else if (onLastPart && isComplete) status = { text: "Lesson complete", tone: "done" };
   else if (onLastPart && completeUnit.isPending)
     status = { text: "Saving your progress…", tone: "plain" };
+  else if (enoughWatched)
+    status = {
+      text: `Enough watched: Next ${finishesOnNext ? "finishes this lesson" : "is open"}`,
+      tone: "done",
+    };
   else if (finishesOnNext)
     // Not a timer (DECISIONS 273): the learner presses Next when they are done.
     status = { text: "Next finishes this lesson", tone: "plain" };
@@ -786,110 +952,168 @@ function LessonScreen({
         : "Course home";
   const totals = outlineData ? lessonTotals(outlineData) : null;
 
+  const nextPart = parts[part + 1];
+  const nextUnit = outlineData?.sections
+    .flatMap((section) => section.units)
+    .find((entry) => entry.id === nextId);
+  let nextStop: NextStop | null = null;
+  if (nextPart) {
+    nextStop = {
+      where: `Part ${String(part + 2)}`,
+      title: partTitle(nextPart),
+      kind: PART_LABEL[nextPart.kind],
+      staysFullScreen: nextPart.kind === "video",
+    };
+  } else if (nextUnit) {
+    nextStop = {
+      where: `Lesson ${String(index + 2)}`,
+      title: nextUnit.title,
+      kind: UNIT_TYPE_LABELS[nextUnit.type],
+      staysFullScreen: nextUnit.type === "VIDEO",
+    };
+  }
+
+  // In the header, and in full screen in the bar over the picture.
+  const tools = (
+    <>
+      {/*
+        Every one of these keeps its name when its label goes. The labels
+        are hidden below `sm` to fit a phone, and the `aria-label` always
+        contains whatever text is on screen at any width, so SC 2.5.3
+        holds as the labels come and go.
+      */}
+      <Button
+        variant={contentsOpen ? "secondary" : "ghost"}
+        aria-label="Contents"
+        aria-expanded={contentsOpen}
+        className="px-2.5 font-semibold sm:px-3"
+        onClick={() => {
+          setNotesOpen(false);
+          setContentsOpen(true);
+        }}
+      >
+        <ListBullets weight={ICON_WEIGHT} />
+        <span className="hidden sm:inline">Contents</span>
+      </Button>
+      <Button
+        variant={notesOpen ? "secondary" : "ghost"}
+        aria-label="Notes"
+        aria-expanded={notesOpen}
+        className="px-2.5 font-semibold sm:px-3"
+        onClick={() => {
+          setContentsOpen(false);
+          setNotesOpen((open) => !open);
+        }}
+      >
+        <NotePencil weight={ICON_WEIGHT} />
+        <span className="hidden sm:inline">Notes</span>
+      </Button>
+      {/* A visible way in, because the switch that turns the shortcuts
+          off lives on this sheet — and reaching it only by pressing "?"
+          would strand anyone who had just used it. */}
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label="Keyboard shortcuts"
+        className={cn(!staged && "hidden text-muted-foreground sm:inline-flex")}
+        onClick={() => {
+          setShortcutsOpen(true);
+        }}
+      >
+        <Keyboard weight={ICON_WEIGHT} />
+      </Button>
+    </>
+  );
+
   return (
     <PlayerFooterProvider slot={footerSlot}>
       <div className="flex min-h-dvh flex-col">
-        <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur">
-          <div className="flex min-h-16 items-center gap-4 px-3 py-2 sm:px-6">
-            <div className="flex min-w-0 flex-1 basis-0">
-              <Link
-                href={`/courses/${courseSlug}` as never}
-                aria-label="Course home"
-                className="inline-flex min-h-11 items-center gap-2 rounded-control px-1 font-semibold hover:text-primary-strong focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-              >
-                <X size={20} weight="bold" aria-hidden className="shrink-0" />
-                <span className="hidden truncate sm:inline">Course home</span>
-              </Link>
-            </div>
-
-            {preview ? (
-              <div className="flex min-w-0 items-center gap-2 text-sm">
-                <span className="shrink-0 rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning-foreground">
-                  Preview
-                </span>
-                <span className="hidden truncate text-muted-foreground lg:inline">
-                  What learners see. Nothing you do here is recorded.
-                </span>
-                <Button variant="ghost" size="sm" asChild className="shrink-0">
-                  <Link href={builderHref as never}>
-                    <PencilSimple weight={ICON_WEIGHT} aria-hidden />
-                    <span className="hidden sm:inline">Back to the builder</span>
-                    <span className="sm:hidden">Builder</span>
-                  </Link>
-                </Button>
-              </div>
-            ) : (
-              <div className="flex min-w-30 flex-[0_1_32.5rem] flex-col gap-1.5">
-                <p className="truncate text-center text-[13px] text-muted-foreground">
-                  {outlineData && moduleIndex >= 0 ? (
-                    <span className="font-semibold text-foreground">
-                      Module {moduleIndex + 1} of {outlineData.sections.length}
-                    </span>
-                  ) : null}
-                  {outlineData && moduleIndex >= 0 ? " · " : null}
-                  {sectionTitle}
-                </p>
-                {outlineData ? (
-                  <ModuleBar outline={outlineData} current={moduleIndex} />
-                ) : (
-                  <div className="h-1.5 rounded-full bg-muted" aria-hidden />
-                )}
-              </div>
+        {staged ? (
+          <header
+            {...{ [STAGE_BAR]: "" }}
+            className={cn(
+              STAGE_BAR_CLASS,
+              STAGE_BAR_SIDES,
+              "top-0 flex min-h-16 items-center gap-3 pt-[env(safe-area-inset-top)]",
             )}
+          >
+            <p className="shrink-0 text-sm">
+              <span className="sm:hidden">
+                {index + 1}/{totalUnits}
+              </span>
+              <span className="max-sm:hidden">
+                {lessonLabel} · {partCount > 1 ? `Part ${String(part + 1)} · ` : ""}Video
+              </span>
+            </p>
+            <h1
+              title={unit.title}
+              className="min-w-0 truncate font-display text-lg font-semibold sm:text-[22px]"
+            >
+              {unit.title}
+            </h1>
+            {gate && !gateOpen ? (
+              <MustWatchChip block={gate} className="shrink-0 max-lg:hidden" />
+            ) : null}
+            <div className="ml-auto flex shrink-0 items-center gap-1">{tools}</div>
+          </header>
+        ) : (
+          <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur">
+            <div className="flex min-h-16 items-center gap-4 px-3 py-2 sm:px-6">
+              <div className="flex min-w-0 flex-1 basis-0">
+                <Link
+                  href={`/courses/${courseSlug}` as never}
+                  aria-label="Course home"
+                  className="inline-flex min-h-11 items-center gap-2 rounded-control px-1 font-semibold hover:text-primary-strong focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+                >
+                  <X size={20} weight="bold" aria-hidden className="shrink-0" />
+                  <span className="hidden truncate sm:inline">Course home</span>
+                </Link>
+              </div>
 
-            {/*
-            Every one of these keeps its name when its label goes. The labels
-            are hidden below `sm` to fit a phone, and the `aria-label` always
-            contains whatever text is on screen at any width, so SC 2.5.3
-            holds as the labels come and go.
-          */}
-            <div className="flex min-w-0 flex-1 basis-0 items-center justify-end gap-1">
-              <Button
-                variant={contentsOpen ? "secondary" : "ghost"}
-                aria-label="Contents"
-                aria-expanded={contentsOpen}
-                className="px-2.5 font-semibold sm:px-3"
-                onClick={() => {
-                  setNotesOpen(false);
-                  setContentsOpen(true);
-                }}
-              >
-                <ListBullets weight={ICON_WEIGHT} />
-                <span className="hidden sm:inline">Contents</span>
-              </Button>
-              <Button
-                variant={notesOpen ? "secondary" : "ghost"}
-                aria-label="Notes"
-                aria-expanded={notesOpen}
-                className="px-2.5 font-semibold sm:px-3"
-                onClick={() => {
-                  setContentsOpen(false);
-                  setNotesOpen((open) => !open);
-                }}
-              >
-                <NotePencil weight={ICON_WEIGHT} />
-                <span className="hidden sm:inline">Notes</span>
-              </Button>
-              {/* A visible way in, because the switch that turns the shortcuts
-                off lives on this sheet — and reaching it only by pressing "?"
-                would strand anyone who had just used it. */}
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Keyboard shortcuts"
-                className="hidden text-muted-foreground sm:inline-flex"
-                onClick={() => {
-                  setShortcutsOpen(true);
-                }}
-              >
-                <Keyboard weight={ICON_WEIGHT} />
-              </Button>
+              {preview ? (
+                <div className="flex min-w-0 items-center gap-2 text-sm">
+                  <span className="shrink-0 rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning-foreground">
+                    Preview
+                  </span>
+                  <span className="hidden truncate text-muted-foreground lg:inline">
+                    What learners see. Nothing you do here is recorded.
+                  </span>
+                  <Button variant="ghost" size="sm" asChild className="shrink-0">
+                    <Link href={builderHref as never}>
+                      <PencilSimple weight={ICON_WEIGHT} aria-hidden />
+                      <span className="hidden sm:inline">Back to the builder</span>
+                      <span className="sm:hidden">Builder</span>
+                    </Link>
+                  </Button>
+                </div>
+              ) : (
+                <div className="flex min-w-30 flex-[0_1_32.5rem] flex-col gap-1.5">
+                  <p className="truncate text-center text-[13px] text-muted-foreground">
+                    {outlineData && moduleIndex >= 0 ? (
+                      <span className="font-semibold text-foreground">
+                        Module {moduleIndex + 1} of {outlineData.sections.length}
+                      </span>
+                    ) : null}
+                    {outlineData && moduleIndex >= 0 ? " · " : null}
+                    {sectionTitle}
+                  </p>
+                  {outlineData ? (
+                    <ModuleBar outline={outlineData} current={moduleIndex} />
+                  ) : (
+                    <div className="h-1.5 rounded-full bg-muted" aria-hidden />
+                  )}
+                </div>
+              )}
+
+              <div className="flex min-w-0 flex-1 basis-0 items-center justify-end gap-1">
+                {tools}
+              </div>
             </div>
-          </div>
-        </header>
+          </header>
+        )}
 
-        <main className="flex flex-1 flex-col">
-          {bandModule !== null && outlineData ? (
+        <main ref={mainRef} className="flex flex-1 flex-col">
+          {bandModule !== null && outlineData && !staged ? (
             <ModuleBand outline={outlineData} finished={bandModule} />
           ) : null}
           {renderUnit()}
@@ -899,14 +1123,30 @@ function LessonScreen({
         <div ref={setFooterElement} className="contents" />
 
         {ownsFooter ? null : (
-          <footer className="sticky bottom-0 z-20 border-t border-border bg-background/95 backdrop-blur">
+          <footer
+            {...(staged ? { [STAGE_BAR]: "" } : {})}
+            className={
+              staged
+                ? cn(STAGE_BAR_CLASS, STAGE_BAR_SIDES, "bottom-0 h-(--lesson-bar)")
+                : "sticky bottom-0 z-20 border-t border-border bg-background/95 backdrop-blur"
+            }
+          >
             {/*
             One row from sm up: Previous, where the learner is (or what is
             holding them), Next. On a phone the middle takes a row of its own
             above the buttons, because it is the reason Next is greyed out.
-            One element either way, so a screen reader hears it once.
+            One element either way, so a screen reader hears it once — and
+            the same one over a video in full screen, where a long message
+            is cut to its one line, on screen only.
           */}
-            <div className="mx-auto flex max-w-300 flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-3 sm:min-h-19 sm:flex-nowrap sm:px-6">
+            <div
+              className={cn(
+                "flex flex-wrap items-center justify-between gap-x-3 gap-y-2 sm:flex-nowrap",
+                staged
+                  ? "pt-2 sm:pt-3"
+                  : "mx-auto max-w-300 px-3 py-3 sm:min-h-19 sm:px-6",
+              )}
+            >
               <Button
                 variant="outline"
                 size="lg"
@@ -919,9 +1159,12 @@ function LessonScreen({
                 Previous
               </Button>
 
-              <div className="order-first flex basis-full flex-col items-center gap-1.5 text-center sm:order-none sm:basis-auto">
+              <div className="order-first flex min-w-0 basis-full flex-col items-center gap-1.5 text-center sm:order-none sm:basis-auto">
                 {partCount > 1 ? (
-                  <div aria-hidden className="flex gap-1.5">
+                  <div
+                    aria-hidden
+                    className={cn("flex gap-1.5", staged && "max-sm:hidden")}
+                  >
                     {parts.map((entry, partIndex) => (
                       <span
                         key={entry.blocks[0]?.id ?? partIndex}
@@ -936,12 +1179,14 @@ function LessonScreen({
                 <p
                   id="lesson-status"
                   role={status.alert ? "alert" : "status"}
+                  title={staged ? status.text : undefined}
                   className={cn(
-                    "flex items-center justify-center gap-2 text-sm text-pretty",
+                    "flex max-w-full items-center justify-center gap-2 text-sm text-pretty",
                     status.tone === "warn" && "text-warning-foreground",
                     status.tone === "wait" && "text-warning-foreground",
                     status.tone === "done" && "font-semibold text-primary-strong",
-                    status.tone === "plain" && "text-muted-foreground",
+                    // Muted is too faint over a bright picture.
+                    status.tone === "plain" && !staged && "text-muted-foreground",
                   )}
                 >
                   {StatusIcon ? (
@@ -959,7 +1204,7 @@ function LessonScreen({
                       className="shrink-0"
                     />
                   ) : null}
-                  {status.text}
+                  <span className={cn(staged && "truncate")}>{status.text}</span>
                 </p>
               </div>
 
@@ -980,6 +1225,36 @@ function LessonScreen({
             </div>
           </footer>
         )}
+
+        {staged ? (
+          <>
+            {pillShown && !stage.barsShown ? (
+              // For the eyes only: the status line above has already said it.
+              <p
+                aria-hidden
+                className="fixed top-6 left-1/2 z-20 flex w-max max-w-[90%] -translate-x-1/2 items-center gap-2 rounded-full bg-card px-4 py-2.5 text-sm font-semibold shadow-overlay"
+              >
+                <CheckCircle size={18} weight="fill" className="text-primary-strong" />
+                Enough watched. Next is open
+              </p>
+            ) : null}
+            {stage.ended && !completion ? (
+              <StageEndPanel
+                next={nextStop}
+                nextLabel={nextLabel}
+                canGoOn={canGoOn}
+                reason={status.text}
+                onNext={goOn}
+                onWatchAgain={watchAgain}
+              />
+            ) : null}
+            <p aria-live="polite" className="sr-only">
+              {stage.ended
+                ? `Video finished.${nextStop ? ` Next: ${nextStop.title}.` : ""}`
+                : null}
+            </p>
+          </>
+        ) : null}
 
         {contentsOpen ? (
           <Drawer
@@ -1028,7 +1303,10 @@ function LessonScreen({
                   courseSlug={courseSlug}
                   currentUnitId={unitId}
                   hereLabel={hereLabel}
-                  onNavigate={closeContents}
+                  onNavigate={(target) => {
+                    closeContents();
+                    headTo(target);
+                  }}
                 />
               ) : (
                 <div className="space-y-2" aria-busy>

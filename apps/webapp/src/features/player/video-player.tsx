@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useRef, type RefObject } from "react";
+import { CornersIn, CornersOut } from "@phosphor-icons/react/dist/ssr";
 import {
   MediaCaptionsButton,
+  MediaChromeButton,
   MediaControlBar,
   MediaController,
   MediaFullscreenButton,
@@ -17,7 +19,10 @@ import {
 } from "media-chrome/react";
 import { type VideoSource } from "@corelearn/contracts";
 
+import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { cn } from "@corelearn/ui/lib/utils";
+
+import { STAGE_BAR } from "@/features/player/use-stage-bars";
 
 /** Playback speed is a preference, not a per-lesson decision. */
 const RATE_KEY = "corelearn.player.rate";
@@ -42,6 +47,15 @@ export type VideoPlayerProps = {
   clampSeek?: (seconds: number) => number;
   /** A seek from the controls was held back to the point watched. */
   onSeekBlocked?: (seconds: number) => void;
+  /**
+   * In a lesson: full screen is the lesson's, not this player's, so that Next
+   * and the rest come with it (`LessonStage`). While `on`, the picture fills
+   * the box it is in. Without this, as in the builder, the player enlarges
+   * itself.
+   */
+  fullScreen?: { on: boolean; onToggle: () => void };
+  /** Starts by itself, where the browser allows it. */
+  autoPlay?: boolean;
   className?: string;
 };
 
@@ -69,11 +83,15 @@ export function VideoPlayer({
   mediaRef,
   clampSeek,
   onSeekBlocked,
+  fullScreen,
+  autoPlay = false,
   className,
 }: VideoPlayerProps) {
   const ownRef = useRef<HTMLVideoElement>(null);
   const videoRef = mediaRef ?? ownRef;
   const hasResumed = useRef(false);
+  const inLesson = fullScreen !== undefined;
+  const filling = fullScreen?.on ?? false;
 
   // Each wrapper registers its element on import; client only, because they
   // touch customElements as they load.
@@ -114,6 +132,10 @@ export function VideoPlayer({
       } catch {
         // Preference unavailable; default rate is fine.
       }
+
+      // From the resume point, so after the seek. Refused by the browser, it
+      // waits, paused, for the play button.
+      if (autoPlay) Promise.resolve(video.play()).catch(() => undefined);
     }
 
     function onTimeUpdate() {
@@ -129,13 +151,10 @@ export function VideoPlayer({
       }
     }
 
-    /*
-     * Full screen hides the lesson's Next button, so a video that has played
-     * to its end hands the screen back: the learner is looking at what to do
-     * next, not at a stopped frame with no way on.
-     */
+    // On its own, a video that has played to its end hands the screen back.
+    // In a lesson it stays: what to do next is there too.
     function onEnded() {
-      if (document.fullscreenElement)
+      if (!inLesson && document.fullscreenElement)
         void document.exitFullscreen().catch(() => undefined);
     }
 
@@ -153,7 +172,7 @@ export function VideoPlayer({
       video.removeEventListener("timeupdate", onTimeUpdate);
       video.removeEventListener("ratechange", onRateChange);
     };
-  }, [onDuration, onTime, resumeAt, source.url, videoRef]);
+  }, [autoPlay, inLesson, onDuration, onTime, resumeAt, source.url, videoRef]);
 
   useEffect(() => {
     if (!clampSeek) return;
@@ -198,7 +217,13 @@ export function VideoPlayer({
       ref: videoRef,
       slot: "media",
       playsInline: true,
-      className: "aspect-video w-full",
+      className: cn(
+        filling ? "size-full object-contain" : "aspect-video w-full",
+        "group-data-[bars=hidden]/stage:cursor-none",
+        // YouTube's frame keeps every move of the mouse to itself, and the
+        // bars could never be brought back over it.
+        filling && source.kind === "YOUTUBE" && "pointer-events-none",
+      ),
     };
     switch (source.kind) {
       case "HLS":
@@ -242,21 +267,83 @@ export function VideoPlayer({
     <MediaController
       // Black in either theme: the dark theme's foreground is near white, which
       // is no colour for the frame round a picture that has not loaded yet.
-      className={cn("block w-full overflow-hidden rounded-card bg-[#0b0d09]", className)}
+      className={cn(
+        "block w-full overflow-hidden rounded-card bg-[#0b0d09]",
+        filling &&
+          "h-full rounded-none -outline-offset-4 outline-ring group-data-[bars=hidden]/stage:cursor-none focus-visible:outline-4",
+        className,
+      )}
+      // J, K, F and ? are the lesson's: the player's own J and K seek and
+      // pause, on the same press that moves to another lesson.
+      hotkeys={inLesson ? "noj nok nof noshift+/" : undefined}
     >
       {media}
-      <MediaControlBar>
+      <MediaControlBar
+        {...(filling ? { [STAGE_BAR]: "", noautohide: "" } : {})}
+        className={cn(
+          inLesson && "@max-[30rem]/player:flex-wrap",
+          filling && [
+            // The lesson's bar is under this one.
+            "mb-(--lesson-bar) bg-background/80 px-[max(0.5rem,env(safe-area-inset-left))] sm:px-3",
+            "[--media-control-background:transparent]",
+            "transition-opacity duration-200 motion-reduce:transition-none",
+            "group-data-[bars=hidden]/stage:pointer-events-none group-data-[bars=hidden]/stage:opacity-0",
+          ],
+        )}
+      >
         <MediaPlayButton />
         <MediaSeekBackwardButton seekOffset={10} />
         <MediaSeekForwardButton seekOffset={10} />
-        <MediaTimeRange />
-        <MediaTimeDisplay showDuration />
+        {/* On a narrow player the seek bar and the time get a row of their own
+            above the buttons, and the volume is the phone's to set. */}
+        <MediaTimeRange
+          className={cn(
+            inLesson &&
+              "@max-[30rem]/player:order-first @max-[30rem]/player:basis-[calc(100%-9rem)]",
+          )}
+        />
+        <MediaTimeDisplay
+          showDuration
+          className={cn(
+            inLesson &&
+              "@max-[30rem]/player:order-first @max-[30rem]/player:grow @max-[30rem]/player:basis-36",
+          )}
+        />
         <MediaMuteButton />
-        <MediaVolumeRange />
+        <MediaVolumeRange className={cn(inLesson && "@max-[30rem]/player:hidden")} />
         <MediaPlaybackRateButton rates={[0.75, 1, 1.25, 1.5, 1.75, 2]} />
         {offersCaptions ? <MediaCaptionsButton /> : null}
-        <MediaFullscreenButton />
+        {fullScreen ? (
+          <FullScreenButton on={filling} onToggle={fullScreen.onToggle} />
+        ) : (
+          <MediaFullscreenButton />
+        )}
       </MediaControlBar>
     </MediaController>
+  );
+}
+
+/** The lesson's Full screen, looking like the controls beside it. */
+function FullScreenButton({ on, onToggle }: { on: boolean; onToggle: () => void }) {
+  const Icon = on ? CornersIn : CornersOut;
+  const label = on ? "Leave full screen" : "Full screen";
+  return (
+    <MediaChromeButton
+      aria-label={label}
+      onClick={(event) => {
+        onToggle();
+        // After a click, on to the picture, where Space plays and pauses: left
+        // here, the next Space would leave full screen again.
+        if (event.detail > 0)
+          event.currentTarget.closest<HTMLElement>("media-controller")?.focus();
+      }}
+      // The element is not a button, and does not turn keys into clicks.
+      onKeyUp={(event) => {
+        if (event.key === "Enter" || event.key === " ") onToggle();
+      }}
+    >
+      <Icon weight={ICON_WEIGHT} aria-hidden />
+      <span slot="tooltip-content">{label}</span>
+    </MediaChromeButton>
   );
 }

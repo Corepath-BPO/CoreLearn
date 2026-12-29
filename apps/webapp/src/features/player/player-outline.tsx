@@ -29,7 +29,7 @@ export function PlayerOutline({
   currentUnitId: string;
   /** Under the lesson on screen: "You are here · part 1 of 2". */
   hereLabel: string;
-  onNavigate?: () => void;
+  onNavigate?: (unitId: string) => void;
 }) {
   const modules = modulesOf(outline);
 
@@ -113,7 +113,9 @@ export function PlayerOutline({
                   <li key={unit.id}>
                     <Link
                       href={`/learn/${courseSlug}/${unit.id}` as never}
-                      onClick={onNavigate}
+                      onClick={() => {
+                        onNavigate?.(unit.id);
+                      }}
                       className="flex min-h-12 items-center gap-3 rounded-card px-2.5 py-1.5 transition-colors duration-150 hover:bg-muted"
                     >
                       <UnitStatusIcon type={unit.type} state={unit.status} size={20} />

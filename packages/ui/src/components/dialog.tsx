@@ -6,6 +6,7 @@ import { X as XIcon } from "@phosphor-icons/react/dist/ssr";
 import { Dialog as DialogPrimitive } from "radix-ui";
 
 import { Button } from "@corelearn/ui/components/button";
+import { usePortalContainer } from "@corelearn/ui/hooks/use-portal-container";
 
 function Dialog({ ...props }: React.ComponentProps<typeof DialogPrimitive.Root>) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} />;
@@ -18,7 +19,10 @@ function DialogTrigger({
 }
 
 function DialogPortal({ ...props }: React.ComponentProps<typeof DialogPrimitive.Portal>) {
-  return <DialogPrimitive.Portal data-slot="dialog-portal" {...props} />;
+  const container = usePortalContainer();
+  return (
+    <DialogPrimitive.Portal data-slot="dialog-portal" container={container} {...props} />
+  );
 }
 
 function DialogClose({ ...props }: React.ComponentProps<typeof DialogPrimitive.Close>) {

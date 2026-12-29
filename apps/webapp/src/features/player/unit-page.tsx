@@ -301,7 +301,10 @@ function ImageView({ block }: { block: ImageBlock }) {
  * Only a must-watch video or recording holds anyone back: text and PDFs go
  * on at once. DECISIONS 273.
  */
-export type PartReadiness = { ready: true } | { ready: false; hint: string };
+export type PartReadiness =
+  | { ready: true }
+  /** `here`: what is waiting is on this part, not one before it. */
+  | { ready: false; hint: string; here: boolean };
 
 function percentOf(watched: number, block: VideoBlock | AudioBlock): number {
   return Math.floor(
@@ -326,12 +329,14 @@ const PART_ICON: Record<PartKind, typeof FileText> = {
 };
 
 /** A small rounded label, in the band above a part's title. */
-function Chip({
+export function Chip({
   children,
   tone = "plain",
+  className,
 }: {
   children: ReactNode;
   tone?: "plain" | "lesson" | "watch";
+  className?: string;
 }) {
   return (
     <span
@@ -340,10 +345,27 @@ function Chip({
         tone === "lesson" && "bg-primary-soft font-bold text-primary-strong",
         tone === "watch" && "bg-warning-soft text-warning-foreground",
         tone === "plain" && "border border-border bg-muted",
+        className,
       )}
     >
       {children}
     </span>
+  );
+}
+
+/** That a video or recording has to be played, and how much of it. */
+export function MustWatchChip({
+  block,
+  className,
+}: {
+  block: VideoBlock | AudioBlock;
+  className?: string;
+}) {
+  return (
+    <Chip tone="watch" className={className}>
+      Must {block.kind === "VIDEO" ? "watch" : "hear"} {block.requiredPercent}% · no
+      skipping ahead
+    </Chip>
   );
 }
 
@@ -416,6 +438,37 @@ function PartHeading({
           {title}
         </h1>
       </div>
+      {badge}
+    </div>
+  );
+}
+
+/**
+ * The top of a video part: one row from `md` up, so the picture gets the rest
+ * of the window. A title too long for it is cut short on screen only.
+ */
+function VideoHeading({
+  label,
+  title,
+  titleRef,
+  badge,
+}: {
+  label: ReactNode;
+  title: string;
+  titleRef: TitleRef;
+  badge?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 md:h-10 md:flex-nowrap">
+      <p className="shrink-0 text-sm text-muted-foreground">{label}</p>
+      <h1
+        ref={titleRef}
+        tabIndex={-1}
+        title={title}
+        className="font-display text-[22px] leading-tight font-semibold tracking-[-0.01em] outline-none max-md:order-last max-md:basis-full max-md:text-balance md:min-w-0 md:flex-1 md:truncate"
+      >
+        {title}
+      </h1>
       {badge}
     </div>
   );
@@ -499,6 +552,8 @@ export type UnitPageProps = {
   alreadyComplete: boolean;
   /** Somebody who builds courses, previewing: nothing holds them back. */
   preview: boolean;
+  /** The video in full screen, by block id: nothing else on the page shows. */
+  stagedBlockId: string | null;
   onPosition: (blockId: string, seconds: number, watched: number) => void;
   onGoToPart: (part: number) => void;
   /** Whenever whether the part on screen lets the learner go on changes. */
@@ -538,6 +593,7 @@ export function UnitPage({
   seekTo,
   alreadyComplete,
   preview,
+  stagedBlockId,
   onPosition,
   onGoToPart,
   onReadiness,
@@ -595,6 +651,7 @@ export function UnitPage({
     if (unwatchedHere) {
       return {
         ready: false,
+        here: true,
         hint: watchHint(unwatchedHere, watchedNow[unwatchedHere.id] ?? 0),
       };
     }
@@ -602,6 +659,7 @@ export function UnitPage({
       const noun = unwatchedElsewhere.kind === "VIDEO" ? "video" : "recording";
       return {
         ready: false,
+        here: false,
         hint: `Part ${String(elsewherePart + 1)} has a ${noun} to finish before this lesson is done`,
       };
     }
@@ -627,6 +685,7 @@ export function UnitPage({
   }, [content.blocks]);
 
   function renderMedia(block: VideoBlock | AudioBlock) {
+    const alone = current?.kind === "video";
     const credited = blockWatched[block.id] ?? 0;
     const asked =
       positionsNow[block.id] ??
@@ -664,7 +723,20 @@ export function UnitPage({
       <ResumeOnce at={common.resumeAt}>
         {(resumeAt) =>
           block.kind === "VIDEO" ? (
-            <UnitVideo {...common} resumeAt={resumeAt} content={block} showTranscript />
+            <UnitVideo
+              {...common}
+              resumeAt={resumeAt}
+              content={block}
+              showTranscript
+              showWatchedLine={!alone}
+              staged={stagedBlockId === block.id}
+              // Edge to edge on a phone, where every pixel of it counts.
+              className={
+                alone && stagedBlockId === null
+                  ? "max-sm:-mx-4 max-sm:w-[calc(100%+2rem)] max-sm:rounded-none"
+                  : undefined
+              }
+            />
           ) : (
             <UnitAudio {...common} resumeAt={resumeAt} content={block} title={title} />
           )
@@ -778,35 +850,40 @@ export function UnitPage({
 
     return (
       <div className="flex flex-1 flex-col">
-        <PartBand
-          chips={chips}
-          title={title}
-          titleRef={titleRef}
-          lead={split?.lead ?? undefined}
-        />
+        {stagedBlockId === null ? (
+          <PartBand
+            chips={chips}
+            title={title}
+            titleRef={titleRef}
+            lead={split?.lead ?? undefined}
+          />
+        ) : null}
         <div className="mx-auto flex w-full max-w-260 flex-col gap-8 px-4 pt-11 pb-16 sm:px-8">
           {current.blocks.map((block, blockIndex) => {
             if (blockIndex === 0 && split) {
               return split.rest.trim() ? (
-                <div key={block.id}>{renderBlock(block, split.rest)}</div>
+                <div key={block.id} className={cn(stagedBlockId !== null && "hidden")}>
+                  {renderBlock(block, split.rest)}
+                </div>
               ) : null;
             }
             return (
               <div
                 key={block.id}
-                className={
-                  block.kind === "VIDEO"
-                    ? // No wider than lets the whole frame sit between the
-                      // player's header and footer.
-                      "mx-auto w-full max-w-[max(24rem,calc((100dvh_-_11rem)_*_16_/_9))]"
-                    : undefined
-                }
+                className={cn(
+                  // No wider than lets the whole frame sit between the
+                  // player's header and footer.
+                  block.kind === "VIDEO" &&
+                    "mx-auto w-full max-w-[max(24rem,calc((100dvh_-_11rem)_*_16_/_9))]",
+                  // Behind the video in full screen: out of the way of Tab too.
+                  stagedBlockId !== null && stagedBlockId !== block.id && "hidden",
+                )}
               >
                 {renderBlock(block)}
               </div>
             );
           })}
-          {nextCard}
+          {stagedBlockId === null ? nextCard : null}
         </div>
       </div>
     );
@@ -843,40 +920,41 @@ export function UnitPage({
       ? media
       : null;
 
+  const label = (
+    <>
+      <span className="font-semibold text-foreground">{lessonLabel}</span> · {partWord}
+      {PART_LABEL[current.kind]}
+    </>
+  );
+  const badge =
+    mustWatch && !played.has(mustWatch.id) ? <MustWatchChip block={mustWatch} /> : null;
+  const isVideo = current.kind === "video";
+  const Heading = isVideo ? VideoHeading : PartHeading;
+
   return (
-    <div className="flex flex-1 justify-center px-4 pt-4 pb-8 sm:px-8 sm:pt-5">
+    <div
+      className={cn(
+        "flex flex-1 justify-center px-4 pt-4 sm:px-8",
+        isVideo ? "pb-3.5" : "pb-8 sm:pt-5",
+      )}
+    >
       <div
         className={cn(
           "flex w-full flex-col gap-3",
           current.kind === "audio"
             ? "max-w-3xl"
-            : current.kind === "video"
-              ? // As wide as the window's height lets a 16:9 frame be, with the
-                // header, footer and heading above it, so the whole picture and
-                // its controls are on screen without scrolling.
-                "max-w-[min(100rem,max(36rem,calc((100dvh_-_15rem)_*_16_/_9)))]"
+            : isVideo
+              ? // As wide as the window's height lets a 16:9 frame be. 14rem is
+                // everything above and below the picture: the header 64px, 16
+                // of space, the heading 40, 12 to the picture, 14 under it, the
+                // footer 76 and the two lines beside them.
+                "max-w-[min(100rem,max(20rem,calc((100dvh_-_14rem)_*_16_/_9)))]"
               : "max-w-300",
         )}
       >
-        <PartHeading
-          label={
-            <>
-              <span className="font-semibold text-foreground">{lessonLabel}</span> ·{" "}
-              {partWord}
-              {PART_LABEL[current.kind]}
-            </>
-          }
-          title={title}
-          titleRef={titleRef}
-          badge={
-            mustWatch && !played.has(mustWatch.id) ? (
-              <Chip tone="watch">
-                Must {mustWatch.kind === "VIDEO" ? "watch" : "hear"}{" "}
-                {mustWatch.requiredPercent}% · no skipping ahead
-              </Chip>
-            ) : null
-          }
-        />
+        {stagedBlockId === null ? (
+          <Heading label={label} title={title} titleRef={titleRef} badge={badge} />
+        ) : null}
         {current.blocks.map((block) => (
           <div key={block.id}>{renderBlock(block)}</div>
         ))}
