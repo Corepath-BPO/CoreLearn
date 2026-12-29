@@ -562,9 +562,7 @@ export function useCheckedAnswers(
     ],
     queryFn: () =>
       Promise.all(
-        answers.map((answer) =>
-          api.quizzes.checkAnswer(quizId, attemptId ?? "", answer),
-        ),
+        answers.map((answer) => api.quizzes.checkAnswer(quizId, attemptId ?? "", answer)),
       ),
     enabled: enabled && attemptId !== null && answers.length > 0,
     staleTime: Infinity,

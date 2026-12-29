@@ -277,6 +277,65 @@ test("J and K do not leave a running quiz", async ({ page }) => {
   await expect(choice).toBeChecked();
 });
 
+/** A quiz with instant feedback, and two questions: one choice, then true or false. */
+const CHECKED_QUIZ =
+  "/learn/handling-difficult-conversations/unt_handling-difficult-conversations_2_3";
+
+test("a reopened quiz shows the answers it has already checked", async ({ page }) => {
+  /*
+   * The first answer checked stands on the server. A page that opened the
+   * question blank let the learner pick again, told them the old verdict and
+   * scored them on answers they could not see. COR-112, F4.
+   */
+  await page.goto(CHECKED_QUIZ);
+  await page.getByRole("button", { name: "Start the quiz" }).click();
+  await page.getByRole("radio", { name: "It finishes inside ten minutes" }).check();
+  await page.getByRole("button", { name: "Check answer" }).click();
+  await expect(page.getByText("Not quite")).toBeVisible();
+
+  await page.reload();
+
+  // Where they left off: the question still to answer.
+  await expect(
+    page.getByRole("heading", { level: 2, name: /^If someone raises their voice/ }),
+  ).toBeVisible();
+
+  // The one checked before is as they left it, verdict and all, and stands.
+  await page.getByRole("button", { name: "Previous question" }).click();
+  const chosen = page.getByRole("radio", { name: "It finishes inside ten minutes" });
+  await expect(chosen).toBeChecked();
+  await expect(chosen).toBeDisabled();
+  await expect(
+    page.getByRole("radio", { name: "You both know what happens next" }),
+  ).toBeDisabled();
+  await expect(page.getByText("Not quite")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Check answer" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Next question" })).toBeEnabled();
+});
+
+test("keyboard focus stays in a quiz after Check answer and Next question", async ({
+  page,
+}) => {
+  // The button pressed stops being one, and focus fell to the page (COR-92 review).
+  await page.goto(CHECKED_QUIZ);
+  await page.getByRole("button", { name: "Start the quiz" }).click();
+  await page.getByRole("radio", { name: "You both know what happens next" }).check();
+
+  await page.getByRole("button", { name: "Check answer" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("That is right")).toBeVisible();
+  // The one thing to do next.
+  await expect(page.getByRole("button", { name: "Next question" })).toBeFocused();
+
+  await page.keyboard.press("Enter");
+  // The new question, so it is read out and Tab reaches its answers.
+  await expect(
+    page.getByRole("heading", { level: 2, name: /^If someone raises their voice/ }),
+  ).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("radio", { name: "True" })).toBeFocused();
+});
+
 test("work can be handed in with a file attached", async ({ page }) => {
   // The near-miss write-up, which the seed has already sent back once.
   await page.goto(

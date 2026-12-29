@@ -137,12 +137,7 @@ export function QuizUnit({
     () => (instant && resumed ? resumed.answers : []),
     [instant, resumed],
   );
-  const verdicts = useCheckedAnswers(
-    quizId,
-    resumed?.id ?? null,
-    checkedBefore,
-    instant,
-  );
+  const verdicts = useCheckedAnswers(quizId, resumed?.id ?? null, checkedBefore, instant);
   const shownResults = useMemo(() => {
     const merged = new Map<string, QuestionResult>();
     for (const result of verdicts.data ?? []) merged.set(result.questionId, result);
