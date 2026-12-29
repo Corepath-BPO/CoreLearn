@@ -23,6 +23,7 @@ export * from "./outline";
 export * from "./survey";
 export * from "./assessment";
 export * from "./enrollment";
+export * from "./todo";
 export * from "./engagement";
 export * from "./files";
 export * from "./course-import";
