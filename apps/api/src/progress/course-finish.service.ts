@@ -2,6 +2,7 @@ import { randomInt } from "node:crypto";
 import { Injectable } from "@nestjs/common";
 import { type Prisma } from "@corelearn/database";
 
+import { liveCertificate } from "../certificates/live-certificate.js";
 import { featuresOf } from "../tenancy/limits.js";
 
 import { PointsService } from "../gamification/points.service.js";
@@ -75,28 +76,32 @@ export class CourseFinish {
         courses: { some: { courseId: enrollment.courseId } },
       },
       select: { id: true },
+      // Always in one order: each is locked in turn, below.
+      orderBy: { id: "asc" },
     });
     for (const path of paths) {
       await this.awardPath(tx, {
         pathId: path.id,
-        userIds: [enrollment.userId],
+        userId: enrollment.userId,
         now: input.now,
       });
     }
   }
 
   /**
-   * A path's certificate, for whichever of these people have finished every
-   * course on it and do not hold it yet. Without `userIds`, everybody who
-   * has — which is what saving a path does, so that a path built from courses
-   * people already finished gives them its certificate. DECISIONS 245.
+   * A path's certificate, for `userId` if they have finished every course on it
+   * and are due one. Without `userId`, for everybody who has — which is what
+   * saving a path does, so that a path built from courses people already
+   * finished gives them its certificate. DECISIONS 245.
    *
-   * The path page said "Your certificate is ready" and nothing ever issued
-   * one: path certificates did not exist anywhere in the API.
+   * Somebody who has had one before is due another only once it has expired or
+   * been revoked, and they have finished every course on the path again: since
+   * it was issued, or since it was revoked if it was. Otherwise saving the path
+   * would hand a withdrawn certificate straight back. DECISIONS 312.
    */
   async awardPath(
     tx: Prisma.TransactionClient,
-    input: { pathId: string; userIds?: readonly string[]; now: Date },
+    input: { pathId: string; userId?: string; now: Date },
   ): Promise<void> {
     const path = await tx.learningPath.findUniqueOrThrow({
       where: { id: input.pathId },
@@ -111,32 +116,53 @@ export class CourseFinish {
     if (path.certificateTemplateId === null || path.courses.length === 0) return;
     if (!(await featuresOf(tx, path.tenantId)).certificates) return;
 
+    // Before reading what they have finished, so that of two courses finished
+    // at once the second to get here sees the first.
+    if (input.userId !== undefined) {
+      await queueForPathCertificate(tx, path.id, input.userId);
+    }
+
     const courseIds = path.courses.map((row) => row.courseId);
     const finished = await tx.enrollment.groupBy({
       by: ["userId"],
       where: {
         courseId: { in: courseIds },
         status: "COMPLETED",
-        ...(input.userIds === undefined ? {} : { userId: { in: [...input.userIds] } }),
+        ...(input.userId === undefined ? {} : { userId: input.userId }),
       },
       _count: { courseId: true },
+      _min: { completedAt: true },
     });
-    const qualified = finished
-      .filter((row) => row._count.courseId === courseIds.length)
-      .map((row) => row.userId);
+    const qualified = finished.filter((row) => row._count.courseId === courseIds.length);
     if (qualified.length === 0) return;
 
-    const holding = new Set(
+    // The last one each of them was given, whatever became of it.
+    const previous = new Map(
       (
         await tx.certificate.findMany({
-          where: { pathId: path.id, userId: { in: qualified } },
-          select: { userId: true },
+          where: { pathId: path.id, userId: { in: qualified.map((row) => row.userId) } },
+          select: { userId: true, issuedAt: true, revokedAt: true },
+          orderBy: { issuedAt: "asc" },
         })
-      ).map((row) => row.userId),
+      ).map((row) => [row.userId, row]),
     );
 
-    for (const userId of qualified) {
-      if (holding.has(userId)) continue;
+    for (const { userId, _min } of qualified) {
+      const last = previous.get(userId);
+      if (last) {
+        const since = last.revokedAt ?? last.issuedAt;
+        const finishedAgain = _min.completedAt !== null && _min.completedAt > since;
+        if (!finishedAgain) continue;
+      }
+
+      // Asked again behind the lock: somebody else may have just issued it.
+      await queueForPathCertificate(tx, path.id, userId);
+      const holding = await tx.certificate.findFirst({
+        where: { pathId: path.id, userId, ...liveCertificate(input.now) },
+        select: { id: true },
+      });
+      if (holding) continue;
+
       await this.createCertificate(tx, {
         userId,
         tenantId: path.tenantId,
@@ -164,12 +190,22 @@ export class CourseFinish {
     // Switched off for the organisation: the course still completes, without one.
     if (!(await featuresOf(tx, input.tenantId)).certificates) return;
 
-    // Finishing a course twice does not issue a second certificate.
-    const existing = await tx.certificate.findFirst({
-      where: { userId: input.userId, courseId: input.courseId },
+    /*
+     * Finishing a course twice does not issue a second certificate while the
+     * first still counts. One that has expired or been revoked does not, so
+     * finishing again earns a new one and leaves the old as it was. Two
+     * finishes at once queue on the enrolment, which the rollup has just
+     * written, so the second sees the first's certificate. DECISIONS 312.
+     */
+    const holding = await tx.certificate.findFirst({
+      where: {
+        userId: input.userId,
+        courseId: input.courseId,
+        ...liveCertificate(input.now),
+      },
       select: { id: true },
     });
-    if (existing) return;
+    if (holding) return;
 
     await this.createCertificate(tx, {
       userId: input.userId,
@@ -232,6 +268,20 @@ export class CourseFinish {
 
     await this.notify.certificateEarned(tx, { id: certificate.id, userId: input.userId });
   }
+}
+
+/**
+ * Waits for anybody else deciding this person's certificate for this path, then
+ * holds it until the transaction ends. A course's certificate needs no lock of
+ * its own, but a path's can be earned by two courses finishing at once, or by
+ * one finishing while the path is saved, and those share no row.
+ */
+async function queueForPathCertificate(
+  tx: Prisma.TransactionClient,
+  pathId: string,
+  userId: string,
+): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`path-certificate:${pathId}:${userId}`}))`;
 }
 
 /**
