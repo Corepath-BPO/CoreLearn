@@ -517,7 +517,8 @@ DECISIONS 267–269.
 
 ### Known gaps
 
-- A locked lesson's content is still in the course detail response (267).
+- ~~A locked lesson's content is still in the course detail response (267).~~ Fixed by
+  DECISIONS 315.
 - Vimeo's own controls on a free account undo a skip rather than prevent it (269).
 - The dev database was not migrated; the work ran against a scratch database.
 
