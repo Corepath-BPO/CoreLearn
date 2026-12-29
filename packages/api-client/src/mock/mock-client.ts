@@ -86,6 +86,7 @@ import {
   type Certificate,
   type Course,
   type CourseDetail,
+  type EnrolledCourse,
   type Enrollment,
   type Group,
   type Paginated,
@@ -96,6 +97,7 @@ import {
   type QuizAnswer,
   type QuizAttempt,
   type Section,
+  type TodoItem,
   type Unit,
   type UnitType,
   type User,
@@ -118,8 +120,10 @@ import {
   reportFileName,
   type ExportableReport,
   type ReportRange,
+  nextUnitOf,
   questionRowOf,
   rollUpEnrollment,
+  toDoList,
   withheldContent,
   type ReadinessRow,
 } from "@corelearn/contracts";
@@ -446,11 +450,15 @@ export class MockApiClient implements ApiClient {
   }
 
   /**
-   * When each lesson was opened and its watched time last credited, by
-   * `enrollmentId:unitId`. The API keeps both on the progress row; the
-   * contract does not carry them, so the mock keeps them here, for this tab.
+   * When each lesson was opened, its watched time last credited and the last
+   * write made to it, by `enrollmentId:unitId`. The API keeps them on the
+   * progress row; the contract does not carry them, so the mock keeps them
+   * here, for this tab.
    */
-  #lessonClocks = new Map<string, { openedAt: number; creditedAt: number | null }>();
+  #lessonClocks = new Map<
+    string,
+    { openedAt: number; creditedAt: number | null; writtenAt: number }
+  >();
 
   /** The lessons of a course still locked for an enrolment, as the API works them out. */
   #locksFor(
@@ -841,19 +849,26 @@ export class MockApiClient implements ApiClient {
   #enrolledCourse(enrollment: Enrollment) {
     const course = this.#courseById(enrollment.courseId);
     const units = this.#unitsFor(course.id);
-    const nextUnit =
-      units.find((unit) => {
-        const progress = this.#store.unitProgress.find(
-          (p) => p.enrollmentId === enrollment.id && p.unitId === unit.id,
-        );
-        return progress?.status !== "COMPLETED";
-      }) ?? null;
+    const next = nextUnitOf({
+      units: units.map((unit) => ({
+        id: unit.id,
+        title: unit.title,
+        quizId: unit.content.type === "QUIZ" ? (unit.content.quizId as string) : null,
+      })),
+      completedUnitIds: new Set(
+        this.#store.unitProgress
+          .filter((p) => p.enrollmentId === enrollment.id && p.status === "COMPLETED")
+          .map((p) => p.unitId as string),
+      ),
+      passedQuizIds: this.#passedQuizIds(enrollment.userId),
+      finished: enrollment.completedAt !== null,
+    });
 
     return {
       enrollment,
       course: CourseSummarySchema.parse(course),
-      nextUnitTitle: nextUnit?.title ?? null,
-      nextUnitId: nextUnit?.id ?? null,
+      nextUnitTitle: next?.title ?? null,
+      nextUnitId: next?.id ?? null,
     };
   }
 
@@ -864,6 +879,52 @@ export class MockApiClient implements ApiClient {
       (e) =>
         e.userId === user.id &&
         this.#store.courses.find((c) => c.id === e.courseId)?.status !== "DRAFT",
+    );
+  }
+
+  /** The To do list, from the rows the API reads for it. DECISIONS 320. */
+  #todo(enrolled: EnrolledCourse[]): TodoItem[] {
+    const user = this.#currentUser();
+    const now = Date.now();
+    const window =
+      this.#store.tenant.settings.certificateExpiryRemindersDays * 86_400_000;
+    const renewals = new Map<string, string>(
+      this.#store.certificates.flatMap(({ userId, courseId, expiresAt }) => {
+        if (userId !== user.id || courseId === null || expiresAt === null) return [];
+        const left = Date.parse(expiresAt) - now;
+        return left > 0 && left <= window ? [[courseId, expiresAt] as const] : [];
+      }),
+    );
+
+    return toDoList(
+      enrolled.map((item) => ({
+        item,
+        renewBy: renewals.get(item.course.id) ?? null,
+        lastOpenedAt: this.#lastOpenedAt(item.enrollment),
+      })),
+      new Date(now),
+    );
+  }
+
+  /** When the learner was last in a course, or null if they have not opened it. */
+  #lastOpenedAt(enrollment: Enrollment): string | null {
+    const times = this.#store.unitProgress
+      .filter((p) => p.enrollmentId === enrollment.id && p.status !== "NOT_STARTED")
+      .map(
+        (p) =>
+          this.#lessonClocks.get(`${p.enrollmentId}:${p.unitId}`)?.writtenAt ??
+          // From the seed, or before this tab was reloaded: the clock is not kept.
+          Date.parse(p.completedAt ?? enrollment.enrolledAt),
+      );
+    return times.length === 0 ? null : new Date(Math.max(...times)).toISOString();
+  }
+
+  /** The quizzes this learner has a passing attempt at. */
+  #passedQuizIds(userId: string): Set<string> {
+    return new Set(
+      this.#store.quizAttempts
+        .filter((attempt) => attempt.userId === userId && attempt.passed)
+        .map((attempt) => attempt.quizId as string),
     );
   }
 
@@ -890,11 +951,7 @@ export class MockApiClient implements ApiClient {
       completedUnitIds: new Set(
         progress.filter((p) => p.status === "COMPLETED").map((p) => p.unitId as string),
       ),
-      passedQuizIds: new Set(
-        this.#store.quizAttempts
-          .filter((attempt) => attempt.userId === enrollment.userId && attempt.passed)
-          .map((attempt) => attempt.quizId as string),
-      ),
+      passedQuizIds: this.#passedQuizIds(enrollment.userId),
       completionRule: course.completionRule,
       finishedBefore: enrollment.completedAt !== null,
       // A reset puts the rows back to not started, where the API deletes them.
@@ -1110,6 +1167,7 @@ export class MockApiClient implements ApiClient {
         ).length * 15;
 
       return this.#respond(LearnerHomeSchema, {
+        todo: this.#todo(enrolled),
         continueLearning,
         weeklyGoal: {
           minutesDone,
@@ -2311,7 +2369,12 @@ export class MockApiClient implements ApiClient {
       // credited no faster than the clock allows. DECISIONS 268.
       const key = `${input.enrollmentId}:${input.unitId}`;
       const now = Date.now();
-      const clock = this.#lessonClocks.get(key) ?? { openedAt: now, creditedAt: null };
+      const clock = this.#lessonClocks.get(key) ?? {
+        openedAt: now,
+        creditedAt: null,
+        writtenAt: now,
+      };
+      clock.writtenAt = now;
       this.#lessonClocks.set(key, clock);
 
       const page = unit?.content.type === "PAGE" ? unit.content : null;

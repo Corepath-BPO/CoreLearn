@@ -118,6 +118,13 @@ describe("the mock's rollup", () => {
     });
   });
 
+  it("says the quiz holding it is the lesson to open next", async () => {
+    const { store, units, enrollment } = everyLessonDoneNoQuizPassed();
+    const person = await seededWith(store).users.get(enrollment.userId);
+    const row = person.enrollments.find((item) => item.enrollment.id === enrollment.id);
+    expect(row?.nextUnitId).toBe(units.find((unit) => unit.content.type === "QUIZ")?.id);
+  });
+
   it("finishes it once the quiz has a passing attempt", async () => {
     const { store, units, enrollment, quiz } = everyLessonDoneNoQuizPassed();
     store.quizAttempts.push(

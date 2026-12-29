@@ -89,6 +89,24 @@ export const EnrollmentStatusSchema = z.enum([
 ]);
 export type EnrollmentStatus = z.infer<typeof EnrollmentStatusSchema>;
 
+/** What a course is to the person taking it. `learnerKindOf` decides it. DECISIONS 320. */
+export const LearnerKindSchema = z.enum(["COURSE"]);
+export type LearnerKind = z.infer<typeof LearnerKindSchema>;
+
+/**
+ * The one thing to do next on a To do row. SIGN, BOOK and JOIN are for lessons
+ * to sign and to attend, which do not exist yet, so nothing sends them.
+ */
+export const NextActionSchema = z.enum([
+  "START",
+  "RESUME",
+  "SIGN",
+  "BOOK",
+  "JOIN",
+  "RENEW",
+]);
+export type NextAction = z.infer<typeof NextActionSchema>;
+
 export const SubmissionStatusSchema = z.enum(["SUBMITTED", "GRADED", "NEEDS_REVISION"]);
 export type SubmissionStatus = z.infer<typeof SubmissionStatusSchema>;
 
