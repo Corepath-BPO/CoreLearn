@@ -331,7 +331,7 @@ describe("somebody who may edit the course, and is on it too", () => {
     await expectBriefRead(eve);
   });
 
-  it("waits like any learner to take the quiz or hand work in", async () => {
+  it("waits like any learner to take the quiz, upload a file or hand work in", async () => {
     await cleoTeaches();
     for (const editor of [cleo, eve]) {
       await expectQuizRefused(editor, "LESSON_LOCKED");
@@ -340,6 +340,7 @@ describe("somebody who may edit the course, and is on it too", () => {
         .set("Cookie", editor)
         .expect(422);
       expect(start.body.code).toBe("LESSON_LOCKED");
+      await expectUploadRefused(editor, "LESSON_LOCKED");
       await expectHandInRefused(editor, "LESSON_LOCKED");
     }
   });

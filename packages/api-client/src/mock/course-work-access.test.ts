@@ -117,9 +117,9 @@ describe("a quiz, a brief and a hand-in", () => {
     for (const persona of ["ADMIN", "INSTRUCTOR"] as const) {
       const api = as(persona);
       await api.enrollments.selfEnrol(COURSE);
-      const { quiz, brief, handIn } = requests(api, work);
+      const { quiz, brief, upload, handIn } = requests(api, work);
       expect((await brief()).id).toBe(work.assignmentId);
-      for (const ask of [quiz, () => api.quizzes.start(work.quizId), handIn]) {
+      for (const ask of [quiz, () => api.quizzes.start(work.quizId), upload, handIn]) {
         await expect(ask()).rejects.toMatchObject({ code: "LESSON_LOCKED" });
       }
     }
@@ -134,8 +134,8 @@ describe("a quiz, a brief and a hand-in", () => {
 
     const api = as("INSTRUCTOR");
     await api.enrollments.selfEnrol(ANOTHER);
-    const { quiz, brief, handIn } = requests(api, workOn(ANOTHER));
-    for (const ask of [quiz, brief, handIn]) {
+    const { quiz, brief, upload, handIn } = requests(api, workOn(ANOTHER));
+    for (const ask of [quiz, brief, upload, handIn]) {
       await expect(ask()).rejects.toMatchObject({ code: "LESSON_LOCKED" });
     }
   });

@@ -146,7 +146,7 @@ export async function assertMayReadBrief(
     where: { id: unitId },
     select: { section: { select: { courseId: true } } },
   });
-  if (!unit) return;
+  if (!unit) throw notFound("That lesson");
   if (await canEditCourse(tx, session, unit.section.courseId)) return;
 
   await assertMayOpenLesson(tx, session, unitId);

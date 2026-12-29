@@ -407,7 +407,9 @@ export class MockApiClient implements ApiClient {
    * DECISIONS 321.
    */
   #assertMayReadBrief(unitId: string): void {
-    if (this.#canEditCourse(this.#courseOfUnit(unitId))) return;
+    const courseId = this.#courseOfUnit(unitId);
+    // An administrator edits any course, but a lesson on none is refused below.
+    if (courseId !== null && this.#canEditCourse(courseId)) return;
     this.#assertMayOpenLesson(unitId);
   }
 

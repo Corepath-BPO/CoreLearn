@@ -7546,8 +7546,8 @@ said nothing.
 they may (`assertMayReadBrief`). Everybody else is asked what 319 asks. The mock has the same
 rule.
 
-- **Taking the quiz and handing work in still wait for the lesson**, for an editor who is on the
-  course. Those are what they joined to do, and they are saved in their name.
+- **Taking the quiz, uploading a file and handing work in still wait for the lesson**, for an
+  editor who is on the course. Those are what they joined to do, and they are saved in their name.
 - **So does the learner's copy of a quiz** (`GET /quizzes/:id/learner`). Only the player asks for
   it, to take the quiz. The builder reads the author's copy, which never asked about the lock.
 - **It is the right to edit this course that counts**, not being an instructor. One who is taking
