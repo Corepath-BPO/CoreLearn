@@ -18,6 +18,7 @@ import { notAllowed, notFound } from "../common/api-error.js";
 import { iso, isoOrNull } from "../common/mappers.js";
 import { NotifyService } from "../notify/notify.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
+import { lockAdministrators } from "../tenancy/administrators.js";
 import { assertSeats } from "../tenancy/limits.js";
 import { RequestContext } from "../tenancy/request-context.js";
 import { AUDIT_SELECT, recordAudit, toAuditEvent } from "./console-support.js";
@@ -268,6 +269,10 @@ export class PeopleService {
     actor: StaffContext,
   ): Promise<ConsolePersonDetail> {
     await this.prisma.console(async (tx) => {
+      const { organisation: theirs } = await this.find(tx, id);
+      // Read again once nobody else is changing who runs the organisation:
+      // they may have been handed it while this waited.
+      await lockAdministrators(tx, theirs.id);
       const { person, organisation } = await this.find(tx, id);
       if (person.owner) {
         throw notAllowed(

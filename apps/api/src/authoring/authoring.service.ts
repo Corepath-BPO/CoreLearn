@@ -1279,6 +1279,10 @@ export class AuthoringService {
    * instructor's, so nobody can take a course from a colleague or lock
    * themselves out of their own — and only somebody who can teach, so a
    * learner is never handed the builder. DECISIONS 217.
+   *
+   * Somebody already on the list may stay whatever their role is now: an
+   * instructor made a learner keeps their place, without any rights from it,
+   * and refusing it would stop every other change to the list. DECISIONS 313.
    */
   private async setInstructors(
     tx: Prisma.TransactionClient,
@@ -1292,7 +1296,10 @@ export class AuthoringService {
     const teachers = await tx.user.count({
       where: {
         id: { in: unique },
-        role: { in: ["INSTRUCTOR", "ADMIN", "SUPER_ADMIN"] },
+        OR: [
+          { role: { in: ["INSTRUCTOR", "ADMIN", "SUPER_ADMIN"] } },
+          { instructorOn: { some: { courseId } } },
+        ],
       },
     });
     if (teachers !== unique.length) {

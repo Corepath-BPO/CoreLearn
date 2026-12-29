@@ -3,9 +3,12 @@ import { Injectable } from "@nestjs/common";
 import { type Prisma } from "@corelearn/database";
 import {
   EmailSchema,
+  PERSON_ROLE_LABEL,
   emailDomainAllowed,
+  fullName,
   SeatsSchema,
   UserDetailSchema,
+  type ChangeRoleRequest,
   type InviteUsersRequest,
   type Paginated,
   type Role,
@@ -29,6 +32,10 @@ import { EnrollmentsService } from "../enrollments/enrollments.service.js";
 import { NotifyService } from "../notify/notify.service.js";
 import { logActivity } from "../reports/activity-log.js";
 import { PrismaService } from "../prisma/prisma.service.js";
+import {
+  assertMayRemoveAdministrator,
+  lockAsPeopleManager,
+} from "../tenancy/administrators.js";
 import { assertSeats, seatsOf } from "../tenancy/limits.js";
 import { assertOwn } from "../tenancy/own-records.js";
 import { RequestContext } from "../tenancy/request-context.js";
@@ -378,6 +385,66 @@ export class UsersService {
   }
 
   /**
+   * Makes somebody a learner, an instructor or an administrator.
+   *
+   * It applies to whatever they do next, with nothing to sign out of: the
+   * role is read from their row on every request. Somebody invited or
+   * deactivated has the new role when they come in or come back.
+   *
+   * Nothing else is touched. An instructor made a learner stays named on
+   * their courses, which gives a learner no rights, so the courses, marks and
+   * learners are as they were, and they teach the same courses again if they
+   * are made an instructor again. DECISIONS 313.
+   */
+  async changeRole(userId: string, role: ChangeRoleRequest["role"]): Promise<User> {
+    const session = this.context.requireSession();
+
+    if (userId === session.userId) {
+      throw notAllowed(
+        "You cannot change your own role. Ask another administrator to do it.",
+      );
+    }
+
+    return this.prisma.transaction(async (tx) => {
+      await lockAsPeopleManager(tx, session);
+
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        select: USER_SELECT,
+      });
+
+      if (!user) throw notFound("That person");
+      if (user.role === role) return toUser(user);
+
+      await assertMayRemoveAdministrator(tx, {
+        tenantId: session.tenantId,
+        actorId: session.userId,
+        person: user,
+        ownerOnly: "Only the owner can change another administrator's role.",
+      });
+
+      const updated = await tx.user.update({
+        where: { id: userId },
+        data: { role },
+        select: USER_SELECT,
+      });
+
+      // Nobody has a name until they accept their invitation.
+      const who = user.status === "INVITED" ? user.email : fullName(user);
+      await logActivity(tx, {
+        tenantId: session.tenantId,
+        actorId: session.userId,
+        action: "ROLE_CHANGED",
+        targetType: "USER",
+        targetId: userId,
+        summary: `changed ${who} from ${PERSON_ROLE_LABEL[user.role].toLowerCase()} to ${PERSON_ROLE_LABEL[role].toLowerCase()}`,
+      });
+
+      return toUser(updated);
+    });
+  }
+
+  /**
    * Ends their access now, not at their next sign-in.
    *
    * Marking the row and leaving their sessions alive would mean somebody
@@ -392,6 +459,8 @@ export class UsersService {
     }
 
     return this.prisma.transaction(async (tx) => {
+      await lockAsPeopleManager(tx, session);
+
       const user = await tx.user.findUnique({
         where: { id: userId },
         select: { id: true, role: true },
@@ -399,43 +468,12 @@ export class UsersService {
 
       if (!user) throw notFound("That person");
 
-      /*
-       * The owner is nobody's to deactivate, and another administrator only
-       * the owner's — so two administrators cannot lock each other out, and
-       * an organisation always keeps the one person who can delete it.
-       */
-      const { ownerId } = await tx.tenant.findUniqueOrThrow({
-        where: { id: session.tenantId },
-        select: { ownerId: true },
+      await assertMayRemoveAdministrator(tx, {
+        tenantId: session.tenantId,
+        actorId: session.userId,
+        person: user,
+        ownerOnly: "Only the owner can deactivate another administrator.",
       });
-      if (userId === ownerId) {
-        throw notAllowed(
-          "This is the organisation's owner. They have to hand ownership to another administrator first.",
-        );
-      }
-      if (
-        (user.role === "ADMIN" || user.role === "SUPER_ADMIN") &&
-        session.userId !== ownerId
-      ) {
-        throw notAllowed("Only the owner can deactivate another administrator.");
-      }
-
-      // Otherwise an organisation can lock itself out of its own settings.
-      if (user.role === "ADMIN" || user.role === "SUPER_ADMIN") {
-        const remaining = await tx.user.count({
-          where: {
-            role: { in: ["ADMIN", "SUPER_ADMIN"] },
-            status: "ACTIVE",
-            id: { not: userId },
-          },
-        });
-
-        if (remaining === 0) {
-          throw notAllowed(
-            "This is the last active administrator. Promote somebody else first.",
-          );
-        }
-      }
 
       const updated = await tx.user.update({
         where: { id: userId },

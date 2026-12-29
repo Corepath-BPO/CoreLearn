@@ -16,6 +16,7 @@ import { TENANT_SELECT, toTenant } from "../common/mappers.js";
 import { FilesService } from "../files/files.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { OBJECT_STORE, type ObjectStore } from "../storage/object-store.js";
+import { lockAdministrators } from "../tenancy/administrators.js";
 import { featureOff } from "../tenancy/limits.js";
 import { RequestContext } from "../tenancy/request-context.js";
 
@@ -161,26 +162,34 @@ export class SettingsService {
    * not a way to promote anybody.
    */
   async transferOwnership(userId: string): Promise<OrganisationSettings> {
-    const session = await this.requireOwner();
+    const session = this.context.requireSession();
 
-    if (userId === session.userId) {
-      throw notAllowed("You already own this organisation.");
-    }
+    await this.prisma.transaction(async (tx) => {
+      // Before anything is read, or their role could change under the check.
+      await lockAdministrators(tx, session.tenantId);
 
-    const target = await this.prisma.scoped.user.findUnique({
-      where: { id: userId },
-      select: { role: true, status: true },
-    });
-    if (!target) throw notFound("That person");
-    if (target.role !== "ADMIN" || target.status !== "ACTIVE") {
-      throw notAllowed(
-        "Ownership can only go to an active administrator. Make them an administrator first.",
-      );
-    }
+      const { ownerId } = await tx.tenant.findUniqueOrThrow({
+        where: { id: session.tenantId },
+        select: { ownerId: true },
+      });
+      if (ownerId !== session.userId) throw forbidden();
+      if (userId === ownerId) throw notAllowed("You already own this organisation.");
 
-    await this.prisma.scoped.tenant.update({
-      where: { id: this.context.tenantId() },
-      data: { ownerId: userId },
+      const target = await tx.user.findUnique({
+        where: { id: userId },
+        select: { role: true, status: true },
+      });
+      if (!target) throw notFound("That person");
+      if (target.role !== "ADMIN" || target.status !== "ACTIVE") {
+        throw notAllowed(
+          "Ownership can only go to an active administrator. Make them an administrator first.",
+        );
+      }
+
+      await tx.tenant.update({
+        where: { id: session.tenantId },
+        data: { ownerId: userId },
+      });
     });
 
     return this.organisationSettings();

@@ -240,7 +240,7 @@ function HandOverDialog({ ownerId, onClose }: { ownerId: string; onClose: () => 
         ) : candidates.length === 0 ? (
           <p className="text-sm text-pretty">
             There is nobody to hand it to yet. Ownership can only go to another active
-            administrator — invite one under Users first.
+            administrator. Open somebody under Users and make them one first.
           </p>
         ) : (
           <div>
