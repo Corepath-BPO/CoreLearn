@@ -7529,3 +7529,29 @@ so the page needs that settled before it offers a Renew button. A row also goes 
 certificate runs out, as the reminder does. Any due date comes before any renewal, so a course
 due in two months is above a certificate that runs out tomorrow. Marking a learner's work also
 writes to their progress, so it can move a course up among those with no date.
+
+---
+
+## 321 — Whoever may edit a course reads its assignment briefs, even while a lesson is locked for them
+
+**Context.** 319 lets somebody who may edit a course read its briefs, and 267 locks a lesson
+for anybody enrolled until the ones before it are finished. Somebody who is both was treated as
+a learner only. An author who joined their own course to try it, which the preview tells them to
+do, was then refused its briefs with `LESSON_LOCKED` by `GET /assignments/:id`. That route also
+serves two screens where they are not a learner. The builder showed "The brief could not load"
+where the brief is written, so it could not be edited. The marking sheet left the brief out and
+said nothing.
+
+**Decision.** Reading a brief asks first whether the person may edit the course, and answers if
+they may (`assertMayReadBrief`). Everybody else is asked what 319 asks. The mock has the same
+rule.
+
+- **Taking the quiz, uploading a file and handing work in still wait for the lesson**, for an
+  editor who is on the course. Those are what they joined to do, and they are saved in their name.
+- **So does the learner's copy of a quiz** (`GET /quizzes/:id/learner`). Only the player asks for
+  it, to take the quiz. The builder reads the author's copy, which never asked about the lock.
+- **It is the right to edit this course that counts**, not being an instructor. One who is taking
+  a colleague's course waits like any other learner on it.
+
+**Consequence.** The player is as it was: it is not sent a locked lesson's content, whoever asks,
+so an author trying their course still meets its lessons in order.

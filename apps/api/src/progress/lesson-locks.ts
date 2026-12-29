@@ -105,8 +105,10 @@ export async function assertLessonOpen(
  *
  * Holding the id is not a reason to be answered: the course detail gives the
  * ids out even where it withholds the content (315). The one exception is
- * somebody who may edit the course, who writes the brief in the builder, reads
- * it beside the work they are marking, and is not on the course or meant to be.
+ * somebody who may edit the course and is not on it. One who has joined it
+ * waits for the lesson like anybody else, because taking the quiz or handing
+ * work in is what they joined to do; only the brief is theirs to read either
+ * way, through `assertMayReadBrief` below.
  */
 export async function assertMayOpenLesson(
   tx: Prisma.TransactionClient,
@@ -127,4 +129,25 @@ export async function assertMayOpenLesson(
   }
 
   await assertLessonOpen(tx, { userId: session.userId, unitId });
+}
+
+/**
+ * As `assertMayOpenLesson`, for reading an assignment's brief, which somebody
+ * who may edit the course always can. They write it in the builder and read it
+ * beside the work they are marking, and joining the course to try it as a
+ * learner does not stop them doing either. DECISIONS 321.
+ */
+export async function assertMayReadBrief(
+  tx: Prisma.TransactionClient,
+  session: Pick<SessionContext, "userId" | "role">,
+  unitId: string,
+): Promise<void> {
+  const unit = await tx.unit.findUnique({
+    where: { id: unitId },
+    select: { section: { select: { courseId: true } } },
+  });
+  if (!unit) throw notFound("That lesson");
+  if (await canEditCourse(tx, session, unit.section.courseId)) return;
+
+  await assertMayOpenLesson(tx, session, unitId);
 }
