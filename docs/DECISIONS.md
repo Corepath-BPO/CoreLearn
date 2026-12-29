@@ -7334,6 +7334,38 @@ there for them.
 
 ---
 
+## 315 — The course detail sends a learner only the lessons they may read
+
+**Context.** 267 left a locked lesson's content in the course detail (`GET /courses/:slug`):
+the player withheld it, but anybody reading the raw response could read ahead. The same
+route also sent every lesson of a published assigned-only course to any learner in the
+organisation, enrolled or not, although the player refuses them that course (COR-6). The
+builder's copy by id was closed to learners in 282.
+
+**Decision.** For somebody who does not build courses, or who is enrolled on this one, the
+course detail withholds the content of:
+
+- a lesson that has not opened for them yet (267), and
+- every lesson of an assigned-only course they are not on.
+
+A withheld lesson keeps its title, type, place and `isLocked`, and its content is
+`withheldContent` from the contracts: the same shape, nothing of the lesson. A page is one
+note saying it opens later. A survey keeps its setting and no questions. A quiz or an
+assignment keeps only its id, because the routes behind it already check the lock and the
+enrolment. `CourseDetail` keeps one contract, so the overview and the builder need no change.
+The API and the mock use the same function.
+
+A catalogue course is open to anybody in the organisation, so somebody who has not joined
+yet still sees all of it, as before. An author previewing a course they are not on still sees
+everything, open.
+
+**Consequence.** This supersedes the Consequence paragraph of 267. Lesson files are still
+served to anybody signed in to the organisation (M18). With the content withheld their ids
+are no longer in the course detail, but an id learned elsewhere still downloads. Checking a
+file against its lesson's enrolment and lock is left for a follow-up.
+
+---
+
 ## 317 — The course home stops widening at 64rem
 
 **Context.** With the sidebar out of the way (314), the course home's form took everything

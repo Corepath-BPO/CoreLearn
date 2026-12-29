@@ -119,6 +119,44 @@ export const UnitContentSchema = z.discriminatedUnion("type", [
 ]);
 export type UnitContent = z.infer<typeof UnitContentSchema>;
 
+/** The one block a withheld page carries, in place of the lesson's own. */
+export const WITHHELD_PAGE_TEXT =
+  "<p>This lesson opens when you reach it in the course.</p>";
+
+/**
+ * A lesson's content as the course detail sends it to somebody who may not
+ * read it yet: a lesson that has not opened for them (267), or any lesson of
+ * an assigned-only course they are not on. DECISIONS 315.
+ *
+ * The same shape as the real thing, so `CourseDetail` keeps one contract,
+ * but nothing of the lesson in it. A page is one note saying it opens later;
+ * a survey keeps its setting and loses its questions; a quiz or an assignment
+ * keeps only its id, which says nothing, because the routes behind it check
+ * the same lock themselves. The API and the mock both use this.
+ */
+export function withheldContent(content: UnitContent): UnitContent {
+  switch (content.type) {
+    case "PAGE":
+      return {
+        type: "PAGE",
+        blocks: [
+          {
+            id: IdSchema.parse("withheld"),
+            kind: "TEXT",
+            style: "NOTE",
+            html: WITHHELD_PAGE_TEXT,
+          },
+        ],
+      };
+    case "SURVEY":
+      return { type: "SURVEY", anonymous: content.anonymous, questions: [] };
+    case "QUIZ":
+      return { type: "QUIZ", quizId: content.quizId };
+    case "ASSIGNMENT":
+      return { type: "ASSIGNMENT", assignmentId: content.assignmentId };
+  }
+}
+
 /**
  * What counts as finishing a unit. Also a union, because "reached the end"
  * and "passed the quiz" are not the same kind of rule and the player has to

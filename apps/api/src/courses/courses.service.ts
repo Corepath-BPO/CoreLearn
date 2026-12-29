@@ -211,10 +211,19 @@ export class CoursesService {
           ? await lessonLocks(tx, { courseId: row.id, enrollmentId: enrolled.id })
           : NO_LOCKS,
       ]);
-      return toCourseDetail(
-        { ...row, sections: withoutUnits(row.sections, unready) },
-        locks.locked,
-      );
+      const sections = withoutUnits(row.sections, unready);
+      /*
+       * What a learner may not read yet comes without its content: a lesson
+       * that has not opened for them, and every lesson of an assigned-only
+       * course they are not on, which is for the people it was given to. A
+       * catalogue course is open to anybody here, so its overview shows all
+       * of it before they join. DECISIONS 315.
+       */
+      const withheld =
+        !enrolled && row.visibility === "ASSIGNED_ONLY"
+          ? new Set(sections.flatMap((section) => section.units.map((unit) => unit.id)))
+          : locks.locked;
+      return toCourseDetail({ ...row, sections }, locks.locked, withheld);
     }
 
     return toCourseDetail(row);
