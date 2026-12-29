@@ -7,7 +7,8 @@ import { MockApiClient } from "./mock-client";
 import { buildSeed } from "./seed";
 
 /**
- * Who may read a quiz's questions and an assignment's brief, and hand work in,
+ * Who may read a quiz's questions and an assignment's brief, upload a file for
+ * the assignment and hand work in,
  * the same on the mock as on the API (DECISIONS 319): somebody on the course,
  * once the lesson has opened, or somebody who may edit it.
  *
@@ -51,6 +52,11 @@ function requests(api: MockApiClient, work: ReturnType<typeof workOn>) {
   return {
     quiz: () => api.quizzes.forLearner(work.quizId),
     brief: () => api.assignments.get(work.assignmentId),
+    upload: () =>
+      api.files.upload(
+        { purpose: "SUBMISSION", assignmentId: work.assignmentId },
+        new File(["%PDF-1.7"], "notes.pdf", { type: "application/pdf" }),
+      ),
     handIn: () =>
       api.assignments.submit({
         assignmentId: toId(work.assignmentId),
@@ -64,9 +70,9 @@ describe("a quiz, a brief and a hand-in", () => {
   it("are refused to a learner who is not on the course, until they join it", async () => {
     const api = client()("NEW_LEARNER");
     const work = workOn(COURSE);
-    const { quiz, brief, handIn } = requests(api, work);
+    const { quiz, brief, upload, handIn } = requests(api, work);
 
-    for (const ask of [quiz, brief, handIn]) {
+    for (const ask of [quiz, brief, upload, handIn]) {
       await expect(ask()).rejects.toMatchObject({ code: "NOT_ALLOWED" });
     }
     expect(await api.assignments.mySubmission(work.assignmentId)).toBeNull();
@@ -74,6 +80,7 @@ describe("a quiz, a brief and a hand-in", () => {
     await api.enrollments.selfEnrol(COURSE);
     expect((await quiz()).id).toBe(work.quizId);
     expect((await brief()).id).toBe(work.assignmentId);
+    expect((await upload()).fileName).toBe("notes.pdf");
     expect((await handIn()).status).toBe("SUBMITTED");
   });
 
@@ -83,8 +90,8 @@ describe("a quiz, a brief and a hand-in", () => {
 
     const api = as("NEW_LEARNER");
     await api.enrollments.selfEnrol(COURSE);
-    const { quiz, brief, handIn } = requests(api, workOn(COURSE));
-    for (const ask of [quiz, brief, handIn]) {
+    const { quiz, brief, upload, handIn } = requests(api, workOn(COURSE));
+    for (const ask of [quiz, brief, upload, handIn]) {
       await expect(ask()).rejects.toMatchObject({ code: "LESSON_LOCKED" });
     }
   });
@@ -102,8 +109,11 @@ describe("a quiz, a brief and a hand-in", () => {
   });
 
   it("are refused to an instructor of some other course", async () => {
-    const { quiz, brief, handIn } = requests(client()("INSTRUCTOR"), workOn(ANOTHER));
-    for (const ask of [quiz, brief, handIn]) {
+    const { quiz, brief, upload, handIn } = requests(
+      client()("INSTRUCTOR"),
+      workOn(ANOTHER),
+    );
+    for (const ask of [quiz, brief, upload, handIn]) {
       await expect(ask()).rejects.toMatchObject({ code: "NOT_ALLOWED" });
     }
   });
