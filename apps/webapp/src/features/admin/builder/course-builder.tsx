@@ -303,6 +303,13 @@ export function CourseBuilder({
   const [chosen, setChosen] = useState<BuilderSelection | null>(null);
   const editor = useRef<EditorHandle>(null);
   const [dirty, setDirty] = useState(false);
+  // The same, for an answer that arrives later: a lesson is added over a
+  // request, and what was typed meanwhile is not in the render that asked.
+  const dirtyNow = useRef(false);
+  const reportDirty = useCallback((next: boolean) => {
+    dirtyNow.current = next;
+    setDirty(next);
+  }, []);
   // What was asked for while there were changes to save: something else in this
   // course, or the address of another page.
   const [pending, setPending] = useState<BuilderSelection | string | null>(null);
@@ -360,7 +367,7 @@ export function CourseBuilder({
   /** Opens something, asking first if the open editor has unsaved changes. */
   function select(next: BuilderSelection) {
     if (sameSelection(next, selection)) return;
-    if (dirty) {
+    if (dirtyNow.current) {
       setSaveError(null);
       setPending(next);
       return;
@@ -690,7 +697,7 @@ export function CourseBuilder({
                 course={data}
                 categories={categories.data ?? [data.category]}
                 handle={editor}
-                onDirtyChange={setDirty}
+                onDirtyChange={reportDirty}
                 onFix={goToFix}
                 onPlanOutline={() => {
                   select({ kind: "outline" });
@@ -703,7 +710,7 @@ export function CourseBuilder({
             <OutlinePlanner
               course={data}
               handle={editor}
-              onDirtyChange={setDirty}
+              onDirtyChange={reportDirty}
               onDone={(built, firstNewUnitId) => {
                 // Looked up in the course as built: this render's copy has
                 // not got it yet.
@@ -726,7 +733,7 @@ export function CourseBuilder({
                 title="Settings"
                 description="Who can take it, what finishing it means, and who teaches it."
               />
-              <CourseSettings course={data} handle={editor} onDirtyChange={setDirty} />
+              <CourseSettings course={data} handle={editor} onDirtyChange={reportDirty} />
             </div>
           ) : null}
 
@@ -748,7 +755,7 @@ export function CourseBuilder({
                   quizId={openUnit.content.quizId}
                   courseId={courseId}
                   handle={editor}
-                  onDirtyChange={setDirty}
+                  onDirtyChange={reportDirty}
                 />
               ) : (
                 <UnitEditor
@@ -758,7 +765,7 @@ export function CourseBuilder({
                   arriveAt={selection.kind === "unit" ? selection.block : undefined}
                   startWriting={writing === openUnit.id}
                   handle={editor}
-                  onDirtyChange={setDirty}
+                  onDirtyChange={reportDirty}
                   onDeleted={() => {
                     afterDeleting(openUnit.id);
                   }}

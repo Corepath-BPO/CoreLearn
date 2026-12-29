@@ -1,3 +1,5 @@
+import { fileURLToPath } from "node:url";
+
 import type { Page } from "@playwright/test";
 
 import { target } from "../backend";
@@ -23,6 +25,7 @@ import { expect, freshData, signInAs, test } from "../fixtures";
  * fills in the lesson's length once it has read the video's, which is a change
  * still to save; read while Save was running, it left "Unsaved changes" where
  * these tests look for "Saved", whenever the network was slow enough (COR-87).
+ * The length itself is covered by the last test, with a video kept here (COR-95).
  */
 
 const VIDEO = {
@@ -35,6 +38,11 @@ const STILL_UPLOADING = /A file is still uploading/;
 /** What the mock answers a video upload with. */
 const MOCK_VIDEO_ADDRESS = /test-streams\.mux\.dev/;
 const MOCK_VIDEO_FILES = "https://test-streams.mux.dev/**";
+/** 95 seconds of one colour, answered by the test itself: nothing leaves the machine. */
+const LINKED_VIDEO = "https://video.example.com/walkthrough.webm";
+const LINKED_VIDEO_FILE = fileURLToPath(
+  new URL("./files/walkthrough.webm", import.meta.url),
+);
 
 test.skip(target !== "mock", "Holding an upload open is done with the mock's latency.");
 
@@ -117,4 +125,26 @@ test("leaving while a video uploads asks first, and will not save it half-done",
   // Still on the lesson, and the upload finishes there.
   await expect(page.getByText(STILL_UPLOADING)).toBeHidden({ timeout: 15_000 });
   await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
+});
+
+test("a video's length fills in the lesson's minutes, and is saved with it", async ({
+  page,
+}) => {
+  await page.route(LINKED_VIDEO, (route) =>
+    route.fulfill({ path: LINKED_VIDEO_FILE, contentType: "video/webm" }),
+  );
+  await newVideoLesson(page);
+  const minutes = page.getByLabel("How long it takes");
+  await expect(minutes).not.toHaveValue("2");
+
+  await page.getByRole("radio", { name: "Use a link" }).click();
+  await page.getByLabel("Video link").fill(LINKED_VIDEO);
+
+  // 95 seconds is two minutes of a lesson.
+  await expect(minutes).toHaveValue("2");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText(/^Saved$/)).toBeVisible();
+
+  await page.reload();
+  await expect(minutes).toHaveValue("2");
 });

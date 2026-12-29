@@ -2,7 +2,7 @@ import { type Prisma } from "@corelearn/database";
 import { firstUnfinishedUnitId, lockedUnitIds } from "@corelearn/contracts";
 
 import { canEditCourse } from "../auth/course-access.js";
-import { lessonLocked, notAllowed } from "../common/api-error.js";
+import { lessonLocked, notAllowed, notFound } from "../common/api-error.js";
 import { type SessionContext } from "../tenancy/request-context.js";
 import { unreadyUnitIds } from "./unit-readiness.js";
 
@@ -78,7 +78,8 @@ export async function assertLessonOpen(
     where: { id: input.unitId },
     select: { id: true, section: { select: { courseId: true } } },
   });
-  if (!unit) return;
+  // Nothing to check is not the same as nothing to refuse.
+  if (!unit) throw notFound("That lesson");
 
   const enrollment = await tx.enrollment.findUnique({
     where: {
@@ -118,7 +119,7 @@ export async function assertMayOpenLesson(
     where: { id: unitId },
     select: { section: { select: { courseId: true } } },
   });
-  if (!unit) return;
+  if (!unit) throw notFound("That lesson");
 
   const enrolled = await tx.enrollment.count({
     where: { userId: session.userId, courseId: unit.section.courseId },

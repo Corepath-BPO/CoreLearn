@@ -21,6 +21,7 @@ import { type Prisma } from "@corelearn/database";
 import { taughtBy } from "../auth/teaching.js";
 import { forbidden, notAllowed, notFound } from "../common/api-error.js";
 import { PrismaService } from "../prisma/prisma.service.js";
+import { assertMayOpenLesson } from "../progress/lesson-locks.js";
 import {
   featureOff,
   featuresOf,
@@ -557,9 +558,19 @@ export class FilesService {
 
     const assignment = await this.prisma.scoped.assignment.findUnique({
       where: { id: params.assignmentId },
-      select: { allowFiles: true, acceptedFileTypes: true, maxFileSizeBytes: true },
+      select: {
+        unitId: true,
+        allowFiles: true,
+        acceptedFileTypes: true,
+        maxFileSizeBytes: true,
+      },
     });
     if (!assignment) throw notFound("That assignment");
+    // Work is handed in by people on the course, once the lesson has opened,
+    // and the file is the start of handing it in. DECISIONS 319.
+    await this.prisma.transaction((tx) =>
+      assertMayOpenLesson(tx, session, assignment.unitId),
+    );
     if (!assignment.allowFiles) {
       throw notAllowed("This assignment is written work — it does not take files.");
     }
