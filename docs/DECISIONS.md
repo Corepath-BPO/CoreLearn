@@ -7398,6 +7398,23 @@ download, not that the numbers are secret.
 
 ---
 
+## 317 — The course home stops widening at 64rem
+
+**Context.** With the sidebar out of the way (314), the course home's form took everything
+beside the outline and the checklist: fields 1,174px wide in a 1920px window, and wider still
+on a larger one. Lines that long are hard to read back (COR-86).
+
+**Decision.** The form is at most 64rem wide. The limit is set on the whole course home, header
+included, at 84.5rem: the form, the 1.5rem gap and the 19rem checklist. The checklist stays
+beside the form and Preview stays above the checklist's edge; the spare room is on the right,
+so the page does not shift sideways when another one is opened from the outline.
+
+**Consequence.** It is reached in a window from 1728px wide, or 1968px with the menu open.
+Anything narrower, a phone included, is as it was. The lesson editor, the outline planner and
+Settings still use the full width: a lesson's bar of blocks is docked across it (311).
+
+---
+
 ## 319 — A quiz's questions and an assignment's brief are for the people on the course
 
 **Context.** 315 keeps the id of a quiz or an assignment in a lesson it withholds, "because the
