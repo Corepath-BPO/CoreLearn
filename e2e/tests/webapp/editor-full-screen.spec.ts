@@ -254,7 +254,7 @@ for (const { area, persona, address } of [
     const edges = async (locator: typeof form) => {
       const box = await locator.boundingBox();
       if (!box) throw new Error("Not on the page.");
-      return { left: box.x, right: box.x + box.width, width: box.width };
+      return { left: box.x, right: box.x + box.width };
     };
 
     // DECISIONS 317: 64rem of form, and the checklist still beside it.
