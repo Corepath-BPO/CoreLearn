@@ -11,6 +11,7 @@ import { NoCoursesIllustration } from "@corelearn/ui/components/illustrations";
 import { formatDuration } from "@corelearn/ui/lib/format";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 
+import { courseHref } from "@/features/course/course-origin";
 import { useProductName } from "@/lib/use-product-name";
 
 /**
@@ -55,7 +56,7 @@ export function WelcomeState({ recommended }: { recommended: readonly CourseSumm
           }}
           action={
             <Button size="lg" asChild>
-              <Link href={`/courses/${first.slug}` as never}>
+              <Link href={courseHref(first.slug, "home")}>
                 <PlayCircle weight={ICON_WEIGHT} />
                 Start this course
               </Link>

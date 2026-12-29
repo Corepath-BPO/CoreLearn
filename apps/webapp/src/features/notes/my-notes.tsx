@@ -15,6 +15,7 @@ import { NoNotesIllustration } from "@corelearn/ui/components/illustrations";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { formatRelativeDay } from "@corelearn/ui/lib/format";
 
+import { courseHref } from "@/features/course/course-origin";
 import { HomeError } from "@/features/home/home-error";
 
 function timestamp(seconds: number): string {
@@ -274,7 +275,7 @@ export function MyNotes() {
                 <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3">
                   <h2 id={`course-${first.courseId}`} className="font-display text-lg">
                     <Link
-                      href={`/courses/${first.courseSlug}` as never}
+                      href={courseHref(first.courseSlug, "notes")}
                       className="underline-offset-4 hover:underline"
                     >
                       {first.courseTitle}

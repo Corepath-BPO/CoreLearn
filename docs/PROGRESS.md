@@ -45,9 +45,33 @@ Updated at the end of every milestone.
 | —   | Course import (phase 3)    | ✅ Complete — awaiting review |
 | —   | CoreTalentCraft            | ✅ Complete — awaiting review |
 | —   | A lesson from a document   | ✅ Complete — awaiting review |
+| —   | Learner To do list API     | ✅ Complete — awaiting review |
 
 M22 to M26 and the front door were reported in their pull requests (#10 to #18) rather than
 here; their decisions are DECISIONS 207–217.
+
+---
+
+## — The learner To do list, API half ✅
+
+Phase L1 of the learner redesign (COR-5, COR-91): `GET /me/home` answers "what should I do
+next" with one list, most urgent first. The page itself is the next pull request and looks the
+same until then. No migration. DECISIONS 320.
+
+### Exit criteria
+
+| Criterion                               | Result                                                                                  |
+| --------------------------------------- | --------------------------------------------------------------------------------------- |
+| One list, most urgent first             | ✅ overdue, due soonest, to renew, then no date: started before not started             |
+| Each row says what it is and what to do | ✅ `kind`, `nextAction`, `nextUnitId`, and `renewBy` for a certificate about to run out |
+| The API and the demo order it the same  | ✅ both call `toDoList` in the contracts                                                |
+| Nothing the page reads now has changed  | ✅ `continueLearning`, `dueSoon` and `inProgress` list what they did                    |
+| Only the learner's own rows are read    | ✅ tested with another learner's course and certificate                                 |
+
+### Not done
+
+- Renew has nowhere to go yet: a finished course opens again only when an administrator resets
+  it, and finishing early issues no new certificate (DECISIONS 233, 312).
 
 ---
 
@@ -199,6 +223,13 @@ screen (COR-86). DECISIONS 317.
 A lesson's title, an assignment's brief and a quiz keep what is typed while they are being
 saved, and say "Unsaved changes". They used to go back to what had just been saved, under a
 line that said "Saved". The e2e tests for the three fail on the version before.
+
+### The course page for somebody not on it (COR-90)
+
+Phase L0 of the learner redesign (COR-5). A learner who is not on a catalog course adds it and
+starts it in one press; where they cannot, the page says their administrator assigns it. "How
+you finish" is the shared sentence, in the progress card. The breadcrumb goes back to where the
+learner came from, and a phone's PDF controls no longer cover the page. DECISIONS 318.
 
 ### Known gaps
 

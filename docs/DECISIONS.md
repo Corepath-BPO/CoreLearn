@@ -7415,6 +7415,45 @@ Settings still use the full width: a lesson's bar of blocks is docked across it 
 
 ---
 
+## 318 — Somebody not on a course gets one button that works, or a sentence saying who assigns it
+
+**Context.** The course page offered Start to a learner who was not enrolled, and the player
+then refused them the lesson (Tess L1, COR-5). Every lesson row was the same dead link, and the
+card sent them back to the catalog to enrol. "How you finish" was three fixed lines that ignored
+the course's completion rule, though 302 had already written the sentence.
+
+**Decision.**
+
+- **One button, from how they stand with the course** (`course-standing.ts`):
+  - on the course: Start, Continue or Review, as before;
+  - a learner who may join (the organisation's setting is on, and the course is published and
+    in the catalog): **Add to my learning and start**. It enrols them, then opens the lesson the
+    API says is next;
+  - any other learner: no button, and "Your administrator assigns this course." An
+    assigned-only course says this even with self-enrolment on, because the API would refuse;
+  - somebody who builds courses: **Preview course**. Their lessons already open without an
+    enrolment (200), and a preview must not put an author in their own reports. They can still
+    add a course from the catalog.
+- Until it is known which of these they are, the card shows a skeleton, not a guess. If that
+  fails to load, it says so and offers Try again.
+- Lesson rows are links only for somebody the lessons open for.
+- **"How you finish" is `completionSentence`** for the learner, in the progress card under the
+  button. On a phone the card stays on the page without the percentage and the button, which are
+  in the bar at the bottom.
+- **The breadcrumb goes back to where the link was.** Links say so in the address
+  (`?from=catalog`, `home`, `notes` or `path:<slug>`, in `course-origin.ts`). Only those places
+  are understood, so an address cannot name a destination of its own. With none, it is My
+  learning, or the Catalog for a catalog course they are not on.
+- **On a phone the PDF's zoom controls are a row above the page.** They floated over its first
+  lines, because a phone's page fills the width.
+
+**Consequence.** No API change. This replaces 286's last sentence: with self-enrolment off the
+course page now says why it has no button. One gap is left in the API: the outline it sends
+somebody who is not enrolled still lists lessons being written, which the course detail leaves
+out (233), so the lesson count and "How you finish" can differ by those lessons until they join.
+
+---
+
 ## 319 — A quiz's questions and an assignment's brief are for the people on the course
 
 **Context.** 315 keeps the id of a quiz or an assignment in a lesson it withholds, "because the
@@ -7445,6 +7484,51 @@ the course detail, and now say nothing on their own. Somebody who has left a cou
 open its quiz or its brief, and still has their own attempts and what they handed in. Uploading a
 file for a hand-in still asks only what the assignment takes: a file that cannot be handed in is
 swept after a day, as any other left behind is.
+
+---
+
+## 320 — The learner home sends one To do list, ordered by urgency in the contracts
+
+**Context.** The home page leads with Continue: the started course with the least time left.
+Something overdue sat further down, in a second list, and a certificate about to run out was
+only in an email. The learner redesign the owner approved (COR-5) leads with one list instead
+(COR-91). This is the API's half; the page still shows what it did.
+
+**Decision.**
+
+- **`GET /me/home` has `todo`**, in this order: overdue, due soonest, certificates to renew,
+  started with no date, not started with no date. Within a group the earliest date is first,
+  then the most recently opened, then the most recently assigned.
+- **The order is `toDoList` in the contracts** (`todo.ts`). The API and the mock read their own
+  rows and hand them to it, as they do for `rollUpEnrollment` (288).
+- **Overdue is read from the due date**, not the stored status, which waits for the daily job.
+- **Each row is an `EnrolledCourse`** with its `kind`, its `nextAction` and `renewBy`. It goes to
+  `nextUnitId`, or to the course when there is no lesson left.
+- **A started row always has a lesson to resume** (`nextUnitOf`, beside the rollup). That is the
+  first one not done. When every lesson is done and the course still is not, a quiz is holding it
+  at 99%, and it is that quiz; it used to be nothing. The course page and every other list of
+  enrolments read the same rule, so they agree. A started course whose lessons have all been
+  hidden or removed still has none.
+- **`learnerKindOf` is the one place that says what a course is to a learner.** It answers
+  `COURSE` for everything until there are lessons to sign or to attend. `SIGN`, `BOOK` and
+  `JOIN` are in the contract and nothing sends them yet.
+- **To renew means what the reminder email means**: a certificate that has not been revoked and
+  runs out inside the organisation's reminder window. A finished course is listed only for
+  that. One that was reset for it is listed as Start or Resume, and still says `renewBy`.
+- **"Recently opened" is the last write to the course's lesson progress.** Opening any lesson
+  makes one. There is no new column and no migration.
+- **The list is not cut short**, so the page can say how many there are.
+
+`continueLearning`, `dueSoon` and `inProgress` are as they were, apart from that quiz. They go
+when the webapp has moved off them.
+
+**Consequence.** A learner cannot renew alone yet. Finished stays finished until an
+administrator resets the course (233), and finishing again while the certificate still counts
+issues no new one (312). A row that says Renew opens a course with nothing left to do in it,
+so the page needs that settled before it offers a Renew button. A row also goes when the
+certificate runs out, as the reminder does. Any due date comes before any renewal, so a course
+due in two months is above a certificate that runs out tomorrow. Marking a learner's work also
+writes to their progress, so it can move a course up among those with no date.
 
 ---
 
