@@ -695,7 +695,9 @@ function LessonEditor({
     };
   }, [fresh]);
   return (
-    <div className="flex flex-1 flex-col gap-4 pb-4">
+    // No padding under it: the bar at the foot of the lesson sits flush with
+    // the window at the end of the lesson as well as while scrolling.
+    <div className="flex flex-1 flex-col gap-4">
       <div className="mx-auto mb-6 flex w-full max-w-3xl items-start gap-2">
         <label htmlFor={`title-${lesson.id}`} className="sr-only">
           {KIND_NAMES[lesson.kind]} title
@@ -878,7 +880,7 @@ function QuizPage({
         }}
         // Docked as the lesson's bar of blocks is (DECISIONS 311): flush with
         // the bottom of the window, the width of the page, its buttons centred.
-        className="sticky bottom-0 z-20 mt-auto w-full justify-center gap-2 rounded-b-none border-b-0 shadow-none"
+        className="sticky bottom-0 z-20 mt-auto w-full justify-center-safe gap-2 rounded-b-none border-b-0 shadow-none"
       />
     </div>
   );
