@@ -5,9 +5,14 @@ import {
   AdminDashboardSchema,
   CourseCompletionRowSchema,
   LearnerProgressRowSchema,
+  courseCompletionTable,
+  learnerProgressTable,
+  reportCsv,
+  reportFileName,
   type AdminDashboard,
   type CourseCompletionRow,
   type DashboardAction,
+  type ExportableReport,
   type LearnerProgressRow,
   type ReportRange,
   type SetupTask,
@@ -21,6 +26,7 @@ import {
   pendingAnswers,
   pendingAttemptsFor,
 } from "../quizzes/pending-answers.js";
+import { assertFeature } from "../tenancy/limits.js";
 import { RequestContext } from "../tenancy/request-context.js";
 
 const DAY_MS = 86_400_000;
@@ -474,6 +480,23 @@ export class ReportsService {
         lastActiveAt: isoOrNull(user.lastActiveAt),
       }),
     );
+  }
+  /**
+   * A report as a CSV file. The controller has already checked `report:export`;
+   * this checks the organisation has the feature, before anything is read.
+   * The rows are the ones the screen shows, the same person seeing the same
+   * report: an instructor's is still their own courses. DECISIONS 316.
+   */
+  async exportCsv(
+    report: ExportableReport,
+    range: ReportRange,
+  ): Promise<{ fileName: string; body: string }> {
+    await assertFeature(this.prisma.scoped, this.context.tenantId(), "reportsExport");
+    const table =
+      report === "course-completion"
+        ? courseCompletionTable(await this.courseCompletion(range))
+        : learnerProgressTable(await this.learnerProgress(range));
+    return { fileName: reportFileName(report, range), body: reportCsv(table) };
   }
 }
 
