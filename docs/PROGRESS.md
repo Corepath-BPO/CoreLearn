@@ -56,7 +56,7 @@ here; their decisions are DECISIONS 207–217.
 
 Phase L1 of the learner redesign (COR-5, COR-91): `GET /me/home` answers "what should I do
 next" with one list, most urgent first. The page itself is the next pull request and looks the
-same until then. No migration. DECISIONS 319.
+same until then. No migration. DECISIONS 320.
 
 ### Exit criteria
 
@@ -214,6 +214,9 @@ spacing fails on the version before.
 Opening or creating a course hides the app's sidebar, in administration and the instructor
 area. Menu in the top bar brings it back, and the person's own collapsed or expanded choice is
 never touched. A link out of the editor now asks about unsaved changes. DECISIONS 314.
+
+The course home's form stops widening at 64rem, so its lines stay readable on a very large
+screen (COR-86). DECISIONS 317.
 
 ### Typing while a save runs (COR-87)
 

@@ -881,7 +881,7 @@ export class MockApiClient implements ApiClient {
     );
   }
 
-  /** The To do list, from the rows the API reads for it. DECISIONS 319. */
+  /** The To do list, from the rows the API reads for it. DECISIONS 320. */
   #todo(enrolled: EnrolledCourse[]): TodoItem[] {
     const user = this.#currentUser();
     const now = Date.now();

@@ -7398,7 +7398,24 @@ download, not that the numbers are secret.
 
 ---
 
-## 319 — The learner home sends one To do list, ordered by urgency in the contracts
+## 317 — The course home stops widening at 64rem
+
+**Context.** With the sidebar out of the way (314), the course home's form took everything
+beside the outline and the checklist: fields 1,174px wide in a 1920px window, and wider still
+on a larger one. Lines that long are hard to read back (COR-86).
+
+**Decision.** The form is at most 64rem wide. The limit is set on the whole course home, header
+included, at 84.5rem: the form, the 1.5rem gap and the 19rem checklist. The checklist stays
+beside the form and Preview stays above the checklist's edge; the spare room is on the right,
+so the page does not shift sideways when another one is opened from the outline.
+
+**Consequence.** It is reached in a window from 1728px wide, or 1968px with the menu open.
+Anything narrower, a phone included, is as it was. The lesson editor, the outline planner and
+Settings still use the full width: a lesson's bar of blocks is docked across it (311).
+
+---
+
+## 320 — The learner home sends one To do list, ordered by urgency in the contracts
 
 **Context.** The home page leads with Continue: the started course with the least time left.
 Something overdue sat further down, in a second list, and a certificate about to run out was
@@ -7430,8 +7447,8 @@ only in an email. The learner redesign the owner approved (COR-5) leads with one
   makes one. There is no new column and no migration.
 - **The list is not cut short**, so the page can say how many there are.
 
-`continueLearning`, `dueSoon` and `inProgress` are as they were, apart from that quiz. They go when the webapp has
-moved off them.
+`continueLearning`, `dueSoon` and `inProgress` are as they were, apart from that quiz. They go
+when the webapp has moved off them.
 
 **Consequence.** A learner cannot renew alone yet. Finished stays finished until an
 administrator resets the course (233), and finishing again while the certificate still counts

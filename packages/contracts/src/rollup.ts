@@ -97,7 +97,7 @@ export function countedUnits<T extends { countsTowardCompletion?: boolean; id?: 
 /**
  * The lesson to open next: the first in outline order not yet finished. When
  * every one is and the course still is not, a quiz is holding it (at 99%),
- * so that quiz. Null when there is nothing left to do. DECISIONS 319.
+ * so that quiz. Null when there is nothing left to do. DECISIONS 320.
  */
 export function nextUnitOf<T extends Pick<RollupUnit, "id" | "quizId">>(input: {
   units: readonly T[];

@@ -334,8 +334,8 @@ describe("the To do list", () => {
   });
 
   it("goes to the quiz when every lesson is done and it is not passed", async () => {
-    // The fixture course needs its quiz passed, and here only the lesson it is
-    // on is finished: 99%, and nothing left to open but the quiz itself.
+    // The fixture course wants its quiz passed as well as every lesson done, so
+    // this one is held at 99%.
     const enrollment = await fixture.owner.enrollment.create({
       data: {
         tenantId: fixture.tenantId,
