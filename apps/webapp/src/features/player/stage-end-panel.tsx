@@ -39,7 +39,7 @@ export function StageEndPanel({
   onWatchAgain: () => void;
 }) {
   return (
-    <div className="fixed inset-0 z-15 flex items-center justify-center bg-black/60 px-4 pt-16 pb-[calc(var(--lesson-bar)+var(--playback-bar))]">
+    <div className="fixed inset-x-0 top-0 bottom-[calc(var(--lesson-bar)+var(--playback-bar))] z-15 flex items-center justify-center bg-black/60 px-4 pt-16">
       <div className="flex max-h-full w-full max-w-120 flex-col items-center gap-4 overflow-y-auto rounded-card border border-border bg-background p-6 text-center shadow-overlay [@media(height<30rem)]:gap-1.5 [@media(height<30rem)]:p-2.5">
         <div className="flex flex-col gap-1">
           <p className="font-display text-xl font-semibold [@media(height<30rem)]:sr-only">

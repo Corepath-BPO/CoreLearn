@@ -89,7 +89,8 @@ export function VideoPlayer({
 }: VideoPlayerProps) {
   const ownRef = useRef<HTMLVideoElement>(null);
   const videoRef = mediaRef ?? ownRef;
-  const hasResumed = useRef(false);
+  /** The address already put at its resume point: once for each video. */
+  const resumedFor = useRef<string | null>(null);
   const inLesson = fullScreen !== undefined;
   const filling = fullScreen?.on ?? false;
 
@@ -114,15 +115,14 @@ export function VideoPlayer({
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
-    hasResumed.current = false;
 
     function onMetadata() {
       if (!video) return;
       if (Number.isFinite(video.duration) && video.duration > 0) {
         onDuration?.(video.duration);
       }
-      if (hasResumed.current || !(video.duration > 0)) return;
-      hasResumed.current = true;
+      if (resumedFor.current === source.url || !(video.duration > 0)) return;
+      resumedFor.current = source.url;
       // Resume to the exact second, not the nearest chunk.
       if (resumeAt > 0 && resumeAt < video.duration - 2) video.currentTime = resumeAt;
 
@@ -165,6 +165,9 @@ export function VideoPlayer({
     video.addEventListener("timeupdate", onTimeUpdate);
     video.addEventListener("ratechange", onRateChange);
     video.addEventListener("ended", onEnded);
+    // A video the browser already has can be ready before this runs, and says
+    // so only once.
+    if (resumedFor.current !== source.url && video.readyState >= 1) onMetadata();
     return () => {
       video.removeEventListener("ended", onEnded);
       video.removeEventListener("loadedmetadata", onMetadata);
@@ -281,7 +284,12 @@ export function VideoPlayer({
       <MediaControlBar
         {...(filling ? { [STAGE_BAR]: "", noautohide: "" } : {})}
         className={cn(
-          inLesson && "@max-[30rem]/player:flex-wrap",
+          inLesson && [
+            // The page's reset takes the controls' own padding off, which leaves
+            // them 24px wide. This is 44, a finger's worth.
+            "[&>[role=button]]:p-2.5 [&>media-time-display]:p-2.5",
+            "@max-[30rem]/player:flex-wrap @max-[30rem]/player:[&>[role=button]]:grow @max-[30rem]/player:[&>[role=button]]:basis-11 @max-[30rem]/player:[&>[role=button]]:px-0",
+          ],
           filling && [
             // The lesson's bar is under this one.
             "mb-(--lesson-bar) bg-background/80 px-[max(0.5rem,env(safe-area-inset-left))] sm:px-3",
@@ -299,7 +307,7 @@ export function VideoPlayer({
         <MediaTimeRange
           className={cn(
             inLesson &&
-              "@max-[30rem]/player:order-first @max-[30rem]/player:basis-[calc(100%-9rem)]",
+              "@max-[30rem]/player:order-first @max-[30rem]/player:min-h-0 @max-[30rem]/player:basis-[calc(100%-9rem)]",
           )}
         />
         <MediaTimeDisplay
