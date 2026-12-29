@@ -217,15 +217,15 @@ export function UnitEditor({
         },
       });
       setSaved(next);
-      setTitle(next.title);
       // Unless more was written while it was saving, which is still to save.
+      setTitle((current) => (current === title ? next.title : current));
       setContent((current) => (current === content ? next.content : current));
     }
     if (brief !== null && briefDirty) {
       const nextBrief = { ...brief, instructions: brief.instructions.trim() };
       await updateBrief.mutateAsync({ unitId: unit.id, input: nextBrief });
       setSavedBrief(nextBrief);
-      setBrief(nextBrief);
+      setBrief((current) => (current === brief ? nextBrief : current));
     }
     setImported(null);
     setJustSaved(true);

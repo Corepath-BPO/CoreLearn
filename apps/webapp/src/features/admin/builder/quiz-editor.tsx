@@ -592,8 +592,9 @@ export function QuizEditor({
       questions: draft.questions,
     });
     // The saved quiz is in the cache now (useSaveQuiz puts it there), so
-    // dropping the draft shows exactly what was saved.
-    setDraft(null);
+    // dropping the draft shows exactly what was saved. Unless more was written
+    // while it was saving, which is still to save.
+    setDraft((current) => (current === draft ? null : current));
     setJustSaved(true);
   }
 
