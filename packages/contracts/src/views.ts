@@ -4,6 +4,7 @@ import { IdSchema, IsoDateTimeSchema } from "./primitives";
 import { CourseSummarySchema, UnitContentSchema, UnitSchema } from "./course";
 import { EnrolledCourseSchema, EnrollmentSchema, UnitProgressSchema } from "./enrollment";
 import { StreakSchema } from "./engagement";
+import { TodoItemSchema } from "./todo";
 import { UserSummarySchema } from "./org";
 import { UserStatusSchema } from "./enums";
 
@@ -23,7 +24,12 @@ export const WeeklyGoalSchema = z.object({
 export type WeeklyGoal = z.infer<typeof WeeklyGoalSchema>;
 
 export const LearnerHomeSchema = z.object({
-  /** The Continue card. Null for a brand-new learner, who gets the welcome state. */
+  /** Everything there is to do, most urgent first. Not cut short. `toDoList`. */
+  todo: z.array(TodoItemSchema),
+  /**
+   * The Continue card. Null for a brand-new learner, who gets the welcome state.
+   * `todo` replaces it, and it goes once the webapp no longer reads it.
+   */
   continueLearning: EnrolledCourseSchema.nullable(),
   weeklyGoal: WeeklyGoalSchema,
   streak: StreakSchema,

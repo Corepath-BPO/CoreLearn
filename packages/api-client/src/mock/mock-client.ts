@@ -86,6 +86,7 @@ import {
   type Certificate,
   type Course,
   type CourseDetail,
+  type EnrolledCourse,
   type Enrollment,
   type Group,
   type Paginated,
@@ -120,6 +121,7 @@ import {
   type ReportRange,
   questionRowOf,
   rollUpEnrollment,
+  toDoList,
   withheldContent,
   type ReadinessRow,
 } from "@corelearn/contracts";
@@ -445,11 +447,14 @@ export class MockApiClient implements ApiClient {
   }
 
   /**
-   * When each lesson was opened and its watched time last credited, by
-   * `enrollmentId:unitId`. The API keeps both on the progress row; the
+   * When each lesson was opened, its watched time last credited and the last
+   * write made to it, by `enrollmentId:unitId`. The API keeps them on the progress row; the
    * contract does not carry them, so the mock keeps them here, for this tab.
    */
-  #lessonClocks = new Map<string, { openedAt: number; creditedAt: number | null }>();
+  #lessonClocks = new Map<
+    string,
+    { openedAt: number; creditedAt: number | null; writtenAt: number }
+  >();
 
   /** The lessons of a course still locked for an enrolment, as the API works them out. */
   #locksFor(
@@ -866,6 +871,43 @@ export class MockApiClient implements ApiClient {
     );
   }
 
+  /** The To do list, from the rows the API reads for it. DECISIONS 317. */
+  #todo(enrolled: EnrolledCourse[]): TodoItem[] {
+    const user = this.#currentUser();
+    const now = Date.now();
+    const window =
+      this.#store.tenant.settings.certificateExpiryRemindersDays * 86_400_000;
+    const renewals = new Map<string, string>(
+      this.#store.certificates.flatMap(({ userId, courseId, expiresAt }) => {
+        if (userId !== user.id || courseId === null || expiresAt === null) return [];
+        const left = Date.parse(expiresAt) - now;
+        return left > 0 && left <= window ? [[courseId, expiresAt] as const] : [];
+      }),
+    );
+
+    return toDoList(
+      enrolled.map((item) => ({
+        item,
+        renewBy: renewals.get(item.course.id) ?? null,
+        lastOpenedAt: this.#lastOpenedAt(item.enrollment),
+      })),
+      new Date(now),
+    );
+  }
+
+  /** When the learner was last in a course, or null if they have not opened it. */
+  #lastOpenedAt(enrollment: Enrollment): string | null {
+    const times = this.#store.unitProgress
+      .filter((p) => p.enrollmentId === enrollment.id && p.status !== "NOT_STARTED")
+      .map(
+        (p) =>
+          this.#lessonClocks.get(`${p.enrollmentId}:${p.unitId}`)?.writtenAt ??
+          // From the seed, or before this tab was reloaded: the clock is not kept.
+          Date.parse(p.completedAt ?? enrollment.enrolledAt),
+      );
+    return times.length === 0 ? null : new Date(Math.max(...times)).toISOString();
+  }
+
   /** Recomputes everything derived from per-unit progress, in one place. */
   #recalculate(enrollmentId: string): Enrollment {
     const index = this.#store.enrollments.findIndex((e) => e.id === enrollmentId);
@@ -1109,6 +1151,7 @@ export class MockApiClient implements ApiClient {
         ).length * 15;
 
       return this.#respond(LearnerHomeSchema, {
+        todo: this.#todo(enrolled),
         continueLearning,
         weeklyGoal: {
           minutesDone,
@@ -2310,7 +2353,12 @@ export class MockApiClient implements ApiClient {
       // credited no faster than the clock allows. DECISIONS 268.
       const key = `${input.enrollmentId}:${input.unitId}`;
       const now = Date.now();
-      const clock = this.#lessonClocks.get(key) ?? { openedAt: now, creditedAt: null };
+      const clock = this.#lessonClocks.get(key) ?? {
+        openedAt: now,
+        creditedAt: null,
+        writtenAt: now,
+      };
+      clock.writtenAt = now;
       this.#lessonClocks.set(key, clock);
 
       const page = unit?.content.type === "PAGE" ? unit.content : null;
