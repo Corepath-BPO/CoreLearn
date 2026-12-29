@@ -7693,3 +7693,24 @@ people already reminded too. A certificate that lasts no longer than the window 
 renewed at any time. Nobody is issued anything by the release itself, but a path whose
 courses were all finished again gives its certificate the next time it is saved, if the last
 one is inside the window.
+
+---
+
+## 327 — A reopened quiz shows the answers it has already checked
+
+**Context.** On a quiz with instant feedback, the first answer checked for each question is
+kept on the attempt and is the one marked on submit, so that checking cannot be a free look
+at the key. The page kept its answers only in the browser (048). A learner who reloaded, or
+left and came back, saw the questions blank, picked again, was told the verdict on the old
+answer, and was scored on answers they could no longer see (COR-112, F4). On a quiz with few
+attempts, that cost one.
+
+**Decision.** A reopened attempt shows the answers it has checked, locked, with their
+verdicts, and opens at the first question still to answer. The verdicts are asked for
+again: checking an answer already checked returns the verdict on that answer and stores
+nothing, so asking twice is safe and the API needs no change. If they cannot be fetched,
+the answer still shows, locked, with "You checked this answer earlier, and it stands."
+
+**Consequence.** Answers not yet checked, and every answer on a quiz that gives feedback
+only after submit, are still held in the browser and lost on a reload, as 048 says.
+Reopening a quiz with many checked answers asks for each verdict once.

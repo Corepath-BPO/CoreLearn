@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import {
   CaretLeft,
   CaretRight,
@@ -97,6 +98,8 @@ export function QuizQuestion({
   onNext,
   isLast,
   instantFeedback,
+  checkedEarlier = false,
+  verdictUnavailable = false,
 }: {
   question: Question;
   index: number;
@@ -111,13 +114,36 @@ export function QuizQuestion({
   onNext: () => void;
   isLast: boolean;
   instantFeedback: boolean;
+  /** Checked before this page opened, so the answer stands and cannot change. */
+  checkedEarlier?: boolean;
+  /** The verdicts on earlier answers could not be fetched. */
+  verdictUnavailable?: boolean;
 }) {
   const answered = isAnswered(question, answer);
-  const locked = instantFeedback && result !== undefined;
+  const locked = instantFeedback && (result !== undefined || checkedEarlier);
   // With instant feedback the answer is checked before moving on, so the
   // primary button changes job mid-question rather than sitting next to a
   // second one competing for the same attention.
   const mustCheckFirst = instantFeedback && !locked;
+
+  /*
+   * Where keyboard focus goes. Check answer is disabled while it checks and
+   * then becomes Next question; Next question becomes a disabled Check answer
+   * on the question after. Either way the focused button stops being one, and
+   * focus fell to the page. So: once an answer is checked, focus moves to
+   * Next question, the one thing to do. On a new question it moves to the
+   * question itself, so a screen reader reads it out and Tab reaches its
+   * answers first.
+   */
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const nextRef = useRef<HTMLButtonElement>(null);
+  const seen = useRef({ id: question.id, locked });
+  useEffect(() => {
+    const before = seen.current;
+    seen.current = { id: question.id, locked };
+    if (before.id !== question.id) headingRef.current?.focus();
+    else if (locked && !before.locked) nextRef.current?.focus();
+  }, [question.id, locked]);
 
   return (
     <div className="space-y-6">
@@ -128,7 +154,11 @@ export function QuizQuestion({
             · {question.points} {question.points === 1 ? "point" : "points"}
           </span>
         </p>
-        <h2 className="max-w-reading pt-1 font-display text-xl text-balance">
+        <h2
+          ref={headingRef}
+          tabIndex={-1}
+          className="max-w-reading pt-1 font-display text-xl text-balance outline-none"
+        >
           {question.prompt}
         </h2>
       </div>
@@ -141,7 +171,13 @@ export function QuizQuestion({
         verdict={result ? (result.correct ? "correct" : "incorrect") : null}
       />
 
-      {result ? <Feedback result={result} /> : null}
+      {result ? (
+        <Feedback result={result} />
+      ) : checkedEarlier && verdictUnavailable ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          You checked this answer earlier, and it stands.
+        </p>
+      ) : null}
 
       {checkError ? (
         <p role="alert" className="text-sm text-destructive">
@@ -194,7 +230,7 @@ export function QuizQuestion({
               {checking ? "Checking…" : "Check answer"}
             </Button>
           ) : (
-            <Button size="lg" className="px-5 font-bold" onClick={onNext}>
+            <Button ref={nextRef} size="lg" className="px-5 font-bold" onClick={onNext}>
               {isLast ? "Review answers" : "Next question"}
               <CaretRight weight="bold" />
             </Button>

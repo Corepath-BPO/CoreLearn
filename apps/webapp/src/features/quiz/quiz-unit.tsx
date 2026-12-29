@@ -4,6 +4,7 @@ import { useCallback, useMemo, useState } from "react";
 import { ClockCountdown } from "@phosphor-icons/react/dist/ssr";
 import {
   useCheckAnswer,
+  useCheckedAnswers,
   useQuiz,
   useQuizAttempts,
   useStartQuizAttempt,
@@ -53,9 +54,11 @@ function QuizSkeleton() {
  * whether such an attempt exists, so there is no effect racing the query to
  * put the learner back where they were.
  *
- * Answers are held locally until submit. That is the one thing a reload does
- * lose; it needs a per-answer endpoint to fix properly, and it is written down
- * in DECISIONS rather than papered over.
+ * Answers are held locally until submit, apart from the ones a quiz with
+ * instant feedback has checked: those are kept on the attempt and stand. A
+ * reopened attempt shows them again, with their verdicts, and opens at the
+ * first question still to answer (DECISIONS 327). Answers not yet checked are
+ * still lost on a reload.
  */
 export function QuizUnit({
   quizId,
@@ -89,6 +92,8 @@ export function QuizUnit({
   const [results, setResults] = useState<ReadonlyMap<string, QuestionResult>>(new Map());
   const [finished, setFinished] = useState<QuizAttempt | null>(null);
   const [reviewing, setReviewing] = useState<QuizAttempt | null>(null);
+  // The attempt whose stored answers are already in `answers`.
+  const [seededFor, setSeededFor] = useState<string | null>(null);
 
   const allAttempts = useMemo(() => attemptsQuery.data ?? [], [attemptsQuery.data]);
   const submitted = useMemo(
@@ -97,6 +102,10 @@ export function QuizUnit({
   );
   const openAttempt = allAttempts.find((attempt) => attempt.submittedAt === null) ?? null;
   const active = startedAttempt ?? openAttempt;
+  // An attempt opened before this page was: a reload, or a quiz left and
+  // come back to.
+  const resumed = startedAttempt === null ? openAttempt : null;
+  const instant = quiz.data?.feedbackMode === "INSTANT";
   const shown: Phase = phase ?? (active ? "question" : "intro");
 
   const questions = useMemo(() => quiz.data?.questions ?? [], [quiz.data]);
@@ -105,6 +114,41 @@ export function QuizUnit({
     [questions, sequence],
   );
   const question = questions[order[cursor] ?? 0];
+
+  /*
+   * A reopened attempt brings back the answers it has checked. The server
+   * keeps the first answer checked for each question and marks that one on
+   * submit, so a page that showed the question blank would let the learner
+   * pick again, be told the verdict on the old answer, and be scored on
+   * answers they could not see. Set while rendering, once per attempt, as
+   * React allows for state that follows a prop, so it cannot race the query.
+   */
+  if (resumed && quiz.data && seededFor !== resumed.id) {
+    const stored = new Map(resumed.answers.map((answer) => [answer.questionId, answer]));
+    const firstOpen = questions.findIndex((item) => !stored.has(item.id));
+    setSeededFor(resumed.id);
+    setAnswers(stored);
+    setResults(new Map());
+    setSequence(null);
+    setCursor(firstOpen >= 0 ? firstOpen : Math.max(0, questions.length - 1));
+  }
+
+  const checkedBefore = useMemo(
+    () => (instant && resumed ? resumed.answers : []),
+    [instant, resumed],
+  );
+  const verdicts = useCheckedAnswers(
+    quizId,
+    resumed?.id ?? null,
+    checkedBefore,
+    instant,
+  );
+  const shownResults = useMemo(() => {
+    const merged = new Map<string, QuestionResult>();
+    for (const result of verdicts.data ?? []) merged.set(result.questionId, result);
+    for (const [id, result] of results) merged.set(id, result);
+    return merged;
+  }, [results, verdicts.data]);
 
   const attemptsAllowed = quiz.data?.attemptsAllowed ?? null;
   const attemptsLeft =
@@ -145,6 +189,7 @@ export function QuizUnit({
       startAttempt.mutate(undefined, {
         onSuccess: (attempt) => {
           setStartedAttempt(attempt);
+          setSeededFor(attempt.id);
           setAnswers(carried);
           setResults(new Map());
           setSequence(only);
@@ -322,7 +367,11 @@ export function QuizUnit({
           index={cursor}
           total={order.length}
           answer={answers.get(question.id)}
-          result={results.get(question.id)}
+          result={shownResults.get(question.id)}
+          checkedEarlier={checkedBefore.some(
+            (answer) => answer.questionId === question.id,
+          )}
+          verdictUnavailable={verdicts.isError}
           checking={checkAnswer.isPending}
           checkError={checkAnswer.error}
           instantFeedback={data.feedbackMode === "INSTANT"}

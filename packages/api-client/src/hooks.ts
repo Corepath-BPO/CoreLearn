@@ -536,6 +536,41 @@ export function useCheckAnswer(
   });
 }
 
+/**
+ * The verdicts on the answers an open attempt has already had checked.
+ *
+ * For a quiz reopened part way through. The attempt keeps each checked answer
+ * but not what the learner was told about it, so the page asks again: a check
+ * of an answer already checked returns the verdict on that answer and stores
+ * nothing new, which makes asking safe to repeat. Without this, a reopened
+ * quiz shows its questions blank and then marks the learner on answers they
+ * can no longer see (COR-112, F4).
+ */
+export function useCheckedAnswers(
+  quizId: string,
+  attemptId: string | null,
+  answers: readonly QuizAnswer[],
+  enabled: boolean,
+): UseQueryResult<QuestionResult[]> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: [
+      ...queryKeys.quizzes.attempts(quizId),
+      attemptId,
+      "checked",
+      answers.map((answer) => answer.questionId),
+    ],
+    queryFn: () =>
+      Promise.all(
+        answers.map((answer) =>
+          api.quizzes.checkAnswer(quizId, attemptId ?? "", answer),
+        ),
+      ),
+    enabled: enabled && attemptId !== null && answers.length > 0,
+    staleTime: Infinity,
+  });
+}
+
 export function useSubmitQuizAttempt(
   quizId: string,
 ): UseMutationResult<QuizAttempt, Error, { attemptId: string; answers: QuizAnswer[] }> {
