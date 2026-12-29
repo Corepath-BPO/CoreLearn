@@ -1,6 +1,13 @@
 "use client";
 
-import { CheckCircle, Info, Trophy, XCircle } from "@phosphor-icons/react/dist/ssr";
+import {
+  ArrowCounterClockwise,
+  CaretRight,
+  CheckCircle,
+  Info,
+  Trophy,
+  XCircle,
+} from "@phosphor-icons/react/dist/ssr";
 import type { QuizAttempt, QuizForLearner } from "@corelearn/contracts";
 
 import { Button } from "@corelearn/ui/components/button";
@@ -9,6 +16,7 @@ import { ProgressRing } from "@corelearn/ui/components/progress-ring";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { cn } from "@corelearn/ui/lib/utils";
 
+import { PlayerFooterBar } from "@/features/player/player-footer";
 import { describeAnswer } from "@/features/quiz/describe-answer";
 
 /**
@@ -103,6 +111,8 @@ export function QuizResults({
     .filter((result) => !result.needsMarking)
     .reduce((sum, result) => sum + result.pointsAwarded, 0);
   const outOfAttempts = attemptsLeft !== null && attemptsLeft <= 0;
+  // Failed, with a go left: trying again is the next step.
+  const retrying = !attempt.passed && !outOfAttempts;
 
   return (
     <div className="max-w-2xl space-y-6">
@@ -236,36 +246,68 @@ export function QuizResults({
         })}
       </section>
 
-      <div className="flex flex-wrap items-center gap-3 border-t border-border pt-5">
-        <Button size="lg" onClick={onContinue}>
-          {continueLabel}
+      {/* A second go at the whole quiz, when Retry is only the ones missed. */}
+      {retrying && missed.length > 0 && missed.length < quiz.questions.length ? (
+        <Button variant="link" className="self-start px-0" onClick={onRetryAll}>
+          <ArrowCounterClockwise weight={ICON_WEIGHT} aria-hidden />
+          Take the whole quiz again
         </Button>
-
-        {!outOfAttempts ? (
-          <>
-            {missed.length > 0 ? (
-              <Button variant="outline" onClick={onRetryMissed}>
-                Retry the {missed.length === 1 ? "one" : String(missed.length)} I missed
-              </Button>
-            ) : null}
-            <Button variant="ghost" onClick={onRetryAll}>
-              Take the whole quiz again
-            </Button>
-          </>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            That was your last attempt. Ask your trainer if you need another.
-          </p>
-        )}
-      </div>
-
-      {!outOfAttempts && attemptsLeft !== null ? (
-        <p className="text-sm text-muted-foreground">
-          {attemptsLeft === 1
-            ? "One attempt left after this one."
-            : `${String(attemptsLeft)} attempts left after this one.`}
-        </p>
       ) : null}
+
+      {/*
+        The quiz owns the footer. Failed with a go left, Retry is the main
+        button and moving on is the quiet one; otherwise moving on is (plan P7).
+      */}
+      <PlayerFooterBar
+        left={
+          retrying ? (
+            <Button variant="outline" size="lg" className="px-4" onClick={onContinue}>
+              {continueLabel}
+            </Button>
+          ) : (
+            <span className="hidden sm:block" />
+          )
+        }
+        status={
+          attempt.passed ? (
+            <p className="flex items-center gap-2 font-semibold text-primary-strong">
+              <CheckCircle size={16} weight="fill" aria-hidden className="shrink-0" />
+              Quiz passed · {attempt.score}%
+            </p>
+          ) : outOfAttempts ? (
+            <p className="text-pretty text-muted-foreground">
+              That was your last attempt. Ask your trainer if you need another.
+            </p>
+          ) : (
+            <p className="text-muted-foreground">
+              {attemptsLeft === null
+                ? "Not passed yet"
+                : attemptsLeft === 1
+                  ? "Not passed yet · 1 attempt left"
+                  : `Not passed yet · ${String(attemptsLeft)} attempts left`}
+            </p>
+          )
+        }
+        right={
+          retrying ? (
+            <Button
+              size="lg"
+              className="px-5 font-bold"
+              onClick={missed.length > 0 ? onRetryMissed : onRetryAll}
+            >
+              <ArrowCounterClockwise weight="bold" aria-hidden />
+              {missed.length > 0 && missed.length < quiz.questions.length
+                ? `Retry the ${missed.length === 1 ? "one" : String(missed.length)} I missed`
+                : "Retry the quiz"}
+            </Button>
+          ) : (
+            <Button size="lg" className="px-5 font-bold" onClick={onContinue}>
+              {continueLabel}
+              <CaretRight weight="bold" />
+            </Button>
+          )
+        }
+      />
     </div>
   );
 }

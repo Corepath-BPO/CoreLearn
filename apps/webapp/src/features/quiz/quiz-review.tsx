@@ -7,6 +7,7 @@ import { Button } from "@corelearn/ui/components/button";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { cn } from "@corelearn/ui/lib/utils";
 
+import { PlayerFooterBar } from "@/features/player/player-footer";
 import { isAnswered } from "@/features/quiz/answer-inputs";
 import { describeAnswer } from "@/features/quiz/describe-answer";
 
@@ -120,15 +121,37 @@ export function QuizReview({
         </p>
       ) : null}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5">
-        <Button variant="outline" onClick={onBack}>
-          <CaretLeft weight={ICON_WEIGHT} />
-          Back to the questions
-        </Button>
-        <Button size="lg" onClick={onSubmit} disabled={submitting}>
-          {submitting ? "Submitting…" : "Submit the quiz"}
-        </Button>
-      </div>
+      <PlayerFooterBar
+        left={
+          <Button
+            variant="outline"
+            size="lg"
+            className="px-4"
+            aria-label="Back to the questions"
+            onClick={onBack}
+          >
+            <CaretLeft weight="bold" />
+            Back
+          </Button>
+        }
+        status={
+          <p className="text-muted-foreground">
+            {missing.length === 0
+              ? "Every question answered"
+              : `${String(missing.length)} not answered`}
+          </p>
+        }
+        right={
+          <Button
+            size="lg"
+            className="px-5 font-bold"
+            onClick={onSubmit}
+            disabled={submitting}
+          >
+            {submitting ? "Submitting…" : "Submit the quiz"}
+          </Button>
+        }
+      />
     </div>
   );
 }
