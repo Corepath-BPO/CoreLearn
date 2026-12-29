@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { QuizAnswer } from "@corelearn/contracts";
 
-import { MockConfigStore } from "./config";
+import { MockConfigStore, type Persona } from "./config";
 import { MockApiClient } from "./mock-client";
 import { buildSeed } from "./seed";
 
@@ -15,10 +15,10 @@ import { buildSeed } from "./seed";
  * arithmetic made impossible to pass, and a resubmission that vanished.
  */
 
-function client() {
+function client(persona: Persona = "LEARNER") {
   return new MockApiClient(
     new MockConfigStore({
-      persona: "LEARNER",
+      persona,
       latency: "fast",
       failNextRequest: false,
       emptyMode: false,
@@ -89,7 +89,9 @@ describe("quizzes", () => {
   });
 
   it("never sends the answer key to the learner", async () => {
-    const api = client();
+    // Every quiz, so as somebody who may open them all: the copy is the same
+    // one, and a learner is given it only for a course they are on.
+    const api = client("ADMIN");
     for (const quiz of store.quizzes) {
       const forLearner = await api.quizzes.forLearner(quiz.id);
       const serialised = JSON.stringify(forLearner);
