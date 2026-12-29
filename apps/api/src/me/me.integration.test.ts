@@ -282,7 +282,8 @@ describe("the To do list", () => {
     // Made in the wrong order, so the order is not just the rows'.
     await enrolled("not-started");
     const first = await enrolled("opened-first");
-    const last = await enrolled("opened-last");
+    // Assigned before the other, so only when it was opened puts it first.
+    const last = await enrolled("opened-last", { enrolledAt: inDays(-20) });
     await enrolled("due-later", { dueAt: inDays(20) });
     const renew = await enrolled("renew", { status: "COMPLETED", dueAt: inDays(-300) });
     await certificate(renew.courseId, { expiresAt: inDays(12) });

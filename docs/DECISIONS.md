@@ -7395,3 +7395,43 @@ but still saw Export CSV on Teach > Progress (COR-6).
 accepted. The reports themselves must still return rows for the screen to work, so somebody
 with `report:view` can copy the table by hand. "Export off" means no file and no bulk
 download, not that the numbers are secret.
+
+---
+
+## 318 — The learner home sends one To do list, ordered by urgency in the contracts
+
+**Context.** The home page leads with Continue: the started course with the least time left.
+Something overdue sat further down, in a second list, and a certificate about to run out was
+only in an email. The learner redesign the owner approved (COR-5) leads with one list instead
+(COR-91). This is the API's half; the page still shows what it did.
+
+**Decision.**
+
+- **`GET /me/home` has `todo`**, in this order: overdue, due soonest, certificates to renew,
+  started with no date, not started with no date. Within a group the earliest date is first,
+  then the most recently opened, then the most recently assigned.
+- **The order is `toDoList` in the contracts** (`todo.ts`). The API and the mock read their own
+  rows and hand them to it, as they do for `rollUpEnrollment` (288).
+- **Overdue is read from the due date**, not the stored status, which waits for the daily job.
+- **Each row is an `EnrolledCourse`** with its `kind`, its `nextAction` and `renewBy`. It goes to
+  `nextUnitId`, or to the course when there is no lesson left.
+- **`learnerKindOf` is the one place that says what a course is to a learner.** It answers
+  `COURSE` for everything until there are lessons to sign or to attend. `SIGN`, `BOOK` and
+  `JOIN` are in the contract and nothing sends them yet.
+- **To renew means what the reminder email means**: a certificate that has not been revoked and
+  runs out inside the organisation's reminder window. A finished course is listed only for
+  that. One that was reset for it is listed as Start or Resume, and still says `renewBy`.
+- **"Recently opened" is the last write to the course's lesson progress.** Opening any lesson
+  makes one. There is no new column and no migration.
+- **The list is not cut short**, so the page can say how many there are.
+
+`continueLearning`, `dueSoon` and `inProgress` are as they were. They go when the webapp has
+moved off them.
+
+**Consequence.** A learner cannot renew alone yet. Finished stays finished until an
+administrator resets the course (233), and finishing again while the certificate still counts
+issues no new one (312). A row that says Renew opens a course with nothing left to do in it,
+so the page needs that settled before it offers a Renew button. A row also goes when the
+certificate runs out, as the reminder does. Any due date comes before any renewal, so a course
+due in two months is above a certificate that runs out tomorrow. Marking a learner's work also
+writes to their progress, so it can move a course up among those with no date.

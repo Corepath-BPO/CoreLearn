@@ -61,34 +61,29 @@ describe("the To do list on the demo's learner home", () => {
     expect(slugs(home)).not.toContain("new-hire-onboarding");
   });
 
-  it("moves a course up, and says Resume, once a lesson of it is opened", async () => {
+  it("puts a course opened today above one joined today, and says Resume", async () => {
     const { api } = client();
-    const courses = (await api.courses.list({ limit: 100 })).items;
     const before = await api.me.home();
-    const other = courses.find(
-      (course) =>
-        course.status === "PUBLISHED" &&
-        course.visibility === "CATALOG" &&
-        before.recommended.some((r) => r.id === course.id),
-    );
-    expect(other, "a catalogue course to join").toBeDefined();
-
-    // Newly joined, so ahead of the other course with no date…
-    const joined = await api.enrollments.selfEnrol(toId(other!.id));
+    const old = rowFor(before, "handling-difficult-conversations")!;
     const undated = (home: LearnerHome) =>
       home.todo.filter((row) => row.enrollment.dueAt === null).map((r) => r.course.slug);
-    const old = rowFor(before, "handling-difficult-conversations")!;
-    if (joined.enrollment.dueAt === null) {
-      expect(undated(await api.me.home())[0]).toBe(other!.slug);
-    }
 
-    // …until that one is opened.
+    let joined: string | undefined;
+    for (const course of before.recommended) {
+      if ((await api.courses.bySlug(course.slug)).dueInDays !== null) continue;
+      await api.enrollments.selfEnrol(toId(course.id));
+      joined = course.slug;
+      break;
+    }
+    expect(joined, "a catalogue course with no due date to join").toBeDefined();
+    expect(undated(await api.me.home())).toEqual([joined, old.course.slug]);
+
     await api.progress.record({
       enrollmentId: toId(old.enrollment.id),
       unitId: toId(old.nextUnitId!),
     });
     const after = await api.me.home();
-    expect(undated(after)[0]).toBe(old.course.slug);
+    expect(undated(after)).toEqual([old.course.slug, joined]);
     expect(rowFor(after, old.course.slug)?.nextAction).toBe("RESUME");
   });
 

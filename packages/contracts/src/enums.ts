@@ -89,7 +89,7 @@ export const EnrollmentStatusSchema = z.enum([
 ]);
 export type EnrollmentStatus = z.infer<typeof EnrollmentStatusSchema>;
 
-/** What a course is to the person taking it. `learnerKindOf` decides it. DECISIONS 317. */
+/** What a course is to the person taking it. `learnerKindOf` decides it. DECISIONS 318. */
 export const LearnerKindSchema = z.enum(["COURSE"]);
 export type LearnerKind = z.infer<typeof LearnerKindSchema>;
 
