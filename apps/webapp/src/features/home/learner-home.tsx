@@ -25,6 +25,7 @@ import {
   actionOf,
   expiredCourses,
   nextHref,
+  renewalAdvice,
 } from "@/lib/learner-next";
 
 /**
@@ -173,7 +174,7 @@ function TodoTab({ todo }: { todo: readonly TodoItem[] }) {
  *
  * A finished course cannot be taken again alone yet (DECISIONS 320): an
  * administrator reopens it. So a RENEW row says who to ask, and its button
- * only opens the course. One already reopened says to finish it.
+ * only opens the course. One already reopened says when to finish it.
  */
 function RenewNote({
   item,
@@ -196,11 +197,7 @@ function RenewNote({
       <p className="text-sm font-medium text-warning-foreground">
         Needs renewing · {when}
       </p>
-      <p className="text-xs text-muted-foreground">
-        {item.nextAction === "RENEW"
-          ? "Ask your administrator to reopen the course."
-          : "Finish it again before then to renew."}
-      </p>
+      <p className="text-xs text-muted-foreground">{renewalAdvice(item.nextAction)}</p>
     </div>
   );
 }

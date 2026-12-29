@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Certificate, EnrolledCourse } from "@corelearn/contracts";
 
-import { actionOf, expiredCourses, nextHref } from "@/lib/learner-next";
+import { actionOf, expiredCourses, nextHref, renewalAdvice } from "@/lib/learner-next";
 
 /** Where a course's button goes (DECISIONS 322) and what has expired. */
 
@@ -49,6 +49,19 @@ describe("actionOf", () => {
     expect(actionOf(course({ status: "COMPLETED", progressPercent: 100 }))).toBe(
       "REVIEW",
     );
+  });
+});
+
+describe("renewalAdvice", () => {
+  it("says to wait for the certificate to expire, whoever has to act next", () => {
+    expect(renewalAdvice("RENEW")).toBe(
+      "Once it expires, ask your administrator to reopen the course.",
+    );
+    for (const action of ["START", "RESUME"] as const) {
+      expect(renewalAdvice(action)).toBe(
+        "To get a new one, finish the course after this one expires.",
+      );
+    }
   });
 });
 

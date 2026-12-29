@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { invitation } from "./messages.js";
+import { certificateExpiring, invitation } from "./messages.js";
 
 /** The invitation's first line, which names who, where and for whom. */
 const opening = (input: { productName: string; inviterName: string | null }) =>
@@ -32,5 +32,21 @@ describe("the invitation's opening line", () => {
     expect(opening({ productName: "Northwind Group", inviterName: null })).toBe(
       "Northwind Group has set you up with an account for its training.",
     );
+  });
+});
+
+describe("the reminder that a certificate is about to expire", () => {
+  it("says to finish again after it expires, for a course or a path", () => {
+    const { lines } = certificateExpiring({
+      title: "Fire Safety",
+      certificateId: "crt_1",
+      expiresAt: new Date("2027-01-12T00:00:00Z"),
+      date: (date) => date.toISOString().slice(0, 10),
+    });
+
+    // Finishing again before then gives no new certificate (DECISIONS 312).
+    expect(lines).toEqual([
+      "Your certificate for Fire Safety expires on 2027-01-12. To get a new one, finish the training again after that date. Your administrator can reopen it for you.",
+    ]);
   });
 });
