@@ -16,7 +16,6 @@ import { decodeCursor, paginate } from "../common/pagination.js";
 import { COURSE_SUMMARY_SELECT } from "../courses/course.mappers.js";
 import { NotifyService } from "../notify/notify.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
-import { unreadyUnitIds } from "../progress/unit-readiness.js";
 import { logActivities, logActivity } from "../reports/activity-log.js";
 import { EnrollmentRollup } from "../progress/rollup.service.js";
 import { assertOwn } from "../tenancy/own-records.js";
@@ -483,7 +482,7 @@ export class EnrollmentsService {
     const courseIds = [...new Set(enrollments.map((row) => row.courseId))];
     const enrollmentIds = enrollments.map((row) => row.id);
 
-    const [full, courses, units, completed, unready] = await Promise.all([
+    const [full, courses, nextUnits] = await Promise.all([
       tx.enrollment.findMany({
         where: { id: { in: enrollmentIds } },
         select: ENROLLMENT_SELECT,
@@ -492,41 +491,11 @@ export class EnrollmentsService {
         where: { id: { in: courseIds } },
         select: COURSE_SUMMARY_SELECT,
       }),
-      tx.unit.findMany({
-        where: { section: { courseId: { in: courseIds } } },
-        select: {
-          id: true,
-          title: true,
-          section: { select: { courseId: true, order: true } },
-          order: true,
-        },
-        orderBy: [{ section: { order: "asc" } }, { order: "asc" }],
-      }),
-      tx.unitProgress.findMany({
-        where: { enrollmentId: { in: enrollmentIds }, status: "COMPLETED" },
-        select: { enrollmentId: true, unitId: true },
-      }),
-      // Not "next up" while it is still being written. DECISIONS 233.
-      unreadyUnitIds(tx, courseIds),
+      this.rollup.nextUnits(tx, enrollments),
     ]);
 
     const courseById = new Map(courses.map((course) => [course.id, course]));
     const enrollmentById = new Map(full.map((row) => [row.id, row]));
-
-    const unitsByCourse = new Map<string, { id: string; title: string }[]>();
-    for (const unit of units) {
-      if (unready.has(unit.id)) continue;
-      const list = unitsByCourse.get(unit.section.courseId) ?? [];
-      list.push({ id: unit.id, title: unit.title });
-      unitsByCourse.set(unit.section.courseId, list);
-    }
-
-    const doneByEnrollment = new Map<string, Set<string>>();
-    for (const row of completed) {
-      const set = doneByEnrollment.get(row.enrollmentId) ?? new Set<string>();
-      set.add(row.unitId);
-      doneByEnrollment.set(row.enrollmentId, set);
-    }
 
     // Built in the order given, so a caller that sorted by due date keeps it.
     return enrollments.flatMap((row) => {
@@ -534,10 +503,7 @@ export class EnrollmentsService {
       const course = courseById.get(row.courseId);
       if (!enrollment || !course) return [];
 
-      const done = doneByEnrollment.get(row.id) ?? new Set<string>();
-      const nextUnit =
-        unitsByCourse.get(row.courseId)?.find((unit) => !done.has(unit.id)) ?? null;
-
+      const nextUnit = nextUnits.get(row.id) ?? null;
       return [toEnrolledCourse({ enrollment, course, nextUnit })];
     });
   }

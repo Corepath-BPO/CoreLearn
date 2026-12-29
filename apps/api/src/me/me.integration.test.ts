@@ -333,6 +333,67 @@ describe("the To do list", () => {
     });
   });
 
+  it("goes to the quiz when every lesson is done and it is not passed", async () => {
+    // The fixture course needs its quiz passed, and here only the lesson it is
+    // on is finished: 99%, and nothing left to open but the quiz itself.
+    const enrollment = await fixture.owner.enrollment.create({
+      data: {
+        tenantId: fixture.tenantId,
+        userId: learnerId,
+        courseId: fixture.courseId,
+        source: "MANUAL",
+        status: "IN_PROGRESS",
+        progressPercent: 99,
+        minutesRemaining: 0,
+        unitsRemaining: 0,
+        unitProgress: {
+          create: [fixture.textUnitId, fixture.videoUnitId, fixture.quizUnitId].map(
+            (unitId) => ({
+              unitId,
+              tenantId: fixture.tenantId,
+              status: "COMPLETED" as const,
+              completedAt: inDays(-1),
+            }),
+          ),
+        },
+      },
+      select: { id: true },
+    });
+    const attempt = (userId: string) =>
+      fixture.owner.quizAttempt.create({
+        data: {
+          tenantId: fixture.tenantId,
+          quizId: fixture.quizId,
+          userId,
+          attemptNumber: 1,
+          score: 100,
+          awaitingMarking: false,
+          passed: true,
+          answers: [],
+          results: [],
+        },
+      });
+
+    // Somebody else having passed it changes nothing for Ada.
+    await attempt(otherLearnerId);
+    expect(await todo()).toMatchObject([
+      { nextAction: "RESUME", nextUnitId: fixture.quizUnitId },
+    ]);
+    // The course page goes to the same lesson.
+    const course = await api()
+      .get(`/api/v1/enrollments/course/${fixture.courseSlug}`)
+      .set("Cookie", ada)
+      .expect(200);
+    expect(course.body).toMatchObject({
+      enrollment: { id: enrollment.id },
+      nextUnitId: fixture.quizUnitId,
+    });
+
+    await attempt(learnerId);
+    expect((await todo())[0]?.nextUnitId).toBeNull();
+    await fixture.owner.quizAttempt.deleteMany({ where: { quizId: fixture.quizId } });
+  });
+
   it("asks to renew only a certificate of theirs that is about to run out", async () => {
     const finished = (slug: string) => enrolled(slug, { status: "COMPLETED" });
 

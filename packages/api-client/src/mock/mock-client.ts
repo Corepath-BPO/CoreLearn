@@ -120,6 +120,7 @@ import {
   reportFileName,
   type ExportableReport,
   type ReportRange,
+  nextUnitOf,
   questionRowOf,
   rollUpEnrollment,
   toDoList,
@@ -847,19 +848,26 @@ export class MockApiClient implements ApiClient {
   #enrolledCourse(enrollment: Enrollment) {
     const course = this.#courseById(enrollment.courseId);
     const units = this.#unitsFor(course.id);
-    const nextUnit =
-      units.find((unit) => {
-        const progress = this.#store.unitProgress.find(
-          (p) => p.enrollmentId === enrollment.id && p.unitId === unit.id,
-        );
-        return progress?.status !== "COMPLETED";
-      }) ?? null;
+    const next = nextUnitOf({
+      units: units.map((unit) => ({
+        id: unit.id,
+        title: unit.title,
+        quizId: unit.content.type === "QUIZ" ? (unit.content.quizId as string) : null,
+      })),
+      completedUnitIds: new Set(
+        this.#store.unitProgress
+          .filter((p) => p.enrollmentId === enrollment.id && p.status === "COMPLETED")
+          .map((p) => p.unitId as string),
+      ),
+      passedQuizIds: this.#passedQuizIds(enrollment.userId),
+      finished: enrollment.completedAt !== null,
+    });
 
     return {
       enrollment,
       course: CourseSummarySchema.parse(course),
-      nextUnitTitle: nextUnit?.title ?? null,
-      nextUnitId: nextUnit?.id ?? null,
+      nextUnitTitle: next?.title ?? null,
+      nextUnitId: next?.id ?? null,
     };
   }
 
@@ -873,7 +881,7 @@ export class MockApiClient implements ApiClient {
     );
   }
 
-  /** The To do list, from the rows the API reads for it. DECISIONS 318. */
+  /** The To do list, from the rows the API reads for it. DECISIONS 319. */
   #todo(enrolled: EnrolledCourse[]): TodoItem[] {
     const user = this.#currentUser();
     const now = Date.now();
@@ -910,6 +918,15 @@ export class MockApiClient implements ApiClient {
     return times.length === 0 ? null : new Date(Math.max(...times)).toISOString();
   }
 
+  /** The quizzes this learner has a passing attempt at. */
+  #passedQuizIds(userId: string): Set<string> {
+    return new Set(
+      this.#store.quizAttempts
+        .filter((attempt) => attempt.userId === userId && attempt.passed)
+        .map((attempt) => attempt.quizId as string),
+    );
+  }
+
   /** Recomputes everything derived from per-unit progress, in one place. */
   #recalculate(enrollmentId: string): Enrollment {
     const index = this.#store.enrollments.findIndex((e) => e.id === enrollmentId);
@@ -933,11 +950,7 @@ export class MockApiClient implements ApiClient {
       completedUnitIds: new Set(
         progress.filter((p) => p.status === "COMPLETED").map((p) => p.unitId as string),
       ),
-      passedQuizIds: new Set(
-        this.#store.quizAttempts
-          .filter((attempt) => attempt.userId === enrollment.userId && attempt.passed)
-          .map((attempt) => attempt.quizId as string),
-      ),
+      passedQuizIds: this.#passedQuizIds(enrollment.userId),
       completionRule: course.completionRule,
       finishedBefore: enrollment.completedAt !== null,
       // A reset puts the rows back to not started, where the API deletes them.

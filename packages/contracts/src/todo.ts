@@ -15,7 +15,7 @@ import { IsoDateTimeSchema } from "./primitives";
  *
  * The API and the mock each read their own rows and hand them to `toDoList`,
  * so the demo and the server cannot order the same list differently.
- * DECISIONS 318.
+ * DECISIONS 319.
  */
 
 export const TodoItemSchema = EnrolledCourseSchema.extend({

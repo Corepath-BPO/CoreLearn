@@ -7398,7 +7398,7 @@ download, not that the numbers are secret.
 
 ---
 
-## 318 — The learner home sends one To do list, ordered by urgency in the contracts
+## 319 — The learner home sends one To do list, ordered by urgency in the contracts
 
 **Context.** The home page leads with Continue: the started course with the least time left.
 Something overdue sat further down, in a second list, and a certificate about to run out was
@@ -7415,6 +7415,11 @@ only in an email. The learner redesign the owner approved (COR-5) leads with one
 - **Overdue is read from the due date**, not the stored status, which waits for the daily job.
 - **Each row is an `EnrolledCourse`** with its `kind`, its `nextAction` and `renewBy`. It goes to
   `nextUnitId`, or to the course when there is no lesson left.
+- **A started row always has a lesson to resume** (`nextUnitOf`, beside the rollup). That is the
+  first one not done. When every lesson is done and the course still is not, a quiz is holding it
+  at 99%, and it is that quiz; it used to be nothing. The course page and every other list of
+  enrolments read the same rule, so they agree. A started course whose lessons have all been
+  hidden or removed still has none.
 - **`learnerKindOf` is the one place that says what a course is to a learner.** It answers
   `COURSE` for everything until there are lessons to sign or to attend. `SIGN`, `BOOK` and
   `JOIN` are in the contract and nothing sends them yet.
@@ -7425,7 +7430,7 @@ only in an email. The learner redesign the owner approved (COR-5) leads with one
   makes one. There is no new column and no migration.
 - **The list is not cut short**, so the page can say how many there are.
 
-`continueLearning`, `dueSoon` and `inProgress` are as they were. They go when the webapp has
+`continueLearning`, `dueSoon` and `inProgress` are as they were, apart from that quiz. They go when the webapp has
 moved off them.
 
 **Consequence.** A learner cannot renew alone yet. Finished stays finished until an

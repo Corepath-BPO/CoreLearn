@@ -56,7 +56,7 @@ here; their decisions are DECISIONS 207–217.
 
 Phase L1 of the learner redesign (COR-5, COR-91): `GET /me/home` answers "what should I do
 next" with one list, most urgent first. The page itself is the next pull request and looks the
-same until then. No migration. DECISIONS 318.
+same until then. No migration. DECISIONS 319.
 
 ### Exit criteria
 
@@ -65,7 +65,7 @@ same until then. No migration. DECISIONS 318.
 | One list, most urgent first             | ✅ overdue, due soonest, to renew, then no date: started before not started             |
 | Each row says what it is and what to do | ✅ `kind`, `nextAction`, `nextUnitId`, and `renewBy` for a certificate about to run out |
 | The API and the demo order it the same  | ✅ both call `toDoList` in the contracts                                                |
-| Nothing the page reads now has changed  | ✅ `continueLearning`, `dueSoon` and `inProgress` are as they were                      |
+| Nothing the page reads now has changed  | ✅ `continueLearning`, `dueSoon` and `inProgress` list what they did                    |
 | Only the learner's own rows are read    | ✅ tested with another learner's course and certificate                                 |
 
 ### Not done

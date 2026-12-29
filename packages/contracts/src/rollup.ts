@@ -58,7 +58,7 @@ export type Rollup = {
   unitsTotal: number;
   unitsCompleted: number;
   unitsRemaining: number;
-  /** The first lesson not yet finished, or null when every one is. */
+  /** Where Continue goes: `nextUnitOf`. */
   nextUnitId: string | null;
 };
 
@@ -92,6 +92,26 @@ export function countedUnits<T extends { countsTowardCompletion?: boolean; id?: 
   if (completionRule !== "CHOSEN_UNITS") return units;
   const chosen = units.filter((unit) => unit.countsTowardCompletion !== false);
   return chosen.length === 0 ? units : chosen;
+}
+
+/**
+ * The lesson to open next: the first in outline order not yet finished. When
+ * every one is and the course still is not, a quiz is holding it (at 99%),
+ * so that quiz. Null when there is nothing left to do. DECISIONS 319.
+ */
+export function nextUnitOf<T extends Pick<RollupUnit, "id" | "quizId">>(input: {
+  units: readonly T[];
+  completedUnitIds: ReadonlySet<string>;
+  passedQuizIds: ReadonlySet<string>;
+  finished: boolean;
+}): T | null {
+  const undone = input.units.find((unit) => !input.completedUnitIds.has(unit.id));
+  if (undone || input.finished) return undone ?? null;
+  return (
+    input.units.find(
+      (unit) => unit.quizId !== null && !input.passedQuizIds.has(unit.quizId),
+    ) ?? null
+  );
 }
 
 export function rollUpEnrollment(input: RollupInput): Rollup {
@@ -170,7 +190,7 @@ export function rollUpEnrollment(input: RollupInput): Rollup {
     unitsTotal,
     unitsCompleted: completed.length,
     unitsRemaining: remaining.length,
-    nextUnitId: input.units.find((unit) => !isDone(unit.id))?.id ?? null,
+    nextUnitId: nextUnitOf({ ...input, finished })?.id ?? null,
   };
 }
 
