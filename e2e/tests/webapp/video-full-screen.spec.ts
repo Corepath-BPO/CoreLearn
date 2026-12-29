@@ -15,7 +15,7 @@ import {
 
 /**
  * COR-118: a video lesson as large as the window allows, and full screen with
- * Next, Contents, Notes and everything else in it. DECISIONS 325.
+ * Next, Contents, Notes and everything else in it. DECISIONS 326.
  *
  * The course is one of the seed's with its lessons changed to two short
  * videos, a reading, a quiz and an assignment, so a video can be played to
@@ -37,9 +37,18 @@ const READING = lesson("2_1");
 
 test.skip(target !== "mock", "The course is made up in the mock's store.");
 
-type Videos = { requiredPercent?: number | null; captionsUrl?: string | null };
+type Videos = {
+  requiredPercent?: number | null;
+  captionsUrl?: string | null;
+  /** Everything but the second video is already done. */
+  oneToGo?: boolean;
+};
 
-function courseOfVideos({ requiredPercent = 90, captionsUrl = null }: Videos) {
+function courseOfVideos({
+  requiredPercent = 90,
+  captionsUrl = null,
+  oneToGo = false,
+}: Videos) {
   const store = buildSeed();
   const units = store.sections
     .filter((section) => section.id.startsWith(`sec_${SLUG}_`))
@@ -64,6 +73,13 @@ function courseOfVideos({ requiredPercent = 90, captionsUrl = null }: Videos) {
         },
       ],
     };
+  }
+  if (oneToGo) {
+    for (const progress of store.unitProgress) {
+      if (!progress.unitId.includes(SLUG) || progress.unitId.endsWith("_1_2")) continue;
+      progress.status = "COMPLETED";
+      progress.completedAt ??= new Date().toISOString();
+    }
   }
   return store;
 }
@@ -305,6 +321,44 @@ test("the bars go together when nobody is there, and stay for the keyboard", asy
   expect(await opacities()).toEqual(["1", "1", "1"]);
 });
 
+test("enough watched with the bars away is said once, over the picture", async ({
+  page,
+}) => {
+  // Two thirds of eight seconds: after the bars have gone, before the end.
+  await openCourse(page, { requiredPercent: 65 });
+  await page.goto(SECOND_VIDEO);
+  await hideDevToolbar(page);
+  await goFullScreen(page);
+  await page.mouse.move(600, 300);
+  await page.keyboard.press("Space");
+
+  const pill = page.getByText("Enough watched. Next is open", { exact: true });
+  await expect(pill).toBeVisible({ timeout: 15_000 });
+  // It neither brings the bars back nor stops the video.
+  await expect(stage(page)).toHaveAttribute("data-bars", "hidden");
+  expect(
+    await page.locator("video").evaluate((video: HTMLVideoElement) => video.paused),
+  ).toBe(false);
+  // For the eyes only: the status line is what a screen reader hears.
+  await expect(pill).toHaveAttribute("aria-hidden", "true");
+  await expect(status(page)).toHaveText("Enough watched: Next finishes this lesson");
+  await expect(pill).toHaveCount(0, { timeout: 6000 });
+});
+
+test("finishing the course in full screen says so there", async ({ page }) => {
+  await openCourse(page, { requiredPercent: null, oneToGo: true });
+  await page.goto(SECOND_VIDEO);
+  await hideDevToolbar(page);
+  await goFullScreen(page);
+  await play(page);
+
+  await page.getByRole("button", { name: "Next lesson", exact: true }).click();
+  const dialog = stage(page).getByRole("dialog");
+  await expect(dialog).toBeInViewport({ ratio: 1 });
+  await expect(dialog).toContainText(/complete|finished/i);
+  expect(await isFull(page)).toBe(true);
+});
+
 test("Contents, Notes and the shortcuts open inside full screen", async ({ page }) => {
   await openCourse(page, { requiredPercent: null });
   await page.goto(SECOND_VIDEO);
@@ -392,6 +446,8 @@ test("where a browser has no full screen, the lesson fills the window", async ({
   for (const [width, height] of [
     [390, 844],
     [844, 390],
+    // The narrowest a page has to work at (WCAG 1.4.10).
+    [320, 568],
   ] as const) {
     await page.setViewportSize({ width, height });
     for (const name of [

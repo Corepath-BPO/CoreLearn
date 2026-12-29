@@ -417,7 +417,7 @@ function LessonScreen({
    * The video in full screen, if the screen is full: the one whose button was
    * pressed, or, having moved on from it, the video this part is. A part that
    * is not a video leaves full screen on the way in, and starts at its title:
-   * it has nothing to gain from the whole screen. DECISIONS 325.
+   * it has nothing to gain from the whole screen. DECISIONS 326.
    */
   const { mode: stageMode, enter: enterStage, exit: exitStage } = stage;
   const current = parts[part];
@@ -1150,7 +1150,7 @@ function LessonScreen({
               <Button
                 variant="outline"
                 size="lg"
-                className="px-4"
+                className="px-4 max-[22rem]:px-2.5"
                 aria-label={part > 0 ? "Previous part" : "Previous lesson"}
                 onClick={goBack}
                 disabled={!canGoBack}
@@ -1212,7 +1212,10 @@ function LessonScreen({
                 size="lg"
                 // Greyed rather than green while it waits: a locked door, not a way on.
                 variant={canGoOn ? "default" : "secondary"}
-                className={cn("px-5 font-bold", !canGoOn && "font-semibold")}
+                className={cn(
+                  "px-5 font-bold max-[22rem]:px-2.5",
+                  !canGoOn && "font-semibold",
+                )}
                 onClick={goOn}
                 disabled={!canGoOn}
                 aria-label={canGoOn ? undefined : `${nextLabel}, locked`}

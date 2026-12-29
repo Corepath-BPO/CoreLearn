@@ -22,7 +22,7 @@ function isKeyboardFocusInBar(target: EventTarget | null): boolean {
 
 /**
  * Whether the three bars over a full-screen video are showing: one rule for
- * all of them, so nobody is left with half a set of controls. DECISIONS 325.
+ * all of them, so nobody is left with half a set of controls. DECISIONS 326.
  *
  * They show unless the video is playing and nobody has moved, touched or
  * pressed anything for three seconds — and stay while focus or the pointer is

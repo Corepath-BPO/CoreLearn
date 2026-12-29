@@ -252,9 +252,10 @@ test("J and K do not leave a running quiz", async ({ page }) => {
     .first()
     .click();
 
-  const choice = page.getByRole("radio").first();
+  // The first question takes several answers, so these are checkboxes.
+  const choice = page.getByRole("checkbox").first();
   await choice.check();
-  // Off the radio: the shortcuts do not listen while an input has focus.
+  // Off the checkbox: the shortcuts do not listen while an input has focus.
   await page.evaluate(() => {
     (document.activeElement as HTMLElement | null)?.blur();
   });

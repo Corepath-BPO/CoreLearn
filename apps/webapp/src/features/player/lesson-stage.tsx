@@ -26,7 +26,7 @@ import { useStageBars } from "@/features/player/use-stage-bars";
 
 /**
  * Full screen for a lesson's video, with the lesson's own controls in it.
- * DECISIONS 325.
+ * DECISIONS 326.
  *
  * What goes full screen is this element, round the whole lesson, and never
  * the video alone: a browser draws the full-screen element and nothing else,

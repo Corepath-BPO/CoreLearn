@@ -296,7 +296,7 @@ export function VideoPlayer({
           ],
           filling && [
             // The lesson's bar is under this one.
-            "mb-(--lesson-bar) bg-background/80 px-[max(0.5rem,env(safe-area-inset-left))] sm:px-3",
+            "mb-(--lesson-bar) bg-background/80 px-[max(0.5rem,env(safe-area-inset-left))] max-[22rem]:px-0 sm:px-3",
             "[--media-control-background:transparent]",
             "transition-opacity duration-200 motion-reduce:transition-none",
             "group-data-[bars=hidden]/stage:pointer-events-none group-data-[bars=hidden]/stage:opacity-0",
