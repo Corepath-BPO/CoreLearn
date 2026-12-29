@@ -231,7 +231,8 @@ test("the bar of blocks works by keyboard, and is named on a phone", async ({ pa
   });
   const button = (name: RegExp) => bar.getByRole("button", { name });
 
-  // One Tab from the heading to the bar, and one more out of it.
+  // One Tab from the heading to the bar, and one more out of it. The bar comes
+  // before Delete, which is drawn above it.
   await page.keyboard.press("Tab");
   await expect(button(/^Add text/)).toBeFocused();
   await page.keyboard.press("ArrowRight");
@@ -244,25 +245,143 @@ test("the bar of blocks works by keyboard, and is named on a phone", async ({ pa
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Delete lesson" })).toBeFocused();
 
-  // With a mouse the names are tooltips; at a phone's width they are written.
+  // Too narrow a bar for the names, so with a mouse they are tooltips; at a
+  // phone's width they are written.
   const name = bar.getByText("Labelled graphic", { exact: true });
+  const tooltip = page.locator('[data-slot="tooltip-content"]');
   await expect(name).toBeHidden();
+  await button(/^Add text/).focus();
+  await expect(tooltip).toContainText("Add text");
+  await page.getByRole("button", { name: "Delete lesson" }).focus();
+  await expect(tooltip).toHaveCount(0);
   await page.setViewportSize({ width: 375, height: 740 });
   await expect(name).toBeVisible();
   await expectNoAxeViolations(page, '[role="toolbar"]');
 
-  // The name is already under the icon, so no tooltip says it again. Attached
-  // first, because one that never opened would count as hidden too, and before
-  // the bar scrolls, because scrolling closes it.
+  // The name is already under the icon, so no tooltip says it again, as one
+  // did above for the same button.
   await button(/^Add text/).focus();
-  const tooltip = page.locator('[data-slot="tooltip-content"]');
-  await expect(tooltip).toBeAttached();
-  await expect(tooltip).toBeHidden();
+  await expect(button(/^Add text/)).toBeFocused();
+  await expect(tooltip).toHaveCount(0);
 
   // The last button is hard against the bar's edge once it has scrolled.
   await page.keyboard.press("End");
   await expect(button(/^Add divider/)).toBeFocused();
   await expectFocusRingInside(bar);
+});
+
+/** Where the bar of blocks is, and how its icons are laid out along it. */
+async function layoutOf(bar: Locator) {
+  return bar.evaluate((element) => {
+    const dock = element.parentElement?.getBoundingClientRect() ?? new DOMRect();
+    const icons = [...element.querySelectorAll("button svg")].map((icon) => {
+      const box = icon.getBoundingClientRect();
+      return { x: box.left + box.width / 2, y: box.top };
+    });
+    const row = icons.filter((icon) => icon.y === icons[0]?.y).map((icon) => icon.x);
+    const steps = row.slice(1).map((x, index) => x - (row[index] ?? 0));
+    return {
+      fromBottom: Math.round(window.innerHeight - dock.bottom),
+      rows: new Set(icons.map((icon) => icon.y)).size,
+      // How far from evenly spaced, and how far off centre, in pixels.
+      uneven: Math.round(Math.max(...steps) - Math.min(...steps)),
+      offCentre: Math.round(
+        Math.abs((row[0] ?? 0) - dock.left - (dock.right - (row.at(-1) ?? 0))),
+      ),
+      cutOff: element.scrollWidth > element.clientWidth,
+    };
+  });
+}
+
+/**
+ * DECISIONS 311: the bar is on the window's bottom edge however short or long
+ * the lesson is, its icons are centred and evenly spaced, and neither it nor
+ * Save hides what is being worked on.
+ */
+test("the bar of blocks is docked, centred, and covers nothing", async ({ page }) => {
+  await page.goto("/admin/courses/crs_workplace-safety-essentials");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^CoreTalentCraft/ }).click();
+  await page.getByRole("button", { name: /^Start from scratch/ }).click();
+  const bar = page.getByRole("toolbar", {
+    name: "Add a block to the end of this lesson",
+  });
+  const longestName = bar.getByText("Labelled graphic", { exact: true });
+  const save = page.getByRole("button", { name: "Save", exact: true });
+
+  // An empty lesson, on each size with a mouse: no block needs scrolling to.
+  for (const { width, rows, named } of [
+    { width: 1920, rows: 1, named: true },
+    { width: 1440, rows: 1, named: false },
+    { width: 1280, rows: 1, named: false },
+    { width: 768, rows: 2, named: false },
+  ]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect
+      .poll(() => layoutOf(bar), { message: `at ${String(width)}px` })
+      .toEqual({ fromBottom: 0, rows, uneven: 0, offCentre: 0, cutOff: false });
+    await expect(longestName).toBeVisible({ visible: named });
+  }
+
+  // On a short window too, Delete is clear of the bar before anything scrolls:
+  // with the names in the bar, which make it taller, and without.
+  const deleteLesson = page.getByRole("button", { name: "Delete lesson" });
+  for (const { width, height, named } of [
+    { width: 1920, height: 730, named: true },
+    { width: 1280, height: 720, named: false },
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect(longestName).toBeVisible({ visible: named });
+    await expect
+      .poll(async () => {
+        const box = await deleteLesson.boundingBox();
+        const dock = await bar.boundingBox();
+        return (dock?.y ?? 0) - (box?.y ?? 0) - (box?.height ?? 0);
+      })
+      .toBeGreaterThanOrEqual(16);
+  }
+
+  // A long lesson: still there half way down and at the end, with Save.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  for (const kind of ["text", "question", "flashcards", "chart"]) {
+    await bar.getByRole("button", { name: new RegExp(`^Add ${kind}`) }).click();
+  }
+  for (const share of [0.5, 1]) {
+    await page.evaluate((part) => {
+      window.scrollTo(0, (document.documentElement.scrollHeight - innerHeight) * part);
+    }, share);
+    await expect.poll(async () => (await layoutOf(bar)).fromBottom).toBe(0);
+    await expect(save).toBeInViewport({ ratio: 1 });
+  }
+
+  // The end of the lesson clears the bar.
+  const dockTop = async () => (await bar.boundingBox())?.y ?? 0;
+  const end = await deleteLesson.boundingBox();
+  expect((end?.y ?? 0) + (end?.height ?? 0)).toBeLessThan(await dockTop());
+
+  // Going up through the fields by keyboard, none is left under either edge.
+  await deleteLesson.focus();
+  const covered: string[] = [];
+  for (let press = 0; press < 40; press += 1) {
+    await page.keyboard.press("Shift+Tab");
+    const hidden = await page.evaluate(() => {
+      const focused = document.activeElement;
+      const top = document.querySelector('[data-slot="lesson-actions"]');
+      const dock = document.querySelector('[data-slot="block-dock"]');
+      if (!focused || !top || !dock) return "nothing to measure";
+      if (top.contains(focused) || dock.contains(focused)) return null;
+      const box = focused.getBoundingClientRect();
+      const room = dock.getBoundingClientRect().top - top.getBoundingClientRect().bottom;
+      // The writing area is taller than most: its caret is what matters.
+      if (box.height > room || focused.matches("[contenteditable]")) return null;
+      return box.top < top.getBoundingClientRect().bottom - 1 ||
+        box.bottom > dock.getBoundingClientRect().top + 1
+        ? (focused.getAttribute("aria-label") ?? focused.textContent)
+        : null;
+    });
+    if (hidden !== null) covered.push(hidden);
+  }
+  expect(covered).toEqual([]);
 });
 
 /** DECISIONS 306: the second menu used to open off the edge of a phone. */

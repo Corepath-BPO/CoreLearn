@@ -475,7 +475,7 @@ export function CourseBuilder({
         <aside
           aria-label="Course outline and pages"
           className={cn(
-            "order-last flex-col rounded-card border border-border bg-card lg:sticky lg:top-[5.5rem] lg:order-first lg:flex lg:max-h-[calc(100dvh-7rem)]",
+            "order-last flex-col rounded-card border border-border bg-card lg:sticky lg:top-[5.5rem] lg:order-first lg:flex lg:max-h-[calc(100dvh-7rem-1px)]",
             selection.kind === "home" ? "flex" : "hidden",
           )}
         >
@@ -607,7 +607,9 @@ export function CourseBuilder({
             />
           </nav>
 
-          <div className="min-h-0 flex-1 overflow-y-auto p-2">
+          {/* relative, or the outline's screen-reader text is placed outside
+              this scroller and makes the whole page longer than it is. */}
+          <div className="relative min-h-0 flex-1 overflow-y-auto p-2">
             <BuilderOutline
               course={data}
               selectedUnitId={openUnit?.id ?? null}
@@ -619,12 +621,25 @@ export function CourseBuilder({
           </div>
         </aside>
 
-        <div className="min-w-0">
+        {/*
+          A page lesson fills the window down to its bottom edge, past the
+          shell's own padding, so its bar of blocks is docked there however
+          short the lesson is. What is taken off is the shell's header, its line
+          and that padding. DECISIONS 311.
+        */}
+        <div
+          className={cn(
+            "min-w-0",
+            selection.kind === "unit" &&
+              openUnit?.content.type === "PAGE" &&
+              "-mb-6 flex min-h-[calc(100dvh-5.5rem-1px)] flex-col items-stretch",
+          )}
+        >
           {selection.kind !== "home" ? (
             <Button
               variant="ghost"
               size="sm"
-              className="mb-3 -ml-3 lg:hidden"
+              className="mb-3 -ml-3 self-start lg:hidden"
               onClick={() => {
                 select(HOME);
               }}
@@ -697,7 +712,7 @@ export function CourseBuilder({
           ) : null}
 
           {selection.kind === "unit" && openUnit ? (
-            <div className="space-y-6">
+            <div className="flex flex-1 flex-col gap-6">
               <LessonHeader
                 course={data}
                 unit={openUnit}

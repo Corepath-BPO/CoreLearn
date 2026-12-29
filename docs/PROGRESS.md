@@ -150,7 +150,7 @@ change. DECISIONS 304.
   then the template list, with Back. `unit-editor.tsx` keeps where a new lesson is (asked,
   from scratch, or being written) in state, not in the lesson.
 - **Templates.** `lesson-templates.ts`: six lists of blocks, built from `newBlock`.
-- **Block bar.** `page-editor.tsx`: `BlockBar`, drawn into the lesson's sticky footer, and
+- **Block bar.** `page-editor.tsx`: `BlockBar`, drawn into the dock under the lesson, and
   the empty page a lesson started from scratch shows until its first block.
 
 ### Verified
@@ -177,6 +177,13 @@ Focus after starting a lesson, arrow keys on the bar, the names of the blocks on
 touchscreen, a lesson started with text asking how to start again, and the Add groups
 opening off a phone's screen. DECISIONS 306. The e2e tests for them fail on the version
 before.
+
+### After v1.10.0 (COR-65)
+
+The bar of blocks is docked on the window's bottom edge, centred and evenly spaced, with the
+names under the icons on a wide window. A page lesson's Save is pinned above the lesson and
+Delete lesson is after its last part. DECISIONS 311. The e2e test for the bar's place and
+spacing fails on the version before.
 
 ### Known gaps
 

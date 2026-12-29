@@ -7181,3 +7181,40 @@ not do. Both counts and the throttler are still in memory in one API process (29
 After signing in, every other route keeps the global 300 a minute per address per route
 (`app.module.ts`). A large office's use of the app itself is not covered here and is
 left to a follow-up.
+
+---
+
+## 311 — The bar of blocks has the bottom of a lesson to itself, and Save is above it
+
+**Context.** The owner saw 304's bar in v1.10.0 and said the buttons were off (COR-65). They
+were packed to the left of a half-empty row. On a short lesson the bar floated under it, in
+the middle of the window. Save was 8px below the bar, so the two rows read as one, and a Save
+that could not be pressed was a faded green nobody could read on a dark page. With a mouse at
+768px the last blocks were cut off.
+
+**Decision.**
+
+- **The bar is docked on the window's bottom edge**, however short the lesson is, and nothing
+  else is there. A page lesson's column now fills the window. Its icons are centred and
+  evenly spaced, on soft circles rather than outlined ones.
+- **A page lesson's Save is pinned to the top right**, under the app's header, beside Discard
+  and one line that says where the draft stands or what is stopping it. Keeping both rows at the
+  bottom, further apart, was turned down: it is two bars again, and takes the same height.
+  Every other lesson and page of the builder has no bar of blocks, and keeps Save at the
+  bottom.
+- **Delete lesson is after the lesson's last part**, the other end of the page from Save. It is
+  drawn above the bar and comes after it for a keyboard, so Tab from an empty lesson still
+  goes to the blocks first (306).
+- **The names are written wherever all fourteen fit**, which is a bar of 65rem or more, as
+  well as on a touchscreen or a phone. Between, they are tooltips. The rule is the `named`
+  variant in `globals.css`. A bar too narrow for one row of icons is two rows of seven for a
+  mouse; a finger still scrolls it sideways, with the names.
+- **Whatever is brought into view stops clear of both.** `scroll-padding` on the page while
+  they are there, so Tab does not leave a field under either.
+- **A lesson's Save that cannot be pressed is grey with readable text.** Only this one: the
+  faded green is the design system's for every disabled main button, and changing it
+  everywhere is a decision for the design system.
+
+**Consequence.** Save moves for anyone used to it at the bottom of a page lesson. The outline's
+scroller is now positioned, because its screen-reader text was making the page longer than
+the window. Nothing changes in the API, the contracts or the database.
