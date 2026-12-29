@@ -113,7 +113,7 @@ function TodoTab({ todo }: { todo: readonly TodoItem[] }) {
         }}
         action={<ActionLink item={first} action={first.nextAction} hero />}
       />
-      {first.renewBy ? <RenewNote renewBy={first.renewBy} now={now} /> : null}
+      {first.renewBy ? <RenewNote item={first} renewBy={first.renewBy} now={now} /> : null}
       {rest.length > 0 ? (
         <ul className="space-y-2">
           {rest.map((item) => (
@@ -130,7 +130,9 @@ function TodoTab({ todo }: { todo: readonly TodoItem[] }) {
                 action={
                   <div className="flex flex-col items-end gap-1">
                     <ActionLink item={item} action={item.nextAction} />
-                    {item.renewBy ? <RenewNote renewBy={item.renewBy} now={now} /> : null}
+                    {item.renewBy ? (
+                      <RenewNote item={item} renewBy={item.renewBy} now={now} align="end" />
+                    ) : null}
                   </div>
                 }
               />
@@ -142,14 +144,38 @@ function TodoTab({ todo }: { todo: readonly TodoItem[] }) {
   );
 }
 
-function RenewNote({ renewBy, now }: { renewBy: string; now: Date }) {
+/**
+ * A certificate about to run out, said as what the learner has to do.
+ *
+ * A finished course cannot be taken again alone yet (DECISIONS 320): an
+ * administrator reopens it. So a RENEW row says who to ask, and its button
+ * only opens the course. One already reopened says to finish it.
+ */
+function RenewNote({
+  item,
+  renewBy,
+  now,
+  align = "start",
+}: {
+  item: TodoItem;
+  renewBy: string;
+  now: Date;
+  align?: "start" | "end";
+}) {
   const days = daysUntil(renewBy, now);
+  const when =
+    days === 0
+      ? "Certificate expires today"
+      : `Certificate expires in ${String(days)} ${days === 1 ? "day" : "days"}`;
   return (
-    <p className="text-xs text-warning-foreground">
-      {days === 0
-        ? "Certificate expires today"
-        : `Certificate expires in ${String(days)} ${days === 1 ? "day" : "days"}`}
-    </p>
+    <div className={align === "end" ? "text-right" : undefined}>
+      <p className="text-sm font-medium text-warning-foreground">Needs renewing · {when}</p>
+      <p className="text-xs text-muted-foreground">
+        {item.nextAction === "RENEW"
+          ? "Ask your administrator to reopen the course."
+          : "Finish it again before then to renew."}
+      </p>
+    </div>
   );
 }
 
@@ -176,7 +202,7 @@ function CourseList({
           }
           body={
             tab === "EXPIRED"
-              ? "When a certificate runs out, its course shows here so you can take it again."
+              ? "When a certificate runs out, its course shows here. To earn it again, ask your administrator to reopen the course."
               : undefined
           }
         />
@@ -285,8 +311,9 @@ export function LearnerHome() {
     <div className="grid gap-6 pb-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       <section aria-labelledby="todo-heading" className="min-w-0">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-4">
+          {/* Names what is shown, so it follows the tab. */}
           <h1 id="todo-heading" className="font-display text-3xl">
-            To do
+            {TAB_LABELS[tab]}
           </h1>
           <SegmentedControl
             label="Show"

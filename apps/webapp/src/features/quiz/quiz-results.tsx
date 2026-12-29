@@ -61,6 +61,7 @@ export function QuizResults({
   onContinue,
   continueLabel,
   passedUnit,
+  courseFinished = false,
   celebrate = true,
 }: {
   quiz: QuizForLearner;
@@ -71,6 +72,8 @@ export function QuizResults({
   onContinue: () => void;
   continueLabel: string;
   passedUnit: boolean;
+  /** Passing finished the course; the line and the button must agree on it. */
+  courseFinished?: boolean;
   /**
    * Off when an old attempt is being looked back at. Confetti for something
    * that happened last week is a party nobody asked for, and the announcement
@@ -164,7 +167,9 @@ export function QuizResults({
       {attempt.passed && passedUnit ? (
         <p className="flex items-center gap-2 text-sm font-medium text-primary-strong">
           <Trophy size={18} weight="fill" aria-hidden />
-          This lesson is now marked complete.
+          {courseFinished
+            ? "You have finished the course."
+            : "This lesson is now marked complete."}
         </p>
       ) : null}
 

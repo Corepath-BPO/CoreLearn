@@ -294,7 +294,7 @@ export function MyLearning() {
                 }
                 body={
                   tab === "EXPIRED"
-                    ? "When a certificate runs out, its course shows here so you can take it again."
+                    ? "When a certificate runs out, its course shows here. To earn it again, ask your administrator to reopen the course."
                     : tab === "COMPLETED"
                       ? "Courses you finish will collect here, with their certificates."
                       : "Browse the catalog to pick something up."

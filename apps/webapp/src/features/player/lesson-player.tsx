@@ -286,6 +286,8 @@ function LessonScreen({
   const [noteFocusSignal, setNoteFocusSignal] = useState(0);
   const [position, setPosition] = useState(0);
   const [completion, setCompletion] = useState<CourseCompletion | null>(null);
+  // Stays once the dialog is closed, so the screen behind it still says so.
+  const [courseFinished, setCourseFinished] = useState(false);
   // What the page last said about whether its part lets the learner go on,
   // and which part that was.
   const [readiness, setReadiness] = useState<{
@@ -416,8 +418,10 @@ function LessonScreen({
           {
             onSuccess: (result) => {
               // Non-null only when this unit was the last one left in the course.
-              if (result.completion) setCompletion(result.completion);
-              else andThen?.();
+              if (result.completion) {
+                setCompletion(result.completion);
+                setCourseFinished(true);
+              } else andThen?.();
             },
           },
         );
@@ -691,8 +695,9 @@ function LessonScreen({
           unitComplete={isComplete}
           onPassed={onComplete}
           hasNext={nextId !== null}
+          courseFinished={courseFinished}
           onContinue={() => {
-            if (nextId) goToLesson(nextId);
+            if (nextId && !courseFinished) goToLesson(nextId);
             else router.push(`/courses/${courseSlug}` as never);
           }}
         />
