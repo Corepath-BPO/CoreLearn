@@ -5,6 +5,7 @@ import {
   SectionSchema,
   UnitContentSchema,
   CompletionCriteriaSchema,
+  withheldContent,
   type Course,
   type CourseDetail,
   type CourseSummary,
@@ -27,6 +28,10 @@ import { iso } from "../common/mappers.js";
  * in: true only on a course whose lessons open in order, for a lesson whose
  * turn has not come. An author's view of a course has nothing locked.
  * DECISIONS 267.
+ *
+ * So is `withheld`: the lessons whose content this reader may not have yet.
+ * Each keeps its title and place, and its content is `withheldContent`, the
+ * same shape with nothing of the lesson in it. DECISIONS 315.
  */
 
 export const COURSE_SELECT = {
@@ -206,36 +211,41 @@ const NOTHING_LOCKED: ReadonlySet<string> = new Set();
 export function toSection(
   row: SectionRow,
   locked: ReadonlySet<string> = NOTHING_LOCKED,
+  withheld: ReadonlySet<string> = NOTHING_LOCKED,
 ): Section {
   return SectionSchema.parse({
     id: row.id,
     courseId: row.courseId,
     title: row.title,
     order: row.order,
-    units: row.units.map((unit) => ({
-      id: unit.id,
-      sectionId: unit.sectionId,
-      title: unit.title,
-      order: unit.order,
-      type: unit.type,
-      estimatedMinutes: unit.estimatedMinutes,
+    units: row.units.map((unit) => {
       // Parsed, not asserted: jsonb comes back as unknown, and this is the
       // boundary where a row written by an older version of the schema should
       // fail loudly rather than flow on.
-      content: UnitContentSchema.parse(unit.content),
-      completionCriteria: CompletionCriteriaSchema.parse(unit.completionCriteria),
-      countsTowardCompletion: unit.countsTowardCompletion,
-      isLocked: locked.has(unit.id),
-    })),
+      const content = UnitContentSchema.parse(unit.content);
+      return {
+        id: unit.id,
+        sectionId: unit.sectionId,
+        title: unit.title,
+        order: unit.order,
+        type: unit.type,
+        estimatedMinutes: unit.estimatedMinutes,
+        content: withheld.has(unit.id) ? withheldContent(content) : content,
+        completionCriteria: CompletionCriteriaSchema.parse(unit.completionCriteria),
+        countsTowardCompletion: unit.countsTowardCompletion,
+        isLocked: locked.has(unit.id),
+      };
+    }),
   });
 }
 
 export function toCourseDetail(
   row: CourseRow & { sections: SectionRow[] },
   locked: ReadonlySet<string> = NOTHING_LOCKED,
+  withheld: ReadonlySet<string> = NOTHING_LOCKED,
 ): CourseDetail {
   return CourseDetailSchema.parse({
     ...toCourse(row),
-    sections: row.sections.map((section) => toSection(section, locked)),
+    sections: row.sections.map((section) => toSection(section, locked, withheld)),
   });
 }

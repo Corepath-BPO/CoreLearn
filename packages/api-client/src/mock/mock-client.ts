@@ -111,6 +111,7 @@ import {
   publishIssues,
   questionRowOf,
   rollUpEnrollment,
+  withheldContent,
   type ReadinessRow,
 } from "@corelearn/contracts";
 import type { z } from "zod";
@@ -1240,9 +1241,34 @@ export class MockApiClient implements ApiClient {
       if (!course || (course.status === "DRAFT" && !buildsCourses)) {
         throw notFound("That course");
       }
+      const enrollment = this.#store.enrollments.find(
+        (e) => e.userId === user.id && e.courseId === course.id,
+      );
+      // An author previewing a course they are not on sees all of it.
+      if (buildsCourses && !enrollment) {
+        return this.#respond(CourseDetailSchema, {
+          ...course,
+          sections: this.#sectionsFor(course.id),
+        });
+      }
+      // What a learner may not read yet comes without its content, as on the
+      // API: a lesson not open yet, or any lesson of an assigned-only course
+      // they are not on. DECISIONS 315.
+      const { locked } = this.#locksFor(course.id, enrollment?.id);
+      const withholdAll = !enrollment && course.visibility === "ASSIGNED_ONLY";
       return this.#respond(CourseDetailSchema, {
         ...course,
-        sections: this.#sectionsFor(course.id),
+        sections: this.#sectionsFor(course.id).map((section) => ({
+          ...section,
+          units: section.units.map((unit) => ({
+            ...unit,
+            isLocked: locked.has(unit.id),
+            content:
+              withholdAll || locked.has(unit.id)
+                ? withheldContent(unit.content)
+                : unit.content,
+          })),
+        })),
       });
     },
 
