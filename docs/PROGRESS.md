@@ -191,6 +191,9 @@ Opening or creating a course hides the app's sidebar, in administration and the 
 area. Menu in the top bar brings it back, and the person's own collapsed or expanded choice is
 never touched. A link out of the editor now asks about unsaved changes. DECISIONS 314.
 
+The course home's form stops widening at 64rem, so its lines stay readable on a very large
+screen (COR-86). DECISIONS 317.
+
 ### Known gaps
 
 - **Import from document** was not on the lesson's start screen in this pull request. It

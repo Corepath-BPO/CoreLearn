@@ -232,3 +232,68 @@ test("the top bar fits beside the menu on a small tablet", async ({ page }) => {
     await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
   ).toBe(0);
 });
+
+for (const { area, persona, address } of [
+  { area: "admin", persona: "ADMIN", address: SAFETY },
+  {
+    area: "instructor",
+    persona: "INSTRUCTOR",
+    address: "/teach/courses/crs_new-hire-onboarding",
+  },
+] as const) {
+  test(`the ${area} course home stops widening on a very large screen`, async ({
+    page,
+  }) => {
+    await signInAs(page, persona);
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.goto(address);
+    await expectFullScreen(page);
+
+    const form = page.getByRole("form", { name: "Course home" });
+    const checklist = page.getByRole("complementary", { name: "Before you publish" });
+    const edges = async (locator: typeof form) => {
+      const box = await locator.boundingBox();
+      if (!box) throw new Error("Not on the page.");
+      return { left: box.x, right: box.x + box.width, width: box.width };
+    };
+
+    // DECISIONS 317: 64rem of form, and the checklist still beside it.
+    await expect(form).toHaveCSS("width", "1024px");
+    expect((await edges(checklist)).left - (await edges(form)).right).toBe(24);
+
+    // With the menu open the column is narrower than that already, and fills.
+    await menuButton(page).click();
+    await expect(form).toHaveCSS("width", "976px");
+    expect((await edges(checklist)).right).toBe(1920 - 24);
+    await menuButton(page).click();
+
+    // A laptop's window has nothing to spare.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(form).toHaveCSS("width", "736px");
+    expect((await edges(checklist)).right).toBe(1440 - 24);
+  });
+}
+
+test("a lesson's bar of blocks and Save still reach the edge of a very large screen", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto(SAFETY);
+  await expectFullScreen(page);
+  await page
+    .getByRole("complementary", { name: /Course outline/ })
+    .getByRole("button", { name: /^What a good briefing looks like/i })
+    .click();
+
+  const right = async (box: Promise<{ x: number; width: number } | null>) => {
+    const found = await box;
+    return found ? found.x + found.width : null;
+  };
+  const bar = page.getByRole("toolbar", { name: /Add a block/ });
+  await expect(bar).toBeInViewport({ ratio: 1 });
+  // Inside the dock's one pixel of border.
+  expect(await right(bar.boundingBox())).toBe(1920 - 25);
+  expect(await right(page.locator("[data-slot=lesson-actions]").boundingBox())).toBe(
+    1920 - 24,
+  );
+});
