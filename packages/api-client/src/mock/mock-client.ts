@@ -97,6 +97,7 @@ import {
   type QuizAnswer,
   type QuizAttempt,
   type Section,
+  type TodoItem,
   type Unit,
   type UnitType,
   type User,
@@ -448,8 +449,9 @@ export class MockApiClient implements ApiClient {
 
   /**
    * When each lesson was opened, its watched time last credited and the last
-   * write made to it, by `enrollmentId:unitId`. The API keeps them on the progress row; the
-   * contract does not carry them, so the mock keeps them here, for this tab.
+   * write made to it, by `enrollmentId:unitId`. The API keeps them on the
+   * progress row; the contract does not carry them, so the mock keeps them
+   * here, for this tab.
    */
   #lessonClocks = new Map<
     string,
