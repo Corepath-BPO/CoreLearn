@@ -14,7 +14,8 @@
 # every five minutes, and it is safe to run by hand: a second run while one is
 # going exits.
 #
-# In order: the release's code is checked out and its images pulled, with
+# In order: the release's commit must be on main (a tag anywhere else is
+# refused); the release's code is checked out and its images pulled, with
 # nothing running touched (a release whose images are still being built waits
 # for the next run); the migrations run on their own, so one that fails stops
 # here with the old release still serving; the containers are swapped; the
@@ -134,13 +135,31 @@ main() {
     || die "The server's checkout has changes of its own; deploy nothing until they are gone."
   git -C .. fetch --quiet --force origin "refs/tags/$target:refs/tags/$target" \
     || die "There is no release $target."
+  # Only a release on main, checked here, by the copy of this script that is
+  # already on the server, before the checkout below replaces it with the
+  # release's own copy. The Images workflow's check runs from the tagged
+  # commit, so a tag on a branch that changed that workflow, or this script,
+  # would pass its own checks; it cannot change this one. Every release named
+  # by hand too: each one so far is on main, so a rollback is not held back.
+  git -C .. fetch --quiet --force origin "refs/heads/main:refs/remotes/origin/main" \
+    || die "Could not fetch main to check $target is on it. ${running_ref:-Nothing} keeps running."
+  local on_main=0
+  git -C .. merge-base --is-ancestor "refs/tags/$target^{commit}" refs/remotes/origin/main || on_main=$?
+  case "$on_main" in
+    0) ;;
+    1) die "$target's commit is not on main; a release is deployed only from main (docs/DEPLOY.md, Releasing). Nothing was changed; ${running_ref:-nothing else} keeps running." ;;
+    *) die "Could not check that $target's commit is on main. Nothing was changed; ${running_ref:-nothing else} keeps running." ;;
+  esac
   git -C .. checkout --quiet --detach "refs/tags/$target"
 
   export CORELEARN_TAG="$target_image"
   if ! pull_output=$(docker compose pull --quiet 2>&1); then
     restore_code
     case "$pull_output" in
-      *"manifest unknown"* | *"not found"*)
+      # The registry's answers for a tag with no image: "manifest unknown",
+      # or the reference itself followed by ": not found". Not a bare "not
+      # found", which is also how a missing command or file says it.
+      *"manifest unknown"* | *":$target_image: not found"*)
         if [ "$(seconds_since_first_seen "$target")" -lt "$IMAGE_WAIT_SECONDS" ]; then
           log "$target's images are not published yet (the Images workflow takes a few minutes). ${running_ref:-Nothing else} keeps running."
           exit 0
