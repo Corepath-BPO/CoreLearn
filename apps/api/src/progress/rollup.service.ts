@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import { quizIdsOf, rollUpEnrollment } from "@corelearn/contracts";
+import { nextUnitOf, quizIdsOf, rollUpEnrollment } from "@corelearn/contracts";
 import { type Prisma } from "@corelearn/database";
 
 import { CourseFinish } from "./course-finish.service.js";
@@ -28,6 +28,9 @@ export type RollupOutcome = {
   /** Sum of estimates on units already finished. Drives the weekly goal. */
   minutesDone: number;
 };
+
+/** Where Continue goes, and what it is called. */
+export type NextUnit = { id: string; title: string };
 
 @Injectable()
 export class EnrollmentRollup {
@@ -165,29 +168,93 @@ export class EnrollmentRollup {
     return new Set(passed.map((row) => row.quizId));
   }
 
-  /**
-   * The next unit a learner should open: the first in outline order they have
-   * not finished. Null when the course is complete.
-   */
+  /** `nextUnits` for one enrolment. */
   async nextUnit(
     tx: Prisma.TransactionClient,
     enrollmentId: string,
     courseId: string,
-  ): Promise<{ id: string; title: string } | null> {
-    const [units, progress, unready] = await Promise.all([
+  ): Promise<NextUnit | null> {
+    const next = await this.nextUnits(tx, [{ id: enrollmentId, courseId }]);
+    return next.get(enrollmentId) ?? null;
+  }
+
+  /**
+   * The next lesson each of these learners should open, by enrolment:
+   * `nextUnitOf`, among the lessons they can see. One still being written is
+   * not "next up" (DECISIONS 233). Left out when there is nothing left to do.
+   */
+  async nextUnits(
+    tx: Prisma.TransactionClient,
+    enrollments: readonly { id: string; courseId: string }[],
+  ): Promise<Map<string, NextUnit>> {
+    const courseIds = [...new Set(enrollments.map((row) => row.courseId))];
+    const enrollmentIds = enrollments.map((row) => row.id);
+
+    const [units, completed, unready, rows, passes] = await Promise.all([
       tx.unit.findMany({
-        where: { section: { courseId } },
-        select: { id: true, title: true },
+        where: { section: { courseId: { in: courseIds } } },
+        select: {
+          id: true,
+          title: true,
+          section: { select: { courseId: true } },
+          quiz: { select: { id: true } },
+        },
         orderBy: [{ section: { order: "asc" } }, { order: "asc" }],
       }),
       tx.unitProgress.findMany({
-        where: { enrollmentId, status: "COMPLETED" },
-        select: { unitId: true },
+        where: { enrollmentId: { in: enrollmentIds }, status: "COMPLETED" },
+        select: { enrollmentId: true, unitId: true },
       }),
-      unreadyUnitIds(tx, [courseId]),
+      unreadyUnitIds(tx, courseIds),
+      tx.enrollment.findMany({
+        where: { id: { in: enrollmentIds } },
+        select: { id: true, courseId: true, userId: true, completedAt: true },
+      }),
+      tx.quizAttempt.findMany({
+        where: {
+          passed: true,
+          user: { enrollments: { some: { id: { in: enrollmentIds } } } },
+          quiz: { unit: { section: { courseId: { in: courseIds } } } },
+        },
+        select: { userId: true, quizId: true },
+        distinct: ["userId", "quizId"],
+      }),
     ]);
 
-    const done = new Set(progress.map((row) => row.unitId));
-    return units.find((unit) => !done.has(unit.id) && !unready.has(unit.id)) ?? null;
+    const unitsByCourse = new Map<string, (NextUnit & { quizId: string | null })[]>();
+    for (const unit of units) {
+      if (unready.has(unit.id)) continue;
+      const list = unitsByCourse.get(unit.section.courseId) ?? [];
+      list.push({ id: unit.id, title: unit.title, quizId: unit.quiz?.id ?? null });
+      unitsByCourse.set(unit.section.courseId, list);
+    }
+
+    const doneByEnrollment = setsBy(completed, (row) => [row.enrollmentId, row.unitId]);
+    const passedByUser = setsBy(passes, (row) => [row.userId, row.quizId]);
+
+    return new Map(
+      rows.flatMap((row) => {
+        const unit = nextUnitOf({
+          units: unitsByCourse.get(row.courseId) ?? [],
+          completedUnitIds: doneByEnrollment.get(row.id) ?? new Set(),
+          passedQuizIds: passedByUser.get(row.userId) ?? new Set(),
+          finished: row.completedAt !== null,
+        });
+        return unit ? [[row.id, { id: unit.id, title: unit.title }] as const] : [];
+      }),
+    );
   }
+}
+
+/** The second of each pair, gathered under the first. */
+function setsBy<T>(
+  rows: readonly T[],
+  pair: (row: T) => [string, string],
+): Map<string, Set<string>> {
+  const sets = new Map<string, Set<string>>();
+  for (const row of rows) {
+    const [key, value] = pair(row);
+    sets.set(key, (sets.get(key) ?? new Set<string>()).add(value));
+  }
+  return sets;
 }

@@ -94,6 +94,8 @@ describe("rollUpEnrollment", () => {
       status: "IN_PROGRESS",
       progressPercent: 99,
       unitsRemaining: 0,
+      // Every lesson is done, so Continue goes to the quiz holding it.
+      nextUnitId: "q",
     });
 
     const passed = rollUpEnrollment(
@@ -103,7 +105,11 @@ describe("rollUpEnrollment", () => {
         passedQuizIds: new Set(["quiz-1"]),
       }),
     );
-    expect(passed).toMatchObject({ finished: true, progressPercent: 100 });
+    expect(passed).toMatchObject({
+      finished: true,
+      progressPercent: 100,
+      nextUnitId: null,
+    });
   });
 
   it("keeps a finished course finished when a lesson is added", () => {

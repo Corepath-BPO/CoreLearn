@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { type Prisma } from "@corelearn/database";
 import {
   LearnerHomeSchema,
+  toDoList,
   type EnrolledCourse,
   type LearnerHome,
   type MyLearningParams,
@@ -41,11 +42,13 @@ export class MeService {
 
     const tenant = await this.prisma.scoped.tenant.findUniqueOrThrow({
       where: { id: session.tenantId },
-      select: { weeklyGoalMinutes: true },
+      select: { weeklyGoalMinutes: true, certificateExpiryRemindersDays: true },
     });
 
     const [core, weeklyGoal, streak] = await Promise.all([
-      this.prisma.transaction((tx) => this.homeCore(tx, session.userId)),
+      this.prisma.transaction((tx) =>
+        this.homeCore(tx, session.userId, tenant.certificateExpiryRemindersDays),
+      ),
       this.activity.weeklyGoal(session.userId, tenant.weeklyGoalMinutes),
       this.activity.streak(session.userId, tenant.weeklyGoalMinutes),
     ]);
@@ -53,7 +56,12 @@ export class MeService {
     return LearnerHomeSchema.parse({ ...core, weeklyGoal, streak });
   }
 
-  private async homeCore(tx: Prisma.TransactionClient, userId: string) {
+  private async homeCore(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    expiryReminderDays: number,
+  ) {
+    const now = new Date();
     const rows = await tx.enrollment.findMany({
       // A draft is not shown to learners, even somebody enrolled on one before
       // that was refused. DECISIONS 204.
@@ -62,7 +70,29 @@ export class MeService {
     });
 
     const active = rows.filter((row) => row.status !== "COMPLETED");
-    const hydrated = await this.enrollments.hydrate(tx, active);
+    const renewals = await this.renewals(tx, userId, now, expiryReminderDays);
+    // Finished, but its certificate is about to run out.
+    const renewing = rows.filter(
+      (row) => row.status === "COMPLETED" && renewals.has(row.courseId),
+    );
+
+    const [listed, lastOpened] = await Promise.all([
+      this.enrollments.hydrate(tx, [...active, ...renewing]),
+      this.lastOpened(
+        tx,
+        active.map((row) => row.id),
+      ),
+    ]);
+    const hydrated = listed.filter((row) => row.enrollment.status !== "COMPLETED");
+
+    const todo = toDoList(
+      listed.map((item) => ({
+        item,
+        renewBy: renewals.get(item.course.id)?.toISOString() ?? null,
+        lastOpenedAt: lastOpened.get(item.enrollment.id)?.toISOString() ?? null,
+      })),
+      now,
+    );
 
     const inProgress = hydrated.filter((row) => row.enrollment.status === "IN_PROGRESS");
 
@@ -102,6 +132,7 @@ export class MeService {
     });
 
     return {
+      todo,
       continueLearning,
       dueSoon: dueSoon.slice(0, 4),
       inProgress: inProgress.slice(0, 6),
@@ -111,6 +142,60 @@ export class MeService {
       // untouched courses is not new, they are behind.
       isNewLearner: rows.length === 0,
     };
+  }
+
+  /**
+   * When each course's certificate runs out, for the ones inside the
+   * organisation's reminder window: the certificates the reminder email is
+   * about (`RemindersService`).
+   */
+  private async renewals(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    now: Date,
+    expiryReminderDays: number,
+  ): Promise<Map<string, Date>> {
+    const certificates = await tx.certificate.findMany({
+      where: {
+        userId,
+        courseId: { not: null },
+        revokedAt: null,
+        expiresAt: {
+          gt: now,
+          lte: new Date(now.getTime() + expiryReminderDays * DAY_MS),
+        },
+      },
+      select: { courseId: true, expiresAt: true },
+    });
+
+    return new Map(
+      certificates.flatMap(({ courseId, expiresAt }) =>
+        courseId && expiresAt ? [[courseId, expiresAt] as const] : [],
+      ),
+    );
+  }
+
+  /**
+   * When the learner was last in each course. The last write to its progress,
+   * because every lesson opened makes one; `openedAt` is only the first time.
+   */
+  private async lastOpened(
+    tx: Prisma.TransactionClient,
+    enrollmentIds: string[],
+  ): Promise<Map<string, Date>> {
+    if (enrollmentIds.length === 0) return new Map();
+
+    const rows = await tx.unitProgress.groupBy({
+      by: ["enrollmentId"],
+      where: { enrollmentId: { in: enrollmentIds } },
+      _max: { updatedAt: true },
+    });
+
+    return new Map(
+      rows.flatMap((row) =>
+        row._max.updatedAt ? [[row.enrollmentId, row._max.updatedAt] as const] : [],
+      ),
+    );
   }
 
   /** My Learning: every enrolment, filtered and sorted as the screen asks. */
