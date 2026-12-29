@@ -220,3 +220,15 @@ test("a phone keeps its menu drawer", async ({ page }) => {
     page.getByRole("navigation", { name: "Admin" }).getByRole("link", { name: "Users" }),
   ).toBeVisible();
 });
+
+test("the top bar fits beside the menu on a small tablet", async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await page.goto(SAFETY);
+  await expectFullScreen(page);
+  await menuButton(page).click();
+  await expect(sidebar(page)).toBeVisible();
+  await expect(page.getByRole("button", { name: /Search or jump to/ })).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+  ).toBe(0);
+});

@@ -342,7 +342,15 @@ export function AdminShell({ children }: { children: ReactNode }) {
               }}
             >
               <MagnifyingGlass weight={ICON_WEIGHT} />
-              <span className="hidden sm:inline">Search or jump to</span>
+              <span
+                className={cn(
+                  "hidden sm:inline",
+                  // Beside the sidebar on a small tablet, Menu needs the room.
+                  courseId !== null && sidebarShown && "md:sr-only lg:not-sr-only",
+                )}
+              >
+                Search or jump to
+              </span>
               <KbdHint keys={["Mod", "K"]} size="sm" />
             </Button>
 
