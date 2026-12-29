@@ -396,8 +396,14 @@ export function usePlayerUnit(
  * full route change, so paying for that fetch while the learner is still
  * reading turns the transition from a skeleton into nothing at all. Passing
  * `null` — on the last unit of a course — fetches nothing.
+ *
+ * Gives back the lesson once it is here, for a screen that says something
+ * about it before it opens.
  */
-export function usePrefetchPlayerUnit(courseSlug: string, unitId: string | null): void {
+export function usePrefetchPlayerUnit(
+  courseSlug: string,
+  unitId: string | null,
+): PlayerUnit | undefined {
   const api = useApiClient();
   const queryClient = useQueryClient();
 
@@ -408,6 +414,13 @@ export function usePrefetchPlayerUnit(courseSlug: string, unitId: string | null)
       queryFn: () => api.progress.unit(courseSlug, unitId),
     });
   }, [api, courseSlug, queryClient, unitId]);
+
+  // Off, so it only reads what is there: the line above is what fetches.
+  return useQuery({
+    queryKey: queryKeys.progress.unit(courseSlug, unitId ?? ""),
+    queryFn: () => api.progress.unit(courseSlug, unitId ?? ""),
+    enabled: false,
+  }).data;
 }
 
 /* ---- learner mutations -------------------------------------------------- */

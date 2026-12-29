@@ -80,6 +80,23 @@ export function partWith(parts: readonly LessonPart[], blockId: string): number 
   return parts.findIndex((part) => part.blocks.some((block) => block.id === blockId));
 }
 
+/**
+ * The video that has the screen when this part is opened in full screen: the
+ * one whose button was pressed, or else the video the part is. Null is a part
+ * that leaves full screen. DECISIONS 326.
+ */
+export function stagedVideoIn(
+  part: LessonPart | undefined,
+  pressedBlockId: string | null,
+): VideoBlock | null {
+  const videos = part?.blocks.filter((block) => block.kind === "VIDEO") ?? [];
+  return (
+    videos.find((block) => block.id === pressedBlockId) ??
+    (part?.kind === "video" ? videos[0] : undefined) ??
+    null
+  );
+}
+
 /** What a part is, as its chip says it. */
 export const PART_LABEL: Record<PartKind, string> = {
   reading: "Reading",

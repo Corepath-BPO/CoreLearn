@@ -7693,3 +7693,51 @@ people already reminded too. A certificate that lasts no longer than the window 
 renewed at any time. Nobody is issued anything by the release itself, but a path whose
 courses were all finished again gives its certificate the next time it is saved, if the last
 one is inside the window.
+
+---
+
+## 326 — Full screen shows the lesson, not only its video
+
+**Context.** The owner found the video small, and in full screen Next was gone (COR-115). A
+browser draws the full-screen element and nothing else, and ours was the video player. Iris's
+design, with Remy's research, is on COR-117.
+
+**Decision.**
+
+- **What goes full screen is `LessonStage`**, an element round the whole lesson, in the layout
+  of `/learn/[courseSlug]`. Each lesson is a route, and a full-screen element that leaves the
+  page ends full screen; this one is still there after Next. The video is never moved in the
+  page, or YouTube and Vimeo would load again.
+- **Previous, the status line and Next in full screen are the lesson's footer**, drawn over the
+  picture. There is one lock, one status line and one way on, so must-watch (269) and a quiz
+  that owns the footer (323) hold as they do outside it.
+- **Three bars, one rule** (`useStageBars`): they go together after three seconds with nobody
+  there, and never while paused, ended, loading, or while the pointer or keyboard focus is in
+  one, a drawer or dialog is open, or the skip-ahead notice shows.
+- **Moving on to a video stays in full screen and plays it.** Moving on to anything else leaves
+  full screen and opens at the title. Previous, J, K and Contents do the same. Which it is
+  goes by the part the lesson opens on, not by the lesson's type: `stagedVideoIn` decides it on
+  the way in, and for the end panel's "Opens outside full screen". The panel says nothing while
+  the next lesson is locked, because what is in it has not been sent.
+- **A video that ends stays in full screen**, with what is next and Watch again over its last
+  frame. Nothing starts by itself. This replaces 281's rule that the end of a video leaves full
+  screen, which stays in the builder: there it is still the player alone that enlarges.
+- **Where a browser has no full screen for a page's own element**, as on an iPhone, the same
+  button fills the window with the same stage. Apple's player is never used: it has no Next and
+  no must-watch limit.
+- **Dialogs are drawn inside the stage** through `PortalContainerContext`. Anything new that is
+  added to the end of `<body>` in a lesson needs it too, or it opens unseen in full screen.
+- **Outside full screen** a video part gives the picture all the height the header, one title
+  row and the footer leave (`14rem`), and never less than 36rem of width where there is
+  room for it: a phone held sideways scrolls instead. The "Watched" line under it is
+  gone, since the footer says the same; a video inside a reading keeps it.
+- **Focus rings on the stage are the dark theme's, at full strength.** The base rule uses
+  `--ring` and not `--color-ring`, which holds the page's colour even inside an element with a
+  `data-theme` of its own. The ring round the picture has a dark line inside it, since green
+  on a white picture is 2.2:1 however strong it is.
+- **F** goes in and out. A video inside a reading can go full screen too.
+
+**Consequence.** Leaving full screen for a reading or a quiz means pressing the button again on
+the next video: a page cannot enter full screen without a press. In full screen YouTube's own
+buttons inside its frame cannot be pressed, because the frame would keep the mouse to itself
+and the bars could not come back.
