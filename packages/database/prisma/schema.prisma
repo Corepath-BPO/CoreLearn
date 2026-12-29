@@ -225,6 +225,7 @@ enum ActivityAction {
   CERTIFICATE_ISSUED
   USER_INVITED
   GROUP_CREATED
+  ROLE_CHANGED
 }
 
 enum ActivityTargetType {

@@ -1,5 +1,8 @@
 import {
+  ActivityEventSchema,
   AdminDashboardSchema,
+  fullName,
+  PERSON_ROLE_LABEL,
   ASSIGNMENT_INSTRUCTIONS_PLACEHOLDER,
   AssignmentSchema,
   BadgeSchema,
@@ -1423,7 +1426,10 @@ export class MockApiClient implements ApiClient {
       if (input.instructorIds !== undefined) {
         const role = this.#currentUser().role;
         if (role !== "ADMIN" && role !== "SUPER_ADMIN") throw forbidden();
+        // Somebody already on it may stay, whatever their role is now, as the
+        // API has it. DECISIONS 313.
         const canTeach = (id: string) =>
+          existing.instructorIds.some((already) => already === id) ||
           this.#store.users.some(
             (user) =>
               user.id === id &&
@@ -3532,6 +3538,50 @@ export class MockApiClient implements ApiClient {
         limit: null,
         used: this.#store.users.filter((user) => user.status !== "DEACTIVATED").length,
       };
+    },
+
+    // The refusals, their order and their words are the API's. DECISIONS 313.
+    changeRole: async (userId, input) => {
+      await this.#settle();
+      const me = this.#currentUser();
+      if (!PERMISSIONS_BY_ROLE[me.role].includes("user:edit")) throw forbidden();
+      if (userId === me.id) {
+        throw notAllowedError(
+          "You cannot change your own role. Ask another administrator to do it.",
+        );
+      }
+      const index = this.#store.users.findIndex((u) => u.id === userId);
+      const existing = this.#store.users[index];
+      if (index === -1 || !existing) throw notFound("That person");
+      if (existing.role === input.role) return UserSchema.parse(existing);
+
+      const ownerId = this.#store.organisation.ownerId;
+      if (userId === ownerId) {
+        throw notAllowedError(
+          "This is the organisation's owner. They have to hand ownership to another administrator first.",
+        );
+      }
+      if (existing.role === "ADMIN" && me.id !== ownerId) {
+        throw notAllowedError("Only the owner can change another administrator's role.");
+      }
+
+      const updated = UserSchema.parse({ ...existing, role: input.role });
+      this.#store.users[index] = updated;
+      const who = existing.status === "INVITED" ? existing.email : fullName(existing);
+      this.#store.activity.unshift(
+        ActivityEventSchema.parse({
+          id: `act_role_${String(Date.now())}`,
+          tenantId: this.#store.tenant.id,
+          actor: UserSummarySchema.parse(me),
+          action: "ROLE_CHANGED",
+          targetType: "USER",
+          targetId: userId,
+          summary: `changed ${who} from ${PERSON_ROLE_LABEL[existing.role].toLowerCase()} to ${PERSON_ROLE_LABEL[input.role].toLowerCase()}`,
+          createdAt: new Date().toISOString(),
+        }),
+      );
+      this.#commit();
+      return updated;
     },
 
     deactivate: async (userId) => {

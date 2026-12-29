@@ -5,13 +5,16 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  Patch,
   Post,
   Query,
 } from "@nestjs/common";
 import { z } from "zod";
 import {
+  ChangeRoleRequestSchema,
   InviteUsersRequestSchema,
   UserListParamsSchema,
+  type ChangeRoleRequest,
   type InviteUsersRequest,
   type Paginated,
   type Seats,
@@ -79,6 +82,16 @@ export class UsersController {
   @HttpCode(HttpStatus.OK)
   resendInvitation(@Param("userId") userId: string): Promise<User> {
     return this.users.resendInvitation(userId);
+  }
+
+  /** Learner, instructor or administrator. Who may change whose: see the service. */
+  @RequirePermission("user:edit")
+  @Patch(":userId/role")
+  changeRole(
+    @Param("userId") userId: string,
+    @Body(zodBody(ChangeRoleRequestSchema)) body: ChangeRoleRequest,
+  ): Promise<User> {
+    return this.users.changeRole(userId, body.role);
   }
 
   @RequirePermission("user:deactivate")

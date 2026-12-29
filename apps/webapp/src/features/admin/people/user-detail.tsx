@@ -31,6 +31,7 @@ import { NoCoursesIllustration } from "@corelearn/ui/components/illustrations";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { formatRelativeDay } from "@corelearn/ui/lib/format";
 
+import { RoleCard } from "@/features/admin/people/role-card";
 import { HomeError } from "@/features/home/home-error";
 
 function DetailSkeleton() {
@@ -131,9 +132,9 @@ function EnrolmentRow({ enrolled }: { enrolled: EnrolledCourse }) {
 /**
  * One person, and everything the organisation knows about their learning.
  *
- * There is no edit form. Names, emails and roles come from the identity
- * provider in phase 2 and a field that cannot save is worse than a value with
- * an explanation — the same call as the learner's own settings screen.
+ * There is no edit form. A name is its owner's to change, and a field that
+ * cannot save is worse than a value with an explanation. Their role is the
+ * exception, and it is an administrator's: see RoleCard.
  */
 export function UserDetailView({ userId }: { userId: string }) {
   const user = useUser(userId);
@@ -211,7 +212,6 @@ export function UserDetailView({ userId }: { userId: string }) {
         }
         below={
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="outline">{person.role.toLowerCase()}</Badge>
             {data.status === "INVITED" ? (
               <Badge variant="secondary">Invited, not yet accepted</Badge>
             ) : null}
@@ -228,7 +228,9 @@ export function UserDetailView({ userId }: { userId: string }) {
         }
       />
 
-      <div className="grid gap-4 pt-6 pb-8 sm:grid-cols-3">
+      <RoleCard person={person} status={data.status} isSelf={isSelf} />
+
+      <div className="grid gap-4 pt-4 pb-8 sm:grid-cols-3">
         <div className="rounded-card border border-border bg-card p-5">
           <p className="text-sm text-muted-foreground">Points</p>
           <div className="pt-2">
