@@ -83,11 +83,10 @@ const ALL_CATEGORIES = "__all__";
 function RowAction({ item, renew }: { item: EnrolledCourse; renew: boolean }) {
   const action = renew ? "RENEW" : actionOf(item);
   const label = action === "REVIEW" ? "Review" : NEXT_ACTION_LABELS[action];
-  const href =
-    action === "REVIEW" ? `/courses/${item.course.slug}` : nextHref(item, action);
+  const href = nextHref(item, action, "learning");
   return (
     <Button size="sm" variant="outline" asChild>
-      <Link href={href as never} aria-label={`${label}: ${item.course.title}`}>
+      <Link href={href} aria-label={`${label}: ${item.course.title}`}>
         {label}
       </Link>
     </Button>

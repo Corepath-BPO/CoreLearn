@@ -132,7 +132,8 @@ export const WITHHELD_PAGE_TEXT =
  * but nothing of the lesson in it. A page is one note saying it opens later;
  * a survey keeps its setting and loses its questions; a quiz or an assignment
  * keeps only its id, which says nothing, because the routes behind it check
- * the same lock themselves. The API and the mock both use this.
+ * the enrolment and the lock themselves (319). The API and the mock both use
+ * this.
  */
 export function withheldContent(content: UnitContent): UnitContent {
   switch (content.type) {

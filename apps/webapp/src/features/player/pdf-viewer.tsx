@@ -234,7 +234,7 @@ export default function PdfViewer({
       ref={stageRef}
       aria-label="PDF viewer"
       className={cn(
-        "relative flex overflow-hidden border border-border bg-[#0b0d09]",
+        "relative flex overflow-hidden border border-border bg-[#0b0d09] max-md:flex-col",
         fullScreen
           ? "h-dvh rounded-none"
           : fill
@@ -254,7 +254,7 @@ export default function PdfViewer({
         onLoadError={(loadError) => {
           setError(loadError.message);
         }}
-        className="flex min-w-0 flex-1"
+        className="flex min-h-0 min-w-0 flex-1"
       >
         <nav
           aria-label="Pages"
@@ -295,10 +295,12 @@ export default function PdfViewer({
         </div>
       </Document>
 
+      {/* Over the empty corner beside the page on a wide screen. A phone's page
+          fills the width, so there the controls are a row above it. */}
       <div
         role="toolbar"
         aria-label="Zoom"
-        className="absolute top-4 right-4 flex items-center gap-0.5 rounded-xl border border-white/10 bg-[#1a1e16]/95 p-1 text-[#e8ece3] shadow-overlay"
+        className="flex items-center gap-0.5 border-white/10 bg-[#1a1e16]/95 p-1 text-[#e8ece3] max-md:order-first max-md:shrink-0 max-md:justify-center max-md:border-b md:absolute md:top-4 md:right-4 md:rounded-xl md:border md:shadow-overlay"
       >
         <button
           type="button"

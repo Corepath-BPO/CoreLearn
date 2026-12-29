@@ -1,4 +1,7 @@
+import type { Route } from "next";
 import type { Certificate, EnrolledCourse, NextAction } from "@corelearn/contracts";
+
+import { courseHref, type CourseOriginKey } from "@/features/course/course-origin";
 
 /**
  * Where a course's one button goes, and what it says. Home, My learning and
@@ -20,13 +23,18 @@ export const NEXT_ACTION_LABELS: Record<NextAction, string> = {
 /**
  * A started course opens the lesson to resume (DECISIONS 321, which changes
  * 275 for resuming only). The first time, and to renew, the course home comes
- * first: the shape of the course before any lesson.
+ * first: the shape of the course before any lesson, and its breadcrumb goes
+ * back to `from` (DECISIONS 318).
  */
-export function nextHref(item: EnrolledCourse, action: NextAction): string {
+export function nextHref(
+  item: EnrolledCourse,
+  action: NextAction | "REVIEW",
+  from: CourseOriginKey,
+): Route {
   if (action === "RESUME" && item.nextUnitId !== null) {
-    return `/learn/${item.course.slug}/${item.nextUnitId}`;
+    return `/learn/${item.course.slug}/${item.nextUnitId}` as Route;
   }
-  return `/courses/${item.course.slug}`;
+  return courseHref(item.course.slug, from);
 }
 
 /** For lists that are not the To do list, where the API sends no `nextAction`. */

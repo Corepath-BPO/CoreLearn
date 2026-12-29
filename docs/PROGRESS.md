@@ -248,6 +248,13 @@ A lesson's title, an assignment's brief and a quiz keep what is typed while they
 saved, and say "Unsaved changes". They used to go back to what had just been saved, under a
 line that said "Saved". The e2e tests for the three fail on the version before.
 
+### The course page for somebody not on it (COR-90)
+
+Phase L0 of the learner redesign (COR-5). A learner who is not on a catalog course adds it and
+starts it in one press; where they cannot, the page says their administrator assigns it. "How
+you finish" is the shared sentence, in the progress card. The breadcrumb goes back to where the
+learner came from, and a phone's PDF controls no longer cover the page. DECISIONS 318.
+
 ### Known gaps
 
 - **Import from document** was not on the lesson's start screen in this pull request. It

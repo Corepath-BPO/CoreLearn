@@ -114,7 +114,7 @@ export function CourseCompleteDialog({
                   size="lg"
                   variant={completion.certificateId !== null ? "outline" : "default"}
                 >
-                  <Link href={nextHref(next, next.nextAction) as never}>
+                  <Link href={nextHref(next, next.nextAction, "home")}>
                     <Sparkle weight={ICON_WEIGHT} aria-hidden />
                     {NEXT_ACTION_LABELS[next.nextAction]} {next.course.title}
                   </Link>
