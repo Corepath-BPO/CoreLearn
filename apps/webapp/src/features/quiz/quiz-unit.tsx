@@ -105,6 +105,13 @@ export function QuizUnit({
   // An attempt opened before this page was: a reload, or a quiz left and
   // come back to.
   const resumed = startedAttempt === null ? openAttempt : null;
+  /*
+   * The attempts as they are now, not a copy cached before this page opened.
+   * A quiz left inside the app and come back to would otherwise open from
+   * attempts fetched before its last answers were checked, show those
+   * questions blank, and never fill them in (COR-132).
+   */
+  const attemptsFresh = attemptsQuery.isFetchedAfterMount;
   const instant = quiz.data?.feedbackMode === "INSTANT";
   const shown: Phase = phase ?? (active ? "question" : "intro");
 
@@ -123,7 +130,7 @@ export function QuizUnit({
    * answers they could not see. Set while rendering, once per attempt, as
    * React allows for state that follows a prop, so it cannot race the query.
    */
-  if (resumed && quiz.data && seededFor !== resumed.id) {
+  if (resumed && attemptsFresh && quiz.data && seededFor !== resumed.id) {
     const stored = new Map(resumed.answers.map((answer) => [answer.questionId, answer]));
     const firstOpen = questions.findIndex((item) => !stored.has(item.id));
     setSeededFor(resumed.id);
@@ -198,6 +205,8 @@ export function QuizUnit({
   );
 
   if (quiz.isPending || attemptsQuery.isPending) return <QuizSkeleton />;
+  // Until the fresh attempts are in, unless this page started its own.
+  if (!attemptsFresh && startedAttempt === null) return <QuizSkeleton />;
 
   if (quiz.error || !quiz.data) {
     return (
@@ -277,7 +286,12 @@ export function QuizUnit({
     );
   }
 
-  if (shown === "intro" || !active) {
+  /*
+   * Submitting a reopened attempt: the refetch after it finds no open attempt
+   * a moment before the results arrive. The review stays up until they do,
+   * rather than flashing the start screen.
+   */
+  if (shown === "intro" || (!active && !submitting)) {
     return (
       <QuizIntro
         quiz={data}

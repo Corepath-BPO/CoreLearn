@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { CaretLeft, PencilSimple, Warning } from "@phosphor-icons/react/dist/ssr";
 import type { QuizAnswer, QuizForLearner } from "@corelearn/contracts";
 
@@ -41,10 +42,22 @@ export function QuizReview({
     (question) => !isAnswered(question, answers.get(question.id)),
   );
 
+  /*
+   * Review answers, the button that opens this, goes away as it does, and
+   * focus fell to the page. It moves to the heading instead, so a screen
+   * reader says where the learner is and Tab goes on from there.
+   */
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, []);
+
   return (
     <div className="max-w-2xl space-y-6">
       <div>
-        <h2 className="font-display text-xl">Check your answers</h2>
+        <h2 ref={headingRef} tabIndex={-1} className="font-display text-xl outline-none">
+          Check your answers
+        </h2>
         <p className="pt-1 text-muted-foreground">
           {missing.length === 0
             ? "Every question is answered. You can still change any of them."

@@ -506,6 +506,12 @@ export function useQuizAttempts(quizId: string): UseQueryResult<QuizAttempt[]> {
     queryKey: queryKeys.quizzes.attempts(quizId),
     queryFn: () => api.quizzes.attempts(quizId),
     enabled: quizId.length > 0,
+    /*
+     * Always fetched again when a quiz opens. A cached copy can be from before
+     * answers were checked, and a quiz that came back to it would show those
+     * questions blank (COR-132). The page waits for this fetch.
+     */
+    staleTime: 0,
   });
 }
 
@@ -555,9 +561,7 @@ export function useCheckedAnswers(
   const api = useApiClient();
   return useQuery({
     queryKey: [
-      ...queryKeys.quizzes.attempts(quizId),
-      attemptId,
-      "checked",
+      ...queryKeys.quizzes.checkedAnswers(quizId, attemptId),
       answers.map((answer) => answer.questionId),
     ],
     queryFn: () =>

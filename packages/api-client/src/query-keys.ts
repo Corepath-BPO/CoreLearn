@@ -87,6 +87,14 @@ export const queryKeys = {
     attempts: (quizId: string) =>
       [QUERY_KEY_ROOT, "quizzes", quizId, "attempts"] as const,
     markingQueue: () => [QUERY_KEY_ROOT, "quizzes", "marking"] as const,
+    /*
+     * The verdicts on answers an open attempt has already had checked. Kept
+     * outside `["quizzes", quizId]` on purpose: refreshing the attempts after
+     * a submit must not ask for them again, because checking an answer on a
+     * submitted attempt is refused.
+     */
+    checkedAnswers: (quizId: string, attemptId: string | null) =>
+      [QUERY_KEY_ROOT, "quiz-checks", quizId, attemptId] as const,
   },
 
   files: {
