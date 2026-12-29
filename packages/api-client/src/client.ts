@@ -81,6 +81,7 @@ import type {
   RecordProgressRequest,
   RedeemHandoffRequest,
   ReportRange,
+  ExportableReport,
   SaveBadgeRequest,
   SaveCertificateTemplateRequest,
   SaveGroupRequest,
@@ -401,6 +402,14 @@ export interface ApiClient {
     dashboard(): Promise<AdminDashboard>;
     courseCompletion(range: ReportRange): Promise<CourseCompletionRow[]>;
     learnerProgress(range: ReportRange): Promise<LearnerProgressRow[]>;
+    /**
+     * A report as a CSV the API builds. Refused without `report:export`, and
+     * with FEATURE_OFF when the organisation's plan has no export. DECISIONS 316.
+     */
+    exportCsv(
+      report: ExportableReport,
+      range: ReportRange,
+    ): Promise<{ fileName: string; data: Blob }>;
   };
 
   readonly settings: {

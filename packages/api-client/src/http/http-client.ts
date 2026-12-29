@@ -90,6 +90,7 @@ import {
   type ReorderSectionsRequest,
   type ReorderUnitsRequest,
   type ReportRange,
+  type ExportableReport,
   type ResetPasswordRequest,
   type SaveBadgeRequest,
   type SaveCertificateTemplateRequest,
@@ -711,6 +712,9 @@ export class HttpApiClient implements ApiClient {
       this.#http.request(z.array(LearnerProgressRowSchema), "/reports/learner-progress", {
         query: { range },
       }),
+
+    exportCsv: (report: ExportableReport, range: ReportRange) =>
+      this.#http.download(`/reports/${report}/export`, { query: { range } }),
   };
 
   readonly settings: ApiClient["settings"] = {

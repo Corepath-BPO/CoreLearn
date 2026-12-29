@@ -194,6 +194,12 @@ never touched. A link out of the editor now asks about unsaved changes. DECISION
 The course home's form stops widening at 64rem, so its lines stay readable on a very large
 screen (COR-86). DECISIONS 317.
 
+### Typing while a save runs (COR-87)
+
+A lesson's title, an assignment's brief and a quiz keep what is typed while they are being
+saved, and say "Unsaved changes". They used to go back to what had just been saved, under a
+line that said "Saved". The e2e tests for the three fail on the version before.
+
 ### Known gaps
 
 - **Import from document** was not on the lesson's start screen in this pull request. It
@@ -593,7 +599,7 @@ still open; this branch is cut from it.
 
 ### Known gaps
 
-- Reports export is hidden, not refused (263).
+- ~~Reports export is hidden, not refused (263).~~ Fixed by DECISIONS 316.
 - The organisation filter on People lists the first hundred organisations by name.
 - Notes cannot be edited or deleted.
 - Certificate pages other than the two lists are not gated; with the feature off they

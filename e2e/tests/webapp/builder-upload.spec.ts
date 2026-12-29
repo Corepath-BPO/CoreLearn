@@ -18,6 +18,11 @@ import { expect, freshData, signInAs, test } from "../fixtures";
  * The editor reads that as a link, so these tests look for the upload having
  * finished (the note goes, Save comes back) and for the address in the saved
  * lesson, not for "A video is uploaded".
+ *
+ * That stream is on the internet, and is kept from loading here. The preview
+ * fills in the lesson's length once it has read the video's, which is a change
+ * still to save; read while Save was running, it left "Unsaved changes" where
+ * these tests look for "Saved", whenever the network was slow enough (COR-87).
  */
 
 const VIDEO = {
@@ -29,10 +34,12 @@ const CAPTIONS = "https://example.com/captions.vtt";
 const STILL_UPLOADING = /A file is still uploading/;
 /** What the mock answers a video upload with. */
 const MOCK_VIDEO_ADDRESS = /test-streams\.mux\.dev/;
+const MOCK_VIDEO_FILES = "https://test-streams.mux.dev/**";
 
 test.skip(target !== "mock", "Holding an upload open is done with the mock's latency.");
 
 test.beforeEach(async ({ page }) => {
+  await page.route(MOCK_VIDEO_FILES, (route) => route.abort());
   await freshData(page);
   await signInAs(page, "ADMIN");
 });
