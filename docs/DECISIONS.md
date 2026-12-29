@@ -7248,3 +7248,40 @@ somebody who renews early has to finish again after it lapses. Taking a course a
 needs an administrator to reset it, because finished stays finished (233). Nobody is issued
 anything by the release itself: a course finished again before it needs one more reset, but a
 path whose courses were all finished again gives its certificate the next time it is saved.
+
+---
+
+## 314 — The course editor has the whole window, and hiding the sidebar is not a choice anyone made
+
+**Context.** The owner asked for the sidebar to get out of the way by itself whenever a course
+is opened or created (COR-84). The sidebar already had a Collapse button, whose state is kept
+in the browser (036), so the easy change was to set that. It would have collapsed the sidebar
+on every other page too, and left it collapsed after the editor.
+
+**Decision.**
+
+- **At the address of a course's editor, in either working area, the sidebar is not shown at
+  all**, rather than narrowed to its 64px of icons. The course outline is the editor's own list
+  and stays. The rule is `editedCourseId` in `lib/navigation.ts`.
+- **It is worked out from the address**, not set by an effect when the editor mounts. The server
+  knows the address too, so a direct link or a refresh never paints the sidebar first, and
+  there is nothing to put back on leaving.
+- **Menu, in the top bar, brings it back**, and hides it again. It is one button that says
+  whether it is expanded, so focus stays on it. The sidebar comes back at the width the person
+  keeps it.
+- **Having opened it is remembered for that course while its editor is open**, in memory only.
+  Another course, or the same one opened again, starts with the whole window. The stored
+  choice is written by the Collapse button and nothing else.
+- **It appears and disappears without sliding.** The page is changing anyway, and there is no
+  motion to reduce.
+- **Below 768px nothing changes**: the sidebar was already a drawer there.
+- **A link out of the editor asks about unsaved changes.** Only closing or refreshing the tab
+  did, so with the menu a click away, opening it and picking a page would lose a half-written
+  lesson. It is the dialog the outline already uses (211), and it covers every link on the
+  page, the outline's All courses included.
+
+**Consequence.** The bar of blocks (311) has more room, so its names show in a window from
+about 1420px wide rather than 1660px, and it is one row at 768px. Two ways out still do not
+ask: the browser's Back button, which the App Router cannot hold, and a page picked in the
+command menu. The other screens with unsaved work are as they were; `useLeavingByLink` is
+there for them.
