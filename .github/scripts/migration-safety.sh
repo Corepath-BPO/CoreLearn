@@ -15,8 +15,12 @@
 set -euo pipefail
 
 # SQL comments are taken out first, so a comment that explains a drop is not
-# one. Matched case-insensitively, as Postgres reads them, a line at a time
-# (Prisma writes one clause to a line).
+# one. Matched case-insensitively, as Postgres reads them, a clause at a time:
+# each line is cut at every comma and semicolon outside brackets and quotes.
+# Prisma writes one clause to a line, but a migration written by hand may put
+# two on one, and a DEFAULT in one clause must not excuse a NOT NULL in the
+# other (`ADD COLUMN a INT NOT NULL DEFAULT 0, ADD COLUMN b INT NOT NULL`). A
+# finding names the line the clause is on.
 #
 #   - DROP COLUMN, DROP TABLE, and any RENAME of a table, column or enum value:
 #     the previous release reads them by their old names.
@@ -25,9 +29,31 @@ set -euo pipefail
 #
 # Renaming an index is harmless (nothing reads an index by name), so a line
 # that starts ALTER INDEX is left alone.
+
+# Each clause of FILE as LINE:CLAUSE.
+clauses() {
+  sed 's/--.*$//' "$1" | awk '{
+    clause = ""; depth = 0; quote = ""
+    for (i = 1; i <= length($0); i++) {
+      c = substr($0, i, 1)
+      if (quote != "") { if (c == quote) quote = "" }
+      else if (c == "\047" || c == "\"") quote = c
+      else if (c == "(" || c == "[") depth++
+      else if ((c == ")" || c == "]") && depth > 0) depth--
+      else if ((c == "," || c == ";") && depth == 0) {
+        if (clause ~ /[^[:space:]]/) print NR ":" clause
+        clause = ""
+        continue
+      }
+      clause = clause c
+    }
+    if (clause ~ /[^[:space:]]/) print NR ":" clause
+  }'
+}
+
 unsafe() {
-  sed 's/--.*$//' "$1" | grep -n -i -E \
-    '\bDROP[[:space:]]+(COLUMN|TABLE)\b|\bRENAME\b|\bSET[[:space:]]+NOT[[:space:]]+NULL\b|\bADD[[:space:]]+(COLUMN[[:space:]]+)?.*\bNOT[[:space:]]+NULL\b' \
+  clauses "$1" | grep -i -E \
+    '^[0-9]+:.*(\bDROP[[:space:]]+(COLUMN|TABLE)\b|\bRENAME\b|\bSET[[:space:]]+NOT[[:space:]]+NULL\b|\bADD[[:space:]]+(COLUMN[[:space:]]+)?.*\bNOT[[:space:]]+NULL\b)' \
     | grep -v -i -E '^[0-9]+:[[:space:]]*ALTER[[:space:]]+INDEX\b' \
     | grep -v -i -E '^[0-9]+:.*\bADD\b.*\bNOT[[:space:]]+NULL\b.*\bDEFAULT\b|^[0-9]+:.*\bADD\b.*\bDEFAULT\b.*\bNOT[[:space:]]+NULL\b' \
     || true

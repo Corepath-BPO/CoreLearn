@@ -401,7 +401,10 @@ Images workflow once CI has passed also works, for the same version.
 
 **The gate only guards releases whose commit has it.** GitHub runs a release's workflow
 from the tagged commit, so a release on a commit from before the gate was added (or on
-a branch that changes it) is not checked. Release only from current `main`.
+a branch that changes it) is not checked. Release only from current `main`. The server
+checks the one thing such a release could get past: before it checks a release out,
+`deploy.sh` refuses any whose commit is not on `main`, and the copy of the script that
+does this is the one already on the server, so a release cannot change it.
 
 **Never push a bare `v` tag** (`git tag v1.4.0 && git push --tags`): tag only by
 publishing a release. A tag with no release behind it has no images, so the server skips
@@ -419,17 +422,19 @@ deploys it. `corelearn-update.timer` runs `deploy/deploy.sh`, which:
    failed or is still running) is skipped with a line in the log, so it never holds a
    hotfix back; a release still building is picked up at a later run. If the one found
    is the release already running, or one that already failed here, it stops.
-2. Checks out the release's code and pulls its images, with nothing running touched. If
+2. Refuses the release if its commit is not on `main`, by hand too, and says so in the
+   log; what runs keeps running.
+3. Checks out the release's code and pulls its images, with nothing running touched. If
    the images are not published yet (only a release named by hand gets this far
    without them), it tries again at the next run.
-3. Runs the migrations on their own. If one fails, it stops, with the old release still
+4. Runs the migrations on their own. If one fails, it stops, with the old release still
    serving.
-4. Swaps the containers, then waits up to two minutes for the release to answer through
+5. Swaps the containers, then waits up to two minutes for the release to answer through
    the edge's network: the API's `/health/ready` (it reaches its database), the site and
    the app.
-5. Installs its routes in the edge, if they changed.
+6. Installs its routes in the edge, if they changed.
 
-If 4 or 5 fails, it puts the previous release back: its code, its images and its routes.
+If 5 or 6 fails, it puts the previous release back: its code, its images and its routes.
 **Not the database:** migrations only go forward, so the log says loudly when a rollback
 crossed one, and the old release then runs against the newer schema. Keep migrations
 backward compatible: add columns and tables, and drop or rename only in a later release,

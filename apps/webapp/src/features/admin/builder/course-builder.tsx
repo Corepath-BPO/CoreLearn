@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
   Archive,
@@ -67,6 +67,8 @@ import {
   type CourseAction,
 } from "@/features/admin/course-actions";
 import { useAreaHref } from "@/lib/area";
+import { toInternalHref } from "@/lib/navigation";
+import { useLeavingByLink } from "@/lib/use-unsaved-changes";
 import { QuizEditor } from "@/features/admin/builder/quiz-editor";
 import { SurveyResults } from "@/features/admin/builder/survey-results";
 import { lessonKind, type AddKind } from "@/features/admin/builder/unit-icons";
@@ -275,7 +277,8 @@ function LessonHeader({
  *
  * Whichever editor is open reports when it has unsaved changes. Opening
  * something else while it does asks first — save them, keep editing, or throw
- * them away — in a dialog, since the click that asked was in the outline.
+ * them away — in a dialog, since the click that asked was in the outline. A
+ * link out of the editor, from the app's menu or anywhere else, asks the same.
  */
 export function CourseBuilder({
   courseId,
@@ -300,12 +303,20 @@ export function CourseBuilder({
   const [chosen, setChosen] = useState<BuilderSelection | null>(null);
   const editor = useRef<EditorHandle>(null);
   const [dirty, setDirty] = useState(false);
-  const [pending, setPending] = useState<BuilderSelection | null>(null);
+  // What was asked for while there were changes to save: something else in this
+  // course, or the address of another page.
+  const [pending, setPending] = useState<BuilderSelection | string | null>(null);
   const [savingFirst, setSavingFirst] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   // The lesson just added as a Reading: it opens in its editor rather than
   // asking how to start, because that has been answered. DECISIONS 304.
   const [writing, setWriting] = useState<string | null>(null);
+
+  const askBeforeLeaving = useCallback((address: string) => {
+    setSaveError(null);
+    setPending(address);
+  }, []);
+  useLeavingByLink(dirty, askBeforeLeaving);
 
   if (course.isPending) return <BuilderSkeleton />;
 
@@ -339,6 +350,13 @@ export function CourseBuilder({
     window.scrollTo({ top: 0 });
   }
 
+  /** Carries on to what was asked for, once the changes are dealt with. */
+  function proceed(next: BuilderSelection | string) {
+    setPending(null);
+    if (typeof next === "string") router.push(toInternalHref(next));
+    else go(next);
+  }
+
   /** Opens something, asking first if the open editor has unsaved changes. */
   function select(next: BuilderSelection) {
     if (sameSelection(next, selection)) return;
@@ -368,14 +386,12 @@ export function CourseBuilder({
         };
 
   async function saveThenGo() {
-    if (!pending) return;
+    if (pending === null) return;
     setSavingFirst(true);
     setSaveError(null);
     try {
       await editor.current?.save();
-      const next = pending;
-      setPending(null);
-      go(next);
+      proceed(pending);
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : "That did not save.");
     } finally {
@@ -771,9 +787,7 @@ export function CourseBuilder({
         alternative={{
           label: "Throw them away",
           onSelect: () => {
-            const next = pending;
-            setPending(null);
-            if (next) go(next);
+            if (pending !== null) proceed(pending);
           },
         }}
         onConfirm={() => {

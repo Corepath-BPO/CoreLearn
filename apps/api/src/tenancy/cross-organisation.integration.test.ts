@@ -37,7 +37,7 @@ let otherTenantId: string;
 let northwindCookie: string;
 let eastwindCookie: string;
 
-/** Northwind's real ids, from the seed (and one file made here). */
+/** Northwind's real ids, from the seed (and one file and one written answer made here). */
 const theirs = {
   learnerId: "",
   learnerEmail: PEOPLE.learner,
@@ -48,6 +48,8 @@ const theirs = {
   assignmentId: "",
   submissionId: "",
   quizId: "",
+  /** An attempt with a written answer waiting to be marked, made here. */
+  markingAttemptId: "",
   courseTitle: "",
   /** Every Northwind course, because the queues and reports name courses. */
   courseTitles: [] as string[],
@@ -55,6 +57,11 @@ const theirs = {
 
 /** In every Northwind person's address, which the reports print. */
 const NORTHWIND_MAIL = "@northwind.example";
+
+/** Northwind's written answer in the marking queue, made here. */
+const MARKING_QUESTION_ID = "019b4f00-0000-7000-8000-c0ffee000002";
+const MARKING_ATTEMPT_ID = "019b4f00-0000-7000-8000-c0ffee000003";
+const MARKING_ANSWER = "Northwind-only written answer, waiting to be marked.";
 
 const api = () => {
   const ip = newClientIp();
@@ -209,6 +216,65 @@ beforeAll(async () => {
   });
   theirs.fileId = fileId;
 
+  // A written answer waiting to be marked, so the marking queue has something
+  // of Northwind's in it. Made here rather than taken from the seed:
+  // quizzes.integration.test.ts deletes every written question, the seed's
+  // too, and the files share one database, so by now the seed's may be gone.
+  // Submitted long ago, as the queue is oldest first and read a page at a time.
+  await owner.quizAttempt.deleteMany({ where: { id: MARKING_ATTEMPT_ID } });
+  await owner.question.deleteMany({ where: { id: MARKING_QUESTION_ID } });
+  const lastQuestion = await owner.question.findFirst({
+    where: { quizId: quiz.id },
+    orderBy: { order: "desc" },
+    select: { order: true },
+  });
+  await owner.question.create({
+    data: {
+      id: MARKING_QUESTION_ID,
+      quizId: quiz.id,
+      tenantId: northwind.id,
+      order: (lastQuestion?.order ?? -1) + 1,
+      type: "FREE_TEXT",
+      prompt: "Say why, in your own words.",
+      explanation: null,
+      points: 10,
+      body: { sampleAnswer: "Because of the reason." },
+    },
+  });
+  const lastAttempt = await owner.quizAttempt.findFirst({
+    where: { quizId: quiz.id, userId: learner.id },
+    orderBy: { attemptNumber: "desc" },
+    select: { attemptNumber: true },
+  });
+  await owner.quizAttempt.create({
+    data: {
+      id: MARKING_ATTEMPT_ID,
+      quizId: quiz.id,
+      userId: learner.id,
+      tenantId: northwind.id,
+      attemptNumber: (lastAttempt?.attemptNumber ?? 0) + 1,
+      answers: [
+        { type: "FREE_TEXT", questionId: MARKING_QUESTION_ID, text: MARKING_ANSWER },
+      ],
+      results: [
+        {
+          questionId: MARKING_QUESTION_ID,
+          correct: false,
+          pointsAwarded: 0,
+          explanation: null,
+          needsMarking: true,
+          markerComment: null,
+        },
+      ],
+      score: 0,
+      passed: false,
+      awaitingMarking: true,
+      startedAt: new Date("2020-01-01T09:00:00Z"),
+      submittedAt: new Date("2020-01-01T09:10:00Z"),
+    },
+  });
+  theirs.markingAttemptId = MARKING_ATTEMPT_ID;
+
   const signIn = await api()
     .post("/api/v1/auth/login")
     .send({ email: PEOPLE.admin, password: DEMO_PASSWORD })
@@ -225,6 +291,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await owner.storedFile.deleteMany({ where: { id: theirs.fileId } });
+  await owner.quizAttempt.deleteMany({ where: { id: MARKING_ATTEMPT_ID } });
+  await owner.question.deleteMany({ where: { id: MARKING_QUESTION_ID } });
   // Cascades to Eastwind's admin and their session.
   await owner.tenant.deleteMany({ where: { slug: OTHER_SLUG } });
   await owner.$disconnect();
@@ -333,6 +401,8 @@ const northwindTraces = () => [
   theirs.groupId,
   theirs.submissionId,
   theirs.assignmentId,
+  theirs.markingAttemptId,
+  MARKING_ANSWER,
   NORTHWIND_MAIL,
   ...theirs.courseTitles,
 ];
@@ -399,10 +469,16 @@ describe("another organisation's records in a list", () => {
 
     const marking = (
       await asNorthwind.get("/api/v1/quizzes/marking-queue?limit=100").expect(200)
-    ).body as { items: { courseTitle: string }[] };
-    // quizzes.integration.test.ts marks the seed's written answers, and the
-    // files share one database, so the queue may be empty by now. When it is
-    // not, what it holds is Northwind's.
+    ).body as { items: { attemptId: string; answerText: string; courseTitle: string }[] };
+    // The written answer made above is there, so the queue is never empty
+    // here and its absence on Eastwind's side means something.
+    expect(marking.items).toContainEqual(
+      expect.objectContaining({
+        attemptId: theirs.markingAttemptId,
+        answerText: MARKING_ANSWER,
+      }),
+    );
+    // And everything else in it is Northwind's.
     for (const item of marking.items) {
       expect(theirs.courseTitles).toContain(item.courseTitle);
     }

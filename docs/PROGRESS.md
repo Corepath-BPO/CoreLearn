@@ -185,6 +185,12 @@ names under the icons on a wide window. A page lesson's Save is pinned above the
 Delete lesson is after its last part. DECISIONS 311. The e2e test for the bar's place and
 spacing fails on the version before.
 
+### The editor full screen (COR-84)
+
+Opening or creating a course hides the app's sidebar, in administration and the instructor
+area. Menu in the top bar brings it back, and the person's own collapsed or expanded choice is
+never touched. A link out of the editor now asks about unsaved changes. DECISIONS 314.
+
 ### Known gaps
 
 - **Import from document** was not on the lesson's start screen in this pull request. It

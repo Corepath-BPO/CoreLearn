@@ -309,19 +309,32 @@ test("the bar of blocks is docked, centred, and covers nothing", async ({ page }
   const longestName = bar.getByText("Labelled graphic", { exact: true });
   const save = page.getByRole("button", { name: "Save", exact: true });
 
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+
   // An empty lesson, on each size with a mouse: no block needs scrolling to.
-  for (const { width, rows, named } of [
-    { width: 1920, rows: 1, named: true },
-    { width: 1440, rows: 1, named: false },
-    { width: 1280, rows: 1, named: false },
-    { width: 768, rows: 2, named: false },
+  // The editor has the whole window, or what the reopened menu leaves of it.
+  for (const { width, menuOpen, rows, named } of [
+    { width: 1920, menuOpen: false, rows: 1, named: true },
+    { width: 1440, menuOpen: false, rows: 1, named: true },
+    { width: 1280, menuOpen: false, rows: 1, named: false },
+    { width: 768, menuOpen: false, rows: 1, named: false },
+    { width: 768, menuOpen: true, rows: 2, named: false },
+    { width: 1280, menuOpen: true, rows: 1, named: false },
+    { width: 1440, menuOpen: true, rows: 1, named: false },
+    { width: 1920, menuOpen: true, rows: 1, named: true },
   ]) {
     await page.setViewportSize({ width, height: 900 });
+    if ((await menu.getAttribute("aria-expanded")) !== String(menuOpen)) {
+      await menu.click();
+    }
     await expect
-      .poll(() => layoutOf(bar), { message: `at ${String(width)}px` })
+      .poll(() => layoutOf(bar), {
+        message: `at ${String(width)}px, menu ${menuOpen ? "open" : "closed"}`,
+      })
       .toEqual({ fromBottom: 0, rows, uneven: 0, offCentre: 0, cutOff: false });
     await expect(longestName).toBeVisible({ visible: named });
   }
+  await menu.click();
 
   // On a short window too, Delete is clear of the bar before anything scrolls:
   // with the names in the bar, which make it taller, and without.
