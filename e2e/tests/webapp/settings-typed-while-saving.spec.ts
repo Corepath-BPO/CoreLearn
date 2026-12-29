@@ -193,3 +193,37 @@ test("leaving while a certificate template is made stays where it went", async (
   ).toBeVisible();
   await expect(page).toHaveURL(/\/admin\/certificates$/);
 });
+
+test("a new certificate template opened while another is made keeps its own address", async ({
+  page,
+}) => {
+  await page.goto("/admin/certificates");
+  const templates = page.getByRole("region", { name: "Templates" });
+  const add = page.getByRole("link", { name: "New template" }).first();
+  const name = page.locator("#template-name");
+  await add.click();
+  await name.fill("Forklift licence");
+  await page.getByRole("button", { name: "Open the mock data toolbar" }).click();
+  await page.getByRole("radio", { name: "Slow" }).click();
+  await page.getByRole("button", { name: "Close the mock data toolbar" }).click();
+
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
+  await page.getByRole("button", { name: "Create template" }).click();
+  await page.clock.runFor(100);
+  await expect(page.getByRole("button", { name: "Saving…" })).toBeVisible();
+  await page.getByRole("main").getByRole("link", { name: "Certificates" }).click();
+  await expect(templates).toBeVisible();
+  await add.click();
+  await expect(name).toHaveValue("Certificate of completion");
+  await name.fill("First aid");
+  // Long enough for the first to be made, and the list to be read again.
+  await page.clock.runFor(6_000);
+  await page.clock.resume();
+
+  // The first one's address is not given to the form open now.
+  await page.getByRole("button", { name: "Create template" }).click();
+  await expect(page.getByRole("heading", { name: "First aid" })).toBeVisible();
+  await expect(page).toHaveURL(/\/admin\/certificates\/templates\/(?!new$)[^/]+$/);
+  await page.reload();
+  await expect(name).toHaveValue("First aid");
+});
