@@ -947,8 +947,10 @@ export function UnitPage({
               ? // As wide as the window's height lets a 16:9 frame be. 14rem is
                 // everything above and below the picture: the header 64px, 16
                 // of space, the heading 40, 12 to the picture, 14 under it, the
-                // footer 76 and the two lines beside them.
-                "max-w-[min(100rem,max(20rem,calc((100dvh_-_14rem)_*_16_/_9)))]"
+                // footer 76 and the two lines beside them. In a window too
+                // short for that, a phone held sideways say, it is 36rem and
+                // the page scrolls: any narrower and the title has no room.
+                "max-w-[min(100rem,max(36rem,calc((100dvh_-_14rem)_*_16_/_9)))]"
               : "max-w-300",
         )}
       >

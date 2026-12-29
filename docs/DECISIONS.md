@@ -7728,8 +7728,9 @@ design, with Remy's research, is on COR-117.
 - **Dialogs are drawn inside the stage** through `PortalContainerContext`. Anything new that is
   added to the end of `<body>` in a lesson needs it too, or it opens unseen in full screen.
 - **Outside full screen** a video part gives the picture all the height the header, one title
-  row and the footer leave (`14rem`). The "Watched" line under it is gone, since the footer
-  says the same; a video inside a reading keeps it.
+  row and the footer leave (`14rem`), and never less than 36rem of width where there is
+  room for it: a phone held sideways scrolls instead. The "Watched" line under it is
+  gone, since the footer says the same; a video inside a reading keeps it.
 - **Focus rings on the stage are the dark theme's, at full strength.** The base rule uses
   `--ring` and not `--color-ring`, which holds the page's colour even inside an element with a
   `data-theme` of its own. The ring round the picture has a dark line inside it, since green

@@ -206,6 +206,9 @@ test(
 
     // Part of the second, which plays by itself, and back before it is enough.
     await expect.poll(() => time(page)).toBeGreaterThan(2);
+    // The bars go after three seconds, and a click would wait for them until
+    // the video had ended. A hand on the mouse brings them back.
+    await page.mouse.move(600, 300);
     await page.getByRole("button", { name: "Previous lesson", exact: true }).click();
     await expect(status(page)).toHaveText("Lesson complete");
 
@@ -309,6 +312,21 @@ test("a video takes the window's height, and nothing needs scrolling to", async 
   // The footer says how much is left; the line under the video is gone.
   await expect(status(page)).toHaveText(/^Watch 90% of the video to go on/);
   await expect(page.getByText(/^Watched/)).toHaveCount(0);
+});
+
+test("on a phone held sideways the title and a fair-sized video still show", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await openCourse(page);
+  await page.goto(SECOND_VIDEO);
+  await hideDevToolbar(page);
+
+  await expect
+    .poll(async () => (await page.locator("media-controller").boundingBox())?.width)
+    .toBe(576);
+  const title = await page.getByRole("heading", { level: 1 }).boundingBox();
+  expect(title?.width ?? 0).toBeGreaterThan(120);
 });
 
 test("on a phone the video is edge to edge, with every control on it", async ({
