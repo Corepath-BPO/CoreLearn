@@ -16,6 +16,9 @@ import { buildLearningFixture, type LearningFixture } from "../test/learning-fix
  * lesson's content is withheld (315), so an id proves nothing: each route asks
  * for an enrolment on the course, or the right to edit it.
  *
+ * Somebody on the course also waits for the lesson to open (267). Whoever may
+ * edit it reads the brief regardless, since they write it and mark against it.
+ *
  * Ada is on the course and Bo is not. Cleo is an instructor who, unless a
  * test makes her one, does not teach it. Eve is an administrator.
  */
@@ -70,6 +73,18 @@ async function setCourse(data: {
   lessonsInOrder?: boolean;
 }): Promise<void> {
   await fixture.owner.course.update({ where: { id: fixture.courseId }, data });
+}
+
+/** They join while it is in the catalogue; then it is assigned-only. */
+async function join(...cookies: string[]): Promise<void> {
+  await setCourse({ visibility: "CATALOG" });
+  for (const cookie of cookies) {
+    await api()
+      .post(`/api/v1/enrollments/self/${fixture.courseId}`)
+      .set("Cookie", cookie)
+      .expect(200);
+  }
+  await setCourse({ visibility: "ASSIGNED_ONLY" });
 }
 
 async function cleoTeaches(): Promise<void> {
@@ -170,13 +185,8 @@ beforeEach(async () => {
     where: { courseId: fixture.courseId },
   });
   await fixture.owner.enrollment.deleteMany({ where: { courseId: fixture.courseId } });
-  // Ada joins while it is in the catalogue; then it is assigned-only.
-  await setCourse({ visibility: "CATALOG", lessonsInOrder: false });
-  await api()
-    .post(`/api/v1/enrollments/self/${fixture.courseId}`)
-    .set("Cookie", ada)
-    .expect(200);
-  await setCourse({ visibility: "ASSIGNED_ONLY" });
+  await setCourse({ lessonsInOrder: false });
+  await join(ada);
 });
 
 describe("a learner who is not on an assigned-only course", () => {
@@ -247,6 +257,36 @@ describe("somebody who may edit the course, and is not on it", () => {
     await expectQuizRefused(cleo, "NOT_ALLOWED");
     await expectBriefRefused(cleo, "NOT_ALLOWED");
     await expectHandInRefused(cleo, "NOT_ALLOWED");
+  });
+});
+
+describe("somebody who may edit the course, and is on it too", () => {
+  beforeEach(async () => {
+    await join(cleo, eve);
+    await setCourse({ lessonsInOrder: true });
+  });
+
+  it("reads the brief of a lesson still locked for them, to write it or mark", async () => {
+    await cleoTeaches();
+    await expectBriefRead(cleo);
+    await expectBriefRead(eve);
+  });
+
+  it("waits like any learner to take the quiz or hand work in", async () => {
+    await cleoTeaches();
+    for (const editor of [cleo, eve]) {
+      await expectQuizRefused(editor, "LESSON_LOCKED");
+      const start = await api()
+        .post(`/api/v1/quizzes/${fixture.quizId}/attempts`)
+        .set("Cookie", editor)
+        .expect(422);
+      expect(start.body.code).toBe("LESSON_LOCKED");
+      await expectHandInRefused(editor, "LESSON_LOCKED");
+    }
+  });
+
+  it("is not an instructor taking a course they do not teach", async () => {
+    await expectBriefRefused(cleo, "LESSON_LOCKED");
   });
 });
 

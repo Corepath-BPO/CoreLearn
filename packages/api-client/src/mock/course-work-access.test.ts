@@ -9,7 +9,8 @@ import { buildSeed } from "./seed";
 /**
  * Who may read a quiz's questions and an assignment's brief, and hand work in,
  * the same on the mock as on the API (DECISIONS 319): somebody on the course,
- * once the lesson has opened, or somebody who may edit it.
+ * once the lesson has opened, or somebody who may edit it, who reads the brief
+ * even while the lesson is locked for them as a learner.
  *
  * The course is in the catalogue and has both. The learner is on it, the new
  * learner is not, and the instructor teaches it without being on it.
@@ -98,6 +99,37 @@ describe("a quiz, a brief and a hand-in", () => {
       const { quiz, brief } = requests(as(persona), work);
       expect((await quiz()).id).toBe(work.quizId);
       expect((await brief()).id).toBe(work.assignmentId);
+    }
+  });
+
+  it("wait for whoever may edit the course and is on it too, except the brief", async () => {
+    const as = client();
+    await as("ADMIN").courses.update(toId(COURSE), { lessonsInOrder: true });
+
+    const work = workOn(COURSE);
+    for (const persona of ["ADMIN", "INSTRUCTOR"] as const) {
+      const api = as(persona);
+      await api.enrollments.selfEnrol(COURSE);
+      const { quiz, brief, handIn } = requests(api, work);
+      expect((await brief()).id).toBe(work.assignmentId);
+      for (const ask of [quiz, () => api.quizzes.start(work.quizId), handIn]) {
+        await expect(ask()).rejects.toMatchObject({ code: "LESSON_LOCKED" });
+      }
+    }
+  });
+
+  it("wait for an instructor taking a course they do not teach, brief and all", async () => {
+    const as = client();
+    await as("ADMIN").courses.update(toId(ANOTHER), {
+      lessonsInOrder: true,
+      visibility: "CATALOG",
+    });
+
+    const api = as("INSTRUCTOR");
+    await api.enrollments.selfEnrol(ANOTHER);
+    const { quiz, brief, handIn } = requests(api, workOn(ANOTHER));
+    for (const ask of [quiz, brief, handIn]) {
+      await expect(ask()).rejects.toMatchObject({ code: "LESSON_LOCKED" });
     }
   });
 

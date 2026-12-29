@@ -396,6 +396,16 @@ export class MockApiClient implements ApiClient {
     this.#assertOpen(unitId);
   }
 
+  /**
+   * As the API's `assertMayReadBrief`: whoever may edit the course reads an
+   * assignment's brief even while it is locked for them as a learner.
+   * DECISIONS 321.
+   */
+  #assertMayReadBrief(unitId: string): void {
+    if (this.#canEditCourse(this.#courseOfUnit(unitId))) return;
+    this.#assertMayOpenLesson(unitId);
+  }
+
   /** An instructor manages the paths they made; an administrator, any. */
   #assertCanManagePath(pathId: string): void {
     const user = this.#currentUser();
@@ -2824,7 +2834,7 @@ export class MockApiClient implements ApiClient {
       await this.#settle();
       const assignment = this.#store.assignments.find((a) => a.id === assignmentId);
       if (!assignment) throw notFound("That assignment");
-      this.#assertMayOpenLesson(assignment.unitId);
+      this.#assertMayReadBrief(assignment.unitId);
       return AssignmentSchema.parse(assignment);
     },
 
