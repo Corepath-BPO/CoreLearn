@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { AlertDialog as AlertDialogPrimitive } from "radix-ui";
 
 import { Button } from "@corelearn/ui/components/button";
@@ -56,6 +56,9 @@ export type ConfirmDialogProps = (ConfirmButton | NothingToConfirm) & {
  * Delete seemed to do nothing. Focus starts on the safe choice, Escape keeps
  * things as they are, and the dialog stays open while the action runs so an
  * error is shown beside the question that caused it.
+ *
+ * Closing it puts focus back on whatever asked. Radix does that for a dialog
+ * with a trigger, and this one is opened from state, so it has none.
  */
 export function ConfirmDialog({
   open,
@@ -72,6 +75,8 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
+  const askedFrom = useRef<HTMLElement | null>(null);
+
   return (
     <AlertDialogPrimitive.Root
       open={open}
@@ -82,6 +87,16 @@ export function ConfirmDialog({
       <AlertDialogPrimitive.Portal>
         <AlertDialogPrimitive.Overlay className="data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 fixed inset-0 z-50 bg-black/50" />
         <AlertDialogPrimitive.Content
+          onOpenAutoFocus={() => {
+            const active = document.activeElement;
+            askedFrom.current = active instanceof HTMLElement ? active : null;
+          }}
+          onCloseAutoFocus={(event) => {
+            // Gone with the menu or the row it was in: nothing to go back to.
+            if (!askedFrom.current?.isConnected) return;
+            event.preventDefault();
+            askedFrom.current.focus({ preventScroll: true });
+          }}
           className={cn(
             "data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95",
             "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-card border bg-background p-6 shadow-overlay duration-200 outline-none sm:max-w-md",
