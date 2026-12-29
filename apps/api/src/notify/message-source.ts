@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { type EmailKind, type Prisma } from "@corelearn/database";
 
+import { renewalOf } from "../certificates/live-certificate.js";
 import * as messages from "../mail/messages.js";
 import { type Message } from "../mail/render.js";
 
@@ -170,11 +171,21 @@ export async function buildMessage(
     case "CERTIFICATE_EXPIRING": {
       const certificate = await tx.certificate.findUnique({
         where: { id: subjectId },
-        select: { title: true, expiresAt: true, revokedAt: true },
+        select: {
+          title: true,
+          userId: true,
+          courseId: true,
+          pathId: true,
+          issuedAt: true,
+          expiresAt: true,
+          revokedAt: true,
+        },
       });
       if (!certificate) return { skip: "The certificate no longer exists." };
       if (certificate.revokedAt) return { skip: "The certificate was withdrawn." };
       if (!certificate.expiresAt) return { skip: "The certificate no longer expires." };
+      if ((await tx.certificate.count({ where: renewalOf(certificate) })) > 0)
+        return { skip: "The certificate has been renewed." };
       return {
         message: messages.certificateExpiring({
           title: certificate.title,

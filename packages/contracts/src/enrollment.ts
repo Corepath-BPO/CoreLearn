@@ -310,6 +310,24 @@ export const CertificateSchema = z.object({
 });
 export type Certificate = z.infer<typeof CertificateSchema>;
 
+/**
+ * Whether a newer certificate has taken this one's place: the same person's,
+ * for the same course or path. It still counts until it runs out, but nobody
+ * has anything left to do about it. DECISIONS 325.
+ */
+export function isRenewed(
+  certificate: Certificate,
+  issued: readonly Certificate[],
+): boolean {
+  return issued.some(
+    (other) =>
+      other.userId === certificate.userId &&
+      other.courseId === certificate.courseId &&
+      other.pathId === certificate.pathId &&
+      Date.parse(other.issuedAt) > Date.parse(certificate.issuedAt),
+  );
+}
+
 /** The public /verify/[code] response. Deliberately minimal. */
 export const CertificateVerificationSchema = z.discriminatedUnion("result", [
   z.object({

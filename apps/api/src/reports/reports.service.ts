@@ -19,6 +19,10 @@ import {
 } from "@corelearn/contracts";
 
 import { coursesFor, taughtBy } from "../auth/teaching.js";
+import {
+  expiringCertificate,
+  renewedCertificateIds,
+} from "../certificates/live-certificate.js";
 import { USER_SUMMARY_SELECT, iso, isoOrNull, toUserSummary } from "../common/mappers.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import {
@@ -85,6 +89,8 @@ export class ReportsService {
           : (await tx.course.findMany({ where: taught, select: { id: true } })).map(
               (course) => course.id,
             );
+      const reminderDays = tenant.certificateExpiryRemindersDays;
+      const renewed = await renewedCertificateIds(tx, now, reminderDays);
 
       const [
         overdue,
@@ -120,13 +126,8 @@ export class ReportsService {
         tx.certificate.count({
           where: {
             ...onTaught,
-            revokedAt: null,
-            expiresAt: {
-              gt: now,
-              lte: new Date(
-                now.getTime() + tenant.certificateExpiryRemindersDays * DAY_MS,
-              ),
-            },
+            ...expiringCertificate(now, reminderDays),
+            id: { notIn: renewed },
           },
         }),
         tx.user.count({ where: { status: "INVITED" } }),

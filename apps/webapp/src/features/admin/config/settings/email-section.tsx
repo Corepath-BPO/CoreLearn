@@ -130,7 +130,7 @@ export function EmailSection({
         <NumberSetting
           id="expiry-days"
           label="Warn about expiring certificates"
-          help="How many days before a certificate runs out its holder is reminded, and it shows as expiring soon."
+          help="How many days before a certificate runs out its holder is reminded, and it shows as expiring soon. Finishing the course again in those days gives them a new one."
           value={current.expiryDays}
           unit="days before"
           min={1}

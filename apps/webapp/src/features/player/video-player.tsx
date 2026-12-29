@@ -354,7 +354,10 @@ function FullScreenButton({ on, onToggle }: { on: boolean; onToggle: () => void 
         if (event.key === "Enter" || event.key === " ") onToggle();
       }}
     >
-      <Icon weight={ICON_WEIGHT} aria-hidden />
+      {/* Out of the pointer's way: the icon changes under it on a press, and
+          Chrome goes on thinking the one taken away is hovered, which leaves
+          the tooltip up. */}
+      <Icon weight={ICON_WEIGHT} aria-hidden className="pointer-events-none" />
       <span slot="tooltip-content">{label}</span>
     </MediaChromeButton>
   );

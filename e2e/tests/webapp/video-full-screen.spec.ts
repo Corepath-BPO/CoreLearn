@@ -296,6 +296,15 @@ test("the bars go together when nobody is there, and stay for the keyboard", asy
   await goFullScreen(page);
   await page.mouse.move(600, 300);
 
+  // The button's tooltip goes with the pointer, though its icon has changed.
+  await expect
+    .poll(() =>
+      page
+        .getByRole("button", { name: "Leave full screen" })
+        .evaluate((button) => button.matches(":hover")),
+    )
+    .toBe(false);
+
   const bars = page.locator("[data-stage-bar]");
   await expect(bars).toHaveCount(3);
   const opacities = () =>

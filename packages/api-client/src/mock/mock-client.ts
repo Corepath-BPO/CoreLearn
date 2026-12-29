@@ -72,6 +72,7 @@ import {
   describeExtensions,
   extensionOf,
   formatFileLimit,
+  isRenewed,
   IMPORT_DEFAULT_CATEGORY,
   IMPORT_EXTENSIONS,
   IMPORT_MAX_BYTES,
@@ -898,14 +899,11 @@ export class MockApiClient implements ApiClient {
   /** The To do list, from the rows the API reads for it. DECISIONS 320. */
   #todo(enrolled: EnrolledCourse[]): TodoItem[] {
     const user = this.#currentUser();
-    const now = Date.now();
-    const window =
-      this.#store.tenant.settings.certificateExpiryRemindersDays * 86_400_000;
     const renewals = new Map<string, string>(
-      this.#store.certificates.flatMap(({ userId, courseId, expiresAt }) => {
+      this.#store.certificates.flatMap((certificate) => {
+        const { userId, courseId, expiresAt } = certificate;
         if (userId !== user.id || courseId === null || expiresAt === null) return [];
-        const left = Date.parse(expiresAt) - now;
-        return left > 0 && left <= window ? [[courseId, expiresAt] as const] : [];
+        return this.#expiringSoon(certificate) ? [[courseId, expiresAt] as const] : [];
       }),
     );
 
@@ -915,7 +913,7 @@ export class MockApiClient implements ApiClient {
         renewBy: renewals.get(item.course.id) ?? null,
         lastOpenedAt: this.#lastOpenedAt(item.enrollment),
       })),
-      new Date(now),
+      new Date(),
     );
   }
 
@@ -2466,8 +2464,21 @@ export class MockApiClient implements ApiClient {
       const user = this.#currentUser();
       const units = this.#unitsFor(course.id);
 
-      let certificateId: string | null = null;
-      if (course.certificateTemplateId) {
+      // As on the API: one with longer left than the reminder window stops
+      // another, and so does the one this finish has already earned, so that
+      // opening a finished course's lessons again earns nothing. DECISIONS 325.
+      const finishedAt = Date.parse(enrollment.completedAt ?? enrollment.enrolledAt);
+      const holding = this.#store.certificates.findLast(
+        (c) =>
+          c.userId === user.id &&
+          c.courseId === course.id &&
+          (c.expiresAt === null ||
+            daysLeft(c.expiresAt) > this.#reminderDays() ||
+            Date.parse(c.issuedAt) >= finishedAt),
+      );
+
+      let certificateId: string | null = holding?.id ?? null;
+      if (course.certificateTemplateId && !holding) {
         const certificate = CertificateSchema.parse({
           id: `cer_${String(Date.now())}`,
           tenantId: this.#store.tenant.id,
@@ -3148,6 +3159,21 @@ export class MockApiClient implements ApiClient {
 
   /* ---- certificates ---------------------------------------------------- */
 
+  #reminderDays(): number {
+    return this.#store.tenant.settings.certificateExpiryRemindersDays;
+  }
+
+  /** Runs out inside the reminder window, and has not been renewed. DECISIONS 325. */
+  #expiringSoon(certificate: Certificate): boolean {
+    if (certificate.expiresAt === null) return false;
+    const left = daysLeft(certificate.expiresAt);
+    return (
+      left > 0 &&
+      left <= this.#reminderDays() &&
+      !isRenewed(certificate, this.#store.certificates)
+    );
+  }
+
   /** A certificate as the API returns it: with its template's design as it is now. */
   #withDesign(certificate: Certificate): Certificate {
     const template = this.#store.certificateTemplates.find(
@@ -3177,9 +3203,6 @@ export class MockApiClient implements ApiClient {
       await this.#settle();
       if (this.#emptyMode) return { items: [], nextCursor: null, total: 0 };
 
-      const window = this.#store.tenant.settings.certificateExpiryRemindersDays;
-      const now = Date.now();
-
       let rows = this.#store.certificates.map((certificate) => {
         const user = this.#store.users.find((u) => u.id === certificate.userId);
         return { certificate, user };
@@ -3201,10 +3224,10 @@ export class MockApiClient implements ApiClient {
         rows = rows.filter((row) => {
           const expiresAt = row.certificate.expiresAt;
           if (expiresAt === null) return params.state === "valid";
-          const days = (new Date(expiresAt).getTime() - now) / 86_400_000;
-          if (params.state === "expired") return days < 0;
-          if (params.state === "expiring") return days >= 0 && days <= window;
-          return days > window;
+          const expired = daysLeft(expiresAt) <= 0;
+          if (params.state === "expired") return expired;
+          const expiring = this.#expiringSoon(row.certificate);
+          return params.state === "expiring" ? expiring : !expired && !expiring;
         });
       }
 
@@ -3858,12 +3881,9 @@ export class MockApiClient implements ApiClient {
       const drafts = courses.filter((c) => c.status === "DRAFT").length;
       const invited = this.#store.users.filter((u) => u.status === "INVITED").length;
       // The certificate list's own "expiring" filter, which the card links to.
-      const reminderDays = this.#store.tenant.settings.certificateExpiryRemindersDays;
-      const expiring = this.#store.certificates.filter((c) => {
-        if (c.expiresAt === null) return false;
-        const days = (new Date(c.expiresAt).getTime() - Date.now()) / 86_400_000;
-        return days >= 0 && days <= reminderDays;
-      }).length;
+      const expiring = this.#store.certificates.filter((c) =>
+        this.#expiringSoon(c),
+      ).length;
 
       const actions = [
         {
@@ -4590,6 +4610,11 @@ function gradeAnswer(
       // Graded by a person; never auto-marked correct.
       return false;
   }
+}
+
+/** Below nothing once the date has passed. */
+function daysLeft(expiresAt: string): number {
+  return (Date.parse(expiresAt) - Date.now()) / 86_400_000;
 }
 
 /** As the API reports it: one decimal place, or null when nobody has finished. */

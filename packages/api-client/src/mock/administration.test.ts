@@ -245,6 +245,70 @@ describe("certificates", () => {
     }
   });
 
+  it("gives a new one for finishing again as the last runs out, and stops warning about that", async () => {
+    const { api, as } = client();
+    const course = await api.courses.bySlug("fire-safety-and-evacuation");
+    const units = course.sections.flatMap((section) => section.units);
+    // Its quiz is not what this is about.
+    await api.courses.update(toId(course.id), { completionRule: "ALL_UNITS" });
+    const expiring = async () => {
+      as("ADMIN");
+      const list = await api.certificates.list({ state: "expiring", limit: 100 });
+      const card = (await api.reports.dashboard()).actions.find(
+        (action) => action.kind === "EXPIRING_CERTIFICATES",
+      );
+      expect(card?.count ?? 0, "the dashboard counts what the list shows").toBe(
+        list.total,
+      );
+      return list.items.map((row) => row.certificate.id);
+    };
+    const finish = async () => {
+      as("LEARNER");
+      const enrolled = await api.enrollments.forCourse(course.slug);
+      let completion = null;
+      for (const unit of units) {
+        const result = await api.progress.completeUnit({
+          enrollmentId: enrolled!.enrollment.id,
+          unitId: unit.id,
+        });
+        completion = result.completion;
+      }
+      return completion?.certificateId;
+    };
+    const held = async () => {
+      as("LEARNER");
+      return (await api.certificates.mine()).filter((c) => c.courseId === course.id);
+    };
+
+    // Runs out in 21 days, inside the organisation's 30.
+    const [old] = await held();
+    expect(await expiring()).toContain(old!.id);
+
+    const renewed = await finish();
+    expect(await held()).toHaveLength(2);
+    expect(renewed).not.toBe(old!.id);
+    expect(await expiring()).not.toContain(old!.id);
+    // Nor does home ask for it any more.
+    as("LEARNER");
+    const slugs = (await api.me.home()).todo.map((row) => row.course.slug);
+    expect(slugs).not.toContain(course.slug);
+
+    // The new one has a year left, so finishing once more gives no third.
+    const enrolled = await api.enrollments.forCourse(course.slug);
+    as("ADMIN");
+    await api.enrollments.resetProgress(enrolled!.enrollment.id);
+    expect(await finish()).toBe(renewed);
+    expect(await held()).toHaveLength(2);
+
+    // Every certificate is still in exactly one of the three lists.
+    as("ADMIN");
+    const total = async (state?: "expired" | "expiring" | "valid") =>
+      (await api.certificates.list({ ...(state ? { state } : {}), limit: 100 })).total;
+    expect(
+      (await total("expired")) + (await total("expiring")) + (await total("valid")),
+    ).toBe(await total());
+  });
+
   it("stops a revoked certificate verifying", async () => {
     const { api } = client();
     const row = (await api.certificates.list({ limit: 1 })).items[0];

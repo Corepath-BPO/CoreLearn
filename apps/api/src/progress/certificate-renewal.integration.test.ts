@@ -1,10 +1,16 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import request from "supertest";
 import { type INestApplication } from "@nestjs/common";
-import { CertificateVerificationSchema } from "@corelearn/contracts";
+import { type Prisma } from "@corelearn/database";
+import {
+  AdminDashboardSchema,
+  CertificateRowSchema,
+  CertificateVerificationSchema,
+} from "@corelearn/contracts";
 
 import { MAIL_TRANSPORT, type MemoryTransport } from "../mail/transport.js";
 import { DeliveryService } from "../notify/delivery.service.js";
+import { PrismaService } from "../prisma/prisma.service.js";
 import { RequestContext } from "../tenancy/request-context.js";
 import {
   DEMO_PASSWORD,
@@ -13,10 +19,12 @@ import {
   sessionCookie,
 } from "../test/app-fixture.js";
 import { buildLearningFixture, type LearningFixture } from "../test/learning-fixture.js";
+import { CourseFinish } from "./course-finish.service.js";
+import { EnrollmentRollup } from "./rollup.service.js";
 
 /**
- * Earning a certificate again, once the last one has been revoked or has
- * expired (F-08, DECISIONS 312).
+ * Earning a certificate again, once the last one has been revoked, has expired
+ * (F-08, DECISIONS 312) or is about to (DECISIONS 325).
  *
  * Any certificate at all used to stop another being issued, so somebody whose
  * certificate had lapsed could take the course again, as the reminder email
@@ -35,6 +43,9 @@ type Lesson = { courseId: string; unitId: string };
 /** Two courses of one short reading each, which is all finishing needs. */
 let first: Lesson;
 let second: Lesson;
+/** One whose certificate lasts 14 days, so it is always inside the 30-day window. */
+let brief: Lesson;
+let briefTemplateId: string;
 
 const api = () => {
   const ip = newClientIp();
@@ -56,7 +67,10 @@ async function signIn(email: string): Promise<string> {
   return sessionCookie(response.headers["set-cookie"]);
 }
 
-async function shortCourse(title: string): Promise<Lesson> {
+async function shortCourse(
+  title: string,
+  certificateTemplateId = templateId,
+): Promise<Lesson> {
   const course = await fixture.owner.course.create({
     data: {
       tenantId: fixture.tenantId,
@@ -71,7 +85,7 @@ async function shortCourse(title: string): Promise<Lesson> {
       estimatedMinutes: 5,
       unitCount: 1,
       completionRule: "ALL_UNITS",
-      certificateTemplateId: templateId,
+      certificateTemplateId,
       dueInDays: null,
       sections: { create: { tenantId: fixture.tenantId, title: "Only", order: 0 } },
     },
@@ -170,7 +184,10 @@ async function verify(code: string) {
   return CertificateVerificationSchema.parse(response.body).result;
 }
 
-async function savePath(pathId: string | null = null): Promise<string> {
+async function savePath(
+  pathId: string | null = null,
+  certificateTemplateId = templateId,
+): Promise<string> {
   const response = await api()
     .post("/api/v1/paths")
     .set("Cookie", eve)
@@ -180,7 +197,7 @@ async function savePath(pathId: string | null = null): Promise<string> {
       description: "",
       courseIds: [first.courseId, second.courseId],
       enforceOrder: false,
-      certificateTemplateId: templateId,
+      certificateTemplateId,
     })
     .expect((res) => {
       expect([200, 201]).toContain(res.status);
@@ -188,15 +205,82 @@ async function savePath(pathId: string | null = null): Promise<string> {
   return response.body.id as string;
 }
 
-/** Sends what is queued, as the job would, and returns the emails about it. */
-async function certificateEmails(title: string): Promise<string[]> {
-  await app.get(RequestContext).run(
+/** What an administrator is told is expiring soon: the list, and the count that links to it. */
+async function expiringSoon(): Promise<{ ids: string[]; card: number }> {
+  const list = await api()
+    .get("/api/v1/certificates?state=expiring")
+    .set("Cookie", eve)
+    .expect(200);
+  const dashboard = await api()
+    .get("/api/v1/reports/dashboard")
+    .set("Cookie", eve)
+    .expect(200);
+  return {
+    ids: CertificateRowSchema.array()
+      .parse(list.body.items)
+      .map((row) => row.certificate.id),
+    card:
+      AdminDashboardSchema.parse(dashboard.body).actions.find(
+        (action) => action.kind === "EXPIRING_CERTIFICATES",
+      )?.count ?? 0,
+  };
+}
+
+/** As a job runs: for the organisation, with nobody signed in. */
+function inTenant<T>(work: () => Promise<T>): Promise<T> {
+  return app.get(RequestContext).run(
     {
       tenant: { id: fixture.tenantId, slug: "fixture-academy", name: "Fixture Academy" },
       session: null,
     },
-    () => app.get(DeliveryService).deliverQueued(),
+    work,
   );
+}
+
+/**
+ * Runs the same work in two transactions that overlap: neither goes on from its
+ * first `findMany` on `model` until the other has done the same.
+ */
+async function twiceAtOnce(
+  model: "unit" | "certificate",
+  work: (tx: Prisma.TransactionClient) => Promise<unknown>,
+): Promise<void> {
+  let read = 0;
+  let release: (() => void) | undefined;
+  const bothHaveRead = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+
+  const overlapping = (tx: Prisma.TransactionClient) =>
+    new Proxy(tx, {
+      get(client, name) {
+        const delegate = Reflect.get(client, name) as Record<string, unknown>;
+        if (name !== model) return delegate;
+        return new Proxy(delegate, {
+          get(rows, method) {
+            const query = Reflect.get(rows, method) as (
+              args: unknown,
+            ) => Promise<unknown>;
+            if (method !== "findMany") return query;
+            return async (args: unknown) => {
+              const found = await query(args);
+              read += 1;
+              if (read === 2) release?.();
+              await bothHaveRead;
+              return found;
+            };
+          },
+        });
+      },
+    });
+
+  const once = () => app.get(PrismaService).transaction((tx) => work(overlapping(tx)));
+  await inTenant(() => Promise.all([once(), once()]));
+}
+
+/** Sends what is queued, as the job would, and returns the emails about it. */
+async function certificateEmails(title: string): Promise<string[]> {
+  await inTenant(() => app.get(DeliveryService).deliverQueued());
   return mail.sent
     .filter(
       (email) => email.text.includes("/certificates/") && email.text.includes(title),
@@ -225,8 +309,18 @@ beforeAll(async () => {
     },
   });
   templateId = template.id;
+  const briefTemplate = await fixture.owner.certificateTemplate.create({
+    data: {
+      tenantId: fixture.tenantId,
+      name: "Fortnightly",
+      fields: [],
+      expiresAfterDays: 14,
+    },
+  });
+  briefTemplateId = briefTemplate.id;
   first = await shortCourse("First course");
   second = await shortCourse("Second course");
+  brief = await shortCourse("Brief course", briefTemplateId);
 });
 
 afterAll(async () => {
@@ -240,8 +334,9 @@ beforeEach(async () => {
   await fixture.owner.certificate.deleteMany({ where });
   await fixture.owner.learningPath.deleteMany({ where });
   await fixture.owner.enrollment.deleteMany({ where });
+  await fixture.owner.pointsEvent.deleteMany({ where });
   mail.sent.length = 0;
-  for (const lesson of [first, second]) {
+  for (const lesson of [first, second, brief]) {
     await api()
       .post(`/api/v1/enrollments/self/${lesson.courseId}`)
       .set("Cookie", ada)
@@ -291,7 +386,76 @@ describe("a course's certificate", () => {
     expect(emails[1]).toContain(`/certificates/${held[1]!.id}`);
   });
 
-  it("is not issued twice while the first still counts", async () => {
+  // The fixture organisation reminds people 30 days before.
+  it("is earned again in the days it is about to expire, and emailed", async () => {
+    await finish(first);
+    const [old] = await certificates({ courseId: first.courseId });
+    expect(await certificateEmails("First course")).toHaveLength(1);
+    await daysPass(336);
+
+    const { completion } = await retake(first);
+
+    const held = await certificates({ courseId: first.courseId });
+    expect(held).toHaveLength(2);
+    // A year from today, not from when the old one would have run out.
+    const daysLeft = (held[1]!.expiresAt!.getTime() - Date.now()) / 86_400_000;
+    expect(Math.round(daysLeft)).toBe(365);
+    // The old one is left as it was, and both answer until it runs out.
+    expect(held[0]!.id).toBe(old!.id);
+    expect(await verify(old!.verificationCode)).toBe("VALID");
+    expect(await verify(held[1]!.verificationCode)).toBe("VALID");
+    expect(completion?.certificateId).toBe(held[1]!.id);
+    expect(await certificateEmails("First course")).toHaveLength(2);
+  });
+
+  it("is not earned again a day before that", async () => {
+    await finish(first);
+    await daysPass(334);
+    await retake(first);
+
+    expect(await certificates({ courseId: first.courseId })).toHaveLength(1);
+  });
+
+  it("stops being expiring soon once it is renewed, unless the new one is revoked", async () => {
+    await finish(first);
+    await daysPass(340);
+    const [old] = await certificates({ courseId: first.courseId });
+    expect(await expiringSoon()).toEqual({ ids: [old!.id], card: 1 });
+
+    await retake(first);
+    expect(await expiringSoon()).toEqual({ ids: [], card: 0 });
+
+    await revoke((await certificates({ courseId: first.courseId }))[1]!.id);
+    expect(await expiringSoon()).toEqual({ ids: [old!.id], card: 1 });
+  });
+
+  it("is issued once when two writes finish the course at once, however short it lasts", async () => {
+    const enrollmentId = await enrolmentOn(brief);
+    await fixture.owner.unitProgress.create({
+      data: {
+        enrollmentId,
+        unitId: brief.unitId,
+        tenantId: fixture.tenantId,
+        status: "COMPLETED",
+        completedAt: new Date(),
+      },
+    });
+
+    // Each reads the enrolment as unfinished before either writes it.
+    await twiceAtOnce("unit", (tx) =>
+      app.get(EnrollmentRollup).recompute(tx, enrollmentId),
+    );
+
+    expect(await certificates({ courseId: brief.courseId })).toHaveLength(1);
+    // Nor is the course finished, and paid for in points, more than once.
+    expect(
+      await fixture.owner.pointsEvent.count({
+        where: { userId: adaId, reason: "COURSE_COMPLETED" },
+      }),
+    ).toBe(1);
+  });
+
+  it("is not issued twice while the first has longer left than that", async () => {
     await finish(first);
     const { completion } = await retake(first);
 
@@ -375,7 +539,43 @@ describe("a path's certificate", () => {
     expect(await verify(held[1]!.verificationCode)).toBe("VALID");
   });
 
-  it("is not issued twice while the first still counts", async () => {
+  it("is earned again in the days it is about to expire, once every course is", async () => {
+    const pathId = await earn();
+    await daysPass(340);
+
+    // Nothing has been finished again, so saving the path gives nobody another.
+    await savePath(pathId);
+    expect(await certificates({ pathId })).toHaveLength(1);
+
+    await retake(first);
+    expect(await certificates({ pathId })).toHaveLength(1);
+
+    await retake(second);
+    const held = await certificates({ pathId });
+    expect(held).toHaveLength(2);
+    expect(await verify(held[0]!.verificationCode)).toBe("VALID");
+    expect(await verify(held[1]!.verificationCode)).toBe("VALID");
+
+    // And once only, however often the path is saved after that.
+    await savePath(pathId);
+    expect(await certificates({ pathId })).toHaveLength(2);
+  });
+
+  it("is issued once when two saves give it out at once, however short it lasts", async () => {
+    await finish(first);
+    await finish(second);
+    const pathId = await savePath(null, briefTemplateId);
+    await fixture.owner.certificate.deleteMany({ where: { pathId } });
+
+    // Each reads that nobody has had one before either issues it.
+    await twiceAtOnce("certificate", (tx) =>
+      app.get(CourseFinish).awardPath(tx, { pathId, now: new Date() }),
+    );
+
+    expect(await certificates({ pathId })).toHaveLength(1);
+  });
+
+  it("is not issued twice while the first has longer left than that", async () => {
     const pathId = await earn();
     await retake(first);
     await retake(second);
