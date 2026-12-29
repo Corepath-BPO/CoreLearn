@@ -241,15 +241,17 @@ export function BlockPage({
         )}
       </ol>
 
-      {/* PR 67's bar, as the lesson editor has it, pinned where the shell says. */}
-      <div className={cn("mx-auto w-fit max-w-full", toolbarClassName)}>
-        <div className="rounded-full border border-border bg-background/95 px-2 pt-2 shadow-sm backdrop-blur">
-          <BlockBar
-            onAdd={(kind) => {
-              insert(kind, "end");
-            }}
-          />
-        </div>
+      {/*
+        The lesson editor's own bar and dock (DECISIONS 311): the full width of
+        the lesson, flush with the bottom of the window. Its spacing and shape
+        are the bar's; the shell only says where it is pinned.
+      */}
+      <div data-slot="block-dock" className={cn("w-full", toolbarClassName)}>
+        <BlockBar
+          onAdd={(kind) => {
+            insert(kind, "end");
+          }}
+        />
       </div>
 
       <BlockSearch

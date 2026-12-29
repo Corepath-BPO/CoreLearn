@@ -756,6 +756,10 @@ function LessonEditor({
               onScratch={() => {
                 onChange({ ...lesson, started: true });
               }}
+              onImported={(imported) => {
+                // As the lesson editor does: the document's blocks are the page.
+                onChange({ ...lesson, started: true, page: imported.content });
+              }}
               onTemplate={(template) => {
                 onChange({
                   ...lesson,
@@ -771,7 +775,7 @@ function LessonEditor({
             onChange={(page) => {
               onChange({ ...lesson, page });
             }}
-            toolbarClassName="sticky bottom-3 z-20 mt-auto"
+            toolbarClassName="sticky bottom-0 z-20 mt-auto"
           />
         )}
       </div>
@@ -872,7 +876,9 @@ function QuizPage({
           setQuestions([...questions, question]);
           setArrived(question.id);
         }}
-        className="sticky bottom-3 z-20 mx-auto mt-auto w-fit max-w-full"
+        // Docked as the lesson's bar of blocks is (DECISIONS 311): flush with
+        // the bottom of the window, the width of the page, its buttons centred.
+        className="sticky bottom-0 z-20 mt-auto w-full justify-center gap-2 rounded-b-none border-b-0 shadow-none"
       />
     </div>
   );
