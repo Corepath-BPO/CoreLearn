@@ -72,7 +72,8 @@ prototype on `/dev/learner` and accepted it before these were built. DECISIONS 3
 
 ### Not done
 
-- Renew still has nowhere to go (320), so its button says "See course".
+- A learner cannot renew alone yet (320). The row says "Needs renewing" and to ask an
+  administrator to reopen the course, and its button says "See course".
 
 ---
 

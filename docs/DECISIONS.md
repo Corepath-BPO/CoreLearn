@@ -7544,9 +7544,13 @@ way back in, every time. The owner chose to skip it for resuming (COR-5 Q3, COR-
   a finished course, a started course with no lesson to resume, and a course to renew.
 - **The rule is `nextHref` in `lib/learner-next.ts`.** The home, My learning and the finish
   dialog all ask it.
-- **The button for a certificate to renew says "See course"**, not "Renew". A learner cannot
-  take a finished course again alone yet (320), so the button opens the course and promises
-  nothing more.
+- **A row to renew says so, and its button promises no more than it does.** A learner cannot
+  take a finished course again alone yet (320), so the button says "See course" and opens it.
+  Under it: "Needs renewing · Certificate expires in 21 days" and "Ask your administrator to
+  reopen the course." A course already reopened for it keeps Start or Resume, and says "Finish
+  it again before then to renew." The Expired tab says the same about reopening. When learners
+  can renew alone, the button becomes Renew.
+- **The page heading is the tab's name**: To do, In progress, Completed or Expired.
 - **Home leads with To do** (320), in four tabs: To do, In progress, Completed and Expired. To
   do's first row is the large card. This week and the streak sit beside it on a wide screen and
   below it on a phone. My learning gets an Expired tab too: a finished course whose newest
@@ -7587,6 +7591,8 @@ could see "Lesson complete" before reading a word. The owner chose to have Next 
   runs (`PlayerFooterBar`). On a failed quiz with a go left, Retry is the main button and moving
   on is the quiet one.
 - Quizzes, assignments and surveys finish as they did: by passing, handing in or answering.
+- **A quiz whose pass finishes the course says so twice, the same way**: "You have finished the
+  course." above, and "Back to the course" on its button.
 
 **Consequence.** Leaving a lesson by the ✕, Contents or the browser leaves it unfinished, even
 on its last part. A learner who read to the end and closed the tab comes back to it in To do.
