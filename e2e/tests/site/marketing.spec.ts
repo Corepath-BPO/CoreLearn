@@ -18,6 +18,25 @@ for (const path of PAGES) {
   });
 }
 
+/*
+ * The landing page's pictures play only while they are on screen, and are
+ * drawn finished until then. A line in one of them used to fade in as the page
+ * loaded, thousands of pixels below the window, and the axe scan above failed
+ * whenever it caught the fade half way. Scripts are off so this reads what the
+ * server drew, with no timing in it.
+ */
+test.describe("before any script runs", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("the enrolment pictures are already finished", async ({ page }) => {
+    await page.goto("/");
+
+    const lines = page.getByText(/joined, and was enrolled\.$/);
+    await expect(lines).toHaveCount(2);
+    for (const line of await lines.all()) await expect(line).toHaveCSS("opacity", "1");
+  });
+});
+
 test("the header gets you to every page", async ({ page }) => {
   await page.goto("/");
 

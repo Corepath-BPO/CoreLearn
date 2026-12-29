@@ -187,7 +187,8 @@ export function GroupEnrol() {
       </div>
       <motion.p
         key={newest}
-        initial={{ opacity: 0, y: 6 }}
+        // Only somebody joining fades in. Parked, the line is already there.
+        initial={playing ? { opacity: 0, y: 6 } : false}
         animate={{ opacity: 1, y: 0 }}
         className="text-xs text-muted-foreground"
       >
