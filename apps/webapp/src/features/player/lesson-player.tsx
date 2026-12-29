@@ -34,6 +34,7 @@ import {
   useSession,
 } from "@corelearn/api-client";
 import {
+  isPageUnitType,
   toId,
   type CourseCompletion,
   type CourseOutline,
@@ -65,6 +66,8 @@ import {
   partTitle,
   partWith,
   partsOf,
+  stagedVideoIn,
+  type LessonPart,
 } from "@/features/player/lesson-parts";
 import { useHoldBars, useLessonStage } from "@/features/player/lesson-stage";
 import { ModuleBand } from "@/features/player/module-band";
@@ -106,6 +109,19 @@ function storedPart(key: string): number | null {
   } catch {
     return null;
   }
+}
+
+function partsIn(unit: PlayerUnit["unit"]): LessonPart[] {
+  return unit.content?.type === "PAGE" && !unit.isLocked
+    ? partsOf(unit.content.blocks)
+    : [];
+}
+
+/** The part a lesson opens on: where the learner left it, unless it is done. */
+function openingPart({ enrollment, progress, unit }: PlayerUnit, partCount: number) {
+  if (!enrollment || progress?.status === "COMPLETED") return 0;
+  const stored = storedPart(partKey(enrollment.id, unit.id)) ?? 0;
+  return Math.min(Math.max(0, partCount - 1), stored);
 }
 
 /** The bars over a video in full screen: a dark panel, and how they come and go. */
@@ -379,7 +395,7 @@ function LessonScreen({
   const enrollmentId = enrollment?.id ?? "";
   const isComplete = progress?.status === "COMPLETED";
   const page = content?.type === "PAGE" && !unit.isLocked ? content : null;
-  const parts = useMemo(() => (page ? partsOf(page.blocks) : []), [page]);
+  const parts = useMemo(() => partsIn(unit), [unit]);
   const partCount = Math.max(1, parts.length);
   const lessonLabel = `Lesson ${String(index + 1)} of ${String(totalUnits)}`;
 
@@ -408,26 +424,19 @@ function LessonScreen({
       if (at >= 0) return at;
     }
     if (searchParams.get("part") === "last") return last;
-    if (isComplete || preview || !page) return 0;
-    return Math.min(last, storedPart(partKey(enrollmentId, unitId)) ?? 0);
+    return openingPart(data, parts.length);
   });
   const onLastPart = part >= partCount - 1;
 
   /*
-   * The video in full screen, if the screen is full: the one whose button was
-   * pressed, or, having moved on from it, the video this part is. A part that
-   * is not a video leaves full screen on the way in, and starts at its title:
-   * it has nothing to gain from the whole screen. DECISIONS 326.
+   * The video in full screen, if the screen is full. A part that is not a
+   * video leaves full screen on the way in, and starts at its title: it has
+   * nothing to gain from the whole screen. DECISIONS 326.
    */
   const { mode: stageMode, enter: enterStage, exit: exitStage } = stage;
   const current = parts[part];
-  const videos = current?.blocks.filter((block) => block.kind === "VIDEO") ?? [];
   const stagedVideo =
-    stageMode === "normal"
-      ? null
-      : (videos.find((block) => block.id === stage.blockId) ??
-        (current?.kind === "video" ? videos[0] : undefined) ??
-        null);
+    stageMode === "normal" ? null : stagedVideoIn(current, stage.blockId);
   const staged = stagedVideo !== null;
   const mainRef = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -520,7 +529,7 @@ function LessonScreen({
   // The next lesson is nearly always where someone goes, and the player is a
   // full route change, so fetching it now turns that into an instant one —
   // unless it is still locked, when there is nothing in it to fetch.
-  usePrefetchPlayerUnit(courseSlug, nextLocked ? null : nextId);
+  const nextLesson = usePrefetchPlayerUnit(courseSlug, nextLocked ? null : nextId);
 
   const outlineData = outline.data;
   const { setHeadingTo } = stage;
@@ -576,6 +585,8 @@ function LessonScreen({
   // DECISIONS 323): not by opening it, and not by reaching the end of it.
   const finishesOnNext =
     page !== null && !isComplete && !preview && !earnsCompletion && onLastPart;
+  // The course's last lesson, where the button says "Finish lesson".
+  const finishesCourse = finishesOnNext && nextId === null;
   // A completion the server refused says why, in the footer, until the next try.
   const refusal = completeUnit.isError ? completeUnit.error.message : null;
 
@@ -657,7 +668,7 @@ function LessonScreen({
   }, [stageVideo]);
 
   // The part's first video, from the keyboard; a part without one has none.
-  const firstVideoId = videos[0]?.id;
+  const firstVideoId = current?.blocks.find((block) => block.kind === "VIDEO")?.id;
   const toggleFullScreen = useCallback(() => {
     if (stageMode !== "normal") exitStage();
     else if (firstVideoId) enterStage(firstVideoId);
@@ -916,7 +927,9 @@ function LessonScreen({
     status = { text: "Saving your progress…", tone: "plain" };
   else if (enoughWatched)
     status = {
-      text: `Enough watched: Next ${finishesOnNext ? "finishes this lesson" : "is open"}`,
+      text: finishesCourse
+        ? "Enough watched: you can finish this lesson"
+        : `Enough watched: Next ${finishesOnNext ? "finishes this lesson" : "is open"}`,
       tone: "done",
     };
   else if (finishesOnNext)
@@ -924,8 +937,9 @@ function LessonScreen({
     // The words match the button: on the course's last lesson it says
     // "Finish lesson", not "Next".
     status = {
-      text:
-        nextId === null ? "Finish lesson when you are done" : "Next finishes this lesson",
+      text: finishesCourse
+        ? "Finish lesson when you are done"
+        : "Next finishes this lesson",
       tone: "plain",
     };
   else if (earnsCompletion && !isComplete && !preview)
@@ -958,24 +972,34 @@ function LessonScreen({
         : "Course home";
   const totals = outlineData ? lessonTotals(outlineData) : null;
 
+  // Whether Next stays in full screen: the rule each lesson applies on the way
+  // in, asked of the part it will open on.
+  const staysOn = (opened: LessonPart | undefined) =>
+    stagedVideoIn(opened, stage.blockId) !== null;
+  const nextLessonStays = () => {
+    if (!nextLesson) return null;
+    const nextParts = partsIn(nextLesson.unit);
+    return staysOn(nextParts[openingPart(nextLesson, nextParts.length)]);
+  };
   const nextPart = parts[part + 1];
   const nextUnit = outlineData?.sections
     .flatMap((section) => section.units)
     .find((entry) => entry.id === nextId);
   let nextStop: NextStop | null = null;
-  if (nextPart) {
+  if (staged && nextPart) {
     nextStop = {
       where: `Part ${String(part + 2)}`,
       title: partTitle(nextPart),
       kind: PART_LABEL[nextPart.kind],
-      staysFullScreen: nextPart.kind === "video",
+      staysFullScreen: staysOn(nextPart),
     };
-  } else if (nextUnit) {
+  } else if (staged && nextUnit) {
     nextStop = {
       where: `Lesson ${String(index + 2)}`,
       title: nextUnit.title,
       kind: UNIT_TYPE_LABELS[nextUnit.type],
-      staysFullScreen: nextUnit.type === "VIDEO",
+      // A quiz, assignment or survey has no part to open on, locked or not.
+      staysFullScreen: isPageUnitType(nextUnit.type) ? nextLessonStays() : false,
     };
   }
 
@@ -1064,15 +1088,17 @@ function LessonScreen({
           </header>
         ) : (
           <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur">
-            <div className="flex min-h-16 items-center gap-4 px-3 py-2 sm:px-6">
-              <div className="flex min-w-0 flex-1 basis-0">
+            {/* The two sides are never narrower than what is in them, so it
+                is the middle that gives way on a small screen. */}
+            <div className="flex min-h-16 items-center gap-2 px-3 py-2 sm:px-6 md:gap-4">
+              <div className="flex flex-1 basis-0">
                 <Link
                   href={`/courses/${courseSlug}` as never}
                   aria-label="Course home"
                   className="inline-flex min-h-11 items-center gap-2 rounded-control px-1 font-semibold hover:text-primary-strong focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
                 >
                   <X size={20} weight="bold" aria-hidden className="shrink-0" />
-                  <span className="hidden truncate sm:inline">Course home</span>
+                  <span className="hidden whitespace-nowrap sm:inline">Course home</span>
                 </Link>
               </div>
 
@@ -1087,8 +1113,8 @@ function LessonScreen({
                   <Button variant="ghost" size="sm" asChild className="shrink-0">
                     <Link href={builderHref as never}>
                       <PencilSimple weight={ICON_WEIGHT} aria-hidden />
-                      <span className="hidden sm:inline">Back to the builder</span>
-                      <span className="sm:hidden">Builder</span>
+                      <span className="hidden md:inline">Back to the builder</span>
+                      <span className="md:hidden">Builder</span>
                     </Link>
                   </Button>
                 </div>
@@ -1111,7 +1137,7 @@ function LessonScreen({
                 </div>
               )}
 
-              <div className="flex min-w-0 flex-1 basis-0 items-center justify-end gap-1">
+              <div className="flex flex-1 basis-0 items-center justify-end gap-1">
                 {tools}
               </div>
             </div>
@@ -1244,7 +1270,9 @@ function LessonScreen({
                 className="fixed top-6 left-1/2 z-20 flex w-max max-w-[90%] -translate-x-1/2 items-center gap-2 rounded-full bg-card px-4 py-2.5 text-sm font-semibold shadow-overlay"
               >
                 <CheckCircle size={18} weight="fill" className="text-primary-strong" />
-                Enough watched. Next is open
+                {finishesCourse
+                  ? "Enough watched. You can finish the lesson"
+                  : "Enough watched. Next is open"}
               </p>
             ) : null}
             {stage.ended && !completion ? (

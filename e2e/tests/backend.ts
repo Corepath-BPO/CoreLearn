@@ -139,6 +139,26 @@ export async function reseed(): Promise<void> {
 }
 
 /**
+ * Changes lessons of the seed's in place, until the next re-seed: for a spec
+ * that needs a video short enough to be played to its end.
+ */
+export async function rewriteLessons(
+  units: readonly { id: string; title: string; type: string; content: unknown }[],
+): Promise<void> {
+  const text = (value: string) => `'${value.replaceAll("'", "''")}'`;
+  await sql(
+    units
+      .map(
+        (unit) =>
+          `UPDATE public.units SET title = ${text(unit.title)}, type = ${text(unit.type)}, ` +
+          `content = ${text(JSON.stringify(unit.content))}::jsonb, ` +
+          `completion_criteria = '{"kind":"REACHED_END"}'::jsonb WHERE id = ${text(unit.id)};\n`,
+      )
+      .join(""),
+  );
+}
+
+/**
  * Deletes an organisation a test created, and everything in it.
  *
  * Re-seeding puts Northwind back and leaves every other organisation alone

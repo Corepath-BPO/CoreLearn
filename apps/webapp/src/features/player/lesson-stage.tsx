@@ -206,8 +206,9 @@ export function LessonStage({ children }: { children: ReactNode }) {
           className={
             on
               ? // The bars' heights, which the playback bar and the notices
-                // over the picture stand clear of.
-                "group/stage fixed inset-0 z-50 h-dvh overflow-hidden overscroll-contain bg-[#0b0d09] text-foreground [--lesson-bar:calc(6.75rem+env(safe-area-inset-bottom))] [--playback-bar:5.5rem] min-[30rem]:[--playback-bar:2.75rem] sm:[--lesson-bar:calc(4.5rem+env(safe-area-inset-bottom))]"
+                // over the picture stand clear of. And focus rings at full
+                // strength: at half they are lost over a light picture.
+                "group/stage fixed inset-0 z-50 h-dvh overflow-hidden overscroll-contain bg-[#0b0d09] text-foreground [--lesson-bar:calc(6.75rem+env(safe-area-inset-bottom))] [--playback-bar:5.5rem] min-[30rem]:[--playback-bar:2.75rem] sm:[--lesson-bar:calc(4.5rem+env(safe-area-inset-bottom))] [&_:focus-visible]:ring-ring"
               : undefined
           }
         >

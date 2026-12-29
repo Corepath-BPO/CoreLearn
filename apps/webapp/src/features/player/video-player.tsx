@@ -275,8 +275,12 @@ export function VideoPlayer({
       // is no colour for the frame round a picture that has not loaded yet.
       className={cn(
         "block w-full overflow-hidden rounded-card bg-[#0b0d09]",
-        filling &&
+        filling && [
           "h-full rounded-none -outline-offset-4 outline-ring group-data-[bars=hidden]/stage:cursor-none focus-visible:outline-4",
+          // Green is 2.2:1 on a white picture, so its ring has a dark line
+          // inside it, which stands out from the picture and the green alike.
+          "after:pointer-events-none after:absolute after:inset-0 focus-visible:after:shadow-[inset_0_0_0_7px_#0b0d09]",
+        ],
         className,
       )}
       // J, K, F and ? are the lesson's: the player's own J and K seek and
@@ -298,6 +302,8 @@ export function VideoPlayer({
             // The lesson's bar is under this one.
             "mb-(--lesson-bar) bg-background/80 px-[max(0.5rem,env(safe-area-inset-left))] max-[22rem]:px-0 sm:px-3",
             "[--media-control-background:transparent]",
+            // The player's own ring is a blue too dark for these bars.
+            "[--media-focus-box-shadow:inset_0_0_0_2px_var(--ring)]",
             "transition-opacity duration-200 motion-reduce:transition-none",
             "group-data-[bars=hidden]/stage:pointer-events-none group-data-[bars=hidden]/stage:opacity-0",
           ],

@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { buildSeed } from "@corelearn/api-client";
 import type { Page } from "@playwright/test";
 
-import { target } from "../backend";
+import { rewriteLessons, target } from "../backend";
 import {
   expect,
   expectNoAxeViolations,
@@ -35,21 +35,48 @@ const FIRST_VIDEO = lesson("1_1");
 const SECOND_VIDEO = lesson("1_2");
 const READING = lesson("2_1");
 
-test.skip(target !== "mock", "The course is made up in the mock's store.");
+/** On a test that is about the server too. The rest run on the quicker mock. */
+const BOTH = "@both";
+test.beforeEach(() => {
+  test.skip(
+    target !== "mock" && !test.info().tags.includes(BOTH),
+    "The same on either, so it runs on the mock.",
+  );
+});
 
 type Videos = {
   requiredPercent?: number | null;
   captionsUrl?: string | null;
   /** Everything but the second video is already done. */
   oneToGo?: boolean;
+  /** The second lesson has something to read before its video. */
+  secondStartsWithText?: boolean;
+  /** Lessons open one after another. */
+  inOrder?: boolean;
+  /** The course ends with the second video. */
+  twoLessons?: boolean;
 };
 
 function courseOfVideos({
   requiredPercent = 90,
   captionsUrl = null,
   oneToGo = false,
+  secondStartsWithText = false,
+  inOrder = false,
+  twoLessons = false,
 }: Videos) {
   const store = buildSeed();
+  const course = store.courses.find((entry) => entry.slug === SLUG);
+  if (!course) throw new Error("The seed's course has changed.");
+  course.lessonsInOrder = inOrder;
+  if (twoLessons) {
+    store.sections = store.sections.filter(
+      (section) =>
+        !section.id.startsWith(`sec_${SLUG}_`) || section.id === `sec_${SLUG}_1`,
+    );
+    const [section] = store.sections.filter(({ id }) => id === `sec_${SLUG}_1`);
+    section?.units.splice(2);
+  }
   const units = store.sections
     .filter((section) => section.id.startsWith(`sec_${SLUG}_`))
     .flatMap((section) => section.units);
@@ -62,6 +89,16 @@ function courseOfVideos({
     unit.content = {
       type: "PAGE",
       blocks: [
+        ...(secondStartsWithText && index === 1
+          ? [
+              {
+                id: `${unit.id}_b0` as typeof unit.id,
+                kind: "TEXT" as const,
+                style: "PLAIN" as const,
+                html: "<p>Read this before you watch.</p>",
+              },
+            ]
+          : []),
         {
           id: `${unit.id}_b1` as typeof unit.id,
           kind: "VIDEO",
@@ -81,7 +118,7 @@ function courseOfVideos({
       progress.completedAt ??= new Date().toISOString();
     }
   }
-  return store;
+  return { store, videos: units.slice(0, 2) };
 }
 
 async function openCourse(page: Page, videos: Videos = {}) {
@@ -105,15 +142,18 @@ async function openCourse(page: Page, videos: Videos = {}) {
     });
   });
   await freshData(page);
-  await page.addInitScript(
-    (store: string) => {
-      const ONCE = "corelearn.e2e.videos";
-      if (window.sessionStorage.getItem(ONCE)) return;
-      window.sessionStorage.setItem(ONCE, "1");
-      window.sessionStorage.setItem("corelearn.mock.store.v1", store);
-    },
-    JSON.stringify(courseOfVideos(videos)),
-  );
+  const course = courseOfVideos(videos);
+  if (target === "api") {
+    await rewriteLessons(course.videos);
+    await signInAs(page, "LEARNER");
+    return;
+  }
+  await page.addInitScript((store: string) => {
+    const ONCE = "corelearn.e2e.videos";
+    if (window.sessionStorage.getItem(ONCE)) return;
+    window.sessionStorage.setItem(ONCE, "1");
+    window.sessionStorage.setItem("corelearn.mock.store.v1", store);
+  }, JSON.stringify(course.store));
   await signInAs(page, "LEARNER");
 }
 
@@ -135,6 +175,98 @@ async function play(page: Page) {
   await page.locator("media-play-button").click();
   await expect.poll(() => time(page)).toBeGreaterThan(0.2);
 }
+
+/*
+ * The one that runs on both: what is watched in full screen has to reach the
+ * server, which credits it by its own clock and refuses to finish a lesson
+ * that has not been watched (DECISIONS 268).
+ */
+test(
+  "must-watch progress made in full screen is saved, and opens Next",
+  {
+    tag: BOTH,
+  },
+  async ({ page }) => {
+    await openCourse(page);
+    await page.goto(FIRST_VIDEO);
+    await hideDevToolbar(page);
+    await goFullScreen(page);
+    await expect(
+      page.getByRole("button", { name: "Next lesson, locked" }),
+    ).toBeDisabled();
+    await play(page);
+
+    // Watched in full screen, Next opens there, and the server takes the finish.
+    const next = page.getByRole("button", { name: "Next lesson", exact: true });
+    await expect(next).toBeEnabled({ timeout: 20_000 });
+    expect(await isFull(page)).toBe(true);
+    await next.click();
+    await expect(page).toHaveURL(new RegExp(`${SECOND_VIDEO}$`));
+    expect(await isFull(page)).toBe(true);
+
+    // Part of the second, which plays by itself, and back before it is enough.
+    await expect.poll(() => time(page)).toBeGreaterThan(2);
+    await page.getByRole("button", { name: "Previous lesson", exact: true }).click();
+    await expect(status(page)).toHaveText("Lesson complete");
+
+    // Loaded again, so what is on screen is what was saved.
+    await page.goto(FIRST_VIDEO);
+    await expect(status(page)).toHaveText("Lesson complete");
+    await expect(next).toBeEnabled();
+    await page.goto(SECOND_VIDEO);
+    await expect(status(page)).toHaveText(/ · [1-7]?\d% to go$/);
+    await expect(
+      page.getByRole("button", { name: "Next lesson, locked" }),
+    ).toBeDisabled();
+  },
+);
+
+test.describe("in full screen, next lesson", () => {
+  // What the end panel says, and what Next then does, are one rule.
+  for (const { name, videos, line, stays } of [
+    { name: "a video", videos: {}, line: 0, stays: true },
+    {
+      name: "a video with text before it",
+      videos: { secondStartsWithText: true },
+      line: 1,
+      stays: false,
+    },
+    // Not sent until this one is finished, so nothing is claimed about it.
+    { name: "a locked video", videos: { inOrder: true }, line: 0, stays: true },
+  ]) {
+    test(`${name}: the panel says whether it opens outside`, async ({ page }) => {
+      await openCourse(page, videos);
+      await page.goto(FIRST_VIDEO);
+      await hideDevToolbar(page);
+      await goFullScreen(page);
+      await play(page);
+      await expect(page.getByText("Video finished", { exact: true })).toBeVisible({
+        timeout: 20_000,
+      });
+      await expect(page.getByText("Opens outside full screen")).toHaveCount(line);
+      await page.getByRole("button", { name: /^Next lesson: / }).click();
+      await expect(page).toHaveURL(new RegExp(`${SECOND_VIDEO}$`));
+      await expect(
+        page.getByRole("heading", { level: 1, name: "Attendance and Work Schedule" }),
+      ).toBeVisible();
+      await expect.poll(() => isFull(page)).toBe(stays);
+    });
+  }
+});
+
+test("on the last lesson the words match its button", async ({ page }) => {
+  await openCourse(page, { twoLessons: true });
+  await page.goto(SECOND_VIDEO);
+  await hideDevToolbar(page);
+  await goFullScreen(page);
+  await play(page);
+  await expect(status(page)).toHaveText("Enough watched: you can finish this lesson", {
+    timeout: 20_000,
+  });
+  await expect(
+    page.getByRole("contentinfo").getByRole("button", { name: "Finish lesson" }),
+  ).toBeEnabled();
+});
 
 test("a video takes the window's height, and nothing needs scrolling to", async ({
   page,
@@ -238,7 +370,15 @@ test("full screen has every control, and Next waits there for the must-watch amo
   // Neither the keyboard nor a skip gets past what has been watched.
   await play(page);
   await page.locator("media-seek-forward-button").click();
-  await expect(page.getByText(/^You can skip ahead once you have watched/)).toBeVisible();
+  const notice = page.getByText(/^You can skip ahead once you have watched/);
+  await expect(notice).toBeVisible();
+  // Under the top bar, and well clear of the captions at the foot.
+  const box = await notice.boundingBox();
+  const topBar = await page.getByRole("banner").boundingBox();
+  expect(box?.y ?? 0).toBeGreaterThan((topBar?.y ?? 0) + (topBar?.height ?? 0));
+  expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThan(
+    (page.viewportSize()?.height ?? 0) / 3,
+  );
   expect(await time(page)).toBeLessThan(4);
   await page.keyboard.press("k");
   await expect(page).toHaveURL(new RegExp(`${FIRST_VIDEO}$`));
@@ -326,6 +466,10 @@ test("the bars go together when nobody is there, and stay for the keyboard", asy
   // Tab finds them while they are hidden, and they wait for as long as it takes.
   await page.keyboard.press("Tab");
   await expect.poll(opacities).toEqual(["1", "1", "1"]);
+  // The dark theme's ring, at full strength, whatever theme the page is in.
+  const contents = page.getByRole("button", { name: "Contents", exact: true });
+  await contents.focus();
+  await expect(contents).toHaveCSS("outline", "rgb(123, 192, 67) solid 2px");
   await page.waitForTimeout(3800);
   expect(await opacities()).toEqual(["1", "1", "1"]);
 });

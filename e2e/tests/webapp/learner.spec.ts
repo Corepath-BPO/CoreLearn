@@ -307,3 +307,36 @@ test("work can be handed in with a file attached", async ({ page }) => {
     expect((await download.body()).subarray(0, 5).toString()).toBe("%PDF-");
   }
 });
+
+test("nothing in the lesson's header is drawn over anything else", async ({ page }) => {
+  const slug = "handling-difficult-conversations";
+  for (const persona of ["LEARNER", "INSTRUCTOR"] as const) {
+    await signInAs(page, persona);
+    await page.goto(`/learn/${slug}/unt_${slug}_1_1`);
+    const header = page.getByRole("banner");
+    // The middle: how far along the course is, or that this is a preview.
+    const middle =
+      persona === "LEARNER"
+        ? header.getByRole("progressbar")
+        : header.getByRole("link", { name: /builder/i });
+    await expect(middle).toBeVisible();
+
+    for (const width of [320, 390, 640, 768, 1024, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      const home = await header.getByRole("link", { name: "Course home" }).boundingBox();
+      const centre = await middle.boundingBox();
+      const tools = await header
+        .getByRole("button", { name: "Contents", exact: true })
+        .boundingBox();
+      const notes = await header
+        .getByRole("button", { name: "Notes", exact: true })
+        .boundingBox();
+      const at = `${persona} at ${String(width)}px`;
+      expect((home?.x ?? 0) + (home?.width ?? 0), at).toBeLessThanOrEqual(centre?.x ?? 0);
+      expect((centre?.x ?? 0) + (centre?.width ?? 0), at).toBeLessThanOrEqual(
+        tools?.x ?? 0,
+      );
+      expect((notes?.x ?? 0) + (notes?.width ?? 0), at).toBeLessThanOrEqual(width);
+    }
+  }
+});

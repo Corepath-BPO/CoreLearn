@@ -12,7 +12,8 @@ export type NextStop = {
   title: string;
   /** "Reading". */
   kind: string;
-  staysFullScreen: boolean;
+  /** Null when it is not known: a lesson still locked has not been sent. */
+  staysFullScreen: boolean | null;
 };
 
 /**
@@ -74,7 +75,7 @@ export function StageEndPanel({
             Watch again
           </Button>
         </div>
-        {next && canGoOn && !next.staysFullScreen ? (
+        {canGoOn && next?.staysFullScreen === false ? (
           <p className="text-[13px] text-muted-foreground">Opens outside full screen</p>
         ) : null}
       </div>

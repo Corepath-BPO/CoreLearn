@@ -187,8 +187,9 @@ export function UnitVideo({
               role="status"
               className={cn(
                 "absolute left-1/2 flex w-max max-w-[90%] -translate-x-1/2 items-center gap-2.5 rounded-card bg-card px-3.5 py-2.5 text-sm text-card-foreground shadow-overlay",
+                // In full screen, under the top bar: captions have the foot.
                 staged
-                  ? "bottom-[calc(var(--lesson-bar)+var(--playback-bar)+1rem)]"
+                  ? "top-[calc(5rem+env(safe-area-inset-top))]"
                   : "bottom-16 @max-[30rem]/player:bottom-26",
               )}
             >
