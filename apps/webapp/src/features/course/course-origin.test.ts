@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { courseHref, courseOrigin, defaultOrigin } from "./course-origin";
+import {
+  courseHomeHref,
+  courseHref,
+  courseOrigin,
+  defaultOrigin,
+  readRememberedOrigins,
+} from "./course-origin";
 
 describe("courseOrigin", () => {
   it("reads back what courseHref wrote", () => {
@@ -38,4 +44,37 @@ describe("courseOrigin", () => {
     expect(defaultOrigin(false).href).toBe("/learning");
     expect(defaultOrigin(true).href).toBe("/catalog");
   });
+});
+
+describe("courseHomeHref", () => {
+  it("says where the course was opened from when that is a known place", () => {
+    expect(courseHomeHref("fire-safety", "path:first-30-days")).toBe(
+      "/courses/fire-safety?from=path:first-30-days",
+    );
+    expect(courseHomeHref("fire-safety", "notes")).toBe("/courses/fire-safety?from=notes");
+  });
+
+  it.each([null, "", "somewhere", "//example.com", "path:../admin"])(
+    "leaves the address plain for %s",
+    (from) => {
+      expect(courseHomeHref("fire-safety", from)).toBe("/courses/fire-safety");
+    },
+  );
+});
+
+describe("readRememberedOrigins", () => {
+  it("keeps only places it understands", () => {
+    expect(
+      readRememberedOrigins(
+        JSON.stringify({ a: "catalog", b: "https://example.com", c: 4, d: "path:intro" }),
+      ),
+    ).toEqual({ a: "catalog", d: "path:intro" });
+  });
+
+  it.each([null, "", "not json", "[]", "null", '"catalog"'])(
+    "reads %s as nothing remembered",
+    (raw) => {
+      expect(readRememberedOrigins(raw)).toEqual({});
+    },
+  );
 });

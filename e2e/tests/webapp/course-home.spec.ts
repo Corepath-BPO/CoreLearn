@@ -98,3 +98,41 @@ test("on a phone, a PDF's zoom controls are clear of its page", async ({ page })
     zoom.y + zoom.height,
   );
 });
+
+test("after a lesson, Course home's breadcrumb still names where the course was opened", async ({
+  page,
+}) => {
+  /*
+   * The usual journey: into the course, into a lesson, back to the course.
+   * The player's way back had nothing in the address, so the breadcrumb fell
+   * back to My learning. COR-112, F2; DECISIONS 328.
+   */
+  await signInAs(page, "LEARNER");
+  await page.goto("/paths/first-30-days");
+  await page
+    .getByRole("listitem")
+    .filter({ hasText: "New Hire Onboarding" })
+    .getByRole("link", { name: /^(Review it|Continue|Start)$/ })
+    .click();
+
+  const main = page.getByRole("main");
+  const crumbs = main.getByRole("navigation", { name: "Breadcrumb" });
+  await expect(crumbs.getByRole("link", { name: "Learning path" })).toBeVisible();
+
+  await main
+    .getByRole("complementary", { name: "Your progress" })
+    .getByRole("link", { name: /^(Start|Continue|Review)/ })
+    .click();
+  await expect(page).toHaveURL(/\/learn\/new-hire-onboarding\//);
+
+  await page.getByRole("link", { name: "Course home" }).click();
+  await expect(page).toHaveURL(/\/courses\/new-hire-onboarding\?from=path:first-30-days$/);
+  await expect(crumbs.getByRole("link", { name: "Learning path" })).toHaveAttribute(
+    "href",
+    "/paths/first-30-days",
+  );
+
+  // A link with nothing to say where it came from gets the fallback, not this one.
+  await page.goto("/courses/new-hire-onboarding");
+  await expect(crumbs.getByRole("link", { name: "My learning" })).toBeVisible();
+});

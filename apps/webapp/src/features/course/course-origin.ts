@@ -38,3 +38,73 @@ export function courseOrigin(from: string | undefined): CourseOrigin | null {
 export function defaultOrigin(listedInCatalogOnly: boolean): CourseOrigin {
   return listedInCatalogOnly ? PLACES.catalog : PLACES.learning;
 }
+
+/*
+ * The origin, remembered for the lessons in between.
+ *
+ * A lesson's "Course home" used to go to the course with nothing in the
+ * address, so after course → lesson → Course home the breadcrumb fell back to
+ * My learning, whichever page the learner had started from (COR-112, F2). The
+ * course page remembers the place it was opened from, for this tab only, and
+ * the player's links back to the course say it again in the address. The
+ * address still decides; this only lets the player write it.
+ */
+const MEMORY_KEY = "corelearn.course-from.v1";
+
+/** The course's address, with where it was opened from when that is known. */
+export function courseHomeHref(slug: string, from: string | null): Route {
+  return from !== null && courseOrigin(from) !== null
+    ? courseHref(slug, from as CourseOriginKey)
+    : (`/courses/${slug}` as Route);
+}
+
+/** What this tab remembers about where each course was opened from. */
+export function readRememberedOrigins(raw: string | null): Record<string, string> {
+  if (raw === null) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
+    return Object.fromEntries(
+      Object.entries(parsed).filter(
+        (entry): entry is [string, string] =>
+          typeof entry[1] === "string" && courseOrigin(entry[1]) !== null,
+      ),
+    );
+  } catch {
+    return {};
+  }
+}
+
+function storage(): Storage | null {
+  try {
+    return typeof window === "undefined" ? null : window.sessionStorage;
+  } catch {
+    // Storage switched off: the breadcrumb falls back, as it always did.
+    return null;
+  }
+}
+
+/** The place this tab opened the course from, or null. */
+export function rememberedOrigin(slug: string): string | null {
+  const store = storage();
+  if (!store) return null;
+  return readRememberedOrigins(store.getItem(MEMORY_KEY))[slug] ?? null;
+}
+
+/**
+ * Called by the course page with its own `?from=`. A known place is kept;
+ * none, or one not understood, is forgotten, so a link without one (an email,
+ * a pasted address) is not given somebody else's.
+ */
+export function rememberOrigin(slug: string, from: string | undefined): void {
+  const store = storage();
+  if (!store) return;
+  const remembered = readRememberedOrigins(store.getItem(MEMORY_KEY));
+  if (from !== undefined && courseOrigin(from) !== null) remembered[slug] = from;
+  else delete remembered[slug];
+  try {
+    store.setItem(MEMORY_KEY, JSON.stringify(remembered));
+  } catch {
+    // Full or switched off; nothing is lost but the breadcrumb's memory.
+  }
+}

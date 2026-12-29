@@ -54,6 +54,7 @@ import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { cn } from "@corelearn/ui/lib/utils";
 
 import { AssignmentUnit } from "@/features/assignment/assignment-unit";
+import { useCourseHome } from "@/features/course/use-course-home";
 import {
   lessonTotals,
   moduleIndexOf,
@@ -181,6 +182,7 @@ export function LessonPlayer({
 }) {
   const player = usePlayerUnit(courseSlug, unitId);
   const { mode, exit } = useLessonStage();
+  const courseHome = useCourseHome(courseSlug);
 
   // What went wrong is not a video.
   const failed = player.error !== null;
@@ -200,7 +202,7 @@ export function LessonPlayer({
           action={<Button onClick={() => void player.refetch()}>Try again</Button>}
           secondaryAction={
             <Button variant="outline" asChild>
-              <Link href={`/courses/${courseSlug}` as never}>Back to the course</Link>
+              <Link href={courseHome}>Back to the course</Link>
             </Button>
           }
         />
@@ -350,6 +352,8 @@ function LessonScreen({
   const session = useSession();
   const outline = useCourseOutline(data.courseId);
   const completeUnit = useCompleteUnit(courseSlug);
+  // Back to the course, saying where it was opened from (DECISIONS 328).
+  const courseHome = useCourseHome(courseSlug);
 
   const [shortcutsOff, setShortcutsOff] = useStoredFlag(SHORTCUTS_OFF_KEY);
   const [notesOpen, setNotesOpen] = useState(false);
@@ -616,7 +620,7 @@ function LessonScreen({
     const leave = () => {
       if (nextId === null) {
         exitStage({ toTop: true });
-        router.push(`/courses/${courseSlug}` as never);
+        router.push(courseHome);
         return;
       }
       goToLesson(nextId, nextLessonQuery);
@@ -624,7 +628,7 @@ function LessonScreen({
     if (finishesOnNext) finishLesson(leave);
     else leave();
   }, [
-    courseSlug,
+    courseHome,
     exitStage,
     finishLesson,
     finishesOnNext,
@@ -784,14 +788,14 @@ function LessonScreen({
                 </Button>
               ) : (
                 <Button asChild>
-                  <Link href={`/courses/${courseSlug}` as never}>See the course</Link>
+                  <Link href={courseHome}>See the course</Link>
                 </Button>
               )
             }
             secondaryAction={
               unlockAfter ? (
                 <Button variant="outline" asChild>
-                  <Link href={`/courses/${courseSlug}` as never}>See the course</Link>
+                  <Link href={courseHome}>See the course</Link>
                 </Button>
               ) : undefined
             }
@@ -861,7 +865,7 @@ function LessonScreen({
           courseFinished={courseFinished}
           onContinue={() => {
             if (nextId && !courseFinished) goToLesson(nextId, nextLessonQuery);
-            else router.push(`/courses/${courseSlug}` as never);
+            else router.push(courseHome);
           }}
         />
       );
@@ -1093,7 +1097,7 @@ function LessonScreen({
             <div className="flex min-h-16 items-center gap-2 px-3 py-2 sm:px-6 md:gap-4">
               <div className="flex flex-1 basis-0">
                 <Link
-                  href={`/courses/${courseSlug}` as never}
+                  href={courseHome}
                   aria-label="Course home"
                   className="inline-flex min-h-11 items-center gap-2 rounded-control px-1 font-semibold hover:text-primary-strong focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
                 >
@@ -1301,7 +1305,7 @@ function LessonScreen({
             footer={
               <div className="border-t border-border px-5 py-3.5">
                 <Link
-                  href={`/courses/${courseSlug}` as never}
+                  href={courseHome}
                   className="inline-flex min-h-11 items-center gap-2 font-semibold text-primary-strong hover:underline"
                 >
                   Go to the course home
