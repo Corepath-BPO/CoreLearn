@@ -71,8 +71,8 @@ COR-118 to the design on COR-117). DECISIONS 326.
 
 ### Not done
 
-- Not tried on a real iPhone, iPad, Android phone or Mac, in Firefox or Safari, or with a
-  screen reader.
+- Tried in Chromium and Firefox only: not in Safari, on a real iPhone, iPad, Android phone or
+  Mac, or with a screen reader.
 
 ---
 
