@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Warning } from "@phosphor-icons/react/dist/ssr";
 import { useMyCertificates, useTenant } from "@corelearn/api-client";
-import type { Certificate } from "@corelearn/contracts";
+import { isRenewed, type Certificate } from "@corelearn/contracts";
 
 import { Badge } from "@corelearn/ui/components/badge";
 import { Button } from "@corelearn/ui/components/button";
@@ -26,7 +26,16 @@ export function expiryState(certificate: Certificate, now = new Date()) {
   return { kind: "valid" as const, days };
 }
 
-export function ExpiryBadge({ certificate }: { certificate: Certificate }) {
+export function ExpiryBadge({
+  certificate,
+  renewed = false,
+}: {
+  certificate: Certificate;
+  /** A newer one has taken its place, so its expiry is nothing to warn about. */
+  renewed?: boolean;
+}) {
+  if (renewed) return <Badge variant="outline">Renewed</Badge>;
+
   const state = expiryState(certificate);
 
   switch (state.kind) {
@@ -78,7 +87,8 @@ function CertificatesSkeleton() {
  *
  * Expired and expiring certificates float to the top: a certificate you
  * already hold is only interesting when it is about to stop counting, and on
- * a compliance course that is the whole point of the screen.
+ * a compliance course that is the whole point of the screen. One that has been
+ * renewed goes last instead: there is nothing left to do about it.
  */
 export function MyCertificates() {
   const certificates = useMyCertificates();
@@ -111,8 +121,10 @@ export function MyCertificates() {
 
   const items = certificates.data ?? [];
   const RANK = { expired: 0, expiring: 1, valid: 2, forever: 3 } as const;
+  const rank = (certificate: Certificate) =>
+    isRenewed(certificate, items) ? 4 : RANK[expiryState(certificate).kind];
   const sorted = [...items].sort((a, b) => {
-    const byState = RANK[expiryState(a).kind] - RANK[expiryState(b).kind];
+    const byState = rank(a) - rank(b);
     if (byState !== 0) return byState;
     return new Date(b.issuedAt).getTime() - new Date(a.issuedAt).getTime();
   });
@@ -156,7 +168,10 @@ export function MyCertificates() {
                 />
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-3">
                   <p className="font-medium group-hover:underline">{certificate.title}</p>
-                  <ExpiryBadge certificate={certificate} />
+                  <ExpiryBadge
+                    certificate={certificate}
+                    renewed={isRenewed(certificate, items)}
+                  />
                 </div>
                 <p className="pt-0.5 text-sm text-muted-foreground">
                   Issued {formatLongDate(new Date(certificate.issuedAt))}

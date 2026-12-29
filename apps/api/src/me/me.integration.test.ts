@@ -249,7 +249,12 @@ describe("the To do list", () => {
   let codes = 0;
   const certificate = (
     courseId: string,
-    data: { expiresAt: Date | null; revokedAt?: Date; userId?: string },
+    data: {
+      expiresAt: Date | null;
+      issuedAt?: Date;
+      revokedAt?: Date;
+      userId?: string;
+    },
   ) =>
     fixture.owner.certificate.create({
       data: {
@@ -260,7 +265,7 @@ describe("the To do list", () => {
         title: "A course",
         learnerName: "Ada Fixture",
         verificationCode: `TODO-${String(Date.now())}-${String(codes++)}`,
-        issuedAt: inDays(-340),
+        issuedAt: data.issuedAt ?? inDays(-340),
         expiresAt: data.expiresAt,
         revokedAt: data.revokedAt ?? null,
       },
@@ -416,6 +421,23 @@ describe("the To do list", () => {
 
     await certificate((await finished("theirs")).courseId, { expiresAt: inDays(29) });
     expect((await todo()).map((row) => row.course.title)).toEqual(["theirs"]);
+  });
+
+  it("does not ask again once it has been renewed, unless that one was revoked", async () => {
+    const { courseId } = await enrolled("renewed", { status: "COMPLETED" });
+    // The new one first, so it is not only the order they were made in.
+    const renewal = await certificate(courseId, {
+      issuedAt: inDays(-1),
+      expiresAt: inDays(364),
+    });
+    await certificate(courseId, { expiresAt: inDays(12) });
+    expect(await todo()).toEqual([]);
+
+    await fixture.owner.certificate.update({
+      where: { id: renewal.id },
+      data: { revokedAt: new Date() },
+    });
+    expect((await todo()).map((row) => row.nextAction)).toEqual(["RENEW"]);
   });
 
   it("leaves out drafts and other people's courses", async () => {

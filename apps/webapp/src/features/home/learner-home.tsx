@@ -165,7 +165,7 @@ function TodoTab({ todo }: { todo: readonly TodoItem[] }) {
  *
  * A finished course cannot be taken again alone yet (DECISIONS 320): an
  * administrator reopens it. So a RENEW row says who to ask, and its button
- * only opens the course. One already reopened says when to finish it.
+ * only opens the course. One already reopened says to finish it before then.
  */
 function RenewNote({
   item,

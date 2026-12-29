@@ -1,5 +1,9 @@
 import { Injectable, Logger } from "@nestjs/common";
 
+import {
+  expiringCertificate,
+  renewedCertificateIds,
+} from "../certificates/live-certificate.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { RequestContext } from "../tenancy/request-context.js";
 import { DeliveryService } from "./delivery.service.js";
@@ -116,7 +120,7 @@ export class RemindersService {
          * Governed by "due soon": renewing a certificate is something coming
          * due, and a separate preference for it would be a sixth switch for a
          * reminder most people get once a year. Shown in-app as DUE_SOON for
-         * the same reason (DECISIONS 185).
+         * the same reason (DECISIONS 185). Not one already renewed (325).
          */
         const { certificateExpiryRemindersDays } = await tx.tenant.findUniqueOrThrow({
           where: { id: this.context.tenantId() },
@@ -124,10 +128,9 @@ export class RemindersService {
         });
         const expiring = await tx.certificate.findMany({
           where: {
-            revokedAt: null,
-            expiresAt: {
-              gt: now,
-              lte: new Date(now.getTime() + certificateExpiryRemindersDays * DAY_MS),
+            ...expiringCertificate(now, certificateExpiryRemindersDays),
+            id: {
+              notIn: await renewedCertificateIds(tx, now, certificateExpiryRemindersDays),
             },
             user: active,
           },

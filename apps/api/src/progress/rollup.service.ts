@@ -117,6 +117,19 @@ export class EnrollmentRollup {
     });
     const { justCompleted } = rollup;
 
+    /*
+     * Set once. Re-finishing a course a learner already finished must not move
+     * the date on their certificate. Two writes can both have read it as
+     * unfinished, though: the second waits here for the first, then finds the
+     * date set and changes nothing, so one finish is awarded once.
+     */
+    const { count: finishes } = justCompleted
+      ? await tx.enrollment.updateMany({
+          where: { id: enrollmentId, completedAt: null },
+          data: { completedAt: now },
+        })
+      : { count: 0 };
+
     await tx.enrollment.update({
       where: { id: enrollmentId },
       data: {
@@ -124,15 +137,12 @@ export class EnrollmentRollup {
         minutesRemaining: rollup.minutesRemaining,
         unitsRemaining: rollup.unitsRemaining,
         status: rollup.status,
-        // Set once. Re-finishing a course a learner already finished must not
-        // move the date on their certificate.
-        completedAt: justCompleted ? now : enrollment.completedAt,
       },
     });
 
     // The points and the certificate, decided here and nowhere else, so that
     // every write that can finish a course earns them. DECISIONS 232.
-    if (justCompleted) await this.finish.award(tx, { enrollmentId, now });
+    if (finishes > 0) await this.finish.award(tx, { enrollmentId, now });
 
     return {
       justCompleted,

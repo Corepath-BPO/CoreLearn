@@ -576,6 +576,8 @@ export class ProgressService {
           ...liveCertificate(input.now),
         },
         select: { id: true },
+        // One renewed before it ran out still counts too. DECISIONS 325.
+        orderBy: { issuedAt: "desc" },
       }),
     ]);
 

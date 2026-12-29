@@ -2,7 +2,7 @@ import { randomInt } from "node:crypto";
 import { Injectable } from "@nestjs/common";
 import { type Prisma } from "@corelearn/database";
 
-import { liveCertificate } from "../certificates/live-certificate.js";
+import { lastingCertificate } from "../certificates/live-certificate.js";
 import { featuresOf } from "../tenancy/limits.js";
 
 import { PointsService } from "../gamification/points.service.js";
@@ -94,10 +94,11 @@ export class CourseFinish {
    * saving a path does, so that a path built from courses people already
    * finished gives them its certificate. DECISIONS 245.
    *
-   * Somebody who has had one before is due another only once it has expired or
-   * been revoked, and they have finished every course on the path again: since
-   * it was issued, or since it was revoked if it was. Otherwise saving the path
-   * would hand a withdrawn certificate straight back. DECISIONS 312.
+   * Somebody who has had one before is due another only once it has expired,
+   * is about to or has been revoked, and they have finished every course on the
+   * path again: since it was issued, or since it was revoked if it was.
+   * Otherwise saving the path would hand a withdrawn certificate straight back.
+   * DECISIONS 312, 325.
    */
   async awardPath(
     tx: Prisma.TransactionClient,
@@ -136,6 +137,8 @@ export class CourseFinish {
     const qualified = finished.filter((row) => row._count.courseId === courseIds.length);
     if (qualified.length === 0) return;
 
+    const reminderDays = await reminderDaysOf(tx, path.tenantId);
+
     // The last one each of them was given, whatever became of it.
     const previous = new Map(
       (
@@ -155,10 +158,17 @@ export class CourseFinish {
         if (!finishedAgain) continue;
       }
 
-      // Asked again behind the lock: somebody else may have just issued it.
+      // Asked again behind the lock: somebody else may have just issued it, and
+      // one issued since the last we knew of counts however short it lasts.
       await queueForPathCertificate(tx, path.id, userId);
+      const lasting = lastingCertificate(input.now, reminderDays);
       const holding = await tx.certificate.findFirst({
-        where: { pathId: path.id, userId, ...liveCertificate(input.now) },
+        where: {
+          pathId: path.id,
+          userId,
+          ...lasting,
+          OR: [...lasting.OR, { issuedAt: { gt: last?.issuedAt ?? new Date(0) } }],
+        },
         select: { id: true },
       });
       if (holding) continue;
@@ -192,16 +202,16 @@ export class CourseFinish {
 
     /*
      * Finishing a course twice does not issue a second certificate while the
-     * first still counts. One that has expired or been revoked does not, so
-     * finishing again earns a new one and leaves the old as it was. Two
-     * finishes at once queue on the enrolment, which the rollup has just
-     * written, so the second sees the first's certificate. DECISIONS 312.
+     * first has a while left. One that has expired, been revoked (DECISIONS
+     * 312) or is about to run out (325) does not stop it, so finishing again
+     * earns a new one and leaves the old as it was. Two finishes at once are
+     * one finish by the time they get here: see the rollup.
      */
     const holding = await tx.certificate.findFirst({
       where: {
         userId: input.userId,
         courseId: input.courseId,
-        ...liveCertificate(input.now),
+        ...lastingCertificate(input.now, await reminderDaysOf(tx, input.tenantId)),
       },
       select: { id: true },
     });
@@ -268,6 +278,18 @@ export class CourseFinish {
 
     await this.notify.certificateEarned(tx, { id: certificate.id, userId: input.userId });
   }
+}
+
+/** How many days before a certificate runs out it can be renewed: as many as people are reminded. */
+async function reminderDaysOf(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+): Promise<number> {
+  const tenant = await tx.tenant.findUniqueOrThrow({
+    where: { id: tenantId },
+    select: { certificateExpiryRemindersDays: true },
+  });
+  return tenant.certificateExpiryRemindersDays;
 }
 
 /**

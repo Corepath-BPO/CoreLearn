@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import request from "supertest";
 import { type INestApplication } from "@nestjs/common";
@@ -420,8 +421,11 @@ describe("the daily reminders", () => {
     });
   });
 
-  it("reminds somebody before their certificate lapses", async () => {
-    const person = await newLearner();
+  /** One for the fixture course, inside the fixture tenant's 30-day window. */
+  async function certificateFor(
+    userId: string,
+    { issued, expires }: { issued: number; expires: number },
+  ): Promise<void> {
     const template = await fixture.owner.certificateTemplate.create({
       data: {
         tenantId: fixture.tenantId,
@@ -435,24 +439,61 @@ describe("the daily reminders", () => {
     await fixture.owner.certificate.create({
       data: {
         tenantId: fixture.tenantId,
-        userId: person.id,
+        userId,
         courseId: fixture.courseId,
         pathId: null,
         templateId: template.id,
         title: "Fixture Course",
         learnerName: "Nia Okafor",
-        verificationCode: `NW-${String(Date.now()).slice(-8)}`,
-        issuedAt: new Date(Date.now() - 350 * DAY_MS),
-        // Inside the fixture tenant's 30-day window.
-        expiresAt: new Date(Date.now() + 10 * DAY_MS),
+        verificationCode: `NW-${randomUUID()}`,
+        issuedAt: new Date(Date.now() + issued * DAY_MS),
+        expiresAt: new Date(Date.now() + expires * DAY_MS),
       },
     });
+  }
+
+  it("reminds somebody before their certificate lapses", async () => {
+    const person = await newLearner();
+    await certificateFor(person.id, { issued: -350, expires: 10 });
 
     await run(new Date());
     await sendQueued();
 
     const [email] = mail.to(person.email);
     expect(email?.subject).toMatch(/^Expires .*: Fixture Course$/);
+  });
+
+  it("does not remind somebody who has already renewed it", async () => {
+    const person = await newLearner();
+    await certificateFor(person.id, { issued: -350, expires: 10 });
+    await certificateFor(person.id, { issued: -1, expires: 364 });
+
+    await run(new Date());
+    await sendQueued();
+
+    expect(mail.to(person.email)).toEqual([]);
+    await expect(
+      fixture.owner.notification.count({ where: { userId: person.id } }),
+    ).resolves.toBe(0);
+  });
+
+  it("does not send a reminder about one renewed since it was queued", async () => {
+    const person = await newLearner();
+    await certificateFor(person.id, { issued: -350, expires: 10 });
+
+    await run(new Date());
+    await certificateFor(person.id, { issued: 0, expires: 365 });
+    await sendQueued();
+
+    expect(mail.to(person.email)).toEqual([]);
+    const delivery = await fixture.owner.emailDelivery.findFirstOrThrow({
+      where: { userId: person.id, kind: "CERTIFICATE_EXPIRING" },
+      select: { status: true, lastError: true },
+    });
+    expect(delivery).toEqual({
+      status: "SKIPPED",
+      lastError: "The certificate has been renewed.",
+    });
   });
 
   it("leaves a deactivated person alone", async () => {
