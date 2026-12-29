@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { DotsThreeOutline, MagnifyingGlass } from "@phosphor-icons/react/dist/ssr";
 import { useGamification, useSession } from "@corelearn/api-client";
 
@@ -74,6 +74,8 @@ export function LearnerShell({ children }: { children: ReactNode }) {
   const session = useSession();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  // The sheet has no trigger of its own, so focus is sent back to More by hand.
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
   const features = session.data?.tenant.features;
   const mainNav = LEARNER_NAV.filter((item) => hasFeature(item, features));
   const moreNav = LEARNER_MOBILE_MORE.filter((item) => hasFeature(item, features));
@@ -86,7 +88,7 @@ export function LearnerShell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="sticky top-0 z-40 border-b border-border bg-background/85 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto flex h-16 max-w-7xl items-center gap-2 px-4 sm:px-6 lg:gap-4 lg:px-8">
           <Wordmark />
 
           <nav aria-label="Main" className="hidden md:block">
@@ -99,7 +101,7 @@ export function LearnerShell({ children }: { children: ReactNode }) {
                       href={item.href}
                       aria-current={active ? "page" : undefined}
                       className={cn(
-                        "inline-flex h-9 items-center rounded-control px-3 text-sm font-medium transition-colors duration-150",
+                        "inline-flex h-9 items-center rounded-control px-2 text-sm font-medium lg:px-3 transition-colors duration-150",
                         active
                           ? "bg-primary-soft text-primary-soft-foreground"
                           : "text-muted-foreground hover:bg-muted hover:text-foreground",
@@ -173,6 +175,7 @@ export function LearnerShell({ children }: { children: ReactNode }) {
           })}
           <li className="flex-1">
             <button
+              ref={moreButtonRef}
               type="button"
               aria-haspopup="dialog"
               aria-current={moreActive ? "page" : undefined}
@@ -196,7 +199,14 @@ export function LearnerShell({ children }: { children: ReactNode }) {
       </nav>
 
       <Sheet open={moreOpen} onOpenChange={setMoreOpen}>
-        <SheetContent side="bottom" className="pb-6">
+        <SheetContent
+          side="bottom"
+          className="pb-6"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            moreButtonRef.current?.focus();
+          }}
+        >
           <SheetHeader>
             <SheetTitle>More</SheetTitle>
             <SheetDescription className="sr-only">

@@ -239,6 +239,37 @@ test("a quiz can be sat and scored", async ({ page }) => {
   ).toBeVisible();
 });
 
+test("J and K do not leave a running quiz", async ({ page }) => {
+  /*
+   * A running quiz owns the footer (DECISIONS 323), and Previous and Next are
+   * hidden. Their shortcuts have to stop too, or J or K drops the answers
+   * given so far. COR-92 review, item 1.
+   */
+  const url = /unt_data-privacy-basics_2_2$/;
+  await page.goto("/learn/data-privacy-basics/unt_data-privacy-basics_2_2");
+  await page
+    .getByRole("button", { name: /start|try again|take it/i })
+    .first()
+    .click();
+
+  const choice = page.getByRole("radio").first();
+  await choice.check();
+  // Off the radio: the shortcuts do not listen while an input has focus.
+  await page.evaluate(() => {
+    (document.activeElement as HTMLElement | null)?.blur();
+  });
+
+  await page.keyboard.press("j");
+  await page.keyboard.press("k");
+  // The shortcuts still listen: "?" opens their list, after J and K ran.
+  await page.keyboard.press("?");
+  await expect(page.getByRole("dialog")).toBeVisible();
+
+  await expect(page).toHaveURL(url);
+  await page.keyboard.press("Escape");
+  await expect(choice).toBeChecked();
+});
+
 test("work can be handed in with a file attached", async ({ page }) => {
   // The near-miss write-up, which the seed has already sent back once.
   await page.goto(

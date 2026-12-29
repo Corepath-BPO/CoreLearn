@@ -301,9 +301,13 @@ export function QuizResults({
               onClick={missed.length > 0 ? onRetryMissed : onRetryAll}
             >
               <ArrowCounterClockwise weight="bold" aria-hidden />
-              {missed.length > 0 && missed.length < quiz.questions.length
-                ? `Retry the ${missed.length === 1 ? "one" : String(missed.length)} I missed`
-                : "Retry the quiz"}
+              {/* Short on a phone, so both buttons share one row with Retry beside, not under. */}
+              <span className="sm:hidden">Retry</span>
+              <span className="hidden sm:inline">
+                {missed.length > 0 && missed.length < quiz.questions.length
+                  ? `Retry the ${missed.length === 1 ? "one" : String(missed.length)} I missed`
+                  : "Retry the quiz"}
+              </span>
             </Button>
           ) : (
             <Button size="lg" className="px-5 font-bold" onClick={onContinue}>
