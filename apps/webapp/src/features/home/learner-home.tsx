@@ -132,16 +132,25 @@ function TodoTab({ todo }: { todo: readonly TodoItem[] }) {
                   <div className="flex flex-col items-end gap-1">
                     <ActionLink item={item} action={item.nextAction} />
                     {item.renewBy ? (
-                      <RenewNote
-                        item={item}
-                        renewBy={item.renewBy}
-                        now={now}
-                        align="end"
-                      />
+                      <div className="hidden xl:block">
+                        <RenewNote
+                          item={item}
+                          renewBy={item.renewBy}
+                          now={now}
+                          align="end"
+                        />
+                      </div>
                     ) : null}
                   </div>
                 }
               />
+              {/* Under the row until there is room beside its button: on a
+                  phone it pushed the button off the screen. */}
+              {item.renewBy ? (
+                <div className="px-3 pt-1.5 pb-2 xl:hidden">
+                  <RenewNote item={item} renewBy={item.renewBy} now={now} />
+                </div>
+              ) : null}
             </li>
           ))}
         </ul>
@@ -326,6 +335,7 @@ export function LearnerHome() {
           <SegmentedControl
             label="Show"
             size="sm"
+            className="flex-wrap"
             options={options}
             value={tab}
             onValueChange={setTab}

@@ -461,14 +461,15 @@ function LessonScreen({
   const crossesModule = !preview && moduleIndex >= 0 && nextModuleIndex > moduleIndex;
   // Set by the lesson before, on the way in. Shown only once the outline
   // agrees, so an address typed by hand cannot claim a module is done.
-  const bandParam = Number(searchParams.get("moduleDone"));
+  // Compared as text: a missing one read as a number is 0, the first module.
+  const moduleBefore = moduleIndex - 1;
   const bandModule =
     outlineData &&
-    Number.isInteger(bandParam) &&
-    bandParam >= 0 &&
-    bandParam === moduleIndex - 1 &&
-    modulesOf(outlineData)[bandParam]?.done === modulesOf(outlineData)[bandParam]?.total
-      ? bandParam
+    moduleBefore >= 0 &&
+    searchParams.get("moduleDone") === String(moduleBefore) &&
+    modulesOf(outlineData)[moduleBefore]?.done ===
+      modulesOf(outlineData)[moduleBefore]?.total
+      ? moduleBefore
       : null;
 
   // Whether the part on screen lets the learner go on. Until the page has
@@ -488,6 +489,8 @@ function LessonScreen({
     page !== null && !isComplete && !preview && !earnsCompletion && onLastPart;
   // A completion the server refused says why, in the footer, until the next try.
   const refusal = completeUnit.isError ? completeUnit.error.message : null;
+
+  const nextLessonQuery = crossesModule ? `?moduleDone=${String(moduleIndex)}` : "";
 
   const canGoBack = part > 0 || previousId !== null;
   const goBack = useCallback(() => {
@@ -515,19 +518,18 @@ function LessonScreen({
         router.push(`/courses/${courseSlug}` as never);
         return;
       }
-      goToLesson(nextId, crossesModule ? `?moduleDone=${String(moduleIndex)}` : "");
+      goToLesson(nextId, nextLessonQuery);
     };
     if (finishesOnNext) finishLesson(leave);
     else leave();
   }, [
     courseSlug,
-    crossesModule,
     finishLesson,
     finishesOnNext,
     goToLesson,
     goToPart,
-    moduleIndex,
     nextId,
+    nextLessonQuery,
     onLastPart,
     part,
     router,
@@ -697,7 +699,7 @@ function LessonScreen({
           hasNext={nextId !== null}
           courseFinished={courseFinished}
           onContinue={() => {
-            if (nextId && !courseFinished) goToLesson(nextId);
+            if (nextId && !courseFinished) goToLesson(nextId, nextLessonQuery);
             else router.push(`/courses/${courseSlug}` as never);
           }}
         />

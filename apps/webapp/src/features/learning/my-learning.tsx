@@ -194,6 +194,8 @@ export function MyLearning() {
           <div className="flex flex-wrap items-center gap-3">
             <SegmentedControl
               label="Filter by status"
+              // Four do not fit across a phone.
+              className="flex-wrap"
               value={tab}
               onValueChange={setTab}
               options={TABS.map((item) => ({ ...item, count: counts[item.value] }))}

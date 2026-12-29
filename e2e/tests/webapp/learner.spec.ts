@@ -1,5 +1,5 @@
 import { target } from "../backend";
-import { expect, freshData, signInAs, test } from "../fixtures";
+import { expect, freshData, hideDevToolbar, signInAs, test } from "../fixtures";
 
 /**
  * What a learner actually does: find the course they owe, open it, get
@@ -142,6 +142,8 @@ test("reading lets you on at once, and a video holds Next until enough is watche
   await page.goto(
     "/learn/handling-difficult-conversations/unt_handling-difficult-conversations_1_1",
   );
+  // It sits over the footer's Previous button.
+  await hideDevToolbar(page);
 
   const footer = page.getByRole("contentinfo");
   await expect(footer.getByRole("status")).toHaveText("Next finishes this lesson");
@@ -161,6 +163,50 @@ test("reading lets you on at once, and a video holds Next until enough is watche
   await footer.getByRole("button", { name: "Previous lesson" }).click();
   await expect(page).toHaveURL(/unt_handling-difficult-conversations_1_1\?part=last$/);
   await expect(footer.getByRole("status")).toHaveText("Lesson complete");
+});
+
+test("a module says it is done on the way into the next, and not on every lesson", async ({
+  page,
+}) => {
+  // The seed's learner has finished module 1 and not module 2.
+  await page.goto(
+    "/learn/workplace-safety-essentials/unt_workplace-safety-essentials_2_1",
+  );
+  await hideDevToolbar(page);
+
+  const band = page.getByRole("main").getByText(/^Module 1, .+, done/);
+  await expect(page.getByRole("banner")).toContainText("Module 2 of 2");
+  await expect(band).toHaveCount(0);
+
+  const footer = page.getByRole("contentinfo");
+  await footer.getByRole("button", { name: "Previous lesson" }).click();
+  await expect(footer.getByRole("status")).toHaveText("Lesson complete");
+  await footer.getByRole("button", { name: "Next lesson" }).click();
+
+  await expect(page).toHaveURL(/_2_1\?moduleDone=0$/);
+  await expect(band).toBeVisible();
+});
+
+test("home and My learning fit a phone, with every button on the screen", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  for (const [path, ready] of [
+    ["/", page.getByRole("link", { name: /^(resume|start|see course):/i })],
+    ["/learning", page.getByRole("link", { name: /^resume:/i })],
+  ] as const) {
+    await page.goto(path);
+    await expect(ready.first()).toBeVisible();
+    await expect(page.getByRole("radio", { name: /^Expired/ })).toBeInViewport({
+      ratio: 1,
+    });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      ),
+    ).toBe(0);
+  }
 });
 
 test("a PDF opens in the built-in viewer", async ({ page }) => {
