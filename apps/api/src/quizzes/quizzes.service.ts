@@ -20,7 +20,7 @@ import { decodeCursor, paginate } from "../common/pagination.js";
 import { PointsService } from "../gamification/points.service.js";
 import { NotifyService } from "../notify/notify.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
-import { assertLessonOpen, assertMayTakeQuiz } from "../progress/lesson-locks.js";
+import { assertMayOpenLesson } from "../progress/lesson-locks.js";
 import { EnrollmentRollup } from "../progress/rollup.service.js";
 import { logActivity } from "../reports/activity-log.js";
 import { RequestContext, type SessionContext } from "../tenancy/request-context.js";
@@ -57,8 +57,11 @@ export class QuizzesService {
    */
   async forLearner(quizId: string): Promise<QuizForLearner> {
     const session = this.context.requireSession();
-    const quiz = await this.loadQuiz(quizId);
-    await this.assertOpen(session.userId, quiz.unitId);
+    const quiz = await this.prisma.transaction(async (tx) => {
+      const found = await this.loadQuiz(quizId, tx);
+      await assertMayOpenLesson(tx, session, found.unitId);
+      return found;
+    });
 
     return forLearner(quiz, `${session.userId}:${quiz.id}`);
   }
@@ -114,7 +117,7 @@ export class QuizzesService {
       });
 
       if (!quiz) throw notFound("That quiz");
-      await assertMayTakeQuiz(tx, session, quiz.unitId);
+      await assertMayOpenLesson(tx, session, quiz.unitId);
 
       const taken = await tx.quizAttempt.count({
         where: { quizId, userId: session.userId },
@@ -177,7 +180,7 @@ export class QuizzesService {
       if (attempt.quizId !== quizId) throw notFound("That attempt");
 
       const quiz = await this.loadQuiz(quizId, tx);
-      await assertMayTakeQuiz(tx, session, quiz.unitId);
+      await assertMayOpenLesson(tx, session, quiz.unitId);
 
       if (quiz.feedbackMode !== "INSTANT") {
         /*
@@ -253,7 +256,7 @@ export class QuizzesService {
       const attempt = await this.lockOpenAttempt(tx, attemptId, session.userId);
 
       const quiz = await this.loadQuiz(attempt.quizId, tx);
-      await assertMayTakeQuiz(tx, session, quiz.unitId);
+      await assertMayOpenLesson(tx, session, quiz.unitId);
 
       // An answer already checked stands: it is the one the learner was told
       // the verdict on, and sending a different one now would make checking a
@@ -670,11 +673,6 @@ export class QuizzesService {
       this.context.requireSession(),
       owner.unit.section.courseId,
     );
-  }
-
-  /** A quiz on a lesson that has not opened yet is not taken. DECISIONS 267. */
-  private async assertOpen(userId: string, unitId: string): Promise<void> {
-    await this.prisma.transaction((tx) => assertLessonOpen(tx, { userId, unitId }));
   }
 
   private async loadQuiz(quizId: string, tx?: Prisma.TransactionClient): Promise<Quiz> {

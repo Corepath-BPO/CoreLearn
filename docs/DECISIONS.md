@@ -7395,3 +7395,53 @@ but still saw Export CSV on Teach > Progress (COR-6).
 accepted. The reports themselves must still return rows for the screen to work, so somebody
 with `report:view` can copy the table by hand. "Export off" means no file and no bulk
 download, not that the numbers are secret.
+
+---
+
+## 317 — The course home stops widening at 64rem
+
+**Context.** With the sidebar out of the way (314), the course home's form took everything
+beside the outline and the checklist: fields 1,174px wide in a 1920px window, and wider still
+on a larger one. Lines that long are hard to read back (COR-86).
+
+**Decision.** The form is at most 64rem wide. The limit is set on the whole course home, header
+included, at 84.5rem: the form, the 1.5rem gap and the 19rem checklist. The checklist stays
+beside the form and Preview stays above the checklist's edge; the spare room is on the right,
+so the page does not shift sideways when another one is opened from the outline.
+
+**Consequence.** It is reached in a window from 1728px wide, or 1968px with the menu open.
+Anything narrower, a phone included, is as it was. The lesson editor, the outline planner and
+Settings still use the full width: a lesson's bar of blocks is docked across it (311).
+
+---
+
+## 319 — A quiz's questions and an assignment's brief are for the people on the course
+
+**Context.** 315 keeps the id of a quiz or an assignment in a lesson it withholds, "because the
+routes behind it already check the lock and the enrolment". That was true of taking a quiz
+(283) and not of reading one. `assertLessonOpen` says nothing about somebody who is not
+enrolled, and it was the only check on three routes: the learner's copy of a quiz
+(`GET /quizzes/:id/learner`, which has no answer key), an assignment's brief
+(`GET /assignments/:id`) and handing work in (`POST /assignments/submit`). So a learner could
+read the questions and the brief of an assigned-only course they were never given, and put work
+in its marking queue, with ids the course detail had sent them.
+
+**Decision.** Those three ask what starting a quiz already asked: an enrolment on the course, or
+the right to edit it, and then whether the lesson has opened. It is one rule,
+`assertMayOpenLesson`, which is `assertMayTakeQuiz` with a wider name, and the mock has the same
+one. The refusal is the same too: 422, `NOT_ALLOWED`.
+
+- **The right to edit covers everybody who is not on the course and needs the brief**: the
+  builder, an author looking at their own course, and marking, since an instructor marks only
+  the courses they teach (216) and an administrator edits any.
+- **A catalogue course is no exception.** Its overview still shows its pages to somebody who has
+  not joined (315), but quizzes and assignments are only ever opened in the player, which
+  already answers that person 404. They join first.
+- **An instructor of another course is refused.** They can still preview its lessons (200), and
+  the preview shows a notice in place of a quiz or an assignment without asking for either.
+
+**Consequence.** This corrects the reason given in 315. What 315 decided stands: the ids stay in
+the course detail, and now say nothing on their own. Somebody who has left a course can no longer
+open its quiz or its brief, and still has their own attempts and what they handed in. Uploading a
+file for a hand-in still asks only what the assignment takes: a file that cannot be handed in is
+swept after a day, as any other left behind is.

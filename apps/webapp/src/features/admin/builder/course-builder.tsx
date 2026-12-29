@@ -673,7 +673,10 @@ export function CourseBuilder({
           ) : null}
 
           {selection.kind === "home" ? (
-            <div className="space-y-6">
+            // The form stops at 64rem, a comfortable line to read and write. The
+            // limit is on the whole page, 64 + 1.5 of gap + 19 of checklist, so
+            // the header still ends where the checklist does. DECISIONS 317.
+            <div className="max-w-[84.5rem] space-y-6">
               <PageHeader
                 title="Course home"
                 description="The page learners see before they start. Change anything on it right here."
