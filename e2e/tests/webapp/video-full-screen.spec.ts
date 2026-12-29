@@ -185,6 +185,10 @@ test("on a phone the video is edge to edge, with every control on it", async ({
     expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
   }
+  // Two rows: the seek bar, and every button under it.
+  const seek = await player.locator("media-time-range").boundingBox();
+  const playButton = await player.locator("media-play-button").boundingBox();
+  expect(playButton?.y ?? 0).toBeGreaterThanOrEqual((seek?.y ?? 0) + (seek?.height ?? 0));
 });
 
 test("full screen has every control, and Next waits there for the must-watch amount", async ({

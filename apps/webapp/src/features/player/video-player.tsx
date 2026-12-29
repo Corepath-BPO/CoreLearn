@@ -226,6 +226,9 @@ export function VideoPlayer({
         // YouTube's frame keeps every move of the mouse to itself, and the
         // bars could never be brought back over it.
         filling && source.kind === "YOUTUBE" && "pointer-events-none",
+        // Captions stand on the bars while those show, rather than behind them.
+        filling &&
+          "group-data-[bars=shown]/stage:[&::-webkit-media-text-track-container]:-translate-y-[calc(var(--lesson-bar)+var(--playback-bar))]",
       ),
     };
     switch (source.kind) {
@@ -287,8 +290,9 @@ export function VideoPlayer({
           inLesson && [
             // The page's reset takes the controls' own padding off, which leaves
             // them 24px wide. This is 44, a finger's worth.
-            "[&>[role=button]]:p-2.5 [&>media-time-display]:p-2.5",
-            "@max-[30rem]/player:flex-wrap @max-[30rem]/player:[&>[role=button]]:grow @max-[30rem]/player:[&>[role=button]]:basis-11 @max-[30rem]/player:[&>[role=button]]:px-0",
+            "[&>[role=button]]:p-2.5",
+            "@max-[30rem]/player:flex-wrap @max-[30rem]/player:[--media-tooltip-display:none]",
+            "@max-[30rem]/player:[&>[role=button]:not(media-time-display)]:grow @max-[30rem]/player:[&>[role=button]:not(media-time-display)]:basis-11 @max-[30rem]/player:[&>[role=button]:not(media-time-display)]:px-0",
           ],
           filling && [
             // The lesson's bar is under this one.
