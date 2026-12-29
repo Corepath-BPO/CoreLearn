@@ -55,7 +55,8 @@ test("a lesson's title typed while it saves is kept, and can be saved", async ({
   page,
 }) => {
   await addLesson(page, /^Standard content/, /^Video/);
-  const title = page.getByRole("textbox", { name: "Title", exact: true });
+  // By id: Course home, still open while the lesson is being added, has a Title too.
+  const title = page.locator("#unit-title");
 
   await title.fill("Fire doors");
   await typeWhileSaving(page, "Save", () => title.fill("Fire doors and exits"));
