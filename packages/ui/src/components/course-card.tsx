@@ -172,9 +172,7 @@ export function CourseCard({
 
         <div className="min-w-0 flex-1">
           {/* Two lines on a phone, so the name is never cut to a few letters. */}
-          <p className="line-clamp-2 font-medium sm:line-clamp-1">
-            {title}
-          </p>
+          <p className="line-clamp-2 font-medium sm:line-clamp-1">{title}</p>
           {/* On a phone the badge goes under the title, not beside it. */}
           <DueBadge
             due={due}

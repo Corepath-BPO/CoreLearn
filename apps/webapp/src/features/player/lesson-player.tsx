@@ -759,9 +759,7 @@ function LessonScreen({
     // "Finish lesson", not "Next".
     status = {
       text:
-        nextId === null
-          ? "Finish lesson when you are done"
-          : "Next finishes this lesson",
+        nextId === null ? "Finish lesson when you are done" : "Next finishes this lesson",
       tone: "plain",
     };
   else if (earnsCompletion && !isComplete && !preview)

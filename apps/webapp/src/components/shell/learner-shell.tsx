@@ -101,7 +101,7 @@ export function LearnerShell({ children }: { children: ReactNode }) {
                       href={item.href}
                       aria-current={active ? "page" : undefined}
                       className={cn(
-                        "inline-flex h-9 items-center rounded-control px-2 text-sm font-medium lg:px-3 transition-colors duration-150",
+                        "inline-flex h-9 items-center rounded-control px-2 text-sm font-medium transition-colors duration-150 lg:px-3",
                         active
                           ? "bg-primary-soft text-primary-soft-foreground"
                           : "text-muted-foreground hover:bg-muted hover:text-foreground",
