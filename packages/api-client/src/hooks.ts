@@ -519,6 +519,12 @@ export function useQuizAttempts(quizId: string): UseQueryResult<QuizAttempt[]> {
     queryKey: queryKeys.quizzes.attempts(quizId),
     queryFn: () => api.quizzes.attempts(quizId),
     enabled: quizId.length > 0,
+    /*
+     * Always fetched again when a quiz opens. A cached copy can be from before
+     * answers were checked, and a quiz that came back to it would show those
+     * questions blank (COR-132). The page waits for this fetch.
+     */
+    staleTime: 0,
   });
 }
 
@@ -546,6 +552,37 @@ export function useCheckAnswer(
   return useMutation({
     mutationFn: ({ attemptId, answer }) =>
       api.quizzes.checkAnswer(quizId, attemptId, answer),
+  });
+}
+
+/**
+ * The verdicts on the answers an open attempt has already had checked.
+ *
+ * For a quiz reopened part way through. The attempt keeps each checked answer
+ * but not what the learner was told about it, so the page asks again: a check
+ * of an answer already checked returns the verdict on that answer and stores
+ * nothing new, which makes asking safe to repeat. Without this, a reopened
+ * quiz shows its questions blank and then marks the learner on answers they
+ * can no longer see (COR-112, F4).
+ */
+export function useCheckedAnswers(
+  quizId: string,
+  attemptId: string | null,
+  answers: readonly QuizAnswer[],
+  enabled: boolean,
+): UseQueryResult<QuestionResult[]> {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: [
+      ...queryKeys.quizzes.checkedAnswers(quizId, attemptId),
+      answers.map((answer) => answer.questionId),
+    ],
+    queryFn: () =>
+      Promise.all(
+        answers.map((answer) => api.quizzes.checkAnswer(quizId, attemptId ?? "", answer)),
+      ),
+    enabled: enabled && attemptId !== null && answers.length > 0,
+    staleTime: Infinity,
   });
 }
 
