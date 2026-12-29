@@ -15,6 +15,7 @@ import { Input } from "@corelearn/ui/components/input";
 import { Label } from "@corelearn/ui/components/label";
 import { Separator } from "@corelearn/ui/components/separator";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
+import { cn } from "@corelearn/ui/lib/utils";
 
 import {
   AssignmentBriefEditor,
@@ -136,11 +137,12 @@ export function UnitEditor({
   const [start, setStart] = useState<Start>(startWriting ? "write" : "ask");
   // What to say about a document just imported, until it is saved or discarded.
   const [imported, setImported] = useState<string | null>(null);
+  const isPage = content.type === "PAGE";
   const untouched = content.type === "PAGE" && isUnstartedPage(content);
   const asking = untouched && start === "ask";
-  // Where the bar of blocks is drawn: in the footer, so it is in reach
-  // wherever the lesson has been scrolled to. A state, not a ref, so the page
-  // editor draws it once the footer exists.
+  // Where the bar of blocks is drawn: docked under the lesson, so it is in
+  // reach wherever the lesson has been scrolled to. A state, not a ref, so the
+  // page editor draws it once the dock exists.
   const [blockBar, setBlockBar] = useState<HTMLElement | null>(null);
 
   const estimate = Math.max(1, Number(minutes) || 1);
@@ -241,10 +243,140 @@ export function UnitEditor({
     setRevision((current) => current + 1);
   }
 
+  // The one line beside Save: what is stopping it, or where the draft stands.
+  const trouble =
+    problem ??
+    (uploading > 0 ? null : (updateUnit.error?.message ?? updateBrief.error?.message));
+  const status = (
+    // Beside Save either way: a page lesson has Save on the right, others on the left.
+    <div className={cn("min-w-0 text-sm", isPage ? "mr-1 ml-auto" : "flex-1")}>
+      {trouble ? (
+        <p role="alert" className="text-destructive">
+          {trouble}
+        </p>
+      ) : uploading > 0 ? (
+        <p role="status" className="text-muted-foreground">
+          {STILL_UPLOADING}
+        </p>
+      ) : null}
+      <p aria-live="polite" className="text-muted-foreground">
+        {trouble || uploading > 0
+          ? ""
+          : dirty
+            ? "Unsaved changes"
+            : justSaved
+              ? "Saved"
+              : "No changes to save"}
+      </p>
+    </div>
+  );
+
+  const saveButton = (
+    <Button
+      type="button"
+      // Grey rather than a faded green, whose dark label could not be read on
+      // a dark page.
+      className="disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none"
+      disabled={
+        !dirty || title.trim().length === 0 || problem !== null || saving || uploading > 0
+      }
+      onClick={() => {
+        // The error is on the mutation and shown beside it; nothing to add.
+        save().catch(() => undefined);
+      }}
+    >
+      {saving ? "Saving…" : "Save"}
+    </Button>
+  );
+
+  const discardButton = dirty ? (
+    // Not while uploading: starting the fields again would drop the upload
+    // with them, silently. Its own Cancel stops it.
+    <Button type="button" variant="ghost" disabled={uploading > 0} onClick={discard}>
+      Discard changes
+    </Button>
+  ) : null;
+
+  const deleteError = removeUnit.error ? (
+    <p role="alert" className="pb-2 text-sm text-destructive">
+      {removeUnit.error.message}
+    </p>
+  ) : null;
+
+  const deleteQuestion = (
+    <div className="flex flex-wrap items-center gap-2">
+      <p className="flex-1 text-sm">
+        Delete this lesson? Everyone&rsquo;s progress on it goes too.
+      </p>
+      <Button
+        type="button"
+        size="sm"
+        variant="destructive"
+        disabled={removeUnit.isPending}
+        onClick={() => {
+          // Awaited rather than given an onSuccess: the course comes back
+          // without this lesson, which unmounts this editor, and a
+          // callback passed to mutate() does not fire after an unmount.
+          removeUnit
+            .mutateAsync(unit.id)
+            .then(onDeleted)
+            .catch(() => undefined);
+        }}
+      >
+        {removeUnit.isPending ? "Deleting…" : "Yes, delete it"}
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        onClick={() => {
+          setConfirmingDelete(false);
+        }}
+      >
+        Keep it
+      </Button>
+    </div>
+  );
+
+  const deleteButton = (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className={cn(
+        // Not text-destructive, which is a fill: 4.4:1 as text on a light page.
+        "text-tone-red hover:text-tone-red touch:h-11",
+        // In a page lesson, its icon lines up with the lesson above it.
+        isPage ? "-ml-3" : "ml-auto",
+      )}
+      onClick={() => {
+        setConfirmingDelete(true);
+      }}
+    >
+      <Trash weight={ICON_WEIGHT} aria-hidden />
+      Delete lesson
+    </Button>
+  );
+
   return (
     // Not a <form>: the content fields hold upload and toolbar buttons, and any
     // of them left without a type would quietly save the lesson.
-    <div className="flex flex-col">
+    <div className="flex flex-1 flex-col">
+      {/*
+        The bottom of a page lesson belongs to the bar of blocks, so its Save
+        is pinned to the top, under the app's own header. DECISIONS 311.
+      */}
+      {isPage ? (
+        <div
+          data-slot="lesson-actions"
+          className="sticky top-16 z-20 -mt-6 mb-6 flex items-center gap-2 border-b border-border bg-background/95 py-2 backdrop-blur"
+        >
+          {status}
+          {discardButton}
+          {saveButton}
+        </div>
+      ) : null}
+
       <div className="space-y-5 pb-6">
         <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_10rem]">
           <div>
@@ -389,117 +521,43 @@ export function UnitEditor({
         ) : null}
       </div>
 
-      {/*
-        Pinned to the bottom of the window, so Save is in reach at the end of a
-        long lesson as well as at the start of one.
-      */}
-      <div className="sticky bottom-0 border-t border-border bg-background/95 py-3 backdrop-blur">
-        {content.type === "PAGE" && !asking ? <div ref={setBlockBar} /> : null}
-        {problem ? (
-          <p role="alert" className="pb-2 text-sm text-destructive">
-            {problem}
-          </p>
-        ) : uploading > 0 ? (
-          <p role="status" className="pb-2 text-sm text-muted-foreground">
-            {STILL_UPLOADING}
-          </p>
-        ) : updateUnit.error ? (
-          <p role="alert" className="pb-2 text-sm text-destructive">
-            {updateUnit.error.message}
-          </p>
-        ) : updateBrief.error ? (
-          <p role="alert" className="pb-2 text-sm text-destructive">
-            {updateBrief.error.message}
-          </p>
-        ) : null}
-        {removeUnit.error ? (
-          <p role="alert" className="pb-2 text-sm text-destructive">
-            {removeUnit.error.message}
-          </p>
-        ) : null}
-
-        {confirmingDelete ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <p className="flex-1 text-sm">
-              Delete this lesson? Everyone&rsquo;s progress on it goes too.
-            </p>
-            <Button
-              type="button"
-              size="sm"
-              variant="destructive"
-              disabled={removeUnit.isPending}
-              onClick={() => {
-                // Awaited rather than given an onSuccess: the course comes back
-                // without this lesson, which unmounts this editor, and a
-                // callback passed to mutate() does not fire after an unmount.
-                removeUnit
-                  .mutateAsync(unit.id)
-                  .then(onDeleted)
-                  .catch(() => undefined);
-              }}
-            >
-              {removeUnit.isPending ? "Deleting…" : "Yes, delete it"}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                setConfirmingDelete(false);
-              }}
-            >
-              Keep it
-            </Button>
+      {isPage ? (
+        <>
+          {/*
+            Drawn above the dock and after it in the page, so a keyboard gets
+            from the lesson to the blocks without passing Delete.
+          */}
+          {asking ? null : (
+            <div
+              ref={setBlockBar}
+              data-slot="block-dock"
+              className="sticky bottom-0 z-20 order-last mt-auto"
+            />
+          )}
+          <div className="border-t border-border pt-5 pb-8">
+            {deleteError}
+            {confirmingDelete ? deleteQuestion : deleteButton}
           </div>
-        ) : (
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              disabled={
-                !dirty ||
-                title.trim().length === 0 ||
-                problem !== null ||
-                saving ||
-                uploading > 0
-              }
-              onClick={() => {
-                // The error is on the mutation and shown above; nothing to add.
-                save().catch(() => undefined);
-              }}
-            >
-              {saving ? "Saving…" : "Save"}
-            </Button>
-            {dirty ? (
-              // Not while uploading: starting the fields again would drop the
-              // upload with them, silently. Its own Cancel stops it.
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={uploading > 0}
-                onClick={discard}
-              >
-                Discard changes
-              </Button>
-            ) : null}
-            <p aria-live="polite" className="text-sm text-muted-foreground">
-              {dirty ? "Unsaved changes" : justSaved ? "Saved" : ""}
-            </p>
-
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="ml-auto text-destructive hover:text-destructive"
-              onClick={() => {
-                setConfirmingDelete(true);
-              }}
-            >
-              <Trash weight={ICON_WEIGHT} aria-hidden />
-              Delete lesson
-            </Button>
-          </div>
-        )}
-      </div>
+        </>
+      ) : (
+        /*
+          Pinned to the bottom of the window, so Save is in reach at the end of
+          a long lesson as well as at the start of one.
+        */
+        <div className="sticky bottom-0 border-t border-border bg-background/95 py-3 backdrop-blur">
+          {deleteError}
+          {confirmingDelete ? (
+            deleteQuestion
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              {saveButton}
+              {discardButton}
+              {status}
+              {deleteButton}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -7184,6 +7184,43 @@ left to a follow-up.
 
 ---
 
+## 311 — The bar of blocks has the bottom of a lesson to itself, and Save is above it
+
+**Context.** The owner saw 304's bar in v1.10.0 and said the buttons were off (COR-65). They
+were packed to the left of a half-empty row. On a short lesson the bar floated under it, in
+the middle of the window. Save was 8px below the bar, so the two rows read as one, and a Save
+that could not be pressed was a faded green nobody could read on a dark page. With a mouse at
+768px the last blocks were cut off.
+
+**Decision.**
+
+- **The bar is docked on the window's bottom edge**, however short the lesson is, and nothing
+  else is there. A page lesson's column now fills the window. Its icons are centred and
+  evenly spaced, on soft circles rather than outlined ones.
+- **A page lesson's Save is pinned to the top right**, under the app's header, beside Discard
+  and one line that says where the draft stands or what is stopping it. Keeping both rows at the
+  bottom, further apart, was turned down: it is two bars again, and takes the same height.
+  Every other lesson and page of the builder has no bar of blocks, and keeps Save at the
+  bottom.
+- **Delete lesson is after the lesson's last part**, the other end of the page from Save. It is
+  drawn above the bar and comes after it for a keyboard, so Tab from an empty lesson still
+  goes to the blocks first (306).
+- **The names are written wherever all fourteen fit**, which is a bar of 65rem or more, as
+  well as on a touchscreen or a phone. Between, they are tooltips. The rule is the `named`
+  variant in `globals.css`. A bar too narrow for one row of icons is two rows of seven for a
+  mouse; a finger still scrolls it sideways, with the names.
+- **Whatever is brought into view stops clear of both.** `scroll-padding` on the page while
+  they are there, so Tab does not leave a field under either.
+- **A lesson's Save that cannot be pressed is grey with readable text.** Only this one: the
+  faded green is the design system's for every disabled main button, and changing it
+  everywhere is a decision for the design system.
+
+**Consequence.** Save moves for anyone used to it at the bottom of a page lesson. The outline's
+scroller is now positioned, because its screen-reader text was making the page longer than
+the window. Nothing changes in the API, the contracts or the database.
+
+---
+
 ## 313 — An administrator can change a person's role, and only the owner another administrator's
 
 **Context.** Nobody's role could be changed after they were invited, though the app told
@@ -7208,8 +7245,8 @@ learner, an instructor or an administrator.
   whoever sent it is still an administrator.
 - **It applies at once.** A session has never carried a role: it is read from the person's
   row on every request. So nobody is signed out, and somebody made a learner is refused on
-  their next click. Their open tab may show the old
-  menu until it next asks who they are, but nothing in it works.
+  their next click. Their open tab may show the old menu until it next asks who they are, but
+  nothing in it works.
 - **An instructor's courses are left alone.** Made a learner, they stay named on the courses
   they taught, which gives a learner no rights. Nothing is lost, and they teach the same
   courses again if they are made an instructor again. "Who teaches it" shows them as a
@@ -7222,8 +7259,8 @@ learner, an instructor or an administrator.
 
 **Consequence.** Somebody invited or deactivated can be given a role too, which they have
 when they accept or come back. The person is not emailed. An organisation with no owner can
-promote people but not demote an administrator until the console gives it one.
-Going back to a release from before this one breaks the dashboard of any
-organisation whose latest twelve events include a change of role, because that release does not know the
-value, until twelve newer ones have happened. The same was true of each lesson type and
-completion rule added before (217, 302).
+promote people but not demote an administrator until the console gives it one. Going back
+to a release from before this one breaks the dashboard of any organisation whose latest
+twelve events include a change of role, because that release does not know the value, until
+twelve newer ones have happened. The same was true of each lesson type and completion rule
+added before (217, 302).
