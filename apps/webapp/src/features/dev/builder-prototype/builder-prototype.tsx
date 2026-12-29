@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
   BookOpenText,
@@ -27,7 +27,7 @@ import {
   X,
 } from "@phosphor-icons/react/dist/ssr";
 
-import { type Question, type QuestionType } from "@corelearn/contracts";
+import { type Question, type QuestionType, type QuizAnswer } from "@corelearn/contracts";
 import {
   AutosaveIndicator,
   type AutosaveState,
@@ -77,6 +77,7 @@ import {
 import { starterField } from "@/features/admin/builder/starter-field";
 import { partsOf } from "@/features/player/lesson-parts";
 import { UnitPage } from "@/features/player/unit-page";
+import { QuizQuestion } from "@/features/quiz/quiz-question";
 
 import {
   KIND_NAMES,
@@ -86,6 +87,7 @@ import {
   newCourse,
   newLesson,
   publishProblems,
+  unsavableReason,
   type LessonKind,
   type ProtoCourse,
   type ProtoLesson,
@@ -177,7 +179,9 @@ function StartScreen({ onStart }: { onStart: (title: string) => void }) {
     <main className="mx-auto flex min-h-dvh max-w-2xl flex-col justify-center gap-8 px-4 py-10 sm:px-6">
       <div>
         <p className="text-sm text-muted-foreground">New course</p>
-        <h1 className="mt-1 font-display text-3xl sm:text-4xl">What is your course called?</h1>
+        <h1 className="mt-1 font-display text-3xl sm:text-4xl">
+          What is your course called?
+        </h1>
         <p className="mt-2 text-pretty text-muted-foreground">
           You can change it at any time. Everything else is added as you go.
         </p>
@@ -307,16 +311,29 @@ function Builder({
     open(lesson.id, true);
   }
 
-  function open(id: string, isNew = false) {
+  /**
+   * Opens a lesson. In Preview it stays in Preview, so the course can be
+   * clicked through as learners get it; a new lesson, or "Fix it" in the
+   * publish window, opens for editing.
+   */
+  function open(id: string, isNew = false, edit = isNew) {
     setOpenId(id);
     setFresh(isNew ? id : null);
     setPhoneView("page");
-    setPreview(false);
+    if (edit) setPreview(false);
   }
 
-  const located = course.modules
-    .flatMap((module) => module.lessons.map((lesson) => ({ module, lesson })))
-    .find(({ lesson }) => lesson.id === openId);
+  const everyLesson = course.modules.flatMap((module) =>
+    module.lessons.map((lesson) => ({ module, lesson })),
+  );
+  const locatedAt = everyLesson.findIndex(({ lesson }) => lesson.id === openId);
+  const located = everyLesson[locatedAt];
+  const nextLesson = everyLesson[locatedAt + 1]?.lesson ?? null;
+
+  // The unit PATCH refuses a page the player cannot play (page-rules.ts), so
+  // "Saved" would not be true: the lesson keeps its last good version.
+  const unsaved = everyLesson.find(({ lesson }) => unsavableReason(lesson) !== null);
+  const shownSave: AutosaveState = unsaved ? "error" : saveState;
 
   return (
     <div className="flex h-dvh flex-col bg-background">
@@ -347,8 +364,12 @@ function Builder({
           {course.status === "PUBLISHED" ? "Published" : "Draft"}
         </Badge>
         <AutosaveIndicator
-          state={saveState}
-          {...(saveState === "idle" ? { detail: "Saves as you type" } : {})}
+          state={shownSave}
+          {...(unsaved
+            ? { detail: "Not saved: fix the video link" }
+            : saveState === "idle"
+              ? { detail: "Saves as you type" }
+              : {})}
           className="hidden sm:inline-flex"
         />
         <div className="ml-auto hidden items-center gap-2 md:flex">
@@ -386,8 +407,12 @@ function Builder({
           </Button>
         </div>
         <AutosaveIndicator
-          state={saveState}
-          {...(saveState === "idle" ? { detail: "" } : {})}
+          state={shownSave}
+          {...(unsaved
+            ? { detail: "Not saved" }
+            : saveState === "idle"
+              ? { detail: "" }
+              : {})}
           className="sm:hidden"
         />
       </header>
@@ -399,9 +424,7 @@ function Builder({
         >
           <CheckCircle weight="fill" aria-hidden className="text-primary-strong" />
           <span className="font-medium">{published}</span>
-          <span className="text-muted-foreground">
-            {LIVE_NOTE}
-          </span>
+          <span className="text-muted-foreground">{LIVE_NOTE}</span>
           <Button
             type="button"
             variant="ghost"
@@ -486,17 +509,25 @@ function Builder({
                               : "hover:bg-muted",
                           )}
                         >
-                          <Icon size={16} weight={ICON_WEIGHT} aria-hidden className="shrink-0" />
+                          <Icon
+                            size={16}
+                            weight={ICON_WEIGHT}
+                            aria-hidden
+                            className="shrink-0"
+                          />
                           <span
                             className={cn(
                               "min-w-0 flex-1 truncate",
-                              lesson.title.trim() === "" && "text-muted-foreground italic",
+                              lesson.title.trim() === "" &&
+                                "text-muted-foreground italic",
                             )}
                           >
                             {lessonName(lesson)}
                           </span>
                           {empty ? (
-                            <span className="shrink-0 text-xs text-muted-foreground">Empty</span>
+                            <span className="shrink-0 text-xs text-muted-foreground">
+                              Empty
+                            </span>
                           ) : null}
                         </button>
                       </li>
@@ -573,7 +604,14 @@ function Builder({
           ) : null}
           {located ? (
             preview ? (
-              <LessonPreview lesson={located.lesson} />
+              <LessonPreview
+                key={located.lesson.id}
+                lesson={located.lesson}
+                next={nextLesson}
+                onNext={(id) => {
+                  open(id);
+                }}
+              />
             ) : (
               <div className="mx-auto flex min-h-full max-w-6xl flex-col px-4 pt-4 sm:px-8 sm:pt-8">
                 <div className="mx-auto flex w-full max-w-3xl items-center gap-2 pb-2 text-sm text-muted-foreground">
@@ -659,7 +697,12 @@ function Builder({
         </Button>
       </nav>
 
-      <OptionsSheet open={options} onOpenChange={setOptions} course={course} onCourse={change} />
+      <OptionsSheet
+        open={options}
+        onOpenChange={setOptions}
+        course={course}
+        onCourse={change}
+      />
       <PublishDialog
         open={publishing}
         onOpenChange={setPublishing}
@@ -667,7 +710,7 @@ function Builder({
         onCourse={change}
         onOpenLesson={(id) => {
           setPublishing(false);
-          open(id);
+          open(id, false, true);
         }}
         onPublished={setPublished}
       />
@@ -751,8 +794,12 @@ function LessonEditor({
 
       {lesson.kind === "ASSIGNMENT" || lesson.kind === "SURVEY" ? (
         <p className="mx-auto w-full max-w-3xl text-sm text-muted-foreground">
-          Prototype: {lesson.kind === "SURVEY" ? "a survey's questions" : "an assignment's hand-in rules"}{" "}
-          move onto this page in phase 3. Write its {lesson.kind === "SURVEY" ? "introduction" : "brief"} here.
+          Prototype:{" "}
+          {lesson.kind === "SURVEY"
+            ? "a survey's questions"
+            : "an assignment's hand-in rules"}{" "}
+          move onto this page in phase 3. Write its{" "}
+          {lesson.kind === "SURVEY" ? "introduction" : "brief"} here.
         </p>
       ) : null}
 
@@ -862,7 +909,9 @@ function QuizPage({
                 <AnswerFields
                   question={question}
                   onChange={(next) => {
-                    setQuestions(questions.map((item) => (item.id === next.id ? next : item)));
+                    setQuestions(
+                      questions.map((item) => (item.id === next.id ? next : item)),
+                    );
                   }}
                 />
               </li>
@@ -893,27 +942,54 @@ function QuizPage({
   );
 }
 
-/** The lesson as learners get it, in the real player's page, recording nothing. */
-function LessonPreview({ lesson }: { lesson: ProtoLesson }) {
-  const [part, setPart] = useState(0);
-  if (lesson.kind === "QUIZ") {
-    return (
-      <div className="mx-auto max-w-3xl p-8">
-        <p className="text-sm text-muted-foreground">Preview</p>
-        <h1 className="font-display text-3xl">{lessonName(lesson)}</h1>
-        <p className="pt-4 text-muted-foreground">
-          {lesson.questions.length} question{lesson.questions.length === 1 ? "" : "s"}. The
-          quiz plays in the learner&rsquo;s quiz screen, unchanged by this redesign.
-        </p>
-      </div>
-    );
-  }
-  const parts = partsOf(lesson.page.blocks);
+/**
+ * The lesson as learners get it, recording nothing: a page in the real
+ * player's page, a quiz in the real quiz's question screen. Ends on the next
+ * lesson, so the whole course can be clicked through.
+ */
+function LessonPreview({
+  lesson,
+  next,
+  onNext,
+}: {
+  lesson: ProtoLesson;
+  next: ProtoLesson | null;
+  onNext: (id: string) => void;
+}) {
+  const nextButton = next ? (
+    <Button
+      type="button"
+      onClick={() => {
+        onNext(next.id);
+      }}
+    >
+      Next lesson: {lessonName(next)}
+    </Button>
+  ) : (
+    <p className="text-sm text-muted-foreground">This is the end of the course.</p>
+  );
   return (
     <div className="mx-auto max-w-5xl px-4 py-6 sm:px-8">
+      {lesson.kind === "QUIZ" ? (
+        <QuizPreview lesson={lesson} after={nextButton} />
+      ) : (
+        <PagePreview lesson={lesson} after={nextButton} />
+      )}
+    </div>
+  );
+}
+
+function PagePreview({ lesson, after }: { lesson: ProtoLesson; after: ReactNode }) {
+  const [part, setPart] = useState(0);
+  const parts = partsOf(lesson.page.blocks);
+  const last = part >= parts.length - 1;
+  return (
+    <>
       <p className="pb-2 text-sm text-muted-foreground">
         Preview: what learners see. Nothing is recorded.
-        {parts.length > 1 ? ` Screen ${String(part + 1)} of ${String(parts.length)}.` : ""}
+        {parts.length > 1
+          ? ` Screen ${String(part + 1)} of ${String(parts.length)}.`
+          : ""}
       </p>
       <UnitPage
         content={lesson.page}
@@ -932,8 +1008,8 @@ function LessonPreview({ lesson }: { lesson: ProtoLesson }) {
         onComplete={() => undefined}
         onGoToPart={setPart}
       />
-      {parts.length > 1 ? (
-        <div className="flex justify-between pt-6">
+      <div className="flex items-center justify-between gap-3 pt-6">
+        {parts.length > 1 ? (
           <Button
             type="button"
             variant="outline"
@@ -944,17 +1020,94 @@ function LessonPreview({ lesson }: { lesson: ProtoLesson }) {
           >
             Back
           </Button>
+        ) : (
+          <span />
+        )}
+        {last ? (
+          after
+        ) : (
           <Button
             type="button"
-            disabled={part >= parts.length - 1}
             onClick={() => {
               setPart(part + 1);
             }}
           >
             Continue
           </Button>
-        </div>
-      ) : null}
+        )}
+      </div>
+    </>
+  );
+}
+
+/**
+ * The quiz one question at a time, as learners answer it. Nothing is marked:
+ * the prototype has no answer checking, so it ends on where the score goes.
+ */
+function QuizPreview({ lesson, after }: { lesson: ProtoLesson; after: ReactNode }) {
+  const [index, setIndex] = useState(0);
+  const [answers, setAnswers] = useState<Record<string, QuizAnswer>>({});
+  const [done, setDone] = useState(false);
+  const questions = lesson.questions;
+  const question = questions[index];
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-6">
+      <div>
+        <p className="text-sm text-muted-foreground">
+          Preview: what learners see. Nothing is recorded.
+        </p>
+        <h1 className="pt-1 font-display text-3xl">{lessonName(lesson)}</h1>
+      </div>
+      {questions.length === 0 || question === undefined ? (
+        <>
+          <p className="text-muted-foreground">This quiz has no questions yet.</p>
+          <div className="flex justify-end">{after}</div>
+        </>
+      ) : done ? (
+        <>
+          <p className="rounded-card border border-border bg-muted/40 p-4 text-pretty">
+            Learners see their score here, and whether they passed.
+          </p>
+          <div className="flex items-center justify-between gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setDone(false);
+                setIndex(0);
+                setAnswers({});
+              }}
+            >
+              Try it again
+            </Button>
+            {after}
+          </div>
+        </>
+      ) : (
+        <QuizQuestion
+          question={question}
+          index={index}
+          total={questions.length}
+          answer={answers[question.id]}
+          result={undefined}
+          onChange={(answer) => {
+            setAnswers({ ...answers, [question.id]: answer });
+          }}
+          onCheck={() => undefined}
+          checking={false}
+          checkError={null}
+          onPrevious={() => {
+            setIndex(Math.max(0, index - 1));
+          }}
+          onNext={() => {
+            if (index >= questions.length - 1) setDone(true);
+            else setIndex(index + 1);
+          }}
+          isLast={index >= questions.length - 1}
+          instantFeedback={false}
+        />
+      )}
     </div>
   );
 }
@@ -978,8 +1131,8 @@ function OptionsSheet({
         <SheetHeader>
           <SheetTitle>Course options</SheetTitle>
           <SheetDescription>
-            Everything here has a sensible default; a first course never needs it. The
-            full drawer (Info, Who sees it, Completion, Certificate) is phase 2.
+            Each of these starts with a sensible setting. You can publish without changing
+            any of them.
           </SheetDescription>
         </SheetHeader>
         <div className="space-y-4 px-4">
@@ -1061,9 +1214,12 @@ function PublishDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
+      {/* The checks and groups scroll; the title and Publish stay in view. */}
+      <DialogContent className="flex max-h-[90dvh] flex-col sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>{live ? "Assign people" : `Publish “${course.title}”`}</DialogTitle>
+          <DialogTitle>
+            {live ? "Assign people" : `Publish “${course.title}”`}
+          </DialogTitle>
           <DialogDescription>
             {live
               ? "Pick who should take it, and when by."
@@ -1071,150 +1227,161 @@ function PublishDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {live ? null : (
-          <section aria-labelledby="pub-ready" className="space-y-2">
-            <h3 id="pub-ready" className="text-sm font-semibold">
-              Ready to publish?
-            </h3>
-            <ul className="space-y-2">
-              {problems.map((problem) => (
-                <li key={problem.id} className="flex items-start gap-2 text-sm">
-                  <Warning
-                    weight="fill"
-                    aria-hidden
-                    className="mt-0.5 shrink-0 text-warning-foreground"
-                  />
-                  <span className="flex-1">{problem.text}</span>
-                  {problem.lessonId ? (
-                    <Button
-                      type="button"
-                      variant="link"
-                      size="sm"
-                      className="h-auto p-0"
-                      onClick={() => {
-                        if (problem.lessonId) onOpenLesson(problem.lessonId);
-                      }}
-                    >
-                      Fix it
-                    </Button>
-                  ) : null}
-                </li>
-              ))}
-              <li className="space-y-2 text-sm">
-                <span className="flex items-start gap-2">
-                  {noSummary ? (
+        <div className="-mx-6 min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-1">
+          {live ? null : (
+            <section aria-labelledby="pub-ready" className="space-y-2">
+              <h3 id="pub-ready" className="text-sm font-semibold">
+                Ready to publish?
+              </h3>
+              <ul className="space-y-2">
+                {problems.map((problem) => (
+                  <li key={problem.id} className="flex items-start gap-2 text-sm">
                     <Warning
                       weight="fill"
                       aria-hidden
                       className="mt-0.5 shrink-0 text-warning-foreground"
                     />
-                  ) : (
+                    <span className="flex-1">{problem.text}</span>
+                    {problem.lessonId ? (
+                      <Button
+                        type="button"
+                        variant="link"
+                        size="sm"
+                        className="h-auto p-0"
+                        onClick={() => {
+                          if (problem.lessonId) onOpenLesson(problem.lessonId);
+                        }}
+                      >
+                        Fix it
+                      </Button>
+                    ) : null}
+                  </li>
+                ))}
+                <li className="space-y-2 text-sm">
+                  <span className="flex items-start gap-2">
+                    {noSummary ? (
+                      <Warning
+                        weight="fill"
+                        aria-hidden
+                        className="mt-0.5 shrink-0 text-warning-foreground"
+                      />
+                    ) : (
+                      <CheckCircle
+                        weight="fill"
+                        aria-hidden
+                        className="mt-0.5 shrink-0 text-primary-strong"
+                      />
+                    )}
+                    <Label htmlFor="pub-summary">
+                      {noSummary
+                        ? "Add a summary for the catalog"
+                        : "Summary for the catalog"}
+                    </Label>
+                  </span>
+                  <Textarea
+                    id="pub-summary"
+                    rows={2}
+                    value={course.summary}
+                    placeholder="One or two sentences: what it is and who it is for."
+                    onChange={(event) => {
+                      onCourse({ ...course, summary: event.target.value });
+                    }}
+                  />
+                </li>
+                {problems.length === 0 ? (
+                  <li className="flex items-center gap-2 text-sm">
                     <CheckCircle
                       weight="fill"
                       aria-hidden
-                      className="mt-0.5 shrink-0 text-primary-strong"
+                      className="text-primary-strong"
                     />
-                  )}
-                  <Label htmlFor="pub-summary">
-                    {noSummary ? "Add a summary for the catalog" : "Summary for the catalog"}
-                  </Label>
-                </span>
-                <Textarea
-                  id="pub-summary"
-                  rows={2}
-                  value={course.summary}
-                  placeholder="One or two sentences: what it is and who it is for."
-                  onChange={(event) => {
-                    onCourse({ ...course, summary: event.target.value });
-                  }}
-                />
-              </li>
-              {problems.length === 0 ? (
-                <li className="flex items-center gap-2 text-sm">
-                  <CheckCircle weight="fill" aria-hidden className="text-primary-strong" />
-                  Every lesson has a title and something in it.
-                </li>
-              ) : null}
-            </ul>
-          </section>
-        )}
-
-        <section aria-labelledby="pub-who" className="space-y-3">
-          <h3 id="pub-who" className="text-sm font-semibold">
-            Who can take it
-          </h3>
-          {live ? null : (
-            <SegmentedControl
-              label="Who can take it"
-              value={who}
-              onValueChange={setWho}
-              options={[
-                { value: "assigned", label: "People I assign" },
-                { value: "catalog", label: "Anyone, from the catalog" },
-              ]}
-            />
-          )}
-          <div className="space-y-2">
-            <Label htmlFor="pub-search">
-              Assign it now <span className="font-normal text-muted-foreground">(optional)</span>
-            </Label>
-            <Input
-              id="pub-search"
-              value={search}
-              placeholder="Search for a group or a person"
-              onChange={(event) => {
-                setSearch(event.target.value);
-              }}
-            />
-            <ul className="max-h-40 space-y-1 overflow-y-auto">
-              {shown.map((group) => {
-                const checked = picked.includes(group.id);
-                return (
-                  <li key={group.id}>
-                    <label className="flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-sm hover:bg-muted">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        className="size-4 accent-[var(--color-primary)]"
-                        onChange={() => {
-                          setPicked(
-                            checked
-                              ? picked.filter((id) => id !== group.id)
-                              : [...picked, group.id],
-                          );
-                        }}
-                      />
-                      <span className="flex-1">{group.name}</span>
-                      <span className="text-muted-foreground">{group.people} people</span>
-                    </label>
+                    Every lesson has a title and something in it.
                   </li>
-                );
-              })}
-            </ul>
-          </div>
-          {picked.length > 0 ? (
-            <div className="flex flex-wrap items-end gap-3">
-              <div>
-                <Label htmlFor="pub-due">Due</Label>
-                <Input
-                  id="pub-due"
-                  type="date"
-                  value={due}
-                  className="mt-2 w-44"
-                  onChange={(event) => {
-                    setDue(event.target.value);
-                  }}
-                />
-              </div>
-              <p className="pb-2 text-sm text-muted-foreground">
-                {people} {people === 1 ? "person gets" : "people get"} an email saying it is
-                theirs to do.
-              </p>
-            </div>
-          ) : null}
-        </section>
+                ) : null}
+              </ul>
+            </section>
+          )}
 
-        <DialogFooter>
+          <section aria-labelledby="pub-who" className="space-y-3">
+            <h3 id="pub-who" className="text-sm font-semibold">
+              Who can take it
+            </h3>
+            {live ? null : (
+              <SegmentedControl
+                label="Who can take it"
+                value={who}
+                onValueChange={setWho}
+                options={[
+                  { value: "assigned", label: "People I assign" },
+                  { value: "catalog", label: "Anyone, from the catalog" },
+                ]}
+              />
+            )}
+            <div className="space-y-2">
+              <Label htmlFor="pub-search">
+                Assign it now{" "}
+                <span className="font-normal text-muted-foreground">(optional)</span>
+              </Label>
+              <Input
+                id="pub-search"
+                value={search}
+                placeholder="Search for a group or a person"
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                }}
+              />
+              <ul className="max-h-40 space-y-1 overflow-y-auto">
+                {shown.map((group) => {
+                  const checked = picked.includes(group.id);
+                  return (
+                    <li key={group.id}>
+                      <label className="flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-sm hover:bg-muted">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          className="size-4 accent-[var(--color-primary)]"
+                          onChange={() => {
+                            setPicked(
+                              checked
+                                ? picked.filter((id) => id !== group.id)
+                                : [...picked, group.id],
+                            );
+                          }}
+                        />
+                        <span className="flex-1">{group.name}</span>
+                        <span className="text-muted-foreground">
+                          {group.people} people
+                        </span>
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+            {picked.length > 0 ? (
+              <div className="flex flex-wrap items-end gap-3">
+                <div>
+                  <Label htmlFor="pub-due">Due</Label>
+                  <Input
+                    id="pub-due"
+                    type="date"
+                    value={due}
+                    className="mt-2 w-44"
+                    onChange={(event) => {
+                      setDue(event.target.value);
+                    }}
+                  />
+                </div>
+                <p className="pb-2 text-sm text-muted-foreground">
+                  {people} {people === 1 ? "person gets" : "people get"} an email saying
+                  it is theirs to do.
+                </p>
+              </div>
+            ) : null}
+          </section>
+        </div>
+
+        <DialogFooter className="shrink-0">
           <Button
             type="button"
             variant="ghost"

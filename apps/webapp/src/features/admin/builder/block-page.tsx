@@ -43,7 +43,19 @@ import {
 } from "@/features/admin/builder/block-kinds";
 import { BlockSearch } from "@/features/admin/builder/block-toolbar";
 import { BlockBar, BlockFields, styleChoice } from "@/features/admin/builder/page-editor";
-import { WatchShare } from "@/features/admin/builder/watch-share";
+import { WatchShare, type Media } from "@/features/admin/builder/watch-share";
+
+/**
+ * The watch share in learners' terms. "Next opens at 90% watched" left a new
+ * author asking what Next was (owner's prototype run, 29 Dec): the rule is
+ * about the learner, so it says so.
+ */
+function goOnLabel(value: number | null, media: Media): string {
+  const verb = media === "video" ? "watch" : "listen to";
+  if (value === null) return "Learners can skip ahead";
+  if (value === 100) return `Learners ${verb} all of it to go on`;
+  return `Learners ${verb} ${String(value)}% to go on`;
+}
 
 /** Whether a text block's HTML is nothing but a typed "/". */
 function isSlash(html: string): boolean {
@@ -179,7 +191,9 @@ export function BlockPage({
               onLabel={(label) => {
                 setBlocks(
                   blocks.map((item) =>
-                    item.id === block.id ? { ...block, label: label || "Continue" } : item,
+                    item.id === block.id
+                      ? { ...block, label: label || "Continue" }
+                      : item,
                   ),
                 );
               }}
@@ -311,13 +325,19 @@ function NewScreenLine({
             type="button"
             className="group flex w-full items-center gap-3 rounded-control py-2 text-sm font-medium text-primary-strong transition-colors duration-150 hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
           >
-            <span aria-hidden className="h-0 flex-1 border-t-2 border-dashed border-primary/50" />
+            <span
+              aria-hidden
+              className="h-0 flex-1 border-t-2 border-dashed border-primary/50"
+            />
             <CaretCircleDown size={16} weight={ICON_WEIGHT} aria-hidden />
             New screen
             <span className="font-normal text-muted-foreground">
               · learners press &ldquo;{label}&rdquo;
             </span>
-            <span aria-hidden className="h-0 flex-1 border-t-2 border-dashed border-primary/50" />
+            <span
+              aria-hidden
+              className="h-0 flex-1 border-t-2 border-dashed border-primary/50"
+            />
           </button>
         </PopoverTrigger>
         <PopoverContent align="center" className="w-80 space-y-3">
@@ -397,7 +417,9 @@ function BlockRow({
       <div
         className={cn(
           "flex flex-wrap items-center gap-2",
-          labelled ? "pb-2" : "justify-end pb-1 xl:absolute xl:top-1 xl:left-full xl:ml-3 xl:pb-0",
+          labelled
+            ? "pb-2"
+            : "justify-end pb-1 xl:absolute xl:top-1 xl:left-full xl:ml-3 xl:pb-0",
           !labelled && !selected && "hidden",
         )}
       >
@@ -412,6 +434,7 @@ function BlockRow({
             id={`share-${timed.id}`}
             media={timed.kind === "VIDEO" ? "video" : "recording"}
             value={timed.requiredPercent}
+            labelOf={goOnLabel}
             onChange={(requiredPercent) => {
               onChange({ ...timed, requiredPercent });
             }}

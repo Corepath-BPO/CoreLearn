@@ -1,6 +1,11 @@
 import {
+  UNPLAYABLE_VIDEO_MESSAGE,
+  hasStarterText,
   isPlaceholderBlock,
+  lacksAnswer,
   newBlock,
+  questionRowOf,
+  videoSourceOf,
   type PageContent,
   type Question,
 } from "@corelearn/contracts";
@@ -76,7 +81,34 @@ export function isEmptyLesson(lesson: ProtoLesson): boolean {
 }
 
 export function lessonName(lesson: ProtoLesson): string {
-  return lesson.title.trim() === "" ? `Untitled ${KIND_NAMES[lesson.kind].toLowerCase()}` : lesson.title;
+  return lesson.title.trim() === ""
+    ? `Untitled ${KIND_NAMES[lesson.kind].toLowerCase()}`
+    : lesson.title;
+}
+
+/**
+ * Why the real unit PATCH would refuse this lesson's page, or null. The same
+ * rule as `findPageProblem` (page-rules.ts) for a video: the player has to be
+ * able to play the address. Kept synchronous here because the prototype has no
+ * files to check, which is the only part of that rule that waits.
+ */
+export function unsavableReason(lesson: ProtoLesson): string | null {
+  if (lesson.kind === "QUIZ") return null;
+  const unplayable = lesson.page.blocks.some(
+    (block) => block.kind === "VIDEO" && videoSourceOf(block.playbackUrl) === null,
+  );
+  return unplayable ? UNPLAYABLE_VIDEO_MESSAGE : null;
+}
+
+/** A question with an option or step left blank. */
+function hasBlankField(question: Question): boolean {
+  const texts =
+    "options" in question
+      ? question.options.map((option) => option.text)
+      : "items" in question
+        ? question.items.map((item) => item.text)
+        : [];
+  return question.prompt.trim() === "" || texts.some((text) => text.trim() === "");
 }
 
 export type CheckItem = {
@@ -114,6 +146,36 @@ export function publishProblems(course: ProtoCourse): CheckItem[] {
               : `"${lessonName(lesson)}" has nothing in it yet.`,
           lessonId: lesson.id,
         });
+      }
+      if (unsavableReason(lesson) !== null) {
+        problems.push({
+          id: `v-${lesson.id}`,
+          text: `"${lessonName(lesson)}" has a video link that can't be played.`,
+          lessonId: lesson.id,
+        });
+      }
+      // Today's publish check, question by question (contracts/publish.ts).
+      if (lesson.kind === "QUIZ") {
+        const rows = lesson.questions.map(questionRowOf);
+        if (rows.some(lacksAnswer)) {
+          // lacksAnswer also catches a blank option, which does not parse;
+          // say which it is, so the author knows what to fill in.
+          const blank = lesson.questions.some(hasBlankField);
+          problems.push({
+            id: `a-${lesson.id}`,
+            text: blank
+              ? `A question in "${lessonName(lesson)}" has an answer option with nothing in it.`
+              : `A question in "${lessonName(lesson)}" has no right answer set.`,
+            lessonId: lesson.id,
+          });
+        }
+        if (rows.some(hasStarterText)) {
+          problems.push({
+            id: `s-${lesson.id}`,
+            text: `A question in "${lessonName(lesson)}" still has the words it was added with.`,
+            lessonId: lesson.id,
+          });
+        }
       }
     }
   }

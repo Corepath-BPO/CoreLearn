@@ -19,7 +19,7 @@ const NAMED_SHARES: (number | null)[] = [null, 50, 90, 100];
 /** Where a share someone starts to type begins. */
 const FIRST_TYPED_SHARE = 75;
 
-type Media = "video" | "recording";
+export type Media = "video" | "recording";
 
 function verbOf(media: Media): string {
   return media === "video" ? "watched" : "heard";
@@ -77,11 +77,14 @@ export function WatchShare({
   media,
   value,
   onChange,
+  labelOf = shareLabel,
 }: {
   id: string;
   media: Media;
   value: number | null;
   onChange: (value: number | null) => void;
+  /** What the pill says. Today's editor says when Next opens. */
+  labelOf?: (value: number | null, media: Media) => string;
 }) {
   const [typing, setTyping] = useState(value !== null && !NAMED_SHARES.includes(value));
   const [draft, setDraft] = useState<string | null>(null);
@@ -108,7 +111,7 @@ export function WatchShare({
           )}
         >
           <Icon size={15} weight={ICON_WEIGHT} aria-hidden />
-          {shareLabel(value, media)}
+          {labelOf(value, media)}
           <CaretDown size={12} weight="bold" aria-hidden className="opacity-70" />
         </button>
       </PopoverTrigger>
