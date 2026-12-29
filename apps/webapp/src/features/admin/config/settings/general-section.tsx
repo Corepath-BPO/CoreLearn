@@ -71,7 +71,7 @@ export function GeneralSection({ tenant }: { tenant: Tenant }) {
               current.supportEmail.trim() === "" ? null : current.supportEmail.trim(),
             timeZone: current.timeZone.trim(),
           });
-          setDraft(null);
+          setDraft((now) => (now === draft ? null : now));
         },
       }}
     >

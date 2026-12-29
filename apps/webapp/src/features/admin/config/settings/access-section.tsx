@@ -82,7 +82,7 @@ function DomainsSection({ organisation }: { organisation: OrganisationSettings }
         },
         onSave: async () => {
           await update.mutateAsync({ allowedEmailDomains: domains });
-          setDraft(null);
+          setDraft((now) => (now === draft ? null : now));
         },
       }}
     >

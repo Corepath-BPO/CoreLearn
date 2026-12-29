@@ -291,8 +291,14 @@ export function UnitEditor({
 
   const discardButton = dirty ? (
     // Not while uploading: starting the fields again would drop the upload
-    // with them, silently. Its own Cancel stops it.
-    <Button type="button" variant="ghost" disabled={uploading > 0} onClick={discard}>
+    // with them, silently. Its own Cancel stops it. Nor while saving, when it
+    // would put back what the save is replacing.
+    <Button
+      type="button"
+      variant="ghost"
+      disabled={uploading > 0 || saving}
+      onClick={discard}
+    >
       Discard changes
     </Button>
   ) : null;

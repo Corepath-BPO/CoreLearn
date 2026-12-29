@@ -39,7 +39,7 @@ async function typeWhileSaving(
   await expect(saving).toBeVisible();
   const discard = form.getByRole("button", { name: "Discard", exact: true });
   // Nothing to go back to while a new template is being made.
-  if (save !== "Create template") await expect.soft(discard).toBeDisabled();
+  if (save !== "Create template") await expect(discard).toBeDisabled();
   await page.clock.resume();
   await expect(saving).toBeHidden();
   await expect(discard).toBeEnabled();
@@ -77,7 +77,9 @@ for (const { section, field, sent, typed } of SECTIONS) {
   });
 }
 
-test("settings, Who can join: a domain added while it saves is kept", async ({ page }) => {
+test("settings, Who can join: a domain added while it saves is kept", async ({
+  page,
+}) => {
   await page.goto("/admin/settings");
   const form = page.getByRole("form", { name: "Who can join", exact: true });
   const domain = form.getByLabel("Allowed email domains", { exact: true });
@@ -150,4 +152,21 @@ test("a new certificate template keeps what is typed while it is made", async ({
   await expect(
     page.getByRole("region", { name: "Templates" }).getByText(/^Forklift licence/),
   ).toHaveCount(1);
+});
+
+test("Back to a certificate template just made opens it, not an empty new one", async ({
+  page,
+}) => {
+  await page.goto("/admin/certificates/templates/new");
+  const name = page.locator("#template-name");
+  await name.fill("Forklift licence");
+  await page.getByRole("button", { name: "Create template" }).click();
+  await expect(page.getByRole("heading", { name: "Forklift licence" })).toBeVisible();
+
+  await page.getByRole("main").getByRole("link", { name: "Certificates" }).click();
+  await expect(page.getByRole("region", { name: "Templates" })).toBeVisible();
+  await page.goBack();
+
+  await expect(name).toHaveValue("Forklift licence");
+  await expect(page.getByRole("button", { name: "Save changes" })).toBeVisible();
 });

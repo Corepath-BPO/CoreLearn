@@ -49,7 +49,7 @@ async function typeWhileSaving(page: Page, save: string, type: () => Promise<voi
   await expect(saving).toBeVisible();
   // Discard would put back what was there before the save, not what it stores.
   const discard = page.getByRole("button", { name: "Discard changes" });
-  await expect.soft(discard).toBeDisabled();
+  await expect(discard).toBeDisabled();
   await page.clock.resume();
   await expect(saving).toBeHidden();
   await expect(discard).toBeEnabled();

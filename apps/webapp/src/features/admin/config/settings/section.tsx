@@ -37,6 +37,10 @@ export function SettingsSection({
     valid: boolean;
     pending: boolean;
     error: Error | null;
+    /**
+     * Drops the draft once it is stored, unless it was changed while it was
+     * being saved: what was typed meanwhile is still to save.
+     */
     onSave: () => Promise<unknown>;
     onDiscard: () => void;
   };
@@ -81,6 +85,7 @@ export function SettingsSection({
             <Button
               type="button"
               variant="ghost"
+              disabled={save.pending}
               onClick={() => {
                 save.onDiscard();
                 setSaved(false);

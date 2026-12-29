@@ -94,7 +94,7 @@ export function LearningSection({
                   : toId(current.defaultCertificate),
             });
           }
-          setDraft(null);
+          setDraft((now) => (now === draft ? null : now));
         },
       }}
     >
