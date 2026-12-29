@@ -80,6 +80,12 @@ beforeAll(async () => {
       select: { id: true },
     })
   ).id;
+
+  // Work is handed in by people on the course. DECISIONS 319.
+  await api()
+    .post(`/api/v1/enrollments/self/${fixture.courseId}`)
+    .set("Cookie", learner)
+    .expect(200);
 });
 
 afterAll(async () => {
@@ -128,11 +134,6 @@ describe("handing work in", () => {
   });
 
   it("completes the unit whose rule is SUBMITTED", async () => {
-    await api()
-      .post(`/api/v1/enrollments/self/${fixture.courseId}`)
-      .set("Cookie", learner)
-      .expect(200);
-
     await api()
       .post("/api/v1/assignments/submit")
       .set("Cookie", learner)

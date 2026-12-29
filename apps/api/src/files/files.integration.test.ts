@@ -114,6 +114,12 @@ beforeAll(async () => {
       select: { id: true },
     })
   ).id;
+
+  // Work is handed in by people on the course. DECISIONS 319.
+  await api()
+    .post(`/api/v1/enrollments/self/${fixture.courseId}`)
+    .set("Cookie", learner)
+    .expect(200);
 });
 
 afterAll(async () => {
