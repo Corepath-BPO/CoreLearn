@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { ArrowLeft, Check, Plus, Trash } from "@phosphor-icons/react/dist/ssr";
 import {
@@ -39,6 +39,8 @@ import { Field, numberProblem, same } from "@/features/admin/config/settings/sec
 import { useUnsavedChangesWarning } from "@/lib/use-unsaved-changes";
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
+
+const NEW_TEMPLATE = "/admin/certificates/templates/new";
 
 const STYLES = [
   { value: "classic", label: "Classic" },
@@ -131,8 +133,20 @@ function draftFrom(template: CertificateTemplateSummary | null): Draft {
  * line of wording, up to two signatures, and what is shown. Whatever is chosen
  * still comes out balanced, on screen and on paper.
  */
-export function CertificateDesigner({ templateId }: { templateId: string | null }) {
+export function CertificateDesigner({
+  templateId: given,
+}: {
+  templateId: string | null;
+}) {
   const templates = useCertificateTemplates();
+  const pathname = usePathname();
+  // A template made on the "new" page takes its own address without leaving it
+  // (see DesignerForm), so Back can open that page at a template's address.
+  // Read once: the form that made it stays as it is when the address changes.
+  const [arrivedAt] = useState(() =>
+    pathname === NEW_TEMPLATE ? null : (pathname.split("/").at(-1) ?? null),
+  );
+  const templateId = given ?? arrivedAt;
 
   if (templateId === null) return <DesignerForm template={null} />;
 
@@ -162,12 +176,17 @@ export function CertificateDesigner({ templateId }: { templateId: string | null 
   return <DesignerForm key={template.id} template={template} />;
 }
 
-function DesignerForm({ template }: { template: CertificateTemplateSummary | null }) {
-  const router = useRouter();
+function DesignerForm({
+  template: opened,
+}: {
+  template: CertificateTemplateSummary | null;
+}) {
   const save = useSaveCertificateTemplate();
   const session = useSession();
   const tenant = useTenant();
 
+  // As last stored. A new template is stored from its first save on.
+  const [template, setTemplate] = useState(opened);
   const [initial, setInitial] = useState(() => draftFrom(template));
   const [draft, setDraft] = useState(initial);
   const [saved, setSaved] = useState(false);
@@ -228,13 +247,16 @@ function DesignerForm({ template }: { template: CertificateTemplateSummary | nul
         design: designCheck.success ? designCheck.data : design,
       },
     });
-    if (template === null) {
-      router.replace(`/admin/certificates/templates/${result.id}` as never);
-      return;
+    if (template === null && window.location.pathname === NEW_TEMPLATE) {
+      // Its own address, without opening the page again: that would start from
+      // the stored copy, and lose what was typed while it was being made.
+      window.history.replaceState(null, "", `/admin/certificates/templates/${result.id}`);
     }
+    setTemplate(result);
     const next = draftFrom(result);
     setInitial(next);
-    setDraft(next);
+    // Unless more was changed while it was saving, which is still to save.
+    setDraft((now) => (now === draft ? next : now));
     setSaved(true);
   }
 
@@ -290,6 +312,7 @@ function DesignerForm({ template }: { template: CertificateTemplateSummary | nul
               <Button
                 type="button"
                 variant="ghost"
+                disabled={save.isPending}
                 onClick={() => {
                   setDraft(initial);
                   save.reset();

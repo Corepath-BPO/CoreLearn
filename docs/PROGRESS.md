@@ -224,6 +224,12 @@ A lesson's title, an assignment's brief and a quiz keep what is typed while they
 saved, and say "Unsaved changes". They used to go back to what had just been saved, under a
 line that said "Saved". The e2e tests for the three fail on the version before.
 
+The same is true of every section of the organisation's settings and of the certificate
+designer (COR-95). A certificate template just created stays open where it was made, at its
+own address, so typing on is safe. A lesson that finishes being added while something else has
+unsaved changes asks about them before it opens. Discard is off while a save runs. The e2e
+tests for each fail on the version before.
+
 ### The course page for somebody not on it (COR-90)
 
 Phase L0 of the learner redesign (COR-5). A learner who is not on a catalog course adds it and
