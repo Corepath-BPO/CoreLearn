@@ -7398,7 +7398,7 @@ download, not that the numbers are secret.
 
 ---
 
-## 318 — Somebody not on a course gets one button that works, or a sentence saying who assigns it
+## 320 — Somebody not on a course gets one button that works, or a sentence saying who assigns it
 
 **Context.** The course page offered Start to a learner who was not enrolled, and the player
 then refused them the lesson (Tess L1, COR-5). Every lesson row was the same dead link, and the

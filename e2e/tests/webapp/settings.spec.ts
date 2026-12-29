@@ -154,7 +154,7 @@ test("with self-enrolment off, the catalog offers no button that would only fail
   await expect(page.getByRole("link", { name: "Details" }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Add to my learning" })).toHaveCount(0);
 
-  // The course's own page says the same. DECISIONS 318.
+  // The course's own page says the same. DECISIONS 320.
   await page.goto("/courses/giving-feedback-that-lands");
   await expect(
     page.getByText("Your administrator assigns this course.", { exact: true }),
