@@ -294,20 +294,32 @@ export const QUIZ: readonly ProtoQuestion[] = [
   {
     id: "q1",
     prompt: "A small fire starts in a bin of paper. Which extinguisher do you use?",
-    options: ["Water (red band)", "Carbon dioxide (black band)", "Either, it doesn't matter"],
+    options: [
+      "Water (red band)",
+      "Carbon dioxide (black band)",
+      "Either, it doesn't matter",
+    ],
     correct: 0,
-    explanation: "Water is for paper, wood and fabric. Carbon dioxide is for electrical fires.",
+    explanation:
+      "Water is for paper, wood and fabric. Carbon dioxide is for electrical fires.",
   },
   {
     id: "q2",
     prompt: "The alarm sounds while you are on the third floor. How do you get out?",
-    options: ["Take the lift, it is quicker", "Walk down the stairs", "Wait at your desk"],
+    options: [
+      "Take the lift, it is quicker",
+      "Walk down the stairs",
+      "Wait at your desk",
+    ],
     correct: 1,
-    explanation: "Lifts can stop between floors when the power is cut. Always use the stairs.",
+    explanation:
+      "Lifts can stop between floors when the power is cut. Always use the stairs.",
   },
 ];
 
 export function scoreOf(answers: Readonly<Record<string, number>>): number {
-  const right = QUIZ.filter((question) => answers[question.id] === question.correct).length;
+  const right = QUIZ.filter(
+    (question) => answers[question.id] === question.correct,
+  ).length;
   return Math.round((right / QUIZ.length) * 100);
 }

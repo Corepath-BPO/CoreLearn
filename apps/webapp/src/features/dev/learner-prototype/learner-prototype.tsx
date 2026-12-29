@@ -138,7 +138,7 @@ function Shell({
     onNavigate(
       entry.view === "elsewhere"
         ? { name: "elsewhere", label: entry.label }
-        : ({ name: entry.view } as View),
+        : { name: entry.view },
     );
   };
   const moreCurrent =
@@ -292,11 +292,11 @@ function kindLine(item: TodoItem) {
 
 function rowStatus(item: TodoItem): ReactNode {
   if (expiresSoon(item) && item.certificateExpiresAt) {
-    const days = Math.round((item.certificateExpiresAt.getTime() - NOW.getTime()) / 86_400_000);
+    const days = Math.round(
+      (item.certificateExpiresAt.getTime() - NOW.getTime()) / 86_400_000,
+    );
     return (
-      <span className="text-warning-foreground">
-        Certificate expires in {days} days
-      </span>
+      <span className="text-warning-foreground">Certificate expires in {days} days</span>
     );
   }
   if (item.state === "EXPIRED" && item.certificateExpiresAt) {
@@ -353,7 +353,11 @@ function TodoList({
       <div className="rounded-hero border border-border bg-card">
         <EmptyState
           illustration={<AllCaughtUpIllustration size={88} />}
-          title={tab === "TODO" ? "Nothing to do right now" : `Nothing ${TAB_LABELS[tab].toLowerCase()}`}
+          title={
+            tab === "TODO"
+              ? "Nothing to do right now"
+              : `Nothing ${TAB_LABELS[tab].toLowerCase()}`
+          }
           body={
             tab === "TODO"
               ? "Everything assigned to you is finished. Browse the catalog if you want something new."
@@ -540,7 +544,12 @@ function CertificatesView({ items }: { items: readonly TodoItem[] }) {
       <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {earned.map((item) => (
           <li key={item.id} className="rounded-card border border-border bg-card p-5">
-            <CertificateIcon size={28} weight={ICON_WEIGHT} className="text-primary-strong" aria-hidden />
+            <CertificateIcon
+              size={28}
+              weight={ICON_WEIGHT}
+              className="text-primary-strong"
+              aria-hidden
+            />
             <p className="pt-3 font-display text-lg">{item.title}</p>
             <p className="pt-1 text-sm">
               {rowStatus(item) ?? (
@@ -662,14 +671,17 @@ function PlayerView({
   const [step, setStep] = useState<Step>({ kind: "lesson", index: 1 });
   const [band, setBand] = useState<number | null>(null);
   const [answers, setAnswers] = useState<Record<string, number>>({});
-  const [round, setRound] = useState<readonly string[]>(QUIZ.map((question) => question.id));
+  const [round, setRound] = useState<readonly string[]>(
+    QUIZ.map((question) => question.id),
+  );
   const [attemptsUsed, setAttemptsUsed] = useState(0);
   const [finishOpen, setFinishOpen] = useState(false);
   const headingRef = useRef<HTMLHeadingElement | null>(null);
 
   const lessonIndex = step.kind === "lesson" ? step.index : QUIZ_INDEX;
   const lesson = LESSONS[lessonIndex] ?? LESSONS[0]!;
-  const module = FIRE_SAFETY_MODULES[lesson.moduleIndex] ?? FIRE_SAFETY_MODULES[0]!;
+  const currentModule =
+    FIRE_SAFETY_MODULES[lesson.moduleIndex] ?? FIRE_SAFETY_MODULES[0]!;
 
   useEffect(() => {
     headingRef.current?.focus();
@@ -771,7 +783,12 @@ function PlayerView({
           )
         }
         right={
-          <Button size="lg" className="px-5 font-bold" onClick={finishAndGoOn} disabled={isLast}>
+          <Button
+            size="lg"
+            className="px-5 font-bold"
+            onClick={finishAndGoOn}
+            disabled={isLast}
+          >
             Next lesson
             <CaretRight weight="bold" />
           </Button>
@@ -858,13 +875,16 @@ function PlayerView({
           <div className="space-y-2 pt-5">
             {question.options.map((option, optionIndex) => {
               const selected = chosen === optionIndex;
-              const reveal = step.checked && (selected || optionIndex === question.correct);
+              const reveal =
+                step.checked && (selected || optionIndex === question.correct);
               return (
                 <label
                   key={option}
                   className={cn(
                     "flex min-h-12 cursor-pointer items-center gap-3 rounded-card border px-4 py-3 transition-colors has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50",
-                    selected ? "border-primary bg-primary-soft" : "border-border bg-card hover:bg-muted",
+                    selected
+                      ? "border-primary bg-primary-soft"
+                      : "border-border bg-card hover:bg-muted",
                     reveal && optionIndex === question.correct && "border-primary",
                     reveal && selected && !correct && "border-destructive bg-card",
                   )}
@@ -875,15 +895,28 @@ function PlayerView({
                     className="size-4 accent-primary"
                     checked={selected}
                     onChange={() => {
-                      setAnswers((previous) => ({ ...previous, [question.id]: optionIndex }));
+                      setAnswers((previous) => ({
+                        ...previous,
+                        [question.id]: optionIndex,
+                      }));
                     }}
                   />
                   <span className="flex-1">{option}</span>
                   {reveal && optionIndex === question.correct ? (
-                    <CheckCircle size={20} weight="fill" className="text-primary-strong" aria-label="Correct answer" />
+                    <CheckCircle
+                      size={20}
+                      weight="fill"
+                      className="text-primary-strong"
+                      aria-label="Correct answer"
+                    />
                   ) : null}
                   {reveal && selected && !correct ? (
-                    <XCircle size={20} weight="fill" className="text-destructive" aria-label="Your answer, incorrect" />
+                    <XCircle
+                      size={20}
+                      weight="fill"
+                      className="text-destructive"
+                      aria-label="Your answer, incorrect"
+                    />
                   ) : null}
                 </label>
               );
@@ -963,7 +996,11 @@ function PlayerView({
               size="lg"
               className="px-5 font-bold"
               onClick={() => {
-                setStep({ kind: "question", position: step.position + 1, checked: false });
+                setStep({
+                  kind: "question",
+                  position: step.position + 1,
+                  checked: false,
+                });
               }}
             >
               Next question
@@ -985,8 +1022,11 @@ function PlayerView({
           {passed ? "You passed" : "Not this time"}
         </h1>
         <p className="pt-2 text-muted-foreground">
-          You scored <span className="font-semibold text-foreground tabular-nums">{score}%</span>.{" "}
-          {passed ? "This course is done." : `You need ${String(QUIZ_PASS_PERCENT)}% to pass.`}
+          You scored{" "}
+          <span className="font-semibold text-foreground tabular-nums">{score}%</span>.{" "}
+          {passed
+            ? "This course is done."
+            : `You need ${String(QUIZ_PASS_PERCENT)}% to pass.`}
         </p>
         <ul className="mt-6 space-y-4 border-t border-border pt-5">
           {QUIZ.map((question, index) => {
@@ -994,14 +1034,29 @@ function PlayerView({
             return (
               <li key={question.id} className="flex gap-3">
                 {right ? (
-                  <CheckCircle size={20} weight="fill" className="mt-0.5 shrink-0 text-primary-strong" aria-hidden />
+                  <CheckCircle
+                    size={20}
+                    weight="fill"
+                    className="mt-0.5 shrink-0 text-primary-strong"
+                    aria-hidden
+                  />
                 ) : (
-                  <XCircle size={20} weight="fill" className="mt-0.5 shrink-0 text-destructive" aria-hidden />
+                  <XCircle
+                    size={20}
+                    weight="fill"
+                    className="mt-0.5 shrink-0 text-destructive"
+                    aria-hidden
+                  />
                 )}
                 <div className="space-y-1">
                   <p className="text-sm text-muted-foreground">
                     Question {index + 1} ·{" "}
-                    <span className={cn("font-medium", right ? "text-primary-strong" : "text-destructive")}>
+                    <span
+                      className={cn(
+                        "font-medium",
+                        right ? "text-primary-strong" : "text-destructive",
+                      )}
+                    >
                       {right ? "Correct" : "Incorrect"}
                     </span>
                   </p>
@@ -1056,7 +1111,9 @@ function PlayerView({
               Pass the quiz ({QUIZ_PASS_PERCENT}%) to finish this course
             </StatusText>
             <p className="text-muted-foreground">
-              {attemptsLeft === 1 ? "1 attempt left" : `${String(attemptsLeft)} attempts left`}
+              {attemptsLeft === 1
+                ? "1 attempt left"
+                : `${String(attemptsLeft)} attempts left`}
             </p>
           </>
         }
@@ -1101,16 +1158,24 @@ function PlayerView({
                 Module {lesson.moduleIndex + 1} of {FIRE_SAFETY_MODULES.length}
               </span>
               {" · "}
-              {module.title}
+              {currentModule.title}
             </p>
             <ModuleBar done={done} current={lesson.moduleIndex} />
           </div>
           <div className="flex min-w-0 flex-1 basis-0 items-center justify-end gap-1">
-            <Button variant="ghost" aria-label="Contents" className="px-2.5 font-semibold sm:px-3">
+            <Button
+              variant="ghost"
+              aria-label="Contents"
+              className="px-2.5 font-semibold sm:px-3"
+            >
               <ListBullets weight={ICON_WEIGHT} />
               <span className="hidden sm:inline">Contents</span>
             </Button>
-            <Button variant="ghost" aria-label="Notes" className="px-2.5 font-semibold sm:px-3">
+            <Button
+              variant="ghost"
+              aria-label="Notes"
+              className="px-2.5 font-semibold sm:px-3"
+            >
               <NotePencil weight={ICON_WEIGHT} />
               <span className="hidden sm:inline">Notes</span>
             </Button>
@@ -1132,7 +1197,8 @@ function PlayerView({
                 </span>
                 <span className="hidden sm:inline">
                   {" · "}
-                  {band + 1} of {FIRE_SAFETY_MODULES.length} modules · {percent}% of the course
+                  {band + 1} of {FIRE_SAFETY_MODULES.length} modules · {percent}% of the
+                  course
                 </span>
               </span>
             </p>
@@ -1166,7 +1232,12 @@ function PlayerView({
               </DialogDescription>
               <dl className="flex flex-wrap items-center justify-center gap-x-6 gap-y-3 pt-6">
                 <div className="flex items-center gap-2">
-                  <Clock size={18} weight={ICON_WEIGHT} aria-hidden className="text-muted-foreground" />
+                  <Clock
+                    size={18}
+                    weight={ICON_WEIGHT}
+                    aria-hidden
+                    className="text-muted-foreground"
+                  />
                   <dt className="sr-only">Time spent</dt>
                   <dd className="font-medium">{formatDuration(26)}</dd>
                 </div>
@@ -1271,7 +1342,8 @@ export function LearnerPrototype() {
     );
   }
   if (view.name === "home") content = <HomeView items={items} onOpen={open} />;
-  else if (view.name === "learning") content = <LearningView items={items} onOpen={open} />;
+  else if (view.name === "learning")
+    content = <LearningView items={items} onOpen={open} />;
   else if (view.name === "certificates") content = <CertificatesView items={items} />;
   else
     content = (
