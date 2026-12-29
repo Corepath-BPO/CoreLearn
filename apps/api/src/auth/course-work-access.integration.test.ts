@@ -12,7 +12,7 @@ import { buildLearningFixture, type LearningFixture } from "../test/learning-fix
 
 /**
  * Who may read a quiz's questions and an assignment's brief, and hand work in
- * (DECISIONS 318). The ids of both are in the course detail even when the
+ * (DECISIONS 319). The ids of both are in the course detail even when the
  * lesson's content is withheld (315), so an id proves nothing: each route asks
  * for an enrolment on the course, or the right to edit it.
  *

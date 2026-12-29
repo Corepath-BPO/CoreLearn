@@ -382,7 +382,7 @@ export class MockApiClient implements ApiClient {
   /**
    * As the API's `assertMayOpenLesson`, for a lesson's quiz or assignment:
    * somebody on the course, once the lesson has opened, or somebody who may
-   * edit it. DECISIONS 318.
+   * edit it. DECISIONS 319.
    */
   #assertMayOpenLesson(unitId: string): void {
     const courseId = this.#courseOfUnit(unitId);

@@ -100,7 +100,7 @@ export async function assertLessonOpen(
 /**
  * Refuses a lesson's quiz or assignment — reading it, taking it, handing work
  * in — to somebody who is not on the course, and to somebody who is while the
- * lesson has not opened yet. DECISIONS 283, 318.
+ * lesson has not opened yet. DECISIONS 283, 319.
  *
  * Holding the id is not a reason to be answered: the course detail gives the
  * ids out even where it withholds the content (315). The one exception is

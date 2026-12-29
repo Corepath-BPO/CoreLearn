@@ -8,7 +8,7 @@ import { buildSeed } from "./seed";
 
 /**
  * Who may read a quiz's questions and an assignment's brief, and hand work in,
- * the same on the mock as on the API (DECISIONS 318): somebody on the course,
+ * the same on the mock as on the API (DECISIONS 319): somebody on the course,
  * once the lesson has opened, or somebody who may edit it.
  *
  * The course is in the catalogue and has both. The learner is on it, the new

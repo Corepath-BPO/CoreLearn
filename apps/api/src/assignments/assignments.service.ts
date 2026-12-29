@@ -57,7 +57,7 @@ export class AssignmentsService {
 
     if (!row) throw notFound("That assignment");
     // The brief is the lesson: for people on the course once it has opened, and
-    // for whoever writes it or marks against it. DECISIONS 267, 318.
+    // for whoever writes it or marks against it. DECISIONS 267, 319.
     await this.prisma.transaction((tx) => assertMayOpenLesson(tx, session, row.unitId));
     return toAssignment(row);
   }

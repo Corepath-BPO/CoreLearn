@@ -7398,7 +7398,7 @@ download, not that the numbers are secret.
 
 ---
 
-## 318 — A quiz's questions and an assignment's brief are for the people on the course
+## 319 — A quiz's questions and an assignment's brief are for the people on the course
 
 **Context.** 315 keeps the id of a quiz or an assignment in a lesson it withholds, "because the
 routes behind it already check the lock and the enrolment". That was true of taking a quiz
