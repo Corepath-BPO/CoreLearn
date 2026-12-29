@@ -73,7 +73,8 @@ prototype on `/dev/learner` and accepted it before these were built. DECISIONS 3
 ### Not done
 
 - A learner cannot renew alone yet (320). The row says "Needs renewing" and to ask an
-  administrator to reopen the course, and its button says "See course".
+  administrator to reopen the course once the certificate expires (324), and its button says
+  "See course".
 
 ---
 

@@ -7626,3 +7626,28 @@ could see "Lesson complete" before reading a word. The owner chose to have Next 
 
 **Consequence.** Leaving a lesson by the ✕, Contents or the browser leaves it unfinished, even
 on its last part. A learner who read to the end and closed the tab comes back to it in To do.
+
+---
+
+## 324 — Advice on renewing says to wait until the certificate expires
+
+**Context.** Finishing a course again while its certificate still counts issues no new one
+(312). The home page's To do row said "Finish it again before then to renew" (322), and the
+expiry email "Taking the course again renews it". Somebody who did as they were told took the
+whole course again, got nothing, and had to be reset and take it once more after the expiry.
+
+**Decision.** The words follow the rule; the rule has not changed.
+
+- **A finished course's row says** "Once it expires, ask your administrator to reopen the
+  course." This changes the wording in 322. The button is still "See course".
+- **One already reopened says** "To get a new one, finish the course after this one expires."
+  It can be started before then; only the finish has to wait.
+- **The email and its in-app notification say** to finish the training again after that date,
+  and that an administrator can reopen it. "Training", because a path's certificate gets the
+  same reminder.
+- **`renewalAdvice` in `lib/learner-next.ts` holds the page's two sentences**, with a test, as
+  the email's has.
+
+**Consequence.** Nobody can renew without a gap: there is always a time between the old
+certificate expiring and the new one being earned. Closing it means issuing a new certificate
+to somebody who finishes again inside the reminder window, which is a change to 312.

@@ -21,6 +21,19 @@ export const NEXT_ACTION_LABELS: Record<NextAction, string> = {
 };
 
 /**
+ * What to do about a certificate that is about to run out.
+ *
+ * Finishing the course again while the certificate still counts gives no new
+ * one (DECISIONS 312, 324), so both say to wait. A finished course has to be
+ * reopened by an administrator first (320); any other action means it has been.
+ */
+export function renewalAdvice(action: NextAction): string {
+  return action === "RENEW"
+    ? "Once it expires, ask your administrator to reopen the course."
+    : "To get a new one, finish the course after this one expires.";
+}
+
+/**
  * A started course opens the lesson to resume (DECISIONS 322, which changes
  * 275 for resuming only). The first time, and to renew, the course home comes
  * first: the shape of the course before any lesson, and its breadcrumb goes
