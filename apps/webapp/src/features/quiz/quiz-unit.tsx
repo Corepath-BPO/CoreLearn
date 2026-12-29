@@ -195,8 +195,8 @@ export function QuizUnit({
             ? courseFinished && showing.passed
               ? "Back to the course"
               : hasNext
-              ? "Continue to the next lesson"
-              : "Back to the course"
+                ? "Continue to the next lesson"
+                : "Back to the course"
             : "Back to the quiz"
         }
         onContinue={() => {

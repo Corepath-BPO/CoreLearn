@@ -44,11 +44,9 @@ test("my learning's Resume opens the lesson itself", async ({ page }) => {
 
   // The footer always offers a way on, even when it is waiting to be earned.
   await expect(
-    page
-      .getByRole("contentinfo")
-      .getByRole("button", {
-        name: /^(next|next lesson|finish lesson|course home)(, locked)?$/i,
-      }),
+    page.getByRole("contentinfo").getByRole("button", {
+      name: /^(next|next lesson|finish lesson|course home)(, locked)?$/i,
+    }),
   ).toBeVisible();
 });
 

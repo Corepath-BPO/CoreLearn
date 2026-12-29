@@ -27,13 +27,18 @@ function certificate(courseId: string, issuedAt: string, expiresAt: string | nul
 
 describe("nextHref", () => {
   it("opens the lesson to resume for a started course", () => {
-    expect(nextHref(course(), "RESUME")).toBe("/learn/fire-safety/unit-3");
+    expect(nextHref(course(), "RESUME", "home")).toBe("/learn/fire-safety/unit-3");
   });
 
-  it("opens the course home the first time, to renew, and when there is no lesson", () => {
-    expect(nextHref(course(), "START")).toBe("/courses/fire-safety");
-    expect(nextHref(course(), "RENEW")).toBe("/courses/fire-safety");
-    expect(nextHref(course({}, null), "RESUME")).toBe("/courses/fire-safety");
+  it("opens the course home the first time, to renew, to review, and with no lesson", () => {
+    expect(nextHref(course(), "START", "home")).toBe("/courses/fire-safety?from=home");
+    expect(nextHref(course(), "RENEW", "home")).toBe("/courses/fire-safety?from=home");
+    expect(nextHref(course(), "REVIEW", "learning")).toBe(
+      "/courses/fire-safety?from=learning",
+    );
+    expect(nextHref(course({}, null), "RESUME", "home")).toBe(
+      "/courses/fire-safety?from=home",
+    );
   });
 });
 

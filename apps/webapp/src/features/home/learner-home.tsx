@@ -112,7 +112,9 @@ function TodoTab({ todo }: { todo: readonly TodoItem[] }) {
         }}
         action={<ActionLink item={first} action={first.nextAction} hero />}
       />
-      {first.renewBy ? <RenewNote item={first} renewBy={first.renewBy} now={now} /> : null}
+      {first.renewBy ? (
+        <RenewNote item={first} renewBy={first.renewBy} now={now} />
+      ) : null}
       {rest.length > 0 ? (
         <ul className="space-y-2">
           {rest.map((item) => (
@@ -130,7 +132,12 @@ function TodoTab({ todo }: { todo: readonly TodoItem[] }) {
                   <div className="flex flex-col items-end gap-1">
                     <ActionLink item={item} action={item.nextAction} />
                     {item.renewBy ? (
-                      <RenewNote item={item} renewBy={item.renewBy} now={now} align="end" />
+                      <RenewNote
+                        item={item}
+                        renewBy={item.renewBy}
+                        now={now}
+                        align="end"
+                      />
                     ) : null}
                   </div>
                 }
@@ -168,7 +175,9 @@ function RenewNote({
       : `Certificate expires in ${String(days)} ${days === 1 ? "day" : "days"}`;
   return (
     <div className={align === "end" ? "text-right" : undefined}>
-      <p className="text-sm font-medium text-warning-foreground">Needs renewing · {when}</p>
+      <p className="text-sm font-medium text-warning-foreground">
+        Needs renewing · {when}
+      </p>
       <p className="text-xs text-muted-foreground">
         {item.nextAction === "RENEW"
           ? "Ask your administrator to reopen the course."
