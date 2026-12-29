@@ -220,6 +220,15 @@ export function isActive(item: NavItem, pathname: string): boolean {
 }
 
 /**
+ * The course being edited at this address, in either working area, or null
+ * anywhere else. The editor takes the whole window (DECISIONS 314), so the
+ * shell has to know it from the courses list, and one course from the next.
+ */
+export function editedCourseId(pathname: string): string | null {
+  return /^\/(?:admin|teach)\/courses\/([^/]+)\/?$/.exec(pathname)?.[1] ?? null;
+}
+
+/**
  * `features` is the organisation's, from its settings. Left out — while they
  * are still loading — nothing is hidden for a feature's sake.
  */

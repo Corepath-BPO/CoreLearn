@@ -26,6 +26,7 @@ import {
   ADMIN_NAV,
   TEACH_NAV,
   canAccessAdmin,
+  editedCourseId,
   isActive,
   viewsFor,
   visibleAdminNav,
@@ -33,6 +34,7 @@ import {
 import { useStoredFlag } from "@/lib/use-stored-flag";
 
 const COLLAPSE_KEY = "corelearn.admin.sidebar.collapsed";
+const SIDEBAR_ID = "app-sidebar";
 
 function SidebarNav({
   session,
@@ -125,6 +127,9 @@ function teachingEquivalent(pathname: string, search: string): string {
  * collapsed state persists, since it is a workspace preference rather than a
  * per-page decision. Which area it is comes from the layout, through
  * AreaProvider; the instructor area has its own, shorter sidebar.
+ *
+ * The course editor has the whole window: the sidebar is out of the way there
+ * until Menu, in the top bar, is pressed. DECISIONS 314.
  */
 export function AdminShell({ children }: { children: ReactNode }) {
   const session = useSession();
@@ -134,6 +139,19 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useStoredFlag(COLLAPSE_KEY);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+
+  /*
+   * The course whose editor has had the menu opened in it. Never stored, and
+   * never the stored flag above: the editor hiding the sidebar is not the
+   * person choosing to. Forgotten as soon as the address is not that course,
+   * so the next one opened, or this one opened again, has the whole window.
+   * Taken from the address, which the server knows too, so an editor link
+   * never paints the sidebar first.
+   */
+  const courseId = editedCourseId(pathname);
+  const [menuOpenIn, setMenuOpenIn] = useState<string | null>(null);
+  if (menuOpenIn !== null && menuOpenIn !== courseId) setMenuOpenIn(null);
+  const sidebarShown = courseId === null || menuOpenIn === courseId;
 
   /*
    * An instructor's work is in the instructor area, so administration's
@@ -194,8 +212,12 @@ export function AdminShell({ children }: { children: ReactNode }) {
        * rail grows to the length of the page and leaves with it.
        */}
       <aside
+        id={SIDEBAR_ID}
         className={cn(
-          "sticky top-0 hidden h-dvh shrink-0 border-r border-border bg-card transition-[width] duration-200 ease-out-quick md:flex md:flex-col",
+          "sticky top-0 hidden h-dvh shrink-0 border-r border-border bg-card transition-[width] duration-200 ease-out-quick",
+          // Not displayed rather than narrowed to nothing, so its links are
+          // out of reach of Tab and of a screen reader as well.
+          sidebarShown && "md:flex md:flex-col",
           collapsed ? "w-16" : "w-60",
         )}
       >
@@ -293,6 +315,23 @@ export function AdminShell({ children }: { children: ReactNode }) {
             >
               <List />
             </Button>
+
+            {/* The same button opens and closes it, so focus stays where it is. */}
+            {courseId !== null ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className="hidden md:inline-flex"
+                aria-expanded={sidebarShown}
+                aria-controls={SIDEBAR_ID}
+                onClick={() => {
+                  setMenuOpenIn(sidebarShown ? null : courseId);
+                }}
+              >
+                <SidebarSimple weight={sidebarShown ? "fill" : ICON_WEIGHT} />
+                Menu
+              </Button>
+            ) : null}
 
             <Button
               variant="outline"
