@@ -170,3 +170,26 @@ test("Back to a certificate template just made opens it, not an empty new one", 
   await expect(name).toHaveValue("Forklift licence");
   await expect(page.getByRole("button", { name: "Save changes" })).toBeVisible();
 });
+
+test("leaving while a certificate template is made stays where it went", async ({
+  page,
+}) => {
+  await page.goto("/admin/certificates/templates/new");
+  await page.locator("#template-name").fill("Forklift licence");
+  await page.getByRole("button", { name: "Open the mock data toolbar" }).click();
+  await page.getByRole("radio", { name: "Slow" }).click();
+  await page.getByRole("button", { name: "Close the mock data toolbar" }).click();
+
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
+  await page.getByRole("button", { name: "Create template" }).click();
+  await page.clock.runFor(100);
+  await expect(page.getByRole("button", { name: "Saving…" })).toBeVisible();
+  await page.getByRole("main").getByRole("link", { name: "Certificates" }).click();
+  await expect(page).toHaveURL(/\/admin\/certificates$/);
+  await page.clock.resume();
+
+  await expect(
+    page.getByRole("region", { name: "Templates" }).getByText("Forklift licence"),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/\/admin\/certificates$/);
+});
