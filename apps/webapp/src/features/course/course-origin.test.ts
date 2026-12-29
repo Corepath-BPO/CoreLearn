@@ -51,7 +51,9 @@ describe("courseHomeHref", () => {
     expect(courseHomeHref("fire-safety", "path:first-30-days")).toBe(
       "/courses/fire-safety?from=path:first-30-days",
     );
-    expect(courseHomeHref("fire-safety", "notes")).toBe("/courses/fire-safety?from=notes");
+    expect(courseHomeHref("fire-safety", "notes")).toBe(
+      "/courses/fire-safety?from=notes",
+    );
   });
 
   it.each([null, "", "somewhere", "//example.com", "path:../admin"])(

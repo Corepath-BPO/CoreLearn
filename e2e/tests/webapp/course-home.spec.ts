@@ -126,7 +126,9 @@ test("after a lesson, Course home's breadcrumb still names where the course was 
   await expect(page).toHaveURL(/\/learn\/new-hire-onboarding\//);
 
   await page.getByRole("link", { name: "Course home" }).click();
-  await expect(page).toHaveURL(/\/courses\/new-hire-onboarding\?from=path:first-30-days$/);
+  await expect(page).toHaveURL(
+    /\/courses\/new-hire-onboarding\?from=path:first-30-days$/,
+  );
   await expect(crumbs.getByRole("link", { name: "Learning path" })).toHaveAttribute(
     "href",
     "/paths/first-30-days",
