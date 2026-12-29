@@ -7,10 +7,11 @@ import {
   learnerProgressTable,
   reportCsv,
 } from "./report-export";
+import { toId } from "./primitives";
 
 const person = (firstName: string, lastName = "Lovelace") => ({
   user: {
-    id: "usr_1",
+    id: toId("usr_1"),
     firstName,
     lastName,
     email: "ada@example.com",
@@ -48,7 +49,7 @@ describe("a report as a file", () => {
   it("writes a course's row, with no median as an empty cell", () => {
     const table = courseCompletionTable([
       {
-        courseId: "crs_1",
+        courseId: toId("crs_1"),
         title: "Safety, first",
         category: "Compliance",
         enrolled: 4,

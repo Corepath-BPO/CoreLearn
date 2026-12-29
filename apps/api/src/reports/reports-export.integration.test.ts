@@ -81,7 +81,10 @@ describe("exporting a report", () => {
 
   it("is refused to somebody who may view reports but not export them", async () => {
     // An instructor holds report:view and not report:export.
-    await api().get("/api/v1/reports/learner-progress?range=30d").set("Cookie", cleo).expect(200);
+    await api()
+      .get("/api/v1/reports/learner-progress?range=30d")
+      .set("Cookie", cleo)
+      .expect(200);
     await api().get(EXPORT).set("Cookie", cleo).expect(403);
   });
 
@@ -120,7 +123,13 @@ describe("exporting a report", () => {
 
   it("leaves viewing the reports alone when export is off", async () => {
     await setExport(false);
-    await api().get("/api/v1/reports/learner-progress?range=30d").set("Cookie", eve).expect(200);
-    await api().get("/api/v1/reports/course-completion?range=30d").set("Cookie", eve).expect(200);
+    await api()
+      .get("/api/v1/reports/learner-progress?range=30d")
+      .set("Cookie", eve)
+      .expect(200);
+    await api()
+      .get("/api/v1/reports/course-completion?range=30d")
+      .set("Cookie", eve)
+      .expect(200);
   });
 });

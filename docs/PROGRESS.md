@@ -583,7 +583,7 @@ still open; this branch is cut from it.
 
 ### Known gaps
 
-- Reports export is hidden, not refused (263).
+- ~~Reports export is hidden, not refused (263).~~ Fixed by DECISIONS 316.
 - The organisation filter on People lists the first hundred organisations by name.
 - Notes cannot be edited or deleted.
 - Certificate pages other than the two lists are not gated; with the feature off they

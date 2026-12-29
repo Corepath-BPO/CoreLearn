@@ -4,11 +4,13 @@ import { useMemo, useState } from "react";
 import { DownloadSimple } from "@phosphor-icons/react/dist/ssr";
 import {
   useCourseCompletionReport,
+  useExportReport,
   useLearnerProgressReport,
+  useSession,
   useTenant,
 } from "@corelearn/api-client";
 import {
-  toCsv,
+  hasPermission,
   type CourseCompletionRow,
   type LearnerProgressRow,
   type ReportRange,
@@ -35,30 +37,16 @@ const RANGES: { value: ReportRange; label: string }[] = [
 
 type Report = "courses" | "people";
 
-/**
- * Turns rows into a CSV and hands it to the browser.
- *
- * A real download rather than a button that opens a "coming soon" — the data
- * is already in the page, and the whole reason anyone opens a report screen is
- * to take the numbers somewhere else. Cells go through the same `csvCell` as
- * the server's exports: quoted where a comma or quote would shift a column,
- * and a learner who names themself `=HYPERLINK(…)` is text, not a formula
- * that runs on the administrator's machine.
- */
-function downloadCsv(filename: string, headers: string[], rows: string[][]): void {
-  const csv = toCsv([headers, ...rows]);
-
-  // A byte-order mark, written as an escape rather than the character
-  // itself: Excel reads a BOM-less UTF-8 CSV as Latin-1 and turns every
-  // accented name into mojibake.
-  const bom = String.fromCharCode(0xfeff);
-  const blob = new Blob([bom + csv], { type: "text/csv;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
+/** Hands a file the API made to the browser to save. */
+function saveFile(fileName: string, data: Blob): void {
+  const url = URL.createObjectURL(data);
   const link = document.createElement("a");
   link.href = url;
-  link.download = filename;
+  link.download = fileName;
   link.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 1000);
 }
 
 export function AdminReports() {
@@ -182,50 +170,22 @@ export function AdminReports() {
   );
 
   const active = report === "courses" ? courses : people;
-  // Hidden rather than refused: the file is made here, from what is on screen.
-  const canExport = useTenant().data?.features.reportsExport ?? true;
+  /*
+   * The API builds the file and refuses it without `report:export` or with the
+   * organisation's export switched off (DECISIONS 316). The button follows the
+   * same two rules, so nobody is offered a download that would be refused.
+   */
+  const session = useSession();
+  const features = useTenant().data?.features;
+  const canExport =
+    (features?.reportsExport ?? false) &&
+    (session.data ? hasPermission(session.data, "report:export") : false);
+  const exportReport = useExportReport();
 
   function exportCsv() {
-    if (report === "courses") {
-      downloadCsv(
-        `course-completion-${range}.csv`,
-        [
-          "Course",
-          "Category",
-          "Enrolled",
-          "Finished",
-          "In progress",
-          "Overdue",
-          "Completion %",
-          "Course length (minutes)",
-          "Median days to finish",
-        ],
-        (courses.data ?? []).map((row) => [
-          row.title,
-          row.category,
-          String(row.enrolled),
-          String(row.completed),
-          String(row.inProgress),
-          String(row.overdue),
-          String(row.completionRate),
-          String(row.lengthMinutes),
-          row.medianDaysToFinish === null ? "" : String(row.medianDaysToFinish),
-        ]),
-      );
-      return;
-    }
-
-    downloadCsv(
-      `learner-progress-${range}.csv`,
-      ["First name", "Last name", "Email", "Groups", "Assigned", "Finished"],
-      (people.data ?? []).map((row) => [
-        row.user.firstName,
-        row.user.lastName,
-        row.user.email,
-        row.groupNames.join("; "),
-        String(row.assigned),
-        String(row.completed),
-      ]),
+    exportReport.mutate(
+      { report: report === "courses" ? "course-completion" : "learner-progress", range },
+      { onSuccess: ({ fileName, data }) => saveFile(fileName, data) },
     );
   }
 
@@ -238,11 +198,15 @@ export function AdminReports() {
           canExport ? (
             <Button
               variant="outline"
-              disabled={active.isPending || (active.data ?? []).length === 0}
+              disabled={
+                exportReport.isPending ||
+                active.isPending ||
+                (active.data ?? []).length === 0
+              }
               onClick={exportCsv}
             >
               <DownloadSimple weight={ICON_WEIGHT} aria-hidden />
-              Export CSV
+              {exportReport.isPending ? "Preparing…" : "Export CSV"}
             </Button>
           ) : null
         }
@@ -263,6 +227,11 @@ export function AdminReports() {
               value={range}
               onValueChange={setRange}
             />
+            {exportReport.error ? (
+              <p role="alert" className="text-sm text-destructive">
+                {exportReport.error.message}
+              </p>
+            ) : null}
           </div>
         }
       />

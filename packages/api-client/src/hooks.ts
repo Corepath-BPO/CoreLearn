@@ -78,6 +78,7 @@ import type {
   RecordProgressRequest,
   RedeemHandoffRequest,
   ReportRange,
+  ExportableReport,
   ResetPasswordRequest,
   SaveBadgeRequest,
   SaveCertificateTemplateRequest,
@@ -1885,6 +1886,18 @@ export function useLearnerProgressReport(range: ReportRange) {
   return useQuery({
     queryKey: queryKeys.reports.learnerProgress(range),
     queryFn: () => api.reports.learnerProgress(range),
+  });
+}
+
+/** A report as the CSV the API builds; DECISIONS 316. */
+export function useExportReport(): UseMutationResult<
+  { fileName: string; data: Blob },
+  Error,
+  { report: ExportableReport; range: ReportRange }
+> {
+  const api = useApiClient();
+  return useMutation({
+    mutationFn: ({ report, range }) => api.reports.exportCsv(report, range),
   });
 }
 
