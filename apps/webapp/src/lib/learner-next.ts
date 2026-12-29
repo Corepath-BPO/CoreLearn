@@ -12,7 +12,9 @@ export const NEXT_ACTION_LABELS: Record<NextAction, string> = {
   SIGN: "Sign",
   BOOK: "Book",
   JOIN: "Join",
-  RENEW: "Renew",
+  // Not "Renew": a learner cannot take a finished course again alone yet, so
+  // the button opens it and says no more than that (DECISIONS 320, 321).
+  RENEW: "See course",
 };
 
 /**

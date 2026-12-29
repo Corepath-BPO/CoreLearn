@@ -1057,6 +1057,7 @@ function LessonScreen({
         {completion ? (
           <CourseCompleteDialog
             completion={completion}
+            courseSlug={courseSlug}
             open
             onOpenChange={(next) => {
               if (!next) setCompletion(null);

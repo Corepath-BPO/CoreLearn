@@ -26,7 +26,7 @@ test("home leads to a course and into a lesson", async ({ page }) => {
    */
   const carryOn = page
     .getByRole("main")
-    .getByRole("link", { name: /continue|start/i })
+    .getByRole("link", { name: /^(resume|start|see course):/i })
     .first();
   await expect(carryOn).toBeVisible();
   await carryOn.click();
@@ -35,29 +35,20 @@ test("home leads to a course and into a lesson", async ({ page }) => {
   await expect(page).toHaveURL(/\/(courses|learn)\//);
 });
 
-test("my learning leads into the player", async ({ page }) => {
+test("my learning's Resume opens the lesson itself", async ({ page }) => {
   await page.goto("/learning");
 
-  // By href, not by name: the row layout labels the link "Resume" while the
-  // card layout labels it with the course, and the test is about the route.
-  const course = page.locator('a[href="/courses/workplace-safety-essentials"]').first();
-  await expect(course).toBeVisible();
-  await course.click();
-
-  await expect(page).toHaveURL(/\/courses\/workplace-safety-essentials$/);
-
-  await page
-    .getByRole("main")
-    .getByRole("link", { name: /resume|start|continue/i })
-    .first()
-    .click();
-  await expect(page).toHaveURL(/\/learn\//);
+  // Started, so Resume skips the course home (COR-5 Q3, DECISIONS 321).
+  await page.getByRole("link", { name: "Resume: Workplace Safety Essentials" }).click();
+  await expect(page).toHaveURL(/\/learn\/workplace-safety-essentials\/[^/?]+$/);
 
   // The footer always offers a way on, even when it is waiting to be earned.
   await expect(
     page
       .getByRole("contentinfo")
-      .getByRole("button", { name: /^(next|next lesson|course home)(, locked)?$/i }),
+      .getByRole("button", {
+        name: /^(next|next lesson|finish lesson|course home)(, locked)?$/i,
+      }),
   ).toBeVisible();
 });
 
@@ -145,16 +136,17 @@ test("reading lets you on at once, and a video holds Next until enough is watche
   page,
 }) => {
   /*
-   * No timer on reading any more: a page is finished the moment it is open,
-   * and Next is there straight away. A video's Next waits for the share the
-   * instructor set, which the seed puts at 90%. DECISIONS 273.
+   * No timer on reading: Next is there straight away, and pressing it on the
+   * last screen is what finishes the lesson (COR-5 Q2, DECISIONS 322). A
+   * video's Next waits for the share the instructor set, which the seed puts
+   * at 90%. DECISIONS 273.
    */
   await page.goto(
     "/learn/handling-difficult-conversations/unt_handling-difficult-conversations_1_1",
   );
 
   const footer = page.getByRole("contentinfo");
-  await expect(footer.getByRole("status")).toHaveText("Lesson complete");
+  await expect(footer.getByRole("status")).toHaveText("Next finishes this lesson");
   const nextLesson = footer.getByRole("button", { name: "Next lesson" });
   await expect(nextLesson).toBeEnabled();
   await nextLesson.click();
@@ -166,6 +158,11 @@ test("reading lets you on at once, and a video holds Next until enough is watche
   await expect(
     footer.getByRole("button", { name: "Next lesson, locked" }),
   ).toBeDisabled();
+
+  // And the lesson before stuck: opening it again says so.
+  await footer.getByRole("button", { name: "Previous lesson" }).click();
+  await expect(page).toHaveURL(/unt_handling-difficult-conversations_1_1\?part=last$/);
+  await expect(footer.getByRole("status")).toHaveText("Lesson complete");
 });
 
 test("a PDF opens in the built-in viewer", async ({ page }) => {

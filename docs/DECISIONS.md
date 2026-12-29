@@ -7457,3 +7457,64 @@ so the page needs that settled before it offers a Renew button. A row also goes 
 certificate runs out, as the reminder does. Any due date comes before any renewal, so a course
 due in two months is above a certificate that runs out tomorrow. Marking a learner's work also
 writes to their progress, so it can move a course up among those with no date.
+
+## 321 — Resume opens the lesson; the course home is still first the first time
+
+**Context.** DECISIONS 275 sent every Continue and Start to the course home, so the shape of
+the course came before any lesson. For a course already started that is one press more on the
+way back in, every time. The owner chose to skip it for resuming (COR-5 Q3, COR-92).
+
+**Decision.**
+
+- **Resume on a started course opens `/learn/<slug>/<nextUnitId>`** on the home's To do list,
+  its other tabs and My learning. This changes 275 for resuming only.
+- **Start still opens the course home**, so the first visit shows what is ahead. So do Review on
+  a finished course, a started course with no lesson to resume, and a course to renew.
+- **The rule is `nextHref` in `lib/learner-next.ts`.** The home, My learning and the finish
+  dialog all ask it.
+- **The button for a certificate to renew says "See course"**, not "Renew". A learner cannot
+  take a finished course again alone yet (320), so the button opens the course and promises
+  nothing more.
+- **Home leads with To do** (320), in four tabs: To do, In progress, Completed and Expired. To
+  do's first row is the large card. This week and the streak sit beside it on a wide screen and
+  below it on a phone. My learning gets an Expired tab too: a finished course whose newest
+  certificate has run out, which is no longer under Completed.
+- **Certificates are in the main navigation** beside Paths (COR-5 Q7), and no longer in the
+  avatar menu. The phone tab bar keeps four tabs: Home, My learning, Catalog and More, which
+  holds Paths and Certificates.
+- **The finish dialog's second button is the next To do item**, not a recommended course. With
+  nothing left to do there is no second button, and the third goes back to To do.
+
+**Consequence.** Somebody resuming does not see the course home on the way in; Contents and the
+✕ in the player still get there. Expired is worked out in the webapp from the learner's
+certificates and their enrolments, so it is as complete as those two lists are.
+
+## 322 — Next on a lesson's last screen is what finishes it
+
+**Context.** A page lesson finished by itself once its last part was on screen and every
+must-watch video had been watched (273). Opening a one-screen lesson finished it, so a learner
+could see "Lesson complete" before reading a word. The owner chose to have Next finish it
+(COR-5 Q2 = A, COR-92).
+
+**Decision.**
+
+- **A page lesson is finished by pressing Next on its last part.** The player calls the same
+  completion endpoint as before, then goes on. Opening a lesson still records the opening
+  (268), and must-watch videos still hold Next until watched; the API checks both, as before.
+- **The footer says "Next finishes this lesson"** on the last part of an unfinished lesson, and
+  "Lesson complete" once it is. On the last lesson of a course Next says "Finish lesson".
+- **A locked next lesson does not hold Next back** while Next is what finishes this one, since
+  finishing it is what opens the next.
+- **If that finished the course, the finish dialog opens** and the learner stays on the lesson.
+  If the server refuses, the footer says why and the learner stays.
+- **The end of a module is a band**, on the first lesson of the next one (`ModuleBand`): "Module
+  2, _Name_, done · 2 of 4 modules · 50% of the course". The full-page Module complete screen
+  between lessons is gone. The band shows only when the outline agrees the module is done.
+- **A running quiz owns the footer.** Its Back, Check and Next, its Submit and its results'
+  buttons go in the player's footer bar, and the player's Previous and Next go away while it
+  runs (`PlayerFooterBar`). On a failed quiz with a go left, Retry is the main button and moving
+  on is the quiet one.
+- Quizzes, assignments and surveys finish as they did: by passing, handing in or answering.
+
+**Consequence.** Leaving a lesson by the ✕, Contents or the browser leaves it unfinished, even
+on its last part. A learner who read to the end and closed the tab comes back to it in To do.

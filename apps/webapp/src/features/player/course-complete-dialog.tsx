@@ -8,6 +8,7 @@ import {
   Sparkle,
 } from "@phosphor-icons/react/dist/ssr";
 import type { CourseCompletion } from "@corelearn/contracts";
+import { useLearnerHome } from "@corelearn/api-client";
 
 import { Button } from "@corelearn/ui/components/button";
 import { Celebration } from "@corelearn/ui/components/celebration";
@@ -22,6 +23,8 @@ import { CourseCompleteIllustration } from "@corelearn/ui/components/illustratio
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { formatDuration } from "@corelearn/ui/lib/format";
 
+import { NEXT_ACTION_LABELS, nextHref } from "@/lib/learner-next";
+
 /**
  * The moment the last unit of a course goes green.
  *
@@ -29,16 +32,28 @@ import { formatDuration } from "@corelearn/ui/lib/format";
  * behind them, so this interrupts on purpose and then gets out of the way.
  * Everything earned is named in text — the confetti is decoration and is not
  * shown at all under reduced motion.
+ *
+ * Its second button is the next thing on the learner's To do list, not a
+ * course picked for them (plan COR-5 §4, 6.1): what they have to do next is
+ * what they are most likely to want. With nothing left to do there is no
+ * second button.
  */
 export function CourseCompleteDialog({
   completion,
+  courseSlug,
   open,
   onOpenChange,
 }: {
   completion: CourseCompletion;
+  /** The course just finished, kept off the list while the home catches up. */
+  courseSlug: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  // Finishing refreshes the home (`useCompleteUnit`), so this is the list after.
+  const home = useLearnerHome();
+  const next = home.data?.todo.find((item) => item.course.slug !== courseSlug) ?? null;
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
@@ -93,21 +108,21 @@ export function CourseCompleteDialog({
                 </Button>
               ) : null}
 
-              {completion.nextCourse !== null ? (
+              {next !== null ? (
                 <Button
                   asChild
                   size="lg"
                   variant={completion.certificateId !== null ? "outline" : "default"}
                 >
-                  <Link href={`/courses/${completion.nextCourse.slug}` as never}>
+                  <Link href={nextHref(next, next.nextAction) as never}>
                     <Sparkle weight={ICON_WEIGHT} aria-hidden />
-                    Start {completion.nextCourse.title}
+                    {NEXT_ACTION_LABELS[next.nextAction]} {next.course.title}
                   </Link>
                 </Button>
               ) : null}
 
               <Button variant="ghost" size="lg" asChild>
-                <Link href="/learning">Back to my learning</Link>
+                <Link href="/">Back to To do</Link>
               </Button>
             </div>
           </div>
