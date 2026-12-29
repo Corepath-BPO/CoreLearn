@@ -135,6 +135,61 @@ export function splitDocument(
 }
 
 /**
+ * A document's HTML as one lesson: its title, and the lesson's text divided
+ * into sections, each of which becomes a text block (DECISIONS 305).
+ *
+ * The title is found as a course's is (rule 1 above). Then the shallowest
+ * heading level left divides the lesson: each such heading starts a section,
+ * and stays at the top of it as a heading, since a block has no title of its
+ * own. Deeper headings stay inside their section. Text before the first
+ * heading is a section too, and a document with no headings is one section.
+ *
+ * Nothing is dropped. Past `maxSections` the rest of the document stays
+ * together in the last one. An empty document has no sections.
+ *
+ * The HTML in the result is not cleaned. The caller sanitises each section.
+ */
+export type LessonSections = { title: string; sections: string[]; tablesAsText: number };
+
+export function splitLesson(
+  html: string,
+  options: { fallbackTitle: string; maxSections: number },
+): LessonSections {
+  const fragment = JSDOM.fragment(html);
+
+  const tablesAsText = flattenTables(fragment);
+  unwrapInPageLinks(fragment);
+  let title = takeStyledTitle(fragment);
+
+  const tokens = tokenize(fragment);
+  if (title === null) {
+    const promoted = promotedTitle(tokens);
+    if (promoted !== null) {
+      title = promoted.text;
+      tokens.splice(promoted.index, 1);
+    }
+  }
+
+  const dividing = headingLevels(tokens)[0];
+  const sections: string[][] = [];
+  for (const token of tokens) {
+    const starts =
+      token.kind === "heading" &&
+      token.level === dividing &&
+      sections.length < options.maxSections;
+    const current = sections.at(-1);
+    if (starts || current === undefined) sections.push([token.html]);
+    else current.push(token.html);
+  }
+
+  return {
+    title: clip(title ?? options.fallbackTitle),
+    sections: sections.map((parts) => parts.join("")),
+    tablesAsText,
+  };
+}
+
+/**
  * Each table as a line of text per row, its cells joined by " · ".
  *
  * The lesson editor has no tables, and the sanitiser would otherwise run a
@@ -143,11 +198,10 @@ export function splitDocument(
  */
 function flattenTables(fragment: DocumentFragment): number {
   let count = 0;
-  for (
-    let table = fragment.querySelector("table");
-    table !== null;
-    table = fragment.querySelector("table")
-  ) {
+  // Listed once: searching again after each table is slow in a document of many.
+  for (const table of Array.from(fragment.querySelectorAll("table"))) {
+    // A table inside another went with it, as part of its cell's text.
+    if (!fragment.contains(table)) continue;
     const document = table.ownerDocument;
     const lines = Array.from(table.querySelectorAll("tr"))
       .map((row) =>

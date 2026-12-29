@@ -1159,8 +1159,17 @@ a locked-down machine needs an escape hatch, not a shrug.
 **Decision.** Four pages exist, so the footer has four links.
 
 **Consequence.** A footer padded with 404s is the oldest tell that a site is a mock-up.
-The copyright line says what this is — "a demonstration product, not a real company" —
+The copyright line said what this was — "a demonstration product, not a real company" —
 rather than implying a company behind it.
+
+**Amended when the site was live (COR-66, F-29).** There is a company behind it now, so
+the copyright line names it: CorepathBPO. The contact addresses were at `corelearn.example`,
+a reserved domain that no mail can reach. The owner gave one address for everything,
+`support@corelearn.academy`, so `lib/site.ts` has one, not a general and a sales one. On
+`/contact`, the procurement and security card opens a message with that subject instead of
+printing the same address twice. Both are plain values, not environment settings: they are
+the same in every deployment, and there is nothing to forget to set. The marketing specs
+fail if the old line, a `.example` address or any other `mailto:` comes back.
 
 ---
 
@@ -6924,6 +6933,288 @@ builder "CoreTalentCraft".
 **Consequence.** A video lesson is two clicks from Add and needs no save before its
 upload. The start question has two answers today and room for two more. The old question,
 "What does this lesson start with?", is gone, and with it `StarterPicker`; its five
-answers are the Standard content group and the first five buttons of the bar. The
+answers are the Standard content group, and all of them are on the bar. The
 instructor course's builder lessons and the explainer video's builder scenes, which 276
 already left describing older screens, are one step further behind.
+
+## 305 — A lesson can be started from a Word document or a PDF
+
+**Context.** 304 left "Import from document" off the lesson's start screen, because the
+only reader (303) turns a document into a whole course. The owner's pictures show it as
+one of the ways to start a lesson (COR-56), and 303 is now merged. Two things had to be
+settled: what a document becomes inside one lesson, and when it is saved.
+
+**Decision.** `POST /units/import` takes one file as `multipart/form-data` (part `file`),
+exactly as `POST /courses/import` does, and answers with `{ title, estimatedMinutes,
+content, imagesLeftOut, tablesAsText }`. `content` is a page. Nothing is written to any
+lesson.
+
+- **It answers with a page and saves nothing.** A template fills the lesson's draft and
+  the author saves it (304); a document does the same. So the endpoint is not told which
+  lesson it is for, the author sees the document before it is theirs, Discard puts the
+  question back, and Save is the ordinary `PATCH /units/:id`, which checks and cleans the
+  page again like any other. It needs `course:edit` or `course:create`, as making a
+  lesson does, and is throttled to 10 a minute like a course's import.
+- **The same reader, taken out to be shared.** `received-document.ts` is the first half
+  of 303's service: the file's name and first bytes checked, a .docx read in memory
+  behind the archive guard, a PDF kept through `FilesService.keep` with its pages
+  counted. `CourseImportService` and the new `LessonImportService` both start there, so
+  the limits (20MB and 50MB), the refusals and their sentences are one set. Only the
+  sentence for a wrong kind of file says "lesson" in place of "course".
+- **A Word document is divided at its shallowest heading** (`splitLesson` in `split.ts`).
+  The lesson's title is found as a course's is: the Title paragraph, or a lone first
+  heading, or the file's name. Then each heading of the shallowest level left starts a
+  text block and stays at the top of it as a heading, because a block has no title of its
+  own. Deeper headings stay inside their block. Text before the first heading is a block,
+  and a document with no headings is one block. Each block goes through
+  `sanitizeRichText`. A block left with no words, which is a picture on its own, is
+  dropped, and a document left with no blocks is refused with a sentence. Tables and
+  pictures are treated as in 303, and the counts come back.
+- **At most 40 blocks** (`IMPORT_MAX_LESSON_BLOCKS`). Each text block is an editor of its
+  own, so a document with two hundred headings would open as two hundred editors. Past
+  the limit the rest of the document stays together in the last block. Nothing is
+  dropped.
+- **A PDF is one PDF block**, kept as a lesson PDF. It is the one thing this keeps before
+  the lesson is saved, as any upload is, and the daily sweep takes it if the lesson never
+  is (189, 294).
+- **The title is the document's unless the author has typed one.** A lesson still called
+  "New lesson" takes the document's title; one somebody has named keeps its name. The
+  reading time is set from the words, or from the PDF's pages.
+- **The start screen has three ways.** "Import from document" sits between Start from
+  scratch and Use a template. It opens a screen with one button, the two limits said
+  under it, a progress bar with Cancel while the file goes and is read, and the refusal
+  as a sentence. The name and size are checked in the browser first, in the API's own
+  words, to save the wait. Once the document is in, a line above the lesson says so, what
+  was left out, and that it is not saved yet; it goes on Save or Discard. Save and leaving
+  wait for an import as they do for an upload.
+- **The demo** reads a PDF and refuses a Word document with a sentence, as in 303.
+
+**Consequence.** A lesson written in Word is in CoreLearn from the start screen, and editable
+block by block. What 303 cannot carry, this cannot either: pictures are left out, tables
+become lines of text, and a PDF's text is not read. A document can only start a lesson,
+not be added to one that is already written; that would need the page to be merged, and
+nobody has asked. An import that is discarded leaves a PDF in storage until the sweep.
+The endpoint parses documents from outside in the API process, as 303 does, behind the
+same guard, reader options and sanitiser, so it adds a second way in to the same risk and
+no new one. "Generate with AI" is still left out, by the owner's choice.
+
+---
+
+## 306 — Starting a lesson keeps focus, the bar is one Tab stop, and its names show on touch
+
+**Context.** 304 was reviewed for design and accessibility (COR-57) and merged before the
+review's points were fixed. Four mattered. Start from scratch and picking a template took
+away the button that had focus, and a keyboard was left at the top of the page. The bar of
+blocks said it was a toolbar but was fourteen Tab stops, all before Save. Its names were
+tooltips, which a finger cannot open. And a lesson started with a text block, saved before
+a word was written, was the same as one nobody had started, so it asked how to start again.
+
+**Decision.**
+
+- **Focus goes to what took the button's place.** The first part's heading after a
+  template, "Nothing in this lesson yet" after Start from scratch, and the start question
+  when Discard brings it back. Only on the change: opening a lesson does not move focus.
+- **The bar is one Tab stop.** Left, Right, Home and End move along it. `toolbar.tsx` in
+  the UI package is Radix's toolbar, already installed with the rest of Radix.
+- **Its names are written on a touchscreen or a phone's width.** A `touch` variant in
+  `globals.css`: a coarse pointer, or narrower than 48rem. With a mouse on a wide screen
+  they stay tooltips, because fourteen names do not fit on one line.
+- **An unwritten text block the author chose is marked in its text.** It is saved as the
+  stand-in sentence and an empty paragraph, which is not what a new lesson is made with,
+  so the lesson counts as started. The review suggested leaving the text empty. That would
+  have let the lesson be published with nothing in it: the publish check looks for the
+  sentence, not for empty text. Making it look for empty text was turned down too, because
+  the same rule hides a lesson of a live course from its learners (233), and could hide
+  lessons that are there today.
+- **On a phone, a group of Add opens over the menu.** Beside it there is no room, and it
+  opened off the edge of the screen.
+
+**Consequence.** Nothing changes in the API, the contracts or the database. An untouched
+text block saved by an older version still asks once more, until it is saved again. A
+lesson from scratch that is only renamed still asks, because nothing was picked.
+
+---
+
+## 307 — A Word document is repacked before it is read, in a thread with limits
+
+**Context.** Sage's security review of 303 (COR-55) found two ways round the archive guard,
+which 305 shares. The guard measured the `.xml` and `.rels` files and then handed mammoth
+the upload. But the document itself names the files mammoth opens, so its text could be in
+a file the guard had skipped. And the guard and JSZip could each find a different archive in
+the same file. Either way a small upload could use up the server's memory, for every
+organisation. The review also found that a document inside the limits needs many times its
+size in memory. Neither import was in a release.
+
+**Decision.**
+
+- **The reader never opens the upload** (`zip-guard.ts`). The XML parts are unpacked once,
+  against the cap, and mammoth is given a new uncompressed archive of those parts and
+  nothing else. What was measured is what is read, so how two readers might disagree about
+  the upload no longer matters. The review suggested unpacking every file, pictures too.
+  Leaving out what no import uses is simpler, and does not refuse a document for the size
+  of pictures it was going to drop. It also closes a third way in, found while fixing the
+  two: mammoth unpacks its own `mammoth/style-map` even when told to ignore it.
+- **Entries that overlap are refused.** Thousands of them could name the same bytes and
+  have the guard itself unpack them once each.
+- **8MB of XML, down from 25MB.** By the review's estimate a 200-page document has 2 to 5MB.
+- **Reading, splitting and cleaning happen in a worker thread** (`read-word.ts`), with 768MB
+  of heap and 20 seconds. A document that passes either is refused as too large, and only
+  its thread ends. At 8MB, splitting and cleaning held the event loop for seconds, which is
+  why they moved with the reading.
+- **One document at a time for the whole API,** with six at most being read or waiting. The
+  seventh is asked to try again in a minute. That makes one document's limit the limit for
+  all of them. The review suggested one per organisation; one in all is a firmer bound on
+  memory, at the cost of a wait.
+- **The tests start the thread from the TypeScript source.** `src/test/typescript-threads.ts`
+  tells Node that `x.js` is `x.ts` there. The application does not load it.
+
+**Consequence.** A small document takes about a second longer, which is the thread starting.
+A very large or densely formatted one that used to be read may now be refused, and its
+author is told to split it. One organisation importing many heavy documents can make
+another wait. An imported course is still cleaned again when it is saved, on the event
+loop, as any saved lesson is. The 10 a minute throttle still counts by address.
+
+---
+
+## 308 — An organisation has one place in the Word import queue
+
+**Context.** 307 reads one Word document at a time for the whole API, with six at most being
+read or waiting. Sage's re-check (COR-62) measured what one author could do with that: six
+small, heavy documents held every place for 80 seconds, and sending more kept it so. Every
+other organisation's Word imports were refused for as long as that went on.
+
+**Decision.** An organisation has one document being read or waiting at a time. A second is
+refused with "Your organisation is already importing a document. Try again in a minute."
+One document at a time and six places stay as they are, because they are what bounds memory.
+
+**Consequence.** One organisation can hold another up by one document, 20 seconds at most,
+and cannot shut it out. Two authors in one organisation importing at the same moment is
+rare, and the second is told what to do. Six organisations importing at once still fill the
+queue. The 10 a minute throttle still counts by address.
+
+---
+
+## 309 — An id that links two records is checked against the organisation first
+
+**Context.** 121 keeps each organisation's rows apart with row-level security on `tenant_id`.
+That stops anybody reading or changing another organisation's rows, but not linking to
+them. Ids are global, so a foreign key accepts another organisation's group or course, and
+the link row's own `tenant_id` is the caller's, so its policy passes. Tess's review (F-23,
+COR-18) found two places that answered 200 and wrote such a row: inviting somebody into a
+group, and a group's "Everyone in this group takes" list. Nothing leaked, because reads
+stayed apart, but the link rows were wrong.
+
+**Decision.** Every id a request sends that is written into a link row is counted first,
+inside the caller's transaction, where row-level security hides every other organisation's
+rows (`assertOwn` in `apps/api/src/tenancy/own-records.ts`). If any is missing, the request
+is refused with a 422 on that field, saying "One of those groups no longer exists." (or
+courses, paths, people), and nothing is written. That now covers an invitation's groups, a
+group's courses and paths, a course's prerequisites, and the people named by id when
+enrolling or when publishing and assigning. A path's courses, a course's instructors and a
+group's members were already checked this way. Ids that are only read from, such as the
+groups and paths chosen when enrolling, find nothing of another organisation's and add
+nobody, so they are left as they are.
+
+**Consequence.** The same answer for an id that belongs to another organisation and one that
+was never real, so it confirms nothing. A screen that is out of date, such as a group
+deleted in another tab, now gets that message instead of a save that half applies. Each
+checked list costs one count. A second barrier in the database, keys on `(tenant_id, id)`
+that each link row's foreign keys would use, is a follow-up to agree with Rowan.
+
+---
+
+## 310 — An office signs in from one address; wrong passwords are what is counted
+
+**Context.** Signing in allowed five tries a minute per client address, at an
+organisation's address and at the bare domain (COR-18 F-09). CoreLearn's customers are
+contact centres, with a floor of people behind one internet connection. Forty of them
+signing in at 8 AM got five sign-ins a minute between them, and the rest were told "Too
+many attempts". Handing off from the bare domain (10), opening an invitation (10),
+accepting one (5) and resetting a password (5) counted the same way.
+
+**Decision.** The per-address limit on those steps is a bound on load, not on guessing.
+Guessing is counted where it happens, in `SignInFailures`, before any password is
+checked:
+
+- **Per email (290, unchanged):** ten wrong passwords in fifteen minutes, then that
+  email is refused until the oldest is fifteen minutes old. A right password or a
+  completed reset clears it.
+- **Per client address (new):** 75 wrong passwords in fifteen minutes, across every
+  email, then the address is refused with "Too many wrong passwords from your network.
+  Wait N minutes, then try again." 75 in fifteen minutes is the 300 an hour that the
+  old five a minute let one connection try, so guessing a few passwords at each of many
+  accounts is no easier than before. A right password takes only its own try off this
+  count, never the earlier ones. Otherwise a guesser could sign in to an account of
+  their own between guesses and keep the count at nothing.
+- **Requests (`OFFICE_PER_MINUTE`):** 200 a minute per client address, per route, on
+  sign-in at both addresses, the handoff, reset-password, and opening and accepting an
+  invitation. Reset and invitation tokens are 256 random bits and are looked up before
+  any password is hashed, so this limit has no guessing to stop there.
+
+Both counts are kept for every email, registered or not, and are checked before the
+password. A refusal reads the same whether or not the account exists.
+
+**Checked against an office of 100.** A hundred people signing in within one minute, one
+in five mistyping first, make 120 sign-in requests and 20 wrong passwords. That is inside
+200 and inside 75. At the bare domain the same office makes 120 front-door sign-ins and
+then 100 handoffs, each on its own route. The integration test
+`office-sign-in.integration.test.ts` runs both, ten people at a time, and none is
+refused. About 160 people with the same typing habits fit in one minute. A floor of 300
+spread over five minutes fits, and its 60 typos stay under 75.
+
+**Load.** argon2id at 19 MiB and t=2 (`password.ts`). One address can make at most 200
+password checks a minute at an organisation's address. At the bare domain, which does at
+least three checks a sign-in, it is 600. Before, the figures were 5 and 15.
+
+**What stays.** Forgotten password stays at three a minute per address, at both
+addresses. Every call may send an email. People who know their password never use it,
+and somebody refused waits one minute. Signing up (`signup.controller.ts`) and the
+staff console keep their limits: neither is a step a floor of agents takes together.
+
+**Consequence.** One person or one machine inside an office can stop the whole office
+signing in for up to fifteen minutes by getting 75 passwords wrong. That is the price of
+counting guessing per connection; the alternative was a guesser getting the office's
+allowance. A try counts against the address from the moment it is checked until its
+password is found right. So 75 sign-ins arriving within one hash time (tens of
+milliseconds) from one address would see the rest refused, which a floor of people does
+not do. Both counts and the throttler are still in memory in one API process (290).
+After signing in, every other route keeps the global 300 a minute per address per route
+(`app.module.ts`). A large office's use of the app itself is not covered here and is
+left to a follow-up.
+
+---
+
+## 311 — The bar of blocks has the bottom of a lesson to itself, and Save is above it
+
+**Context.** The owner saw 304's bar in v1.10.0 and said the buttons were off (COR-65). They
+were packed to the left of a half-empty row. On a short lesson the bar floated under it, in
+the middle of the window. Save was 8px below the bar, so the two rows read as one, and a Save
+that could not be pressed was a faded green nobody could read on a dark page. With a mouse at
+768px the last blocks were cut off.
+
+**Decision.**
+
+- **The bar is docked on the window's bottom edge**, however short the lesson is, and nothing
+  else is there. A page lesson's column now fills the window. Its icons are centred and
+  evenly spaced, on soft circles rather than outlined ones.
+- **A page lesson's Save is pinned to the top right**, under the app's header, beside Discard
+  and one line that says where the draft stands or what is stopping it. Keeping both rows at the
+  bottom, further apart, was turned down: it is two bars again, and takes the same height.
+  Every other lesson and page of the builder has no bar of blocks, and keeps Save at the
+  bottom.
+- **Delete lesson is after the lesson's last part**, the other end of the page from Save. It is
+  drawn above the bar and comes after it for a keyboard, so Tab from an empty lesson still
+  goes to the blocks first (306).
+- **The names are written wherever all fourteen fit**, which is a bar of 65rem or more, as
+  well as on a touchscreen or a phone. Between, they are tooltips. The rule is the `named`
+  variant in `globals.css`. A bar too narrow for one row of icons is two rows of seven for a
+  mouse; a finger still scrolls it sideways, with the names.
+- **Whatever is brought into view stops clear of both.** `scroll-padding` on the page while
+  they are there, so Tab does not leave a field under either.
+- **A lesson's Save that cannot be pressed is grey with readable text.** Only this one: the
+  faded green is the design system's for every disabled main button, and changing it
+  everywhere is a decision for the design system.
+
+**Consequence.** Save moves for anyone used to it at the bottom of a page lesson. The outline's
+scroller is now positioned, because its screen-reader text was making the page longer than
+the window. Nothing changes in the API, the contracts or the database.

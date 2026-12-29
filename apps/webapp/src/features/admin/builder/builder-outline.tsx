@@ -138,10 +138,22 @@ function AddGroup({
       </DropdownMenuSubTrigger>
       {/* In a portal: the menu it opens from scrolls, and would clip it. */}
       <DropdownMenuPortal>
-        <DropdownMenuSubContent className="w-72">{children}</DropdownMenuSubContent>
+        <DropdownMenuSubContent className="w-72" sideOffset={subMenuOffset()}>
+          {children}
+        </DropdownMenuSubContent>
       </DropdownMenuPortal>
     </DropdownMenuSub>
   );
+}
+
+/**
+ * Two menus of 18rem fit beside each other on anything but a phone, where the
+ * second would open off the edge of the screen. There it opens over the first
+ * instead, leaving a strip of it in view. Read as the menu opens, which is
+ * only ever in a browser.
+ */
+function subMenuOffset(): number {
+  return window.innerWidth < 640 ? -264 : 0;
 }
 
 function AddKindItem({

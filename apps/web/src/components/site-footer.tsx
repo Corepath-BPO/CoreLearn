@@ -2,7 +2,7 @@ import Link from "next/link";
 
 import { BrandMark } from "@corelearn/ui/components/brand";
 
-import { CONTACT_EMAIL, NAV_LINKS, signInUrl } from "@/lib/site";
+import { COMPANY_NAME, CONTACT_EMAIL, NAV_LINKS, signInUrl } from "@/lib/site";
 
 /**
  * The footer.
@@ -67,8 +67,7 @@ export function SiteFooter() {
 
       <div className="border-t border-border">
         <p className="mx-auto max-w-7xl px-4 py-5 text-sm text-muted-foreground sm:px-6">
-          © {new Date().getFullYear()} CoreLearn. A demonstration product, not a real
-          company.
+          © {new Date().getFullYear()} {COMPANY_NAME}
         </p>
       </div>
     </footer>

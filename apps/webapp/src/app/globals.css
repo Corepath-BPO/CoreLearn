@@ -17,6 +17,38 @@
  */
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
+/* A finger, or a phone's width: nothing to hover with, so a name that would be
+   a tooltip has to be written out. */
+@custom-variant touch {
+  @media (pointer: coarse), (width < 48rem) {
+    @slot;
+  }
+}
+
+/* Where the bar of blocks writes each name under its icon: for a finger, as
+   above, and in a bar wide enough for all fourteen names in one row. */
+@custom-variant named {
+  @media (pointer: coarse), (width < 48rem) {
+    @slot;
+  }
+  @container blocks (width >= 65rem) {
+    @slot;
+  }
+}
+
+/*
+ * A page lesson in the builder has its Save pinned above it and its bar of
+ * blocks docked below. Whatever is brought into view (a field reached with
+ * Tab, a block just added) stops clear of both, rather than under them.
+ */
+html:has([data-slot="lesson-actions"]) {
+  scroll-padding-top: 8.5rem;
+}
+
+html:has([data-slot="block-dock"]) {
+  scroll-padding-bottom: 7rem;
+}
+
 /*
  * Printing.
  *

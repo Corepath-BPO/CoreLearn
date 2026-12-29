@@ -1,15 +1,23 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import mammoth from "mammoth";
 import { describe, expect, it } from "vitest";
 
 import { sanitizeRichText } from "../../common/rich-text.js";
-import { TINY_PNG, docx, para, pdf, zip } from "../../test/docx-builder.js";
-import { titleFromFileName } from "./course-import.service.js";
+import {
+  TINY_PNG,
+  docx,
+  para,
+  pdf,
+  zip,
+  type ZipEntry,
+} from "../../test/docx-builder.js";
+import { titleFromFileName } from "./received-document.js";
 import { readDocx } from "./docx.js";
 import { PdfPageCounter } from "./pdf-pages.js";
 import { splitDocument } from "./split.js";
-import { ArchiveRefused, checkArchive } from "./zip-guard.js";
+import { DocumentRefused, repackArchive } from "./zip-guard.js";
 
 /**
  * Importing a document, without the database: reading a .docx, splitting it
@@ -181,6 +189,22 @@ describe("what the reader is allowed to do", () => {
     expect(imagesLeftOut).toBeLessThanOrEqual(1);
   });
 
+  it("makes each table lines of text, once, with a table inside a cell as its text", async () => {
+    const inner = para.table([["c", "d"]]);
+    const { html } = await readDocx(
+      docx([
+        `<w:tbl><w:tr><w:tc>${para.text("a")}${inner}</w:tc><w:tc>${para.text("b")}</w:tc></w:tr></w:tbl>`,
+        para.table([["e", "f"]]),
+      ]),
+    );
+
+    const result = splitDocument(html, { fallbackTitle: "Tables" });
+    expect(result.tablesAsText).toBe(2);
+    expect(result.modules[0]?.lessons[0]?.html).toBe(
+      "<p>acd · b</p><p>c · d</p><p>e · f</p>",
+    );
+  });
+
   it("drops script and event handlers that a document's links might carry", async () => {
     const { html } = await readDocx(
       docx([para.link("Click", "rIdLink")], {
@@ -200,10 +224,89 @@ describe("what the reader is allowed to do", () => {
 });
 
 describe("the archive guard", () => {
-  it("passes a normal document", () => {
-    expect(() => {
-      checkArchive(docx([para.text("Hello")]));
-    }).not.toThrow();
+  /** A document whose main part is `name`, reached the way Word says it is. */
+  const pointingAt = (name: string, body: ZipEntry) =>
+    zip([
+      {
+        name: "_rels/.rels",
+        data: `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="${name}"/></Relationships>`,
+      },
+      body,
+    ]);
+
+  it("passes on a document's XML and nothing else", async () => {
+    const archive = repackArchive(
+      docx([para.text("Hello")], {
+        extra: [
+          { name: "word/media/map.png", data: TINY_PNG },
+          { name: "mammoth/style-map", data: "p => h1" },
+        ],
+      }),
+    );
+
+    // Uncompressed, so what is in it can be read straight from the bytes.
+    expect(archive.includes("Hello")).toBe(true);
+    expect(archive.includes("word/media/map.png")).toBe(false);
+    expect(archive.includes("mammoth/style-map")).toBe(false);
+    expect((await readDocx(archive)).html).toBe("<p>Hello</p>");
+  });
+
+  it("refuses a document whose text is in a file the guard does not measure", async () => {
+    const upload = pointingAt("word/document.bin", {
+      name: "word/document.bin",
+      data: `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${para.text("Hidden")}</w:body></w:document>`,
+    });
+    expect((await mammoth.convertToHtml({ buffer: upload })).value).toBe("<p>Hidden</p>");
+    await expect(readDocx(upload)).rejects.toThrow(/main document part/);
+  });
+
+  it("reads the archive it measured, not another in the same file", async () => {
+    // A second archive in the gap before the end record, which JSZip would
+    // read in place of the first: it moves every offset along by the gap.
+    const hidden = docx([para.text("Hidden")]);
+    const hiddenEnd = hidden.length - 22;
+    const hiddenDirectory = hidden.subarray(
+      hidden.readUInt32LE(hiddenEnd + 16),
+      hiddenEnd,
+    );
+
+    const seen = docx([para.text("Seen!!")]);
+    const seenEnd = seen.length - 22;
+    const seenDirectory = seen.subarray(seen.readUInt32LE(seenEnd + 16), seenEnd);
+    expect(hiddenDirectory.length).toBe(seenDirectory.length);
+
+    const gap = hiddenEnd;
+    const shifted = Buffer.from(hidden.subarray(0, hiddenEnd));
+    const directoryAt = hidden.readUInt32LE(hiddenEnd + 16);
+    for (let at = directoryAt; at < hiddenEnd;) {
+      shifted.writeUInt32LE(shifted.readUInt32LE(at + 42) + seenEnd - gap, at + 42);
+      at += 46 + shifted.readUInt16LE(at + 28);
+    }
+    const both = Buffer.concat([
+      seen.subarray(0, seenEnd),
+      shifted,
+      seen.subarray(seenEnd),
+    ]);
+
+    expect((await mammoth.convertToHtml({ buffer: both })).value).toBe("<p>Hidden</p>");
+    expect((await readDocx(both)).html).toBe("<p>Seen!!</p>");
+  });
+
+  it("refuses files that overlap, before unpacking any", () => {
+    const archive = zip([{ name: "a.xml", data: Buffer.alloc(200, 0x20), store: true }]);
+    const end = archive.length - 22;
+    const directory = archive.subarray(archive.readUInt32LE(end + 16), end);
+    const copies = 20;
+    const trailer = Buffer.from(archive.subarray(end));
+    trailer.writeUInt16LE(copies, 10);
+    trailer.writeUInt32LE(directory.length * copies, 12);
+    const overlapping = Buffer.concat([
+      archive.subarray(0, end - directory.length),
+      ...Array.from({ length: copies }, () => directory),
+      trailer,
+    ]);
+
+    expect(() => repackArchive(overlapping)).toThrow(/could not be read/);
   });
 
   it("refuses XML that unpacks past the limit, whatever size the zip claims", () => {
@@ -217,10 +320,10 @@ describe("the archive guard", () => {
     ]);
 
     expect(() => {
-      checkArchive(bomb, { maxEntries: 10, maxXmlBytes: 1024 * 1024 });
-    }).toThrow(ArchiveRefused);
+      repackArchive(bomb, { maxEntries: 10, maxXmlBytes: 1024 * 1024 });
+    }).toThrow(DocumentRefused);
     expect(() => {
-      checkArchive(bomb, { maxEntries: 10, maxXmlBytes: 1024 * 1024 });
+      repackArchive(bomb, { maxEntries: 10, maxXmlBytes: 1024 * 1024 });
     }).toThrow(/too large/);
   });
 
@@ -230,7 +333,7 @@ describe("the archive guard", () => {
       data: Buffer.alloc(300 * 1024, 0x20),
     }));
     expect(() => {
-      checkArchive(zip(parts), { maxEntries: 10, maxXmlBytes: 1024 * 1024 });
+      repackArchive(zip(parts), { maxEntries: 10, maxXmlBytes: 1024 * 1024 });
     }).toThrow(/too large/);
   });
 
@@ -239,7 +342,7 @@ describe("the archive guard", () => {
       { name: "word/media/huge.png", data: Buffer.alloc(5 * 1024 * 1024, 0) },
     ]);
     expect(() => {
-      checkArchive(archive, { maxEntries: 10, maxXmlBytes: 1024 });
+      repackArchive(archive, { maxEntries: 10, maxXmlBytes: 1024 });
     }).not.toThrow();
   });
 
@@ -248,26 +351,26 @@ describe("the archive guard", () => {
       Array.from({ length: 30 }, (_, i) => ({ name: `f${String(i)}.xml`, data: "x" })),
     );
     expect(() => {
-      checkArchive(many, { maxEntries: 20, maxXmlBytes: 1024 });
+      repackArchive(many, { maxEntries: 20, maxXmlBytes: 1024 });
     }).toThrow(/too many files/);
   });
 
   it("refuses a password-protected document", () => {
     const locked = zip([{ name: "word/document.xml", data: "x", encrypted: true }]);
     expect(() => {
-      checkArchive(locked);
+      repackArchive(locked);
     }).toThrow(/password/);
   });
 
   it("refuses what is not a zip at all, or is cut short", () => {
     expect(() => {
-      checkArchive(Buffer.from("PK\u0003\u0004 not really"));
-    }).toThrow(/could not be opened/);
+      repackArchive(Buffer.from("PK\u0003\u0004 not really"));
+    }).toThrow(/could not be read/);
 
     const whole = docx([para.text("Hello")]);
     expect(() => {
-      checkArchive(whole.subarray(0, whole.length - 30));
-    }).toThrow(ArchiveRefused);
+      repackArchive(whole.subarray(0, whole.length - 30));
+    }).toThrow(DocumentRefused);
   });
 });
 

@@ -33,7 +33,6 @@ import {
   FILE_RULES,
   PDF_PLACEHOLDER_URL,
   PageBlockSchema,
-  TEXT_PLACEHOLDER_HTML,
   newBlock,
   type AudioBlock,
   type ChartBlock,
@@ -72,6 +71,7 @@ import {
   SelectValue,
 } from "@corelearn/ui/components/select";
 import { Textarea } from "@corelearn/ui/components/textarea";
+import { Toolbar, ToolbarButton } from "@corelearn/ui/components/toolbar";
 import {
   Tooltip,
   TooltipContent,
@@ -87,6 +87,7 @@ import {
   blocksOfParts,
   editorPartsOf,
   insertPart,
+  isStandInText,
   startsScreen,
   withScreenStart,
   joinWithPrevious,
@@ -374,6 +375,20 @@ export function styleChoice(block: PageBlock): {
   }
 }
 
+const EMPTY_PAGE_HEADING = "empty-page-heading";
+
+/**
+ * Puts focus on the first heading of the page: the first part's, or the one
+ * that says there is nothing yet. For when the editor takes the place of the
+ * button that opened it.
+ */
+export function focusPageStart() {
+  const heading =
+    document.getElementById("part-1-heading") ??
+    document.getElementById(EMPTY_PAGE_HEADING);
+  heading?.focus();
+}
+
 /** A part's icon, in its header, the strip and the New part menu. */
 const PART_ICON: Record<PartKind, PhosphorIcon> = {
   reading: TextAlignLeft,
@@ -465,8 +480,8 @@ export function PageEditor({
   arriveAt?: string | undefined;
   /**
    * Where to draw the bar of blocks, which adds to the end of the lesson:
-   * an element the lesson editor keeps in its footer. Null until that
-   * element exists. DECISIONS 304.
+   * an element the lesson editor keeps docked under the lesson. Null until
+   * that element exists. DECISIONS 304.
    */
   blockBar: HTMLElement | null;
   onChange: (next: PageContent) => void;
@@ -551,10 +566,16 @@ export function PageEditor({
       </ol>
 
       {parts.length > 0 ? null : (
-        <div className="rounded-card border border-dashed border-border px-6 py-12 text-center">
-          <p className="font-display text-lg">Nothing in this lesson yet</p>
+        <div className="rounded-card border border-dashed border-border px-6 py-8 text-center">
+          <h3
+            id={EMPTY_PAGE_HEADING}
+            tabIndex={-1}
+            className="font-display text-lg focus-visible:outline-none"
+          >
+            Nothing in this lesson yet
+          </h3>
           <p className="mx-auto max-w-md pt-1 text-sm text-pretty text-muted-foreground">
-            Pick what it starts with from the bar at the bottom of the page: text, a
+            Pick what it starts with from the bar at the bottom of the screen: text, a
             video, a question, or anything else there.
           </p>
         </div>
@@ -568,54 +589,100 @@ export function PageEditor({
 /** Every block the bar offers: all of them but Continue, which is a part's new screen. */
 const BAR_KINDS = BLOCK_KINDS.filter((entry) => entry.kind !== "CONTINUE");
 
+/** "text", "labelled graphic", "PDF": a block's name inside a sentence. */
+function inSentence(label: string): string {
+  return label === label.toUpperCase() ? label : label.toLowerCase();
+}
+
 /**
- * The bar of blocks along the bottom of a lesson. DECISIONS 304.
+ * The bar of blocks docked along the bottom of a lesson. DECISIONS 304, 311.
  *
  * Every kind of block, one click away wherever the lesson has been scrolled
  * to, each added at the end. The buttons inside the lesson ("Add to this
  * part", "New part here", a block's own plus) are still how something is put
  * in the middle.
  *
- * Icons with their names as tooltips, because fourteen words do not fit on
- * one line: each button is named for a screen reader, and the name shows on
- * hover and on keyboard focus. On a narrow screen the bar scrolls sideways
- * rather than wrapping over the lesson.
+ * Each block's name is written under its icon wherever there is room for all
+ * fourteen, and always for a finger, which cannot open a tooltip: there the
+ * bar scrolls sideways when it has to (the `named` variant, in globals.css).
+ * Anywhere else the name is a tooltip, and a bar too narrow for one row of
+ * icons is two rows of seven, so a mouse never has to scroll it. For a
+ * keyboard it is one Tab stop. DECISIONS 306.
  */
 export function BlockBar({ onAdd }: { onAdd: (kind: PageBlockKind) => void }) {
   return (
     <TooltipProvider>
-      <div
-        role="toolbar"
-        aria-label="Add a block to the end of this lesson"
-        className="flex items-center gap-1 overflow-x-auto px-0.5 pt-0.5 pb-3"
-      >
-        <span className="shrink-0 pr-1 text-sm font-medium text-muted-foreground">
-          Add
-        </span>
-        {BAR_KINDS.map(({ kind, label, icon: KindIcon }) => (
-          <Tooltip key={kind}>
-            <TooltipTrigger asChild>
-              <Button
-                type="button"
-                variant="outline"
-                // The small size: fourteen fit beside the outline at 1280px.
-                size="icon-sm"
-                className="shrink-0 rounded-full"
-                aria-label={`Add ${label.toLowerCase()} at the end of the lesson`}
-                onClick={() => {
-                  onAdd(kind);
-                }}
-              >
-                <KindIcon weight={ICON_WEIGHT} aria-hidden />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="top" sideOffset={6}>
-              {label}
-            </TooltipContent>
-          </Tooltip>
-        ))}
+      <div className="@container/blocks rounded-t-card border border-b-0 border-border bg-card">
+        <Toolbar
+          aria-label="Add a block to the end of this lesson"
+          // 8px of room all round: a focus ring is drawn 4px outside its
+          // button, and a bar that scrolls cuts off anything past its own edge.
+          className="grid scroll-px-2 grid-cols-7 justify-items-center gap-y-1 overflow-x-auto p-2 @min-[39rem]/blocks:flex @min-[39rem]/blocks:justify-between named:flex named:justify-between"
+        >
+          {BAR_KINDS.map((entry) => (
+            <BlockButton
+              key={entry.kind}
+              label={entry.label}
+              icon={entry.icon}
+              onAdd={() => {
+                onAdd(entry.kind);
+              }}
+            />
+          ))}
+        </Toolbar>
       </div>
     </TooltipProvider>
+  );
+}
+
+function BlockButton({
+  label,
+  icon: KindIcon,
+  onAdd,
+}: {
+  label: string;
+  icon: PhosphorIcon;
+  onAdd: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const written = useRef<HTMLSpanElement>(null);
+
+  return (
+    // Equal places in a wide bar, so the icons are evenly spaced however long
+    // their names are; the longest is a little wider than its place.
+    <div className="flex shrink-0 justify-center @min-[65rem]/blocks:min-w-0 @min-[65rem]/blocks:flex-1">
+      <Tooltip
+        open={open}
+        onOpenChange={(next) => {
+          // Only where the name is not under the icon already. Asked of the page
+          // because the tooltip is drawn outside the bar, where the bar's width
+          // cannot style it.
+          setOpen(next && written.current?.getClientRects().length === 0);
+        }}
+      >
+        <TooltipTrigger asChild>
+          <ToolbarButton
+            type="button"
+            className="group flex min-w-10 shrink-0 flex-col items-center gap-1 rounded-full named:rounded-control named:px-1 named:py-0.5"
+            aria-label={`Add ${inSentence(label)} at the end of the lesson`}
+            onClick={onAdd}
+          >
+            <span className="grid size-10 place-items-center rounded-full bg-foreground/8 transition-[background-color,color,scale] duration-150 ease-out group-hover:bg-primary/25 group-active:scale-92 group-active:bg-primary group-active:text-primary-foreground">
+              <KindIcon size={20} weight={ICON_WEIGHT} aria-hidden />
+            </span>
+            <span
+              ref={written}
+              className="hidden min-w-12 text-center text-xs whitespace-nowrap text-muted-foreground group-hover:text-foreground named:block"
+            >
+              {label}
+            </span>
+          </ToolbarButton>
+        </TooltipTrigger>
+        <TooltipContent side="top" sideOffset={6}>
+          Add {inSentence(label)}
+        </TooltipContent>
+      </Tooltip>
+    </div>
   );
 }
 
@@ -722,7 +789,7 @@ function PartCard({
       id={`part-${String(number)}`}
       aria-labelledby={`part-${String(number)}-heading`}
       className={cn(
-        "scroll-mt-24 rounded-card border bg-card",
+        "scroll-mt-4 rounded-card border bg-card",
         isNew ? "border-primary" : "border-border",
       )}
     >
@@ -1261,9 +1328,9 @@ export function BlockFields({
           chrome={onPage ? "bare" : "boxed"}
           focusOnMount={focusOnMount}
           // Still the stand-in: shown empty, so typing replaces it. DECISIONS 238.
-          content={block.html === TEXT_PLACEHOLDER_HTML ? "" : block.html}
+          content={isStandInText(block.html) ? "" : block.html}
           placeholder={
-            block.html === TEXT_PLACEHOLDER_HTML
+            isStandInText(block.html)
               ? "Write this lesson."
               : "Write this part of the lesson."
           }
