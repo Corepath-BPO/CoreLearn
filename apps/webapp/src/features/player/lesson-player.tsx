@@ -563,11 +563,13 @@ function LessonScreen({
   usePlayerShortcuts(
     useMemo(
       () => ({
+        // A running quiz owns the footer (DECISIONS 323), so J and K do
+        // nothing there: leaving would lose the answers given so far.
         onPrevious: () => {
-          if (canGoBack) goBack();
+          if (canGoBack && !ownsFooter) goBack();
         },
         onNext: () => {
-          if (canGoOn) goOn();
+          if (canGoOn && !ownsFooter) goOn();
         },
         onTogglePlay: togglePlay,
         onNewNote: () => {
@@ -579,7 +581,7 @@ function LessonScreen({
           setShortcutsOpen(true);
         },
       }),
-      [canGoBack, canGoOn, goBack, goOn, togglePlay],
+      [canGoBack, canGoOn, goBack, goOn, ownsFooter, togglePlay],
     ),
     !shortcutsOff && !drawerOpen,
   );
@@ -753,7 +755,15 @@ function LessonScreen({
     status = { text: "Saving your progress…", tone: "plain" };
   else if (finishesOnNext)
     // Not a timer (DECISIONS 273): the learner presses Next when they are done.
-    status = { text: "Next finishes this lesson", tone: "plain" };
+    // The words match the button: on the course's last lesson it says
+    // "Finish lesson", not "Next".
+    status = {
+      text:
+        nextId === null
+          ? "Finish lesson when you are done"
+          : "Next finishes this lesson",
+      tone: "plain",
+    };
   else if (earnsCompletion && !isComplete && !preview)
     status = {
       text:
