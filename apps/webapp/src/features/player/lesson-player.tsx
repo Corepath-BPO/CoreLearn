@@ -563,11 +563,13 @@ function LessonScreen({
   usePlayerShortcuts(
     useMemo(
       () => ({
+        // A running quiz owns the footer (DECISIONS 323), so J and K do
+        // nothing there: leaving would lose the answers given so far.
         onPrevious: () => {
-          if (canGoBack) goBack();
+          if (canGoBack && !ownsFooter) goBack();
         },
         onNext: () => {
-          if (canGoOn) goOn();
+          if (canGoOn && !ownsFooter) goOn();
         },
         onTogglePlay: togglePlay,
         onNewNote: () => {
@@ -579,7 +581,7 @@ function LessonScreen({
           setShortcutsOpen(true);
         },
       }),
-      [canGoBack, canGoOn, goBack, goOn, togglePlay],
+      [canGoBack, canGoOn, goBack, goOn, ownsFooter, togglePlay],
     ),
     !shortcutsOff && !drawerOpen,
   );
