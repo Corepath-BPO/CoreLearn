@@ -11,8 +11,8 @@ import {
 import { buildLearningFixture, type LearningFixture } from "../test/learning-fixture.js";
 
 /**
- * Who may read a quiz's questions and an assignment's brief, and hand work in
- * (DECISIONS 319). The ids of both are in the course detail even when the
+ * Who may read a quiz's questions and an assignment's brief, upload a file for
+ * the assignment and hand work in (DECISIONS 319). The ids of both are in the course detail even when the
  * lesson's content is withheld (315), so an id proves nothing: each route asks
  * for an enrolment on the course, or the right to edit it.
  *
@@ -63,9 +63,23 @@ const handIn = (cookie: string) =>
     .set("Cookie", cookie)
     .send({ assignmentId, text: "It is by the lift.", fileIds: [] });
 
+const PDF = Buffer.from("%PDF-1.7\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF\n");
+
+const uploadFile = (cookie: string) =>
+  api()
+    .post(`/api/v1/files?purpose=SUBMISSION&assignmentId=${assignmentId}`)
+    .set("Cookie", cookie)
+    .attach("file", PDF, "exit.pdf");
+
 const submissions = () => fixture.owner.submission.count({ where: { assignmentId } });
 
+const uploads = () =>
+  fixture.owner.storedFile.count({
+    where: { tenantId: fixture.tenantId, purpose: "SUBMISSION" },
+  });
+
 async function setCourse(data: {
+  status?: "DRAFT" | "PUBLISHED";
   visibility?: "CATALOG" | "ASSIGNED_ONLY";
   lessonsInOrder?: boolean;
 }): Promise<void> {
@@ -111,6 +125,13 @@ async function expectHandInRefused(cookie: string, code: Refusal): Promise<void>
   const response = await handIn(cookie).expect(422);
   expect(response.body.code).toBe(code);
   expect(await submissions()).toBe(0);
+}
+
+async function expectUploadRefused(cookie: string, code: Refusal): Promise<void> {
+  const before = await uploads();
+  const response = await uploadFile(cookie).expect(422);
+  expect(response.body.code).toBe(code);
+  expect(await uploads()).toBe(before);
 }
 
 async function expectQuizRead(cookie: string): Promise<void> {
@@ -166,12 +187,15 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await fixture.owner.submission.deleteMany({ where: { assignmentId } });
+  await fixture.owner.storedFile.deleteMany({
+    where: { tenantId: fixture.tenantId, purpose: "SUBMISSION" },
+  });
   await fixture.owner.courseInstructor.deleteMany({
     where: { courseId: fixture.courseId },
   });
   await fixture.owner.enrollment.deleteMany({ where: { courseId: fixture.courseId } });
   // Ada joins while it is in the catalogue; then it is assigned-only.
-  await setCourse({ visibility: "CATALOG", lessonsInOrder: false });
+  await setCourse({ status: "PUBLISHED", visibility: "CATALOG", lessonsInOrder: false });
   await api()
     .post(`/api/v1/enrollments/self/${fixture.courseId}`)
     .set("Cookie", ada)
@@ -184,13 +208,43 @@ describe("a learner who is not on an assigned-only course", () => {
 
   it("does not read its assignment's brief", () => expectBriefRefused(bo, "NOT_ALLOWED"));
 
+  it("does not upload a file for its assignment", () =>
+    expectUploadRefused(bo, "NOT_ALLOWED"));
+
   it("does not hand work in", () => expectHandInRefused(bo, "NOT_ALLOWED"));
 
   it("includes one who has left it", async () => {
     await fixture.owner.enrollment.deleteMany({ where: { courseId: fixture.courseId } });
     await expectQuizRefused(ada, "NOT_ALLOWED");
     await expectBriefRefused(ada, "NOT_ALLOWED");
+    await expectUploadRefused(ada, "NOT_ALLOWED");
     await expectHandInRefused(ada, "NOT_ALLOWED");
+  });
+});
+
+describe("a draft course", () => {
+  beforeEach(() => setCourse({ status: "DRAFT", visibility: "CATALOG" }));
+
+  it("is refused to a learner who is not on it", async () => {
+    await expectQuizRefused(bo, "NOT_ALLOWED");
+    await expectBriefRefused(bo, "NOT_ALLOWED");
+    await expectUploadRefused(bo, "NOT_ALLOWED");
+    await expectHandInRefused(bo, "NOT_ALLOWED");
+  });
+
+  it("is refused to an instructor who does not teach it", async () => {
+    await expectQuizRefused(cleo, "NOT_ALLOWED");
+    await expectBriefRefused(cleo, "NOT_ALLOWED");
+    await expectUploadRefused(cleo, "NOT_ALLOWED");
+  });
+
+  it("is previewed by somebody who may edit it", async () => {
+    await expectQuizRead(eve);
+    await expectBriefRead(eve);
+
+    await cleoTeaches();
+    await expectQuizRead(cleo);
+    await expectBriefRead(cleo);
   });
 });
 
@@ -199,6 +253,7 @@ describe("a learner who has not joined a catalogue course", () => {
     await setCourse({ visibility: "CATALOG" });
     await expectQuizRefused(bo, "NOT_ALLOWED");
     await expectBriefRefused(bo, "NOT_ALLOWED");
+    await expectUploadRefused(bo, "NOT_ALLOWED");
     await expectHandInRefused(bo, "NOT_ALLOWED");
 
     await api()
@@ -215,6 +270,7 @@ describe("a learner on the course", () => {
   it("reads the quiz and the brief, and hands work in", async () => {
     await expectQuizRead(ada);
     await expectBriefRead(ada);
+    await uploadFile(ada).expect(201);
     await handIn(ada).expect(200);
     expect(await submissions()).toBe(1);
   });
@@ -223,11 +279,13 @@ describe("a learner on the course", () => {
     await setCourse({ lessonsInOrder: true });
     await expectQuizRefused(ada, "LESSON_LOCKED");
     await expectBriefRefused(ada, "LESSON_LOCKED");
+    await expectUploadRefused(ada, "LESSON_LOCKED");
     await expectHandInRefused(ada, "LESSON_LOCKED");
 
     await finishTheLessonsBefore();
     await expectQuizRead(ada);
     await expectBriefRead(ada);
+    await uploadFile(ada).expect(201);
     await handIn(ada).expect(200);
   });
 });
@@ -243,9 +301,10 @@ describe("somebody who may edit the course, and is not on it", () => {
     await expectBriefRead(cleo);
   });
 
-  it("is not an instructor of some other course", async () => {
+  it("is not an instructor who does not teach it", async () => {
     await expectQuizRefused(cleo, "NOT_ALLOWED");
     await expectBriefRefused(cleo, "NOT_ALLOWED");
+    await expectUploadRefused(cleo, "NOT_ALLOWED");
     await expectHandInRefused(cleo, "NOT_ALLOWED");
   });
 });

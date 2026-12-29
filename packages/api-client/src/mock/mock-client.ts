@@ -390,6 +390,7 @@ export class MockApiClient implements ApiClient {
    */
   #assertMayOpenLesson(unitId: string): void {
     const courseId = this.#courseOfUnit(unitId);
+    if (courseId === null) throw notFound("That lesson");
     const user = this.#currentUser();
     const enrolled = this.#store.enrollments.some(
       (e) => e.userId === user.id && e.courseId === courseId,
@@ -4258,6 +4259,7 @@ export class MockApiClient implements ApiClient {
     }
     const assignment = this.#store.assignments.find((a) => a.id === assignmentId);
     if (!assignment) throw notFound("That assignment");
+    this.#assertMayOpenLesson(assignment.unitId);
     if (!assignment.allowFiles) {
       throw new ApiClientError(
         {
