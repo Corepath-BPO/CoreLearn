@@ -16,6 +16,7 @@ import {
   type RecordProgressRequest,
 } from "@corelearn/contracts";
 
+import { liveCertificate } from "../certificates/live-certificate.js";
 import { forbidden, lessonLocked, notAllowed, notFound } from "../common/api-error.js";
 import { COURSE_SUMMARY_SELECT, toCourseSummary } from "../courses/course.mappers.js";
 import {
@@ -438,6 +439,7 @@ export class ProgressService {
               userId: session.userId,
               courseId: enrollment.courseId,
               minutesSpent: outcome.minutesDone,
+              now,
             })
           : null;
 
@@ -558,15 +560,21 @@ export class ProgressService {
    */
   private async celebration(
     tx: Prisma.TransactionClient,
-    input: { userId: string; courseId: string; minutesSpent: number },
+    input: { userId: string; courseId: string; minutesSpent: number; now: Date },
   ): Promise<CourseCompletion> {
     const [course, certificate] = await Promise.all([
       tx.course.findUniqueOrThrow({
         where: { id: input.courseId },
         select: { id: true, title: true, category: true },
       }),
+      // Not one that was revoked or has expired: there may be a new one beside
+      // it, and an old one opens nothing worth celebrating.
       tx.certificate.findFirst({
-        where: { userId: input.userId, courseId: input.courseId },
+        where: {
+          userId: input.userId,
+          courseId: input.courseId,
+          ...liveCertificate(input.now),
+        },
         select: { id: true },
       }),
     ]);
