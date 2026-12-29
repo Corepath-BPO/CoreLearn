@@ -13,6 +13,7 @@ import { Button } from "@corelearn/ui/components/button";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { cn } from "@corelearn/ui/lib/utils";
 
+import { PlayerFooterBar } from "@/features/player/player-footer";
 import { AnswerInput, isAnswered } from "@/features/quiz/answer-inputs";
 
 type Question = QuizForLearner["questions"][number];
@@ -148,30 +149,58 @@ export function QuizQuestion({
         </p>
       ) : null}
 
-      <div className="flex items-center justify-between gap-3 border-t border-border pt-5">
-        <Button variant="outline" onClick={onPrevious} disabled={index === 0}>
-          <CaretLeft weight={ICON_WEIGHT} />
-          <span className="hidden sm:inline">Back</span>
-        </Button>
-
-        <p className="text-sm text-muted-foreground" aria-live="polite">
-          {answered ? null : "Not answered yet"}
-        </p>
-
-        {mustCheckFirst ? (
-          <Button onClick={onCheck} disabled={!answered || checking}>
-            {checking ? "Checking…" : "Check answer"}
+      {/* The quiz owns the footer: its buttons, none of the player's (plan P7). */}
+      <PlayerFooterBar
+        left={
+          <Button
+            variant="outline"
+            size="lg"
+            className="px-4"
+            aria-label="Previous question"
+            onClick={onPrevious}
+            disabled={index === 0}
+          >
+            <CaretLeft weight="bold" />
+            Back
           </Button>
-        ) : (
-          <Button onClick={onNext}>
-            <span className="hidden sm:inline">
+        }
+        status={
+          <>
+            <div aria-hidden className="flex gap-1.5">
+              {Array.from({ length: total }, (_, dot) => (
+                <span
+                  key={dot}
+                  className={cn(
+                    "h-1.5 w-7 rounded-full",
+                    dot <= index ? "bg-primary" : "bg-border",
+                  )}
+                />
+              ))}
+            </div>
+            <p className="text-muted-foreground" aria-live="polite">
+              Question {index + 1} of {total}
+              {answered ? null : " · not answered yet"}
+            </p>
+          </>
+        }
+        right={
+          mustCheckFirst ? (
+            <Button
+              size="lg"
+              className="px-5 font-bold"
+              onClick={onCheck}
+              disabled={!answered || checking}
+            >
+              {checking ? "Checking…" : "Check answer"}
+            </Button>
+          ) : (
+            <Button size="lg" className="px-5 font-bold" onClick={onNext}>
               {isLast ? "Review answers" : "Next question"}
-            </span>
-            <span className="sm:hidden">{isLast ? "Review" : "Next"}</span>
-            <CaretRight weight={ICON_WEIGHT} />
-          </Button>
-        )}
-      </div>
+              <CaretRight weight="bold" />
+            </Button>
+          )
+        }
+      />
     </div>
   );
 }

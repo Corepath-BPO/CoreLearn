@@ -52,18 +52,8 @@ export const LEARNER_NAV: readonly NavItem[] = [
   { href: "/learning", label: "My learning", icon: GraduationCap, matchPrefix: true },
   { href: "/catalog", label: "Catalog", icon: Compass, matchPrefix: true },
   { href: "/paths", label: "Paths", icon: Path, matchPrefix: true },
-];
-
-/**
- * The phone tab bar carries four destinations at most — a fifth makes every
- * target too narrow for a comfortable touch area.
- */
-export const LEARNER_MOBILE_NAV: readonly NavItem[] = LEARNER_NAV;
-
-/** Reachable from the avatar menu rather than the main bar. */
-export const LEARNER_SECONDARY_NAV: readonly NavItem[] = [
-  { href: "/achievements", label: "Achievements", icon: Trophy },
-  { href: "/leaderboard", label: "Leaderboard", icon: Medal },
+  // In the main bar, not the avatar menu: a learner's proof of training is one
+  // click from anywhere (COR-5 Q7).
   {
     href: "/certificates",
     label: "Certificates",
@@ -71,6 +61,21 @@ export const LEARNER_SECONDARY_NAV: readonly NavItem[] = [
     matchPrefix: true,
     feature: "certificates",
   },
+];
+
+/**
+ * The phone tab bar carries four tabs at most — a fifth makes every target
+ * too narrow for a comfortable touch area. These three and More.
+ */
+export const LEARNER_MOBILE_NAV: readonly NavItem[] = LEARNER_NAV.slice(0, 3);
+
+/** Behind the phone tab bar's More: the rest of the main bar. */
+export const LEARNER_MOBILE_MORE: readonly NavItem[] = LEARNER_NAV.slice(3);
+
+/** Reachable from the avatar menu rather than the main bar. */
+export const LEARNER_SECONDARY_NAV: readonly NavItem[] = [
+  { href: "/achievements", label: "Achievements", icon: Trophy },
+  { href: "/leaderboard", label: "Leaderboard", icon: Medal },
   { href: "/notes", label: "Notes", icon: NotePencil },
   { href: "/settings", label: "Settings", icon: GearSix },
 ];

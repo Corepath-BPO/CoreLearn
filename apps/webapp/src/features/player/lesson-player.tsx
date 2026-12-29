@@ -39,7 +39,6 @@ import {
   ErrorIllustration,
   NoCoursesIllustration,
 } from "@corelearn/ui/components/illustrations";
-import { formatDuration } from "@corelearn/ui/lib/format";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { cn } from "@corelearn/ui/lib/utils";
 
@@ -51,8 +50,12 @@ import {
 } from "@/features/course/outline-progress";
 import { CourseCompleteDialog } from "@/features/player/course-complete-dialog";
 import { gatesOf, partWith, partsOf } from "@/features/player/lesson-parts";
-import { ModuleComplete } from "@/features/player/module-complete";
+import { ModuleBand } from "@/features/player/module-band";
 import { NotesDrawer } from "@/features/player/notes-drawer";
+import {
+  PlayerFooterProvider,
+  usePlayerFooterSlot,
+} from "@/features/player/player-footer";
 import { PlayerOutline } from "@/features/player/player-outline";
 import { SurveyUnit } from "@/features/player/survey-unit";
 import { UnitPage, type PartReadiness } from "@/features/player/unit-page";
@@ -283,17 +286,23 @@ function LessonScreen({
   const [noteFocusSignal, setNoteFocusSignal] = useState(0);
   const [position, setPosition] = useState(0);
   const [completion, setCompletion] = useState<CourseCompletion | null>(null);
+  // Stays once the dialog is closed, so the screen behind it still says so.
+  const [courseFinished, setCourseFinished] = useState(false);
   // What the page last said about whether its part lets the learner go on,
   // and which part that was.
   const [readiness, setReadiness] = useState<{
     part: number;
     value: PartReadiness;
   } | null>(null);
+  // A running quiz takes the footer over, with its own buttons in it.
+  const {
+    slot: footerSlot,
+    setElement: setFooterElement,
+    taken: ownsFooter,
+  } = usePlayerFooterSlot();
   const onReadiness = useCallback((value: PartReadiness, at: number) => {
     setReadiness({ part: at, value });
   }, []);
-  const [moduleDone, setModuleDone] = useState(false);
-  const moduleTitleRef = useRef<HTMLHeadingElement | null>(null);
 
   const {
     unit,
@@ -394,22 +403,35 @@ function LessonScreen({
   );
 
   const { mutate: complete } = completeUnit;
-  const onComplete = useCallback(() => {
-    if (!enrollmentId) return;
-    // The last of what was watched goes first, so the server is asked about
-    // all of it rather than about the report before last.
-    void settle().then(() => {
-      complete(
-        { enrollmentId: toId(enrollmentId), unitId: toId(unitId), completed: true },
-        {
-          onSuccess: (result) => {
-            // Non-null only when this unit was the last one left in the course.
-            if (result.completion) setCompletion(result.completion);
+  /**
+   * Finishes the lesson, then `andThen` once the server has it — unless that
+   * finished the course, when the finish dialog comes first and stays.
+   */
+  const finishLesson = useCallback(
+    (andThen?: () => void) => {
+      if (!enrollmentId) return;
+      // The last of what was watched goes first, so the server is asked about
+      // all of it rather than about the report before last.
+      void settle().then(() => {
+        complete(
+          { enrollmentId: toId(enrollmentId), unitId: toId(unitId), completed: true },
+          {
+            onSuccess: (result) => {
+              // Non-null only when this unit was the last one left in the course.
+              if (result.completion) {
+                setCompletion(result.completion);
+                setCourseFinished(true);
+              } else andThen?.();
+            },
           },
-        },
-      );
-    });
-  }, [complete, enrollmentId, settle, unitId]);
+        );
+      });
+    },
+    [complete, enrollmentId, settle, unitId],
+  );
+  const onComplete = useCallback(() => {
+    finishLesson();
+  }, [finishLesson]);
 
   const previousId = data.previousUnitId;
   const nextId = data.nextUnitId;
@@ -422,11 +444,9 @@ function LessonScreen({
   usePrefetchPlayerUnit(courseSlug, nextLocked ? null : nextId);
 
   const goToLesson = useCallback(
-    (target: string | null, atEnd = false) => {
+    (target: string | null, query = "") => {
       if (target) {
-        router.push(
-          `/learn/${courseSlug}/${target}${atEnd ? "?part=last" : ""}` as never,
-        );
+        router.push(`/learn/${courseSlug}/${target}${query}` as never);
       }
     },
     [courseSlug, router],
@@ -436,10 +456,21 @@ function LessonScreen({
   const moduleIndex = outlineData ? moduleIndexOf(outlineData, unitId) : -1;
   const nextModuleIndex =
     outlineData && nextId ? moduleIndexOf(outlineData, nextId) : moduleIndex;
-  // Next lesson crosses into the next module: the Module complete screen
-  // comes between, once this lesson is done. Not in a preview, where nothing is.
-  const crossesModule =
-    !preview && isComplete && moduleIndex >= 0 && nextModuleIndex > moduleIndex;
+  // Next lesson crosses into the next module: the lesson it opens says this
+  // module is done, in a band. Not in a preview, where nothing is.
+  const crossesModule = !preview && moduleIndex >= 0 && nextModuleIndex > moduleIndex;
+  // Set by the lesson before, on the way in. Shown only once the outline
+  // agrees, so an address typed by hand cannot claim a module is done.
+  // Compared as text: a missing one read as a number is 0, the first module.
+  const moduleBefore = moduleIndex - 1;
+  const bandModule =
+    outlineData &&
+    moduleBefore >= 0 &&
+    searchParams.get("moduleDone") === String(moduleBefore) &&
+    modulesOf(outlineData)[moduleBefore]?.done ===
+      modulesOf(outlineData)[moduleBefore]?.total
+      ? moduleBefore
+      : null;
 
   // Whether the part on screen lets the learner go on. Until the page has
   // said so for this part, a part with a must-watch video is taken to be
@@ -452,55 +483,57 @@ function LessonScreen({
   const earnsCompletion =
     unit.completionCriteria.kind === "PASSED_QUIZ" ||
     unit.completionCriteria.kind === "SUBMITTED";
+  // A page is finished by pressing Next on its last part (COR-5 Q2 = A,
+  // DECISIONS 323): not by opening it, and not by reaching the end of it.
+  const finishesOnNext =
+    page !== null && !isComplete && !preview && !earnsCompletion && onLastPart;
   // A completion the server refused says why, in the footer, until the next try.
   const refusal = completeUnit.isError ? completeUnit.error.message : null;
 
+  const nextLessonQuery = crossesModule ? `?moduleDone=${String(moduleIndex)}` : "";
+
   const canGoBack = part > 0 || previousId !== null;
   const goBack = useCallback(() => {
-    if (moduleDone) {
-      setModuleDone(false);
-      return;
-    }
     if (part > 0) goToPart(part - 1);
-    else goToLesson(previousId, true);
-  }, [goToLesson, goToPart, moduleDone, part, previousId]);
+    else goToLesson(previousId, "?part=last");
+  }, [goToLesson, goToPart, part, previousId]);
 
+  /*
+   * Finishing this lesson is what opens the next one in a course that opens in
+   * order, so while Next is what finishes it, a locked next lesson does not
+   * hold it back.
+   */
   const canGoOn =
-    !unit.isLocked && partReady && (!onLastPart || nextId === null || !nextLocked);
+    !unit.isLocked &&
+    partReady &&
+    !completeUnit.isPending &&
+    (!onLastPart || nextId === null || !nextLocked || finishesOnNext);
   const goOn = useCallback(() => {
-    if (moduleDone) {
-      goToLesson(nextId);
-      return;
-    }
     if (!onLastPart) {
       goToPart(part + 1);
       return;
     }
-    if (nextId === null) {
-      router.push(`/courses/${courseSlug}` as never);
-      return;
-    }
-    if (crossesModule) {
-      setModuleDone(true);
-      window.scrollTo({ top: 0 });
-      return;
-    }
-    goToLesson(nextId);
+    const leave = () => {
+      if (nextId === null) {
+        router.push(`/courses/${courseSlug}` as never);
+        return;
+      }
+      goToLesson(nextId, nextLessonQuery);
+    };
+    if (finishesOnNext) finishLesson(leave);
+    else leave();
   }, [
     courseSlug,
-    crossesModule,
+    finishLesson,
+    finishesOnNext,
     goToLesson,
     goToPart,
-    moduleDone,
     nextId,
+    nextLessonQuery,
     onLastPart,
     part,
     router,
   ]);
-
-  useEffect(() => {
-    if (moduleDone) moduleTitleRef.current?.focus({ preventScroll: true });
-  }, [moduleDone]);
 
   const togglePlay = useCallback(() => {
     // `hls-video` is a custom element that keeps its <video> in shadow DOM, so
@@ -531,10 +564,10 @@ function LessonScreen({
     useMemo(
       () => ({
         onPrevious: () => {
-          if (canGoBack || moduleDone) goBack();
+          if (canGoBack) goBack();
         },
         onNext: () => {
-          if (canGoOn || moduleDone) goOn();
+          if (canGoOn) goOn();
         },
         onTogglePlay: togglePlay,
         onNewNote: () => {
@@ -546,7 +579,7 @@ function LessonScreen({
           setShortcutsOpen(true);
         },
       }),
-      [canGoBack, canGoOn, goBack, goOn, moduleDone, togglePlay],
+      [canGoBack, canGoOn, goBack, goOn, togglePlay],
     ),
     !shortcutsOff && !drawerOpen,
   );
@@ -616,14 +649,12 @@ function LessonScreen({
           title={unit.title}
           lessonLabel={lessonLabel}
           estimatedMinutes={unit.estimatedMinutes}
-          completionCriteria={unit.completionCriteria}
           blockPositions={progress?.blockPositions ?? {}}
           blockWatched={progress?.blockWatched ?? {}}
           seekTo={seekTo}
           alreadyComplete={isComplete}
           preview={preview}
           onPosition={onPosition}
-          onComplete={onComplete}
           onGoToPart={goToPart}
           onReadiness={onReadiness}
         />
@@ -666,8 +697,9 @@ function LessonScreen({
           unitComplete={isComplete}
           onPassed={onComplete}
           hasNext={nextId !== null}
+          courseFinished={courseFinished}
           onContinue={() => {
-            if (nextId) goToLesson(nextId);
+            if (nextId && !courseFinished) goToLesson(nextId, nextLessonQuery);
             else router.push(`/courses/${courseSlug}` as never);
           }}
         />
@@ -719,6 +751,9 @@ function LessonScreen({
   else if (onLastPart && isComplete) status = { text: "Lesson complete", tone: "done" };
   else if (onLastPart && completeUnit.isPending)
     status = { text: "Saving your progress…", tone: "plain" };
+  else if (finishesOnNext)
+    // Not a timer (DECISIONS 273): the learner presses Next when they are done.
+    status = { text: "Next finishes this lesson", tone: "plain" };
   else if (earnsCompletion && !isComplete && !preview)
     status = {
       text:
@@ -742,308 +777,301 @@ function LessonScreen({
 
   const nextLabel = !onLastPart
     ? "Next"
-    : nextId === null
-      ? "Course home"
-      : "Next lesson";
+    : nextId !== null
+      ? "Next lesson"
+      : finishesOnNext
+        ? "Finish lesson"
+        : "Course home";
   const totals = outlineData ? lessonTotals(outlineData) : null;
 
   return (
-    <div className="flex min-h-dvh flex-col">
-      <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur">
-        <div className="flex min-h-16 items-center gap-4 px-3 py-2 sm:px-6">
-          <div className="flex min-w-0 flex-1 basis-0">
-            <Link
-              href={`/courses/${courseSlug}` as never}
-              aria-label="Course home"
-              className="inline-flex min-h-11 items-center gap-2 rounded-control px-1 font-semibold hover:text-primary-strong focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-            >
-              <X size={20} weight="bold" aria-hidden className="shrink-0" />
-              <span className="hidden truncate sm:inline">Course home</span>
-            </Link>
-          </div>
-
-          {preview ? (
-            <div className="flex min-w-0 items-center gap-2 text-sm">
-              <span className="shrink-0 rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning-foreground">
-                Preview
-              </span>
-              <span className="hidden truncate text-muted-foreground lg:inline">
-                What learners see. Nothing you do here is recorded.
-              </span>
-              <Button variant="ghost" size="sm" asChild className="shrink-0">
-                <Link href={builderHref as never}>
-                  <PencilSimple weight={ICON_WEIGHT} aria-hidden />
-                  <span className="hidden sm:inline">Back to the builder</span>
-                  <span className="sm:hidden">Builder</span>
-                </Link>
-              </Button>
+    <PlayerFooterProvider slot={footerSlot}>
+      <div className="flex min-h-dvh flex-col">
+        <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur">
+          <div className="flex min-h-16 items-center gap-4 px-3 py-2 sm:px-6">
+            <div className="flex min-w-0 flex-1 basis-0">
+              <Link
+                href={`/courses/${courseSlug}` as never}
+                aria-label="Course home"
+                className="inline-flex min-h-11 items-center gap-2 rounded-control px-1 font-semibold hover:text-primary-strong focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+              >
+                <X size={20} weight="bold" aria-hidden className="shrink-0" />
+                <span className="hidden truncate sm:inline">Course home</span>
+              </Link>
             </div>
-          ) : (
-            <div className="flex min-w-30 flex-[0_1_32.5rem] flex-col gap-1.5">
-              <p className="truncate text-center text-[13px] text-muted-foreground">
-                {moduleDone && totals ? (
-                  // Between modules there is no lesson to place, so the line
-                  // says how far through the course instead, as on the canvas.
-                  <>
+
+            {preview ? (
+              <div className="flex min-w-0 items-center gap-2 text-sm">
+                <span className="shrink-0 rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning-foreground">
+                  Preview
+                </span>
+                <span className="hidden truncate text-muted-foreground lg:inline">
+                  What learners see. Nothing you do here is recorded.
+                </span>
+                <Button variant="ghost" size="sm" asChild className="shrink-0">
+                  <Link href={builderHref as never}>
+                    <PencilSimple weight={ICON_WEIGHT} aria-hidden />
+                    <span className="hidden sm:inline">Back to the builder</span>
+                    <span className="sm:hidden">Builder</span>
+                  </Link>
+                </Button>
+              </div>
+            ) : (
+              <div className="flex min-w-30 flex-[0_1_32.5rem] flex-col gap-1.5">
+                <p className="truncate text-center text-[13px] text-muted-foreground">
+                  {outlineData && moduleIndex >= 0 ? (
                     <span className="font-semibold text-foreground">
-                      {totals.done} of {totals.total}{" "}
-                      {totals.total === 1 ? "lesson" : "lessons"} done
+                      Module {moduleIndex + 1} of {outlineData.sections.length}
                     </span>
-                    {totals.minutesLeft > 0
-                      ? ` · ${formatDuration(totals.minutesLeft)} to go`
-                      : null}
-                  </>
-                ) : null}
-                {!moduleDone && outlineData && moduleIndex >= 0 ? (
-                  <span className="font-semibold text-foreground">
-                    Module {moduleIndex + 1} of {outlineData.sections.length}
-                  </span>
-                ) : null}
-                {!moduleDone && outlineData && moduleIndex >= 0 ? " · " : null}
-                {moduleDone ? null : sectionTitle}
-              </p>
-              {outlineData ? (
-                <ModuleBar outline={outlineData} current={moduleIndex} />
-              ) : (
-                <div className="h-1.5 rounded-full bg-muted" aria-hidden />
-              )}
-            </div>
-          )}
+                  ) : null}
+                  {outlineData && moduleIndex >= 0 ? " · " : null}
+                  {sectionTitle}
+                </p>
+                {outlineData ? (
+                  <ModuleBar outline={outlineData} current={moduleIndex} />
+                ) : (
+                  <div className="h-1.5 rounded-full bg-muted" aria-hidden />
+                )}
+              </div>
+            )}
 
-          {/*
+            {/*
             Every one of these keeps its name when its label goes. The labels
             are hidden below `sm` to fit a phone, and the `aria-label` always
             contains whatever text is on screen at any width, so SC 2.5.3
             holds as the labels come and go.
           */}
-          <div className="flex min-w-0 flex-1 basis-0 items-center justify-end gap-1">
-            <Button
-              variant={contentsOpen ? "secondary" : "ghost"}
-              aria-label="Contents"
-              aria-expanded={contentsOpen}
-              className="px-2.5 font-semibold sm:px-3"
-              onClick={() => {
-                setNotesOpen(false);
-                setContentsOpen(true);
-              }}
-            >
-              <ListBullets weight={ICON_WEIGHT} />
-              <span className="hidden sm:inline">Contents</span>
-            </Button>
-            <Button
-              variant={notesOpen ? "secondary" : "ghost"}
-              aria-label="Notes"
-              aria-expanded={notesOpen}
-              className="px-2.5 font-semibold sm:px-3"
-              onClick={() => {
-                setContentsOpen(false);
-                setNotesOpen((open) => !open);
-              }}
-            >
-              <NotePencil weight={ICON_WEIGHT} />
-              <span className="hidden sm:inline">Notes</span>
-            </Button>
-            {/* A visible way in, because the switch that turns the shortcuts
+            <div className="flex min-w-0 flex-1 basis-0 items-center justify-end gap-1">
+              <Button
+                variant={contentsOpen ? "secondary" : "ghost"}
+                aria-label="Contents"
+                aria-expanded={contentsOpen}
+                className="px-2.5 font-semibold sm:px-3"
+                onClick={() => {
+                  setNotesOpen(false);
+                  setContentsOpen(true);
+                }}
+              >
+                <ListBullets weight={ICON_WEIGHT} />
+                <span className="hidden sm:inline">Contents</span>
+              </Button>
+              <Button
+                variant={notesOpen ? "secondary" : "ghost"}
+                aria-label="Notes"
+                aria-expanded={notesOpen}
+                className="px-2.5 font-semibold sm:px-3"
+                onClick={() => {
+                  setContentsOpen(false);
+                  setNotesOpen((open) => !open);
+                }}
+              >
+                <NotePencil weight={ICON_WEIGHT} />
+                <span className="hidden sm:inline">Notes</span>
+              </Button>
+              {/* A visible way in, because the switch that turns the shortcuts
                 off lives on this sheet — and reaching it only by pressing "?"
                 would strand anyone who had just used it. */}
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Keyboard shortcuts"
-              className="hidden text-muted-foreground sm:inline-flex"
-              onClick={() => {
-                setShortcutsOpen(true);
-              }}
-            >
-              <Keyboard weight={ICON_WEIGHT} />
-            </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Keyboard shortcuts"
+                className="hidden text-muted-foreground sm:inline-flex"
+                onClick={() => {
+                  setShortcutsOpen(true);
+                }}
+              >
+                <Keyboard weight={ICON_WEIGHT} />
+              </Button>
+            </div>
           </div>
-        </div>
-      </header>
+        </header>
 
-      {moduleDone && outlineData ? (
-        <ModuleComplete
-          outline={outlineData}
-          finished={moduleIndex}
-          courseSlug={courseSlug}
-          titleRef={moduleTitleRef}
-          onStartNext={() => {
-            goToLesson(nextId);
-          }}
-        />
-      ) : (
-        <main className="flex flex-1 flex-col">{renderUnit()}</main>
-      )}
+        <main className="flex flex-1 flex-col">
+          {bandModule !== null && outlineData ? (
+            <ModuleBand outline={outlineData} finished={bandModule} />
+          ) : null}
+          {renderUnit()}
+        </main>
 
-      {moduleDone ? null : (
-        <footer className="sticky bottom-0 z-20 border-t border-border bg-background/95 backdrop-blur">
-          {/*
+        {/* Where a lesson's own footer goes. `contents`, so it sticks as this one does. */}
+        <div ref={setFooterElement} className="contents" />
+
+        {ownsFooter ? null : (
+          <footer className="sticky bottom-0 z-20 border-t border-border bg-background/95 backdrop-blur">
+            {/*
             One row from sm up: Previous, where the learner is (or what is
             holding them), Next. On a phone the middle takes a row of its own
             above the buttons, because it is the reason Next is greyed out.
             One element either way, so a screen reader hears it once.
           */}
-          <div className="mx-auto flex max-w-300 flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-3 sm:min-h-19 sm:flex-nowrap sm:px-6">
-            <Button
-              variant="outline"
-              size="lg"
-              className="px-4"
-              aria-label={part > 0 ? "Previous part" : "Previous lesson"}
-              onClick={goBack}
-              disabled={!canGoBack}
-            >
-              <CaretLeft weight="bold" />
-              Previous
-            </Button>
+            <div className="mx-auto flex max-w-300 flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-3 sm:min-h-19 sm:flex-nowrap sm:px-6">
+              <Button
+                variant="outline"
+                size="lg"
+                className="px-4"
+                aria-label={part > 0 ? "Previous part" : "Previous lesson"}
+                onClick={goBack}
+                disabled={!canGoBack}
+              >
+                <CaretLeft weight="bold" />
+                Previous
+              </Button>
 
-            <div className="order-first flex basis-full flex-col items-center gap-1.5 text-center sm:order-none sm:basis-auto">
-              {partCount > 1 ? (
-                <div aria-hidden className="flex gap-1.5">
-                  {parts.map((entry, partIndex) => (
-                    <span
-                      key={entry.blocks[0]?.id ?? partIndex}
-                      className={cn(
-                        "h-1.5 w-7 rounded-full",
-                        partIndex <= part ? "bg-primary" : "bg-border",
-                      )}
+              <div className="order-first flex basis-full flex-col items-center gap-1.5 text-center sm:order-none sm:basis-auto">
+                {partCount > 1 ? (
+                  <div aria-hidden className="flex gap-1.5">
+                    {parts.map((entry, partIndex) => (
+                      <span
+                        key={entry.blocks[0]?.id ?? partIndex}
+                        className={cn(
+                          "h-1.5 w-7 rounded-full",
+                          partIndex <= part ? "bg-primary" : "bg-border",
+                        )}
+                      />
+                    ))}
+                  </div>
+                ) : null}
+                <p
+                  id="lesson-status"
+                  role={status.alert ? "alert" : "status"}
+                  className={cn(
+                    "flex items-center justify-center gap-2 text-sm text-pretty",
+                    status.tone === "warn" && "text-warning-foreground",
+                    status.tone === "wait" && "text-warning-foreground",
+                    status.tone === "done" && "font-semibold text-primary-strong",
+                    status.tone === "plain" && "text-muted-foreground",
+                  )}
+                >
+                  {StatusIcon ? (
+                    <StatusIcon
+                      size={16}
+                      weight={status.tone === "done" ? "fill" : ICON_WEIGHT}
+                      aria-hidden
+                      className="shrink-0"
                     />
+                  ) : unit.isLocked ? (
+                    <Lock
+                      size={16}
+                      weight={ICON_WEIGHT}
+                      aria-hidden
+                      className="shrink-0"
+                    />
+                  ) : null}
+                  {status.text}
+                </p>
+              </div>
+
+              <Button
+                size="lg"
+                // Greyed rather than green while it waits: a locked door, not a way on.
+                variant={canGoOn ? "default" : "secondary"}
+                className={cn("px-5 font-bold", !canGoOn && "font-semibold")}
+                onClick={goOn}
+                disabled={!canGoOn}
+                aria-label={canGoOn ? undefined : `${nextLabel}, locked`}
+                aria-describedby={canGoOn ? undefined : "lesson-status"}
+              >
+                {canGoOn ? null : <Lock weight={ICON_WEIGHT} aria-hidden />}
+                {nextLabel}
+                {canGoOn ? <CaretRight weight="bold" /> : null}
+              </Button>
+            </div>
+          </footer>
+        )}
+
+        {contentsOpen ? (
+          <Drawer
+            side="left"
+            label="Contents"
+            onClose={closeContents}
+            footer={
+              <div className="border-t border-border px-5 py-3.5">
+                <Link
+                  href={`/courses/${courseSlug}` as never}
+                  className="inline-flex min-h-11 items-center gap-2 font-semibold text-primary-strong hover:underline"
+                >
+                  Go to the course home
+                  <CaretRight weight="bold" aria-hidden />
+                </Link>
+              </div>
+            }
+          >
+            <div className="flex flex-col gap-2 border-b border-border px-5 py-4.5">
+              <span className="font-semibold">{courseTitle}</span>
+              {totals ? (
+                <>
+                  <div
+                    className="h-1.5 overflow-hidden rounded-full bg-muted"
+                    role="progressbar"
+                    aria-label={`${courseTitle} progress`}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={totals.percent}
+                  >
+                    <div
+                      className="h-1.5 bg-primary"
+                      style={{ width: `${String(totals.percent)}%` }}
+                    />
+                  </div>
+                  <span className="text-[13px] text-muted-foreground">
+                    {totals.percent}% · {totals.done} of {totals.total} lessons done
+                  </span>
+                </>
+              ) : null}
+            </div>
+            <div className="flex-1 overflow-y-auto px-3 pt-3 pb-5">
+              {outlineData ? (
+                <PlayerOutline
+                  outline={outlineData}
+                  courseSlug={courseSlug}
+                  currentUnitId={unitId}
+                  hereLabel={hereLabel}
+                  onNavigate={closeContents}
+                />
+              ) : (
+                <div className="space-y-2" aria-busy>
+                  {[0, 1, 2, 3, 4].map((row) => (
+                    <Skeleton key={row} className="h-12 w-full" />
                   ))}
                 </div>
-              ) : null}
-              <p
-                id="lesson-status"
-                role={status.alert ? "alert" : "status"}
-                className={cn(
-                  "flex items-center justify-center gap-2 text-sm text-pretty",
-                  status.tone === "warn" && "text-warning-foreground",
-                  status.tone === "wait" && "text-warning-foreground",
-                  status.tone === "done" && "font-semibold text-primary-strong",
-                  status.tone === "plain" && "text-muted-foreground",
-                )}
-              >
-                {StatusIcon ? (
-                  <StatusIcon
-                    size={16}
-                    weight={status.tone === "done" ? "fill" : ICON_WEIGHT}
-                    aria-hidden
-                    className="shrink-0"
-                  />
-                ) : unit.isLocked ? (
-                  <Lock size={16} weight={ICON_WEIGHT} aria-hidden className="shrink-0" />
-                ) : null}
-                {status.text}
-              </p>
+              )}
             </div>
+          </Drawer>
+        ) : null}
 
-            <Button
-              size="lg"
-              // Greyed rather than green while it waits: a locked door, not a way on.
-              variant={canGoOn ? "default" : "secondary"}
-              className={cn("px-5 font-bold", !canGoOn && "font-semibold")}
-              onClick={goOn}
-              disabled={!canGoOn}
-              aria-label={canGoOn ? undefined : `${nextLabel}, locked`}
-              aria-describedby={canGoOn ? undefined : "lesson-status"}
-            >
-              {canGoOn ? null : <Lock weight={ICON_WEIGHT} aria-hidden />}
-              {nextLabel}
-              {canGoOn ? <CaretRight weight="bold" /> : null}
-            </Button>
-          </div>
-        </footer>
-      )}
-
-      {contentsOpen ? (
-        <Drawer
-          side="left"
-          label="Contents"
-          onClose={closeContents}
-          footer={
-            <div className="border-t border-border px-5 py-3.5">
-              <Link
-                href={`/courses/${courseSlug}` as never}
-                className="inline-flex min-h-11 items-center gap-2 font-semibold text-primary-strong hover:underline"
-              >
-                Go to the course home
-                <CaretRight weight="bold" aria-hidden />
-              </Link>
-            </div>
-          }
-        >
-          <div className="flex flex-col gap-2 border-b border-border px-5 py-4.5">
-            <span className="font-semibold">{courseTitle}</span>
-            {totals ? (
-              <>
-                <div
-                  className="h-1.5 overflow-hidden rounded-full bg-muted"
-                  role="progressbar"
-                  aria-label={`${courseTitle} progress`}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-valuenow={totals.percent}
-                >
-                  <div
-                    className="h-1.5 bg-primary"
-                    style={{ width: `${String(totals.percent)}%` }}
-                  />
-                </div>
-                <span className="text-[13px] text-muted-foreground">
-                  {totals.percent}% · {totals.done} of {totals.total} lessons done
-                </span>
-              </>
-            ) : null}
-          </div>
-          <div className="flex-1 overflow-y-auto px-3 pt-3 pb-5">
-            {outlineData ? (
-              <PlayerOutline
-                outline={outlineData}
-                courseSlug={courseSlug}
-                currentUnitId={unitId}
-                hereLabel={hereLabel}
-                onNavigate={closeContents}
+        {notesOpen ? (
+          <Drawer side="right" label="Notes" onClose={closeNotes}>
+            <div className="min-h-0 flex-1">
+              <NotesDrawer
+                unitId={unitId}
+                currentPosition={timeline ? position : null}
+                focusSignal={noteFocusSignal}
               />
-            ) : (
-              <div className="space-y-2" aria-busy>
-                {[0, 1, 2, 3, 4].map((row) => (
-                  <Skeleton key={row} className="h-12 w-full" />
-                ))}
-              </div>
-            )}
-          </div>
-        </Drawer>
-      ) : null}
+            </div>
+          </Drawer>
+        ) : null}
 
-      {notesOpen ? (
-        <Drawer side="right" label="Notes" onClose={closeNotes}>
-          <div className="min-h-0 flex-1">
-            <NotesDrawer
-              unitId={unitId}
-              currentPosition={timeline ? position : null}
-              focusSignal={noteFocusSignal}
-            />
-          </div>
-        </Drawer>
-      ) : null}
-
-      <ShortcutSheet
-        open={shortcutsOpen}
-        onOpenChange={setShortcutsOpen}
-        groups={PLAYER_SHORTCUTS}
-        enabled={!shortcutsOff}
-        onEnabledChange={(enabled) => {
-          setShortcutsOff(!enabled);
-        }}
-      />
-
-      {completion ? (
-        <CourseCompleteDialog
-          completion={completion}
-          open
-          onOpenChange={(next) => {
-            if (!next) setCompletion(null);
+        <ShortcutSheet
+          open={shortcutsOpen}
+          onOpenChange={setShortcutsOpen}
+          groups={PLAYER_SHORTCUTS}
+          enabled={!shortcutsOff}
+          onEnabledChange={(enabled) => {
+            setShortcutsOff(!enabled);
           }}
         />
-      ) : null}
-    </div>
+
+        {completion ? (
+          <CourseCompleteDialog
+            completion={completion}
+            courseSlug={courseSlug}
+            open
+            onOpenChange={(next) => {
+              if (!next) setCompletion(null);
+            }}
+          />
+        ) : null}
+      </div>
+    </PlayerFooterProvider>
   );
 }

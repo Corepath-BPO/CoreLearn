@@ -28,7 +28,6 @@ import {
   requiredWatchSeconds,
   timedBlocksOf,
   type AudioBlock,
-  type CompletionCriteria,
   type ImageBlock,
   type ListBlock,
   type PageBlock,
@@ -487,7 +486,6 @@ export type UnitPageProps = {
   /** "Lesson 3 of 9". */
   lessonLabel: string;
   estimatedMinutes: number;
-  completionCriteria: CompletionCriteria;
   /** Where each video or audio block got to last time, by block id. */
   blockPositions: Record<string, number>;
   /** How much of each the server has credited as watched, by block id. */
@@ -502,7 +500,6 @@ export type UnitPageProps = {
   /** Somebody who builds courses, previewing: nothing holds them back. */
   preview: boolean;
   onPosition: (blockId: string, seconds: number, watched: number) => void;
-  onComplete: () => void;
   onGoToPart: (part: number) => void;
   /** Whenever whether the part on screen lets the learner go on changes. */
   onReadiness?: (readiness: PartReadiness, part: number) => void;
@@ -525,9 +522,9 @@ export type UnitPageProps = {
  * (DECISIONS 268). Every other part lets them on at once: there is no timer
  * and no reading to the end any more.
  *
- * **Finishing.** The lesson finishes by itself once its last part is on
- * screen and everything that has to be watched has been. Mark complete is
- * gone: reaching the end of the lesson is finishing it.
+ * **Finishing.** Pressing Next on the last part finishes the lesson, once
+ * everything that has to be watched has been (COR-5 Q2 = A, DECISIONS 323).
+ * The player does that; this page only says whether the part lets them on.
  */
 export function UnitPage({
   content,
@@ -536,14 +533,12 @@ export function UnitPage({
   title,
   lessonLabel,
   estimatedMinutes,
-  completionCriteria,
   blockPositions,
   blockWatched,
   seekTo,
   alreadyComplete,
   preview,
   onPosition,
-  onComplete,
   onGoToPart,
   onReadiness,
 }: UnitPageProps) {
@@ -553,7 +548,6 @@ export function UnitPage({
   const [watchedNow, setWatchedNow] = useState<Record<string, number>>(blockWatched);
   const [positionsNow, setPositionsNow] = useState<Record<string, number>>({});
   const titleRef = useRef<HTMLHeadingElement | null>(null);
-  const completed = useRef(alreadyComplete);
   const lastPart = Math.max(0, parts.length - 1);
   const current = parts[Math.min(part, lastPart)];
 
@@ -586,7 +580,6 @@ export function UnitPage({
     titleRef.current?.focus({ preventScroll: true });
   }, [part]);
 
-  const everythingPlayed = timed.every((block) => played.has(block.id));
   const unwatchedHere = gatesOf(current).find((block) => !played.has(block.id));
   // Only reachable by coming back to a lesson half-done: an earlier part's
   // video still to watch, found from the last one.
@@ -621,14 +614,6 @@ export function UnitPage({
   useEffect(() => {
     onReadiness?.(preview ? { ready: true } : readiness, shownIndex);
   }, [onReadiness, preview, readiness, shownIndex]);
-
-  useEffect(() => {
-    if (completed.current || completionCriteria.kind === "PASSED_QUIZ") return;
-    if (completionCriteria.kind === "SUBMITTED") return;
-    if (part < lastPart || !everythingPlayed) return;
-    completed.current = true;
-    onComplete();
-  }, [completionCriteria.kind, everythingPlayed, lastPart, onComplete, part]);
 
   // Numbered dividers count up through the page, whichever part they are in.
   const dividerNumbers = useMemo(() => {

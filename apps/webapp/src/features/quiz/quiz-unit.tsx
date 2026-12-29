@@ -63,12 +63,15 @@ export function QuizUnit({
   onPassed,
   onContinue,
   hasNext,
+  courseFinished = false,
 }: {
   quizId: string;
   unitComplete: boolean;
   onPassed: () => void;
   onContinue: () => void;
   hasNext: boolean;
+  /** Passing this finished the course, so the results and their button say so. */
+  courseFinished?: boolean;
 }) {
   const quiz = useQuiz(quizId);
   const attemptsQuery = useQuizAttempts(quizId);
@@ -186,11 +189,14 @@ export function QuizUnit({
         attemptsLeft={attemptsLeft}
         celebrate={live}
         passedUnit={live && showing.passed}
+        courseFinished={live && showing.passed && courseFinished}
         continueLabel={
           live
-            ? hasNext
-              ? "Continue to the next lesson"
-              : "Back to the course"
+            ? courseFinished && showing.passed
+              ? "Back to the course"
+              : hasNext
+                ? "Continue to the next lesson"
+                : "Back to the course"
             : "Back to the quiz"
         }
         onContinue={() => {

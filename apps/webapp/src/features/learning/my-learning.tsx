@@ -3,12 +3,14 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import type {
+  EnrolledCourse,
   EnrollmentStatus,
   MyLearningParams,
   PathDetail,
 } from "@corelearn/contracts";
 import {
   useCourseCategories,
+  useMyCertificates,
   useMyLearning,
   usePathDetails,
   usePaths,
@@ -36,14 +38,21 @@ import { HomeError } from "@/features/home/home-error";
 import { PathRingCard } from "@/features/paths/path-ring-card";
 import { pathPercent } from "@/features/paths/path-progress";
 import { toDate } from "@/lib/dates";
+import {
+  NEXT_ACTION_LABELS,
+  actionOf,
+  expiredCourses,
+  nextHref,
+} from "@/lib/learner-next";
 
-type Tab = "IN_PROGRESS" | "NOT_STARTED" | "COMPLETED";
+type Tab = "IN_PROGRESS" | "NOT_STARTED" | "COMPLETED" | "EXPIRED";
 type View = "list" | "grid";
 
 const TABS: { value: Tab; label: string }[] = [
   { value: "IN_PROGRESS", label: "In progress" },
   { value: "NOT_STARTED", label: "Not started" },
   { value: "COMPLETED", label: "Completed" },
+  { value: "EXPIRED", label: "Expired" },
 ];
 
 const SORTS: { value: NonNullable<MyLearningParams["sort"]>; label: string }[] = [
@@ -63,11 +72,27 @@ const ALL_CATEGORIES = "__all__";
  * and the OVERDUE rows are folded in rather than hidden behind a fourth tab
  * nobody would think to click.
  *
+ * Expired is a finished course whose certificate has run out: it is no longer
+ * under Completed, because it has to be taken again.
+ *
  * Paths sit under the courses, each under the tab its percentage puts it in,
  * but only paths with a course this person is on: My learning is what is
  * theirs, and the Paths page is where every path is. They have no category,
  * so a category filter hides them. DECISIONS 275.
  */
+function RowAction({ item, renew }: { item: EnrolledCourse; renew: boolean }) {
+  const action = renew ? "RENEW" : actionOf(item);
+  const label = action === "REVIEW" ? "Review" : NEXT_ACTION_LABELS[action];
+  const href = nextHref(item, action, "learning");
+  return (
+    <Button size="sm" variant="outline" asChild>
+      <Link href={href} aria-label={`${label}: ${item.course.title}`}>
+        {label}
+      </Link>
+    </Button>
+  );
+}
+
 export function MyLearning() {
   const [tab, setTab] = useState<Tab>("IN_PROGRESS");
   const [view, setView] = useState<View>("list");
@@ -81,12 +106,28 @@ export function MyLearning() {
     useMemo(() => (category === ALL_CATEGORIES ? {} : { category }), [category]),
   );
 
+  const certificates = useMyCertificates();
+  const expired = useMemo(
+    () => expiredCourses(certificates.data ?? [], new Date()),
+    [certificates.data],
+  );
+
   const items = useMemo(() => {
     const all = learning.data?.items ?? [];
     const wanted: EnrollmentStatus[] =
-      tab === "IN_PROGRESS" ? ["IN_PROGRESS", "OVERDUE"] : [tab];
+      tab === "IN_PROGRESS"
+        ? ["IN_PROGRESS", "OVERDUE"]
+        : tab === "EXPIRED"
+          ? ["COMPLETED"]
+          : [tab];
 
-    const filtered = all.filter((item) => wanted.includes(item.enrollment.status));
+    const filtered = all.filter(
+      (item) =>
+        wanted.includes(item.enrollment.status) &&
+        (tab === "EXPIRED"
+          ? expired.has(item.course.id)
+          : tab !== "COMPLETED" || !expired.has(item.course.id)),
+    );
 
     return [...filtered].sort((a, b) => {
       switch (sort) {
@@ -103,7 +144,7 @@ export function MyLearning() {
           return b.enrollment.enrolledAt.localeCompare(a.enrollment.enrolledAt);
       }
     });
-  }, [learning.data, sort, tab]);
+  }, [expired, learning.data, sort, tab]);
 
   const counts = useMemo(() => {
     const all = learning.data?.items ?? [];
@@ -112,31 +153,37 @@ export function MyLearning() {
         (i) => i.enrollment.status === "IN_PROGRESS" || i.enrollment.status === "OVERDUE",
       ).length,
       NOT_STARTED: all.filter((i) => i.enrollment.status === "NOT_STARTED").length,
-      COMPLETED: all.filter((i) => i.enrollment.status === "COMPLETED").length,
+      COMPLETED: all.filter(
+        (i) => i.enrollment.status === "COMPLETED" && !expired.has(i.course.id),
+      ).length,
+      EXPIRED: all.filter(
+        (i) => i.enrollment.status === "COMPLETED" && expired.has(i.course.id),
+      ).length,
     };
-  }, [learning.data]);
+  }, [expired, learning.data]);
 
   const filtering = category !== ALL_CATEGORIES;
 
   const paths = usePaths();
   const pathDetails = usePathDetails((paths.data ?? []).map((path) => path.slug));
   const mine = new Set((learning.data?.items ?? []).map((item) => item.course.id));
-  const shownPaths = filtering
-    ? []
-    : pathDetails
-        .map((query) => query.data)
-        .filter((path): path is PathDetail => path !== undefined)
-        .filter((path) => path.steps.some((step) => mine.has(step.course.id)))
-        .map((path) => ({ path, percent: pathPercent(path) }))
-        .filter(({ percent }) =>
-          tab === "COMPLETED"
-            ? percent === 100
-            : tab === "NOT_STARTED"
-              ? percent === 0
-              : percent > 0 && percent < 100,
-        )
-        .sort((a, b) => b.percent - a.percent)
-        .map(({ path }) => path);
+  const shownPaths =
+    filtering || tab === "EXPIRED"
+      ? []
+      : pathDetails
+          .map((query) => query.data)
+          .filter((path): path is PathDetail => path !== undefined)
+          .filter((path) => path.steps.some((step) => mine.has(step.course.id)))
+          .map((path) => ({ path, percent: pathPercent(path) }))
+          .filter(({ percent }) =>
+            tab === "COMPLETED"
+              ? percent === 100
+              : tab === "NOT_STARTED"
+                ? percent === 0
+                : percent > 0 && percent < 100,
+          )
+          .sort((a, b) => b.percent - a.percent)
+          .map(({ path }) => path);
 
   return (
     <>
@@ -147,6 +194,8 @@ export function MyLearning() {
           <div className="flex flex-wrap items-center gap-3">
             <SegmentedControl
               label="Filter by status"
+              // Four do not fit across a phone.
+              className="flex-wrap"
               value={tab}
               onValueChange={setTab}
               options={TABS.map((item) => ({ ...item, count: counts[item.value] }))}
@@ -236,19 +285,23 @@ export function MyLearning() {
               <EmptyState
                 illustration={<NoCoursesIllustration />}
                 title={
-                  tab === "COMPLETED"
-                    ? "Nothing finished yet"
-                    : tab === "NOT_STARTED"
-                      ? "Nothing waiting to be started"
-                      : "Nothing in progress"
+                  tab === "EXPIRED"
+                    ? "No expired certificates"
+                    : tab === "COMPLETED"
+                      ? "Nothing finished yet"
+                      : tab === "NOT_STARTED"
+                        ? "Nothing waiting to be started"
+                        : "Nothing in progress"
                 }
                 body={
-                  tab === "COMPLETED"
-                    ? "Courses you finish will collect here, with their certificates."
-                    : "Browse the catalog to pick something up."
+                  tab === "EXPIRED"
+                    ? "When a certificate runs out, its course shows here. To earn it again, ask your administrator to reopen the course."
+                    : tab === "COMPLETED"
+                      ? "Courses you finish will collect here, with their certificates."
+                      : "Browse the catalog to pick something up."
                 }
                 action={
-                  tab === "COMPLETED" ? undefined : (
+                  tab === "COMPLETED" || tab === "EXPIRED" ? undefined : (
                     <Button asChild>
                       <Link href="/catalog">Browse catalog</Link>
                     </Button>
@@ -269,19 +322,9 @@ export function MyLearning() {
                       minutesRemaining: item.enrollment.minutesRemaining,
                       totalMinutes: item.course.estimatedMinutes,
                       due: toDate(item.enrollment.dueAt),
-                      completed: item.enrollment.status === "COMPLETED",
+                      completed: tab === "COMPLETED",
                     }}
-                    action={
-                      <Button size="sm" variant="outline" asChild>
-                        <Link href={`/courses/${item.course.slug}` as never}>
-                          {item.enrollment.status === "COMPLETED"
-                            ? "Review"
-                            : item.enrollment.progressPercent > 0
-                              ? "Resume"
-                              : "Start"}
-                        </Link>
-                      </Button>
-                    }
+                    action={<RowAction item={item} renew={tab === "EXPIRED"} />}
                   />
                 </li>
               ))}
@@ -303,7 +346,7 @@ export function MyLearning() {
                         progressPercent: item.enrollment.progressPercent,
                         minutesRemaining: item.enrollment.minutesRemaining,
                         due: toDate(item.enrollment.dueAt),
-                        completed: item.enrollment.status === "COMPLETED",
+                        completed: tab === "COMPLETED",
                       }}
                     />
                   </Link>

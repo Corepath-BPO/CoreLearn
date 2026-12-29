@@ -46,9 +46,34 @@ Updated at the end of every milestone.
 | —   | CoreTalentCraft            | ✅ Complete — awaiting review |
 | —   | A lesson from a document   | ✅ Complete — awaiting review |
 | —   | Learner To do list API     | ✅ Complete — awaiting review |
+| —   | Learner To do screens      | ✅ Complete — awaiting review |
 
 M22 to M26 and the front door were reported in their pull requests (#10 to #18) rather than
 here; their decisions are DECISIONS 207–217.
+
+---
+
+## — The learner To do screens ✅
+
+Phase L1 of the learner redesign (COR-5, COR-92), on the API from COR-91. The owner tried the
+prototype on `/dev/learner` and accepted it before these were built. DECISIONS 322 and 323.
+
+### Exit criteria
+
+| Criterion                                   | Result                                                              |
+| ------------------------------------------- | ------------------------------------------------------------------- |
+| Home leads with To do, most urgent first    | ✅ tabs To do, In progress, Completed, Expired; This week beside it |
+| Resume opens the lesson (Q3)                | ✅ `nextHref`; Start still opens the course home                    |
+| Certificates in the main navigation (Q7)    | ✅ beside Paths; under More on a phone                              |
+| Next finishes a lesson (Q2 = A)             | ✅ "Next finishes this lesson", then "Lesson complete"              |
+| A band ends a module                        | ✅ `ModuleBand` replaces the Module complete screen                 |
+| The quiz owns the footer; Retry when failed | ✅ `PlayerFooterBar`                                                |
+| The finish dialog offers the next To do     | ✅ in place of a recommended course                                 |
+
+### Not done
+
+- A learner cannot renew alone yet (320). The row says "Needs renewing" and to ask an
+  administrator to reopen the course, and its button says "See course".
 
 ---
 
