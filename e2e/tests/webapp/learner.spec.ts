@@ -294,6 +294,7 @@ test("a reopened quiz shows the answers it has already checked", async ({ page }
   await expect(page.getByText("Not quite")).toBeVisible();
 
   await page.reload();
+  await hideDevToolbar(page);
 
   // Where they left off: the question still to answer.
   await expect(
