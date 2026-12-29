@@ -51,6 +51,15 @@ function daysUntil(iso: string, now: Date): number {
   return Math.max(0, Math.ceil((Date.parse(iso) - now.getTime()) / 86_400_000));
 }
 
+/**
+ * The due date a row shows. A finished course to renew is past its due date
+ * by definition, and the API still sends it: showing it would say "Overdue"
+ * about work that is done. Its renewal note says what is due instead.
+ */
+function dueOf(item: TodoItem): Date | null {
+  return item.nextAction === "RENEW" ? null : toDate(item.enrollment.dueAt);
+}
+
 function ActionLink({
   item,
   action,
@@ -105,7 +114,7 @@ function TodoTab({ todo }: { todo: readonly TodoItem[] }) {
           category: first.course.category,
           progressPercent: first.enrollment.progressPercent,
           minutesRemaining: first.enrollment.minutesRemaining,
-          due: toDate(first.enrollment.dueAt),
+          due: dueOf(first),
           ...(first.nextAction === "RESUME" && first.nextUnitTitle
             ? { nextUnitTitle: first.nextUnitTitle }
             : {}),
@@ -126,7 +135,7 @@ function TodoTab({ todo }: { todo: readonly TodoItem[] }) {
                   category: item.course.category,
                   progressPercent: item.enrollment.progressPercent,
                   minutesRemaining: item.enrollment.minutesRemaining,
-                  due: toDate(item.enrollment.dueAt),
+                  due: dueOf(item),
                 }}
                 action={
                   <div className="flex flex-col items-end gap-1">
