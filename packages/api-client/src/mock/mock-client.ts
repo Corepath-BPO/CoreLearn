@@ -109,6 +109,15 @@ import {
   checkOutlinePlan,
   findPageProblem,
   publishIssues,
+  CORELEARN_SUPPORT_EMAIL,
+  FEATURE_OFF,
+  courseCompletionTable,
+  learnerProgressTable,
+  organisationFeatureLabel,
+  reportCsv,
+  reportFileName,
+  type ExportableReport,
+  type ReportRange,
   questionRowOf,
   rollUpEnrollment,
   withheldContent,
@@ -3953,6 +3962,26 @@ export class MockApiClient implements ApiClient {
           };
         });
     },
+
+    // The same two refusals as the API, then the same file. DECISIONS 316.
+    exportCsv: async (report: ExportableReport, range: ReportRange) => {
+      if (!PERMISSIONS_BY_ROLE[this.#currentUser().role].includes("report:export")) {
+        await this.#settle();
+        throw forbidden();
+      }
+      if (!this.#store.tenant.features.reportsExport) {
+        await this.#settle();
+        throw featureOffError("reportsExport");
+      }
+      const table =
+        report === "course-completion"
+          ? courseCompletionTable(await this.reports.courseCompletion(range))
+          : learnerProgressTable(await this.reports.learnerProgress(range));
+      return {
+        fileName: reportFileName(report, range),
+        data: new Blob([reportCsv(table)], { type: "text/csv;charset=utf-8" }),
+      };
+    },
   };
 
   readonly settings: ApiClient["settings"] = {
@@ -4248,6 +4277,17 @@ function directoryEntry(user: User): User {
       },
     },
   };
+}
+
+/** The API's FEATURE_OFF, word for word (`tenancy/limits.ts`). */
+function featureOffError(feature: "reportsExport"): ApiClientError {
+  return new ApiClientError(
+    {
+      code: FEATURE_OFF,
+      message: `${organisationFeatureLabel(feature)} is not part of your plan. To add it, write to ${CORELEARN_SUPPORT_EMAIL}.`,
+    },
+    403,
+  );
 }
 
 function notAllowedError(message: string): ApiClientError {

@@ -7363,3 +7363,35 @@ everything, open.
 served to anybody signed in to the organisation (M18). With the content withheld their ids
 are no longer in the course detail, but an id learned elsewhere still downloads. Checking a
 file against its lesson's enrolment and lock is left for a follow-up.
+
+---
+
+## 316 — The API makes a report's CSV, and refuses it without `report:export` or the feature
+
+**Context.** 263 called reports export "the one switch the API cannot enforce". Reports built
+the file in the browser from the rows on screen, and hid the button only when the
+organisation's `reportsExport` feature was off. The server had no export route, and nothing
+anywhere checked `report:export`. An instructor holds `report:view` and not `report:export`,
+but still saw Export CSV on Teach > Progress (COR-6).
+
+**Decision.**
+
+- The API builds the file: `GET /reports/course-completion/export` and
+  `GET /reports/learner-progress/export`, with the same `?range=` as the reports.
+- Each needs `report:export`. The service then refuses with `403 FEATURE_OFF` when the
+  organisation's plan has no export, before anything is read.
+- The rows are the ones the report shows that person. An instructor's would still be their
+  own courses, if the permission were ever granted to them.
+- The columns and the CSV live in the contracts (`report-export.ts`). There is one definition
+  for the API and the mock. Every cell goes through `csvCell`, so a formula someone typed
+  stays text, and the file starts with a byte-order mark.
+- The response is sent as an attachment with `Cache-Control: no-store`, as the
+  organisation's data export is.
+- Reports shows the button only when both rules allow it, and downloads from the API.
+- A test checks that every permission in the contract is named somewhere in the API outside
+  the file that grants them, so another permission nothing checks fails CI.
+
+**Consequence.** This supersedes the first sentence of 263's Consequence. One limit is
+accepted. The reports themselves must still return rows for the screen to work, so somebody
+with `report:view` can copy the table by hand. "Export off" means no file and no bulk
+download, not that the numbers are secret.
