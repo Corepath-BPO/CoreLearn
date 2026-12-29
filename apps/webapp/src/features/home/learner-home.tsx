@@ -13,6 +13,7 @@ import { StreakChip } from "@corelearn/ui/components/streak-chip";
 import { WeeklyStreak } from "@corelearn/ui/components/weekly-streak";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 
+import { courseHref } from "@/features/course/course-origin";
 import { HomeError } from "@/features/home/home-error";
 import { WelcomeState } from "@/features/home/welcome-state";
 import { toDate } from "@/lib/dates";
@@ -29,7 +30,7 @@ function ContinueCard({ item }: { item: EnrolledCourse }) {
   // To the course home, not straight into the player: the shape of the course
   // and where the learner is in it come first, and its one button goes on to
   // the exact lesson. DECISIONS 275.
-  const resumeHref = `/courses/${item.course.slug}` as const;
+  const resumeHref = courseHref(item.course.slug, "home");
 
   return (
     <CourseCard
@@ -175,7 +176,7 @@ export function LearnerHome() {
                   }}
                   action={
                     <Button size="sm" variant="outline" asChild>
-                      <Link href={`/courses/${item.course.slug}` as const}>Resume</Link>
+                      <Link href={courseHref(item.course.slug, "home")}>Resume</Link>
                     </Button>
                   }
                 />
@@ -191,7 +192,7 @@ export function LearnerHome() {
             {inProgress.map((item) => (
               <li key={item.enrollment.id}>
                 <Link
-                  href={`/courses/${item.course.slug}` as never}
+                  href={courseHref(item.course.slug, "home")}
                   className="block h-full rounded-card"
                 >
                   <CourseCard
@@ -218,7 +219,7 @@ export function LearnerHome() {
             {recommended.map((course) => (
               <li key={course.id}>
                 <Link
-                  href={`/courses/${course.slug}` as never}
+                  href={courseHref(course.slug, "home")}
                   className="block h-full rounded-card"
                 >
                   <CourseCard

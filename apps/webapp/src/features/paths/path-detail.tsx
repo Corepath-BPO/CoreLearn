@@ -21,6 +21,7 @@ import { ICON_WEIGHT, type PhosphorIcon } from "@corelearn/ui/lib/icon";
 import { formatDuration } from "@corelearn/ui/lib/format";
 import { cn } from "@corelearn/ui/lib/utils";
 
+import { courseHref } from "@/features/course/course-origin";
 import { HomeError } from "@/features/home/home-error";
 
 import { pathPercent } from "./path-progress";
@@ -58,7 +59,17 @@ function DetailSkeleton() {
  * the order is also in the heading text ("Step 2 of 3") — a journey drawn only
  * with dots and a line is a journey a screen reader cannot walk.
  */
-function Step({ step, index, total }: { step: PathStep; index: number; total: number }) {
+function Step({
+  step,
+  index,
+  total,
+  pathSlug,
+}: {
+  step: PathStep;
+  index: number;
+  total: number;
+  pathSlug: string;
+}) {
   const Icon = STEP_ICON[step.status];
   const done = step.status === "COMPLETED";
   const current = step.status === "CURRENT";
@@ -133,7 +144,7 @@ function Step({ step, index, total }: { step: PathStep; index: number; total: nu
             </p>
           ) : (
             <Button variant={current ? "default" : "outline"} size="sm" asChild>
-              <Link href={`/courses/${step.course.slug}` as never}>
+              <Link href={courseHref(step.course.slug, `path:${pathSlug}`)}>
                 {done ? "Review it" : current ? "Continue" : "Start"}
               </Link>
             </Button>
@@ -227,7 +238,13 @@ export function PathDetailView({ slug }: { slug: string }) {
 
       <ol className="max-w-3xl">
         {data.steps.map((step, index) => (
-          <Step key={step.course.id} step={step} index={index} total={total} />
+          <Step
+            key={step.course.id}
+            step={step}
+            index={index}
+            total={total}
+            pathSlug={slug}
+          />
         ))}
       </ol>
     </>

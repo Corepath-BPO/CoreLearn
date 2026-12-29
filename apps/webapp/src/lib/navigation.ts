@@ -314,6 +314,21 @@ export function canAccessAdmin(permissions: readonly Permission[]): boolean {
   return ADMIN_ENTRY_PERMISSIONS.some((permission) => permissions.includes(permission));
 }
 
+/** Any one of these builds courses, as the API's `COURSE_EDITING` has it. */
+const COURSE_EDITING_PERMISSIONS: readonly Permission[] = [
+  "course:create",
+  "course:edit",
+  "course:publish",
+  "course:delete",
+];
+
+/** Somebody who can open a course they are not on, as a preview. DECISIONS 200. */
+export function canBuildCourses(permissions: readonly Permission[]): boolean {
+  return COURSE_EDITING_PERMISSIONS.some((permission) =>
+    permissions.includes(permission),
+  );
+}
+
 /**
  * An href that arrived at runtime rather than being written in the source.
  *

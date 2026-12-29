@@ -7415,6 +7415,78 @@ Settings still use the full width: a lesson's bar of blocks is docked across it 
 
 ---
 
+## 318 — Somebody not on a course gets one button that works, or a sentence saying who assigns it
+
+**Context.** The course page offered Start to a learner who was not enrolled, and the player
+then refused them the lesson (Tess L1, COR-5). Every lesson row was the same dead link, and the
+card sent them back to the catalog to enrol. "How you finish" was three fixed lines that ignored
+the course's completion rule, though 302 had already written the sentence.
+
+**Decision.**
+
+- **One button, from how they stand with the course** (`course-standing.ts`):
+  - on the course: Start, Continue or Review, as before;
+  - a learner who may join (the organisation's setting is on, and the course is published and
+    in the catalog): **Add to my learning and start**. It enrols them, then opens the lesson the
+    API says is next;
+  - any other learner: no button, and "Your administrator assigns this course." An
+    assigned-only course says this even with self-enrolment on, because the API would refuse;
+  - somebody who builds courses: **Preview course**. Their lessons already open without an
+    enrolment (200), and a preview must not put an author in their own reports. They can still
+    add a course from the catalog.
+- Until it is known which of these they are, the card shows a skeleton, not a guess. If that
+  fails to load, it says so and offers Try again.
+- Lesson rows are links only for somebody the lessons open for.
+- **"How you finish" is `completionSentence`** for the learner, in the progress card under the
+  button. On a phone the card stays on the page without the percentage and the button, which are
+  in the bar at the bottom.
+- **The breadcrumb goes back to where the link was.** Links say so in the address
+  (`?from=catalog`, `home`, `notes` or `path:<slug>`, in `course-origin.ts`). Only those places
+  are understood, so an address cannot name a destination of its own. With none, it is My
+  learning, or the Catalog for a catalog course they are not on.
+- **On a phone the PDF's zoom controls are a row above the page.** They floated over its first
+  lines, because a phone's page fills the width.
+
+**Consequence.** No API change. This replaces 286's last sentence: with self-enrolment off the
+course page now says why it has no button. One gap is left in the API: the outline it sends
+somebody who is not enrolled still lists lessons being written, which the course detail leaves
+out (233), so the lesson count and "How you finish" can differ by those lessons until they join.
+
+---
+
+## 319 — A quiz's questions and an assignment's brief are for the people on the course
+
+**Context.** 315 keeps the id of a quiz or an assignment in a lesson it withholds, "because the
+routes behind it already check the lock and the enrolment". That was true of taking a quiz
+(283) and not of reading one. `assertLessonOpen` says nothing about somebody who is not
+enrolled, and it was the only check on three routes: the learner's copy of a quiz
+(`GET /quizzes/:id/learner`, which has no answer key), an assignment's brief
+(`GET /assignments/:id`) and handing work in (`POST /assignments/submit`). So a learner could
+read the questions and the brief of an assigned-only course they were never given, and put work
+in its marking queue, with ids the course detail had sent them.
+
+**Decision.** Those three ask what starting a quiz already asked: an enrolment on the course, or
+the right to edit it, and then whether the lesson has opened. It is one rule,
+`assertMayOpenLesson`, which is `assertMayTakeQuiz` with a wider name, and the mock has the same
+one. The refusal is the same too: 422, `NOT_ALLOWED`.
+
+- **The right to edit covers everybody who is not on the course and needs the brief**: the
+  builder, an author looking at their own course, and marking, since an instructor marks only
+  the courses they teach (216) and an administrator edits any.
+- **A catalogue course is no exception.** Its overview still shows its pages to somebody who has
+  not joined (315), but quizzes and assignments are only ever opened in the player, which
+  already answers that person 404. They join first.
+- **An instructor of another course is refused.** They can still preview its lessons (200), and
+  the preview shows a notice in place of a quiz or an assignment without asking for either.
+
+**Consequence.** This corrects the reason given in 315. What 315 decided stands: the ids stay in
+the course detail, and now say nothing on their own. Somebody who has left a course can no longer
+open its quiz or its brief, and still has their own attempts and what they handed in. Uploading a
+file for a hand-in still asks only what the assignment takes: a file that cannot be handed in is
+swept after a day, as any other left behind is.
+
+---
+
 ## 320 — The learner home sends one To do list, ordered by urgency in the contracts
 
 **Context.** The home page leads with Continue: the started course with the least time left.

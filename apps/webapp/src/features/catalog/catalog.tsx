@@ -32,6 +32,7 @@ import {
   NoResultsIllustration,
 } from "@corelearn/ui/components/illustrations";
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
+import { courseHref } from "@/features/course/course-origin";
 import { HomeError } from "@/features/home/home-error";
 import { compareLevels } from "@/lib/course-labels";
 
@@ -89,7 +90,7 @@ function CatalogTile({ course, canJoin }: { course: CourseSummary; canJoin: bool
         action={
           !canJoin ? undefined : enrol.isSuccess ? (
             <Button size="sm" asChild>
-              <Link href={`/courses/${course.slug}` as never}>Open it</Link>
+              <Link href={courseHref(course.slug, "catalog")}>Open it</Link>
             </Button>
           ) : (
             <Button
@@ -124,7 +125,7 @@ function CatalogTile({ course, canJoin }: { course: CourseSummary; canJoin: bool
           </Badge>
         ) : null}
         <Link
-          href={`/courses/${course.slug}` as never}
+          href={courseHref(course.slug, "catalog")}
           className="ml-auto font-medium text-primary-strong underline-offset-4 hover:underline"
         >
           Details

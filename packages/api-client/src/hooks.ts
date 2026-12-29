@@ -477,9 +477,14 @@ export function useSelfEnrol(): UseMutationResult<EnrolledCourse, Error, string>
 
   return useMutation({
     mutationFn: (courseId: string) => api.enrollments.selfEnrol(courseId),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: queryKeys.me.home() });
-      await queryClient.invalidateQueries({ queryKey: queryKeys.me.learning() });
+    // The course's own page too: it said "not enrolled", and its lessons may
+    // open in order now that there is somebody to open them for.
+    onSuccess: async (enrolled) => {
+      await Promise.all(
+        completionKeys(enrolled.course.slug).map((queryKey) =>
+          queryClient.invalidateQueries({ queryKey }),
+        ),
+      );
     },
   });
 }
