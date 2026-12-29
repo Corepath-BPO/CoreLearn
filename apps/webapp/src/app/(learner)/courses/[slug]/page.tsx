@@ -9,9 +9,14 @@ export const metadata: Metadata = {
 
 export default async function CoursePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { slug } = await params;
-  return <CourseOverview slug={slug} />;
+  const { from } = await searchParams;
+  return (
+    <CourseOverview slug={slug} from={typeof from === "string" ? from : undefined} />
+  );
 }

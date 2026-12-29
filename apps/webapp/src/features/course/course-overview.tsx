@@ -1,13 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import {
   CaretDown,
-  Certificate,
   Check,
-  CheckCircle,
-  ListNumbers,
   Lock,
   PlayCircle,
   SealCheck,
@@ -16,8 +14,15 @@ import {
   useCourse,
   useCourseOutline,
   useEnrollmentForCourse,
+  useSelfEnrol,
+  useSession,
+  useTenant,
 } from "@corelearn/api-client";
-import type { CourseOutline, OutlineUnit } from "@corelearn/contracts";
+import {
+  completionSentence,
+  type CourseOutline,
+  type OutlineUnit,
+} from "@corelearn/contracts";
 
 import { Button } from "@corelearn/ui/components/button";
 import { DueBadge } from "@corelearn/ui/components/due-badge";
@@ -34,8 +39,11 @@ import {
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { cn } from "@corelearn/ui/lib/utils";
 
+import { courseOrigin, defaultOrigin } from "@/features/course/course-origin";
+import { courseStanding } from "@/features/course/course-standing";
 import { lessonTotals, modulesOf } from "@/features/course/outline-progress";
 import { toDate } from "@/lib/dates";
+import { canBuildCourses } from "@/lib/navigation";
 
 /** What kind of lesson it is, as its row says it. */
 const KIND: Record<OutlineUnit["type"], string> = {
@@ -92,10 +100,28 @@ function Pill({
  * unfold, each with its own percentage. Learner home's Continue comes here
  * rather than straight into the player, so the shape of the course is the
  * first thing seen.
+ *
+ * Somebody not on the course is told how they get on it: a learner adds it
+ * and starts in one press where the organisation lets them, and otherwise
+ * reads who assigns it. DECISIONS 318.
  */
-export function CourseOverview({ slug }: { slug: string }) {
+export function CourseOverview({
+  slug,
+  from,
+}: {
+  slug: string;
+  /** `?from=`: where the link here was, for the breadcrumb. */
+  from?: string | undefined;
+}) {
+  const router = useRouter();
   const course = useCourse(slug);
   const enrollment = useEnrollmentForCourse(slug);
+  const session = useSession();
+  const tenant = useTenant();
+  const enrol = useSelfEnrol();
+  // From the press until the lesson opens. The enrolment arrives in between,
+  // and the page must not change under somebody who is on their way out of it.
+  const [joining, setJoining] = useState(false);
   const outline = useCourseOutline(course.data?.id ?? "");
   // Which modules are unfolded, once somebody has said; until then, the
   // defaults below.
@@ -128,7 +154,17 @@ export function CourseOverview({ slug }: { slug: string }) {
   }
 
   const detail = course.data;
-  const enrolled = enrollment.data ?? null;
+  const standing = joining
+    ? "join"
+    : courseStanding({
+        course: detail,
+        isEnrolled: enrollment.data === undefined ? undefined : enrollment.data !== null,
+        buildsCourses: session.data && canBuildCourses(session.data.permissions),
+        selfEnrolmentEnabled: tenant.data?.settings.selfEnrolmentEnabled,
+      });
+  const enrolled = standing === "enrolled" ? (enrollment.data ?? null) : null;
+  // A lesson opens for people on the course and for a preview, nobody else.
+  const lessonsOpen = standing !== "join" && standing !== "assigned";
   const outlineData: CourseOutline | undefined = outline.data;
   const isComplete = enrolled?.enrollment.status === "COMPLETED";
   const percent = enrolled?.enrollment.progressPercent ?? 0;
@@ -147,11 +183,14 @@ export function CourseOverview({ slug }: { slug: string }) {
       )
     : -1;
 
-  const actionLabel = isComplete
-    ? "Review course"
-    : started
-      ? "Continue lesson"
-      : "Start course";
+  const actionLabel =
+    standing === "preview"
+      ? "Preview course"
+      : isComplete
+        ? "Review course"
+        : started
+          ? "Continue lesson"
+          : "Start course";
   const actionHref = targetUnitId ? `/learn/${detail.slug}/${targetUnitId}` : null;
   const timeLine = isComplete
     ? "Finished"
@@ -161,12 +200,22 @@ export function CourseOverview({ slug }: { slug: string }) {
   const doneLine = totals
     ? `${String(totals.done)} of ${String(totals.total)} lessons done`
     : formatUnitCount(lessonCount);
-  const nextLead =
+  const next =
     isComplete || nextModule < 0 || !targetUnit
       ? null
-      : started
-        ? `Up next in Module ${String(nextModule + 1)}:`
-        : `Starts with Module ${String(nextModule + 1)}:`;
+      : {
+          lead: started ? "Up next in" : "Starts with",
+          module: nextModule + 1,
+          moduleTitle: outlineData?.sections[nextModule]?.title,
+          lesson: targetUnit.title,
+        };
+
+  const origin =
+    courseOrigin(from) ??
+    defaultOrigin(
+      (standing === "join" || standing === "assigned" || standing === "preview") &&
+        detail.visibility === "CATALOG",
+    );
 
   // Unfolded by default: every module before starting, so the whole course
   // can be seen; afterwards only the one with the next lesson in it.
@@ -187,25 +236,61 @@ export function CourseOverview({ slug }: { slug: string }) {
     setOpened(next);
   };
 
-  const cta = actionHref ? (
-    <Button size="lg" className="h-13 w-full text-[17px] font-bold" asChild>
-      <Link href={actionHref as never}>
-        <PlayCircle weight="fill" />
-        {actionLabel}
-      </Link>
-    </Button>
-  ) : null;
+  /** Puts them on the course, then opens the lesson they start with. */
+  const join = async () => {
+    setJoining(true);
+    try {
+      const joined = await enrol.mutateAsync(detail.id);
+      if (joined.nextUnitId) {
+        router.push(`/learn/${detail.slug}/${joined.nextUnitId}` as never);
+        return;
+      }
+    } catch {
+      // `enrol.error` says why, beside the button.
+    }
+    setJoining(false);
+  };
+
+  const big = "h-13 w-full text-[17px] font-bold";
+  const cta =
+    standing === "join" ? (
+      <>
+        <Button
+          size="lg"
+          className={big}
+          disabled={joining}
+          onClick={() => {
+            void join();
+          }}
+        >
+          <PlayCircle weight="fill" />
+          {joining ? "Adding…" : "Add to my learning and start"}
+        </Button>
+        {enrol.error ? (
+          <p role="alert" className="text-sm text-pretty text-destructive">
+            {enrol.error.message}
+          </p>
+        ) : null}
+      </>
+    ) : actionHref && (standing === "enrolled" || standing === "preview") ? (
+      <Button size="lg" className={big} asChild>
+        <Link href={actionHref as never}>
+          <PlayCircle weight="fill" />
+          {actionLabel}
+        </Link>
+      </Button>
+    ) : null;
 
   return (
-    <div className="flex flex-col gap-10 pb-32 md:pb-0">
+    <div className={cn("flex flex-col gap-10", cta && "pb-32 md:pb-0")}>
       <section className="flex flex-wrap items-start gap-9 rounded-hero border border-border bg-card px-5 pt-7 pb-8 sm:px-8 sm:pt-9 sm:pb-10">
         <div className="flex min-w-0 flex-[999_1_32.5rem] flex-col gap-4">
           <nav aria-label="Breadcrumb" className="text-sm text-muted-foreground">
             <Link
-              href="/learning"
+              href={origin.href}
               className="font-medium text-primary-strong underline-offset-4 hover:underline"
             >
-              My learning
+              {origin.label}
             </Link>
             <span className="px-2" aria-hidden>
               /
@@ -259,12 +344,14 @@ export function CourseOverview({ slug }: { slug: string }) {
           </ul>
         </div>
 
+        {/* On a phone the bar at the bottom has the progress and the button;
+            the rest of this card stays here. */}
         <aside
           aria-label="Your progress"
-          className="hidden max-w-105 flex-[1_1_20rem] flex-col gap-4 rounded-hero border border-border bg-background p-6 md:flex"
+          className="flex max-w-105 flex-[1_1_20rem] flex-col gap-4 rounded-hero border border-border bg-background p-5 max-md:max-w-none md:p-6"
         >
           {enrolled ? (
-            <>
+            <div className="flex flex-col gap-4 max-md:hidden">
               <div className="flex items-baseline justify-between gap-3">
                 <h2 className="text-[15px] font-semibold text-muted-foreground">
                   Your progress
@@ -295,24 +382,56 @@ export function CourseOverview({ slug }: { slug: string }) {
                   style={{ width: `${String(percent)}%` }}
                 />
               </div>
-              {cta}
-              {nextLead && targetUnit ? (
-                <p className="text-sm text-pretty text-muted-foreground">
-                  {nextLead}{" "}
-                  <span className="font-medium text-foreground">{targetUnit.title}</span>
-                </p>
-              ) : null}
-            </>
+            </div>
+          ) : standing === "unknown" ? (
+            <StandingPending
+              failed={
+                enrollment.isError || session.isError || (tenant.isError && !tenant.data)
+              }
+              onRetry={() => {
+                void enrollment.refetch();
+                void session.refetch();
+                void tenant.refetch();
+              }}
+            />
           ) : (
-            <>
-              <h2 className="font-display text-lg">Not enrolled yet</h2>
+            <div className="flex flex-col gap-1.5">
+              <h2 className="font-display text-lg">
+                {standing === "preview" ? "Preview" : "Not enrolled yet"}
+              </h2>
               <p className="text-sm text-pretty text-muted-foreground">
-                You can still see what is in it. Enrolling from the catalog puts it in My
-                learning.
+                {standing === "preview"
+                  ? "You are not on this course. Nothing you do in a preview is recorded."
+                  : standing === "join"
+                    ? "Add it to My learning to start, and come back to it whenever you like."
+                    : "Your administrator assigns this course."}
               </p>
-              {cta}
-            </>
+            </div>
           )}
+          {cta ? <div className="flex flex-col gap-2 max-md:hidden">{cta}</div> : null}
+          {next && standing !== "unknown" && standing !== "assigned" ? (
+            <p className="text-sm text-pretty text-muted-foreground">
+              {next.lead} Module {next.module}
+              {next.moduleTitle ? (
+                <>
+                  , <em>{next.moduleTitle}</em>
+                </>
+              ) : null}
+              : <span className="font-medium text-foreground">{next.lesson}</span>
+            </p>
+          ) : null}
+          <div className="flex flex-col gap-1.5 border-t border-border pt-4 first:border-t-0 first:pt-0">
+            <h2 className="text-[15px] font-semibold">How you finish</h2>
+            <p className="text-sm text-pretty text-muted-foreground">
+              {completionSentence({
+                audience: "learner",
+                completionRule: detail.completionRule,
+                units: detail.sections.flatMap((section) => section.units),
+                certificate: detail.certificateTemplateId !== null,
+                dueInDays: detail.dueInDays,
+              })}
+            </p>
+          </div>
         </aside>
       </section>
 
@@ -481,6 +600,7 @@ export function CourseOverview({ slug }: { slug: string }) {
                         key={unit.id}
                         unit={unit}
                         courseSlug={detail.slug}
+                        opens={lessonsOpen}
                         isNext={
                           enrolled !== null && !isComplete && unit.id === targetUnitId
                         }
@@ -495,58 +615,21 @@ export function CourseOverview({ slug }: { slug: string }) {
         ) : null}
       </section>
 
-      <section
-        aria-label="About this course"
-        className="flex flex-wrap gap-x-10 gap-y-6 border-t border-border pt-2"
-      >
-        {detail.description ? (
-          <div className="flex min-w-0 flex-[999_1_30rem] flex-col gap-2.5 pt-6">
-            <h2 className="font-display text-[22px] font-semibold">About this course</h2>
-            <div
-              className="max-w-170 leading-[1.7] text-foreground/80 [&_p]:my-3 [&>*:first-child]:mt-0"
-              // Authored in the course builder.
-              dangerouslySetInnerHTML={{ __html: detail.description }}
-            />
-          </div>
-        ) : null}
-        <div className="flex flex-[1_1_18.75rem] flex-col gap-3 pt-6">
-          <h2 className="font-display text-[22px] font-semibold">How you finish</h2>
-          <ul className="flex flex-col gap-2.5 text-foreground/80">
-            <li className="flex gap-2.5">
-              <CheckCircle
-                size={20}
-                weight={ICON_WEIGHT}
-                aria-hidden
-                className="mt-0.5 shrink-0 text-primary-strong"
-              />
-              A lesson counts once you reach its last part. A video may ask you to watch
-              some of it before you go on.
-            </li>
-            {detail.lessonsInOrder ? (
-              <li className="flex gap-2.5">
-                <ListNumbers
-                  size={20}
-                  weight={ICON_WEIGHT}
-                  aria-hidden
-                  className="mt-0.5 shrink-0 text-primary-strong"
-                />
-                Lessons open one after another.
-              </li>
-            ) : null}
-            <li className="flex gap-2.5">
-              <Certificate
-                size={20}
-                weight={ICON_WEIGHT}
-                aria-hidden
-                className="mt-0.5 shrink-0 text-primary-strong"
-              />
-              {detail.certificateTemplateId
-                ? "Finish every lesson for your certificate of completion."
-                : "Finish every lesson to complete the course."}
-            </li>
-          </ul>
-        </div>
-      </section>
+      {detail.description ? (
+        <section
+          aria-labelledby="about-heading"
+          className="flex flex-col gap-2.5 border-t border-border pt-8"
+        >
+          <h2 id="about-heading" className="font-display text-[22px] font-semibold">
+            About this course
+          </h2>
+          <div
+            className="max-w-170 leading-[1.7] text-foreground/80 [&_p]:my-3 [&>*:first-child]:mt-0"
+            // Authored in the course builder.
+            dangerouslySetInnerHTML={{ __html: detail.description }}
+          />
+        </section>
+      ) : null}
 
       {/* On a phone the progress and the way on stay at hand, above the tab bar. */}
       {cta ? (
@@ -583,14 +666,40 @@ export function CourseOverview({ slug }: { slug: string }) {
   );
 }
 
+/** The card before it is known whether they are on the course, or when that failed. */
+function StandingPending({ failed, onRetry }: { failed: boolean; onRetry: () => void }) {
+  if (!failed) {
+    return (
+      <div className="flex flex-col gap-4" aria-busy>
+        <Skeleton className="h-5 w-32" />
+        <Skeleton className="h-11 w-24 max-md:hidden" />
+        <Skeleton className="h-13 w-full max-md:hidden" />
+      </div>
+    );
+  }
+  return (
+    <div role="alert" className="flex flex-col items-start gap-3">
+      <p className="text-sm text-pretty">
+        We could not check whether you are on this course.
+      </p>
+      <Button variant="outline" size="sm" onClick={onRetry}>
+        Try again
+      </Button>
+    </div>
+  );
+}
+
 function LessonRow({
   unit,
   courseSlug,
+  opens,
   isNext,
   nextLabel,
 }: {
   unit: OutlineUnit;
   courseSlug: string;
+  /** False for somebody not on the course: the lesson would only refuse them. */
+  opens: boolean;
   isNext: boolean;
   nextLabel: string;
 }) {
@@ -625,6 +734,19 @@ function LessonRow({
           </span>
           {minutes}
         </span>
+      </li>
+    );
+  }
+
+  if (!opens) {
+    return (
+      <li className="flex min-h-13 items-center gap-3.5 px-3 py-2">
+        <UnitStatusIcon type={unit.type} state={unit.status} size={22} />
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="font-medium">{unit.title}</span>
+          <span className="text-[13px] text-muted-foreground">{KIND[unit.type]}</span>
+        </span>
+        {minutes}
       </li>
     );
   }
