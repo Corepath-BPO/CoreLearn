@@ -127,7 +127,7 @@ test("the menu, once opened, stays for that course and not the next", async ({
   const outline = page.getByRole("complementary", { name: /Course outline/ });
   for (const lesson of [
     "What a good briefing looks like",
-    "What a good briefing sounds like",
+    "Spotting hazards on your shift",
   ]) {
     await outline.getByRole("button", { name: new RegExp(`^${lesson}`, "i") }).click();
     await expect(page.getByRole("heading", { level: 1, name: lesson })).toBeVisible();
