@@ -371,17 +371,18 @@ export class MockApiClient implements ApiClient {
   }
 
   /**
-   * As the API's `assertMayTakeQuiz`: somebody on the course, or somebody
-   * who may edit it and is previewing.
+   * As the API's `assertMayOpenLesson`, for a lesson's quiz or assignment:
+   * somebody on the course, once the lesson has opened, or somebody who may
+   * edit it. DECISIONS 318.
    */
-  #assertMayTakeQuiz(unitId: string): void {
+  #assertMayOpenLesson(unitId: string): void {
     const courseId = this.#courseOfUnit(unitId);
     const user = this.#currentUser();
     const enrolled = this.#store.enrollments.some(
       (e) => e.userId === user.id && e.courseId === courseId,
     );
     if (!enrolled && !this.#canEditCourse(courseId)) {
-      throw notAllowedError("Only people on the course can take its quiz.");
+      throw notAllowedError("Only people on the course can open this lesson.");
     }
     this.#assertOpen(unitId);
   }
@@ -2443,6 +2444,7 @@ export class MockApiClient implements ApiClient {
       await this.#settle();
       const quiz = this.#store.quizzes.find((q) => q.id === quizId);
       if (!quiz) throw notFound("That quiz");
+      this.#assertMayOpenLesson(quiz.unitId);
 
       return this.#respond(QuizForLearnerSchema, {
         ...quiz,
@@ -2475,7 +2477,7 @@ export class MockApiClient implements ApiClient {
       if (attempt.submittedAt !== null) {
         throw notAllowedError("You have already submitted this attempt.");
       }
-      this.#assertMayTakeQuiz(quiz.unitId);
+      this.#assertMayOpenLesson(quiz.unitId);
       if (quiz.feedbackMode !== "INSTANT") {
         throw notAllowedError("This quiz shows its feedback after you submit.");
       }
@@ -2511,7 +2513,7 @@ export class MockApiClient implements ApiClient {
       await this.#settle();
       const user = this.#currentUser();
       const lockedQuiz = this.#store.quizzes.find((q) => q.id === quizId);
-      if (lockedQuiz) this.#assertMayTakeQuiz(lockedQuiz.unitId);
+      if (lockedQuiz) this.#assertMayOpenLesson(lockedQuiz.unitId);
       const previous = this.#store.quizAttempts.filter(
         (a) => a.quizId === quizId && a.userId === user.id,
       );
@@ -2586,7 +2588,7 @@ export class MockApiClient implements ApiClient {
       if (attempt.submittedAt !== null) {
         throw notAllowedError("You have already submitted this attempt.");
       }
-      this.#assertMayTakeQuiz(quiz.unitId);
+      this.#assertMayOpenLesson(quiz.unitId);
 
       // Answers already checked stand, as on the API.
       const checked = attempt.answers;
@@ -2813,6 +2815,7 @@ export class MockApiClient implements ApiClient {
       await this.#settle();
       const assignment = this.#store.assignments.find((a) => a.id === assignmentId);
       if (!assignment) throw notFound("That assignment");
+      this.#assertMayOpenLesson(assignment.unitId);
       return AssignmentSchema.parse(assignment);
     },
 
@@ -2830,7 +2833,7 @@ export class MockApiClient implements ApiClient {
       const user = this.#currentUser();
       const now = new Date().toISOString();
       const handIn = this.#store.assignments.find((a) => a.id === input.assignmentId);
-      if (handIn) this.#assertOpen(handIn.unitId);
+      if (handIn) this.#assertMayOpenLesson(handIn.unitId);
 
       // A resubmission replaces the work in place rather than adding a second
       // row: `mySubmission` finds one submission per learner per assignment,

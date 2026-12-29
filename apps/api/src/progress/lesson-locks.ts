@@ -64,8 +64,11 @@ export async function lessonLocks(
 
 /**
  * Refuses whatever is about to happen to a lesson that has not opened yet:
- * a quiz started or sent, work handed in, a survey answered. Somebody not
- * enrolled on the course is left to the checks that were already there.
+ * a quiz started or sent, work handed in, a survey answered.
+ *
+ * It says nothing about somebody who is not enrolled, so it is never the only
+ * check: `assertMayOpenLesson` below asks that first, and a survey, which
+ * nobody previews, asks for the enrolment itself.
  */
 export async function assertLessonOpen(
   tx: Prisma.TransactionClient,
@@ -95,16 +98,16 @@ export async function assertLessonOpen(
 }
 
 /**
- * As `assertLessonOpen`, for a quiz, which earns points and completes the
- * lesson: only somebody on the course takes it.
+ * Refuses a lesson's quiz or assignment — reading it, taking it, handing work
+ * in — to somebody who is not on the course, and to somebody who is while the
+ * lesson has not opened yet. DECISIONS 283, 318.
  *
- * `assertLessonOpen` leaves a person who is not enrolled alone, and a quiz
- * relied on that, so anybody in the organisation could take any quiz on any
- * course — draft, assigned-only, never offered to them — and be awarded its
- * points. The one exception is somebody who may edit the course, previewing
- * it from the builder, who is not on it and is not meant to be.
+ * Holding the id is not a reason to be answered: the course detail gives the
+ * ids out even where it withholds the content (315). The one exception is
+ * somebody who may edit the course, who writes the brief in the builder, reads
+ * it beside the work they are marking, and is not on the course or meant to be.
  */
-export async function assertMayTakeQuiz(
+export async function assertMayOpenLesson(
   tx: Prisma.TransactionClient,
   session: Pick<SessionContext, "userId" | "role">,
   unitId: string,
@@ -119,7 +122,7 @@ export async function assertMayTakeQuiz(
     where: { userId: session.userId, courseId: unit.section.courseId },
   });
   if (enrolled === 0 && !(await canEditCourse(tx, session, unit.section.courseId))) {
-    throw notAllowed("Only people on the course can take its quiz.");
+    throw notAllowed("Only people on the course can open this lesson.");
   }
 
   await assertLessonOpen(tx, { userId: session.userId, unitId });
