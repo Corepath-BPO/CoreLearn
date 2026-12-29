@@ -771,6 +771,7 @@ export function QuizEditor({
           {draft ? (
             <Button
               variant="ghost"
+              disabled={saveQuiz.isPending}
               onClick={() => {
                 setDraft(null);
               }}

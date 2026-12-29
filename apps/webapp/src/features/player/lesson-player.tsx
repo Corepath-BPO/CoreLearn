@@ -484,7 +484,7 @@ function LessonScreen({
     unit.completionCriteria.kind === "PASSED_QUIZ" ||
     unit.completionCriteria.kind === "SUBMITTED";
   // A page is finished by pressing Next on its last part (COR-5 Q2 = A,
-  // DECISIONS 322): not by opening it, and not by reaching the end of it.
+  // DECISIONS 323): not by opening it, and not by reaching the end of it.
   const finishesOnNext =
     page !== null && !isComplete && !preview && !earnsCompletion && onLastPart;
   // A completion the server refused says why, in the footer, until the next try.

@@ -59,7 +59,7 @@ export function BrandingSection({ tenant }: { tenant: Tenant }) {
             markUrl: current.markUrl.trim() === "" ? null : current.markUrl.trim(),
             brandColor: current.brandColor.toLowerCase(),
           });
-          setDraft(null);
+          setDraft((now) => (now === draft ? null : now));
         },
       }}
     >

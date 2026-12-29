@@ -523,7 +523,7 @@ export type UnitPageProps = {
  * and no reading to the end any more.
  *
  * **Finishing.** Pressing Next on the last part finishes the lesson, once
- * everything that has to be watched has been (COR-5 Q2 = A, DECISIONS 322).
+ * everything that has to be watched has been (COR-5 Q2 = A, DECISIONS 323).
  * The player does that; this page only says whether the part lets them on.
  */
 export function UnitPage({

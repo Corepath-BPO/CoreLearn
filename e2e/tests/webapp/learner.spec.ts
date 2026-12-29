@@ -38,7 +38,7 @@ test("home leads to a course and into a lesson", async ({ page }) => {
 test("my learning's Resume opens the lesson itself", async ({ page }) => {
   await page.goto("/learning");
 
-  // Started, so Resume skips the course home (COR-5 Q3, DECISIONS 321).
+  // Started, so Resume skips the course home (COR-5 Q3, DECISIONS 322).
   await page.getByRole("link", { name: "Resume: Workplace Safety Essentials" }).click();
   await expect(page).toHaveURL(/\/learn\/workplace-safety-essentials\/[^/?]+$/);
 
@@ -135,7 +135,7 @@ test("reading lets you on at once, and a video holds Next until enough is watche
 }) => {
   /*
    * No timer on reading: Next is there straight away, and pressing it on the
-   * last screen is what finishes the lesson (COR-5 Q2, DECISIONS 322). A
+   * last screen is what finishes the lesson (COR-5 Q2, DECISIONS 323). A
    * video's Next waits for the share the instructor set, which the seed puts
    * at 90%. DECISIONS 273.
    */

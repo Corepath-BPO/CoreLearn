@@ -18,7 +18,7 @@ import { FilesService } from "../files/files.service.js";
 import { PointsService } from "../gamification/points.service.js";
 import { NotifyService } from "../notify/notify.service.js";
 import { PrismaService } from "../prisma/prisma.service.js";
-import { assertMayOpenLesson } from "../progress/lesson-locks.js";
+import { assertMayOpenLesson, assertMayReadBrief } from "../progress/lesson-locks.js";
 import { EnrollmentRollup } from "../progress/rollup.service.js";
 import { logActivity } from "../reports/activity-log.js";
 import { RequestContext } from "../tenancy/request-context.js";
@@ -57,8 +57,9 @@ export class AssignmentsService {
 
     if (!row) throw notFound("That assignment");
     // The brief is the lesson: for people on the course once it has opened, and
-    // for whoever writes it or marks against it. DECISIONS 267, 319.
-    await this.prisma.transaction((tx) => assertMayOpenLesson(tx, session, row.unitId));
+    // for whoever writes it or marks against it, even if they are on the course
+    // too and it is locked for them. DECISIONS 267, 319, 321.
+    await this.prisma.transaction((tx) => assertMayReadBrief(tx, session, row.unitId));
     return toAssignment(row);
   }
 

@@ -3,7 +3,7 @@ import type { Certificate, EnrolledCourse } from "@corelearn/contracts";
 
 import { actionOf, expiredCourses, nextHref } from "@/lib/learner-next";
 
-/** Where a course's button goes (DECISIONS 321) and what has expired. */
+/** Where a course's button goes (DECISIONS 322) and what has expired. */
 
 function course(
   overrides: Partial<EnrolledCourse["enrollment"]> = {},

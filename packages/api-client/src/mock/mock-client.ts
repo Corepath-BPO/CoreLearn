@@ -390,6 +390,7 @@ export class MockApiClient implements ApiClient {
    */
   #assertMayOpenLesson(unitId: string): void {
     const courseId = this.#courseOfUnit(unitId);
+    if (courseId === null) throw notFound("That lesson");
     const user = this.#currentUser();
     const enrolled = this.#store.enrollments.some(
       (e) => e.userId === user.id && e.courseId === courseId,
@@ -398,6 +399,18 @@ export class MockApiClient implements ApiClient {
       throw notAllowedError("Only people on the course can open this lesson.");
     }
     this.#assertOpen(unitId);
+  }
+
+  /**
+   * As the API's `assertMayReadBrief`: whoever may edit the course reads an
+   * assignment's brief even while it is locked for them as a learner.
+   * DECISIONS 321.
+   */
+  #assertMayReadBrief(unitId: string): void {
+    const courseId = this.#courseOfUnit(unitId);
+    // An administrator edits any course, but a lesson on none is refused below.
+    if (courseId !== null && this.#canEditCourse(courseId)) return;
+    this.#assertMayOpenLesson(unitId);
   }
 
   /** An instructor manages the paths they made; an administrator, any. */
@@ -2887,7 +2900,7 @@ export class MockApiClient implements ApiClient {
       await this.#settle();
       const assignment = this.#store.assignments.find((a) => a.id === assignmentId);
       if (!assignment) throw notFound("That assignment");
-      this.#assertMayOpenLesson(assignment.unitId);
+      this.#assertMayReadBrief(assignment.unitId);
       return AssignmentSchema.parse(assignment);
     },
 
@@ -4258,6 +4271,7 @@ export class MockApiClient implements ApiClient {
     }
     const assignment = this.#store.assignments.find((a) => a.id === assignmentId);
     if (!assignment) throw notFound("That assignment");
+    this.#assertMayOpenLesson(assignment.unitId);
     if (!assignment.allowFiles) {
       throw new ApiClientError(
         {

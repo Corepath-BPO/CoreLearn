@@ -16,12 +16,12 @@ export const NEXT_ACTION_LABELS: Record<NextAction, string> = {
   BOOK: "Book",
   JOIN: "Join",
   // Not "Renew": a learner cannot take a finished course again alone yet, so
-  // the button opens it and says no more than that (DECISIONS 320, 321).
+  // the button opens it and says no more than that (DECISIONS 320, 322).
   RENEW: "See course",
 };
 
 /**
- * A started course opens the lesson to resume (DECISIONS 321, which changes
+ * A started course opens the lesson to resume (DECISIONS 322, which changes
  * 275 for resuming only). The first time, and to renew, the course home comes
  * first: the shape of the course before any lesson, and its breadcrumb goes
  * back to `from` (DECISIONS 318).

@@ -87,7 +87,7 @@ export function EmailSection({
               },
             });
           }
-          setDraft(null);
+          setDraft((now) => (now === draft ? null : now));
         },
       }}
     >
