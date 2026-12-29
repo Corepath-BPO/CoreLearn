@@ -47,8 +47,12 @@ async function typeWhileSaving(page: Page, save: string, type: () => Promise<voi
   await expect(saving).toBeVisible();
   await type();
   await expect(saving).toBeVisible();
+  // Discard would put back what was there before the save, not what it stores.
+  const discard = page.getByRole("button", { name: "Discard changes" });
+  await expect(discard).toBeDisabled();
   await page.clock.resume();
   await expect(saving).toBeHidden();
+  await expect(discard).toBeEnabled();
 }
 
 test("a lesson's title typed while it saves is kept, and can be saved", async ({
@@ -106,4 +110,29 @@ test("a quiz changed while it saves keeps the change, and can be saved", async (
   await expect(page.getByText(/^Saved$/)).toBeVisible();
   await page.reload();
   await expect(title).toHaveValue("Fire safety check");
+});
+
+test("text typed on Course home while a lesson is added is asked about, not lost", async ({
+  page,
+}) => {
+  await slowRequests(page);
+  const summary = page.locator("#course-summary");
+  await expect(summary).toBeVisible();
+
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
+  await addLesson(page, /^Standard content/, /^Video/);
+  await page.clock.runFor(100);
+  await summary.fill("What to do when the alarm sounds, and where to go.");
+  await page.clock.resume();
+
+  // The new lesson is ready to open, and there is something to save first.
+  const dialog = page.getByRole("alertdialog", { name: "Save your changes first?" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Keep editing" }).click();
+  await expect(summary).toHaveValue("What to do when the alarm sounds, and where to go.");
+
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText(/^Saved$/)).toBeVisible();
+  await page.reload();
+  await expect(summary).toHaveValue("What to do when the alarm sounds, and where to go.");
 });
