@@ -76,7 +76,9 @@ test("an assignment's brief typed while it saves is kept, and can be saved", asy
   const brief = page.getByRole("textbox", { name: "The brief", exact: true });
 
   await brief.fill("Walk the route.");
-  await typeWhileSaving(page, "Save", () => brief.fill("Walk the route. Note the exits."));
+  await typeWhileSaving(page, "Save", () =>
+    brief.fill("Walk the route. Note the exits."),
+  );
 
   await expect(brief).toHaveValue("Walk the route. Note the exits.");
   await expect(page.getByText("Unsaved changes")).toBeVisible();
