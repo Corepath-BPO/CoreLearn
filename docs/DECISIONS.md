@@ -7651,3 +7651,45 @@ whole course again, got nothing, and had to be reset and take it once more after
 **Consequence.** Nobody can renew without a gap: there is always a time between the old
 certificate expiring and the new one being earned. Closing it means issuing a new certificate
 to somebody who finishes again inside the reminder window, which is a change to 312.
+
+---
+
+## 325 — A certificate can be renewed in the days before it expires
+
+**Context.** Finishing a course again while its certificate still counted issued no new one
+(312), so nobody could renew without a gap: there was always a time between the old
+certificate expiring and the new one being earned (324). Compliance courses are the ones
+with an expiry, and a gap is what they are meant to prevent.
+
+**Decision.** A certificate stops another only until the organisation's reminder window
+opens: the days set at "Warn about expiring certificates", 30 unless changed. From then on,
+finishing the course again issues the new one straight away. This changes the rule in 312.
+
+- **The window is the reminder's own.** Whoever has been told that a certificate is running
+  out can act on it, and nobody is told before they can. Before the window opens, finishing
+  again still issues nothing.
+- **The new one runs from the day the course is finished,** for as long as its template says,
+  not from the day the old one would have expired. It says when somebody was last trained.
+- **The old one is kept as it was,** and both codes answer "valid" until it expires.
+- **A path is the same,** once every course on it has been finished again since its last
+  certificate was issued (312). Saving a path in those days gives nobody another.
+- **One already renewed is no longer "expiring".** Home, the reminder email, the dashboard's
+  count and the administrator's list leave out a certificate that has a newer one, for the
+  same person and the same course or path, that has not been revoked. A reminder queued
+  before the renewal is not sent. In "My certificates" it says "Renewed" and goes last.
+- **One finish is awarded once.** Two writes could both find a course newly finished, and
+  only the certificate the first had issued stopped the second issuing another. That no
+  longer holds for one that lasts less than the window, which is always inside it. So the
+  rollup sets the finish date only where there is none, and awards only the write that set
+  it. The course's points, which could be given twice, are now given once too. For a path,
+  one issued since the last that was read stops another, however short it lasts.
+- **The advice follows,** replacing the words in 324. A finished course says "Ask your
+  administrator to reopen the course.", one already reopened "Finish it again before then to
+  get a new one.", and the email to finish the training again before then.
+
+**Consequence.** An administrator still has to reopen a finished course (233), so renewing in
+time depends on them. Making the window shorter also makes the days for renewing fewer, for
+people already reminded too. A certificate that lasts no longer than the window can be
+renewed at any time. Nobody is issued anything by the release itself, but a path whose
+courses were all finished again gives its certificate the next time it is saved, if the last
+one is inside the window.

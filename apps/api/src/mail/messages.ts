@@ -315,9 +315,9 @@ export function overdue(input: {
 /**
  * For a course's certificate or a path's, so it says "the training".
  *
- * Finishing again gives a new one only once this one has expired (DECISIONS
- * 312), and an administrator has to reopen a finished course first (233). All
- * on the first line, which is the one the in-app notification shows.
+ * Sent only in the days in which finishing again gives a new one straight away
+ * (DECISIONS 325). An administrator has to reopen a finished course first (233).
+ * All on the first line, which is the one the in-app notification shows.
  */
 export function certificateExpiring(input: {
   title: string;
@@ -329,7 +329,7 @@ export function certificateExpiring(input: {
     subject: `Expires ${input.date(input.expiresAt)}: ${input.title}`,
     title: "A certificate of yours is about to expire",
     lines: [
-      `Your certificate for ${input.title} expires on ${input.date(input.expiresAt)}. To get a new one, finish the training again after that date. Your administrator can reopen it for you.`,
+      `Your certificate for ${input.title} expires on ${input.date(input.expiresAt)}. To get a new one, finish the training again before then. Your administrator can reopen it for you.`,
     ],
     action: {
       label: "View the certificate",

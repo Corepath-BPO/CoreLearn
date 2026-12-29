@@ -73,8 +73,8 @@ prototype on `/dev/learner` and accepted it before these were built. DECISIONS 3
 ### Not done
 
 - A learner cannot renew alone yet (320). The row says "Needs renewing" and to ask an
-  administrator to reopen the course once the certificate expires (324), and its button says
-  "See course".
+  administrator to reopen the course, and its button says "See course". Finishing it again
+  before the certificate expires gives the new one straight away (325).
 
 ---
 
@@ -97,7 +97,7 @@ same until then. No migration. DECISIONS 320.
 ### Not done
 
 - Renew has nowhere to go yet: a finished course opens again only when an administrator resets
-  it, and finishing early issues no new certificate (DECISIONS 233, 312).
+  it (DECISIONS 233). Finishing early issues a new certificate since DECISIONS 325.
 
 ---
 

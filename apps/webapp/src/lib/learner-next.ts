@@ -23,14 +23,15 @@ export const NEXT_ACTION_LABELS: Record<NextAction, string> = {
 /**
  * What to do about a certificate that is about to run out.
  *
- * Finishing the course again while the certificate still counts gives no new
- * one (DECISIONS 312, 324), so both say to wait. A finished course has to be
- * reopened by an administrator first (320); any other action means it has been.
+ * Finishing the course again gives a new one straight away, because a row says
+ * this only inside the days in which it does (DECISIONS 325). A finished course
+ * has to be reopened by an administrator first (320); any other action means it
+ * has been.
  */
 export function renewalAdvice(action: NextAction): string {
   return action === "RENEW"
-    ? "Once it expires, ask your administrator to reopen the course."
-    : "To get a new one, finish the course after this one expires.";
+    ? "Ask your administrator to reopen the course."
+    : "Finish it again before then to get a new one.";
 }
 
 /**

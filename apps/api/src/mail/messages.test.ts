@@ -36,7 +36,7 @@ describe("the invitation's opening line", () => {
 });
 
 describe("the reminder that a certificate is about to expire", () => {
-  it("says to finish again after it expires, for a course or a path", () => {
+  it("says to finish again before it expires, for a course or a path", () => {
     const { lines } = certificateExpiring({
       title: "Fire Safety",
       certificateId: "crt_1",
@@ -44,9 +44,9 @@ describe("the reminder that a certificate is about to expire", () => {
       date: (date) => date.toISOString().slice(0, 10),
     });
 
-    // Finishing again before then gives no new certificate (DECISIONS 312).
+    // Which gives a new certificate straight away (DECISIONS 325).
     expect(lines).toEqual([
-      "Your certificate for Fire Safety expires on 2027-01-12. To get a new one, finish the training again after that date. Your administrator can reopen it for you.",
+      "Your certificate for Fire Safety expires on 2027-01-12. To get a new one, finish the training again before then. Your administrator can reopen it for you.",
     ]);
   });
 });

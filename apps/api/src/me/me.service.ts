@@ -11,6 +11,7 @@ import {
   type UserPreferences,
 } from "@corelearn/contracts";
 
+import { liveCertificate } from "../certificates/live-certificate.js";
 import { USER_SELECT, toUser } from "../common/mappers.js";
 import { decodeCursor, paginate } from "../common/pagination.js";
 import { COURSE_SUMMARY_SELECT, toCourseSummary } from "../courses/course.mappers.js";
@@ -147,7 +148,8 @@ export class MeService {
   /**
    * When each course's certificate runs out, for the ones inside the
    * organisation's reminder window: the certificates the reminder email is
-   * about (`RemindersService`).
+   * about (`RemindersService`). Only the newest for each course, because one
+   * already renewed needs nothing more (DECISIONS 325).
    */
   private async renewals(
     tx: Prisma.TransactionClient,
@@ -159,18 +161,20 @@ export class MeService {
       where: {
         userId,
         courseId: { not: null },
-        revokedAt: null,
-        expiresAt: {
-          gt: now,
-          lte: new Date(now.getTime() + expiryReminderDays * DAY_MS),
-        },
+        ...liveCertificate(now),
       },
       select: { courseId: true, expiresAt: true },
+      // So the newest for a course is the one the map keeps.
+      orderBy: { issuedAt: "asc" },
     });
+    const newest = new Map(certificates.map((row) => [row.courseId, row.expiresAt]));
 
+    const windowEnd = now.getTime() + expiryReminderDays * DAY_MS;
     return new Map(
-      certificates.flatMap(({ courseId, expiresAt }) =>
-        courseId && expiresAt ? [[courseId, expiresAt] as const] : [],
+      [...newest].flatMap(([courseId, expiresAt]) =>
+        courseId && expiresAt && expiresAt.getTime() <= windowEnd
+          ? [[courseId, expiresAt] as const]
+          : [],
       ),
     );
   }

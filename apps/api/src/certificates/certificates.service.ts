@@ -23,8 +23,7 @@ import { decodeCursor, paginate } from "../common/pagination.js";
 import { PrismaService } from "../prisma/prisma.service.js";
 import { assertFeature } from "../tenancy/limits.js";
 import { RequestContext } from "../tenancy/request-context.js";
-
-const DAY_MS = 86_400_000;
+import { expiringCertificate, renewedCertificateIds } from "./live-certificate.js";
 
 const CERTIFICATE_SELECT = {
   id: true,
@@ -173,11 +172,19 @@ export class CertificatesService {
     });
 
     const now = new Date();
+    const reminderDays = tenant.certificateExpiryRemindersDays;
+    const renewed =
+      params.state === "expiring"
+        ? await this.prisma.transaction((tx) =>
+            renewedCertificateIds(tx, now, reminderDays),
+          )
+        : [];
 
     const where: Prisma.CertificateWhereInput = {
       revokedAt: null,
       ...(params.courseId ? { courseId: params.courseId } : {}),
-      ...stateFilter(params.state, now, tenant.certificateExpiryRemindersDays),
+      ...stateFilter(params.state, now, reminderDays),
+      ...(renewed.length > 0 ? { id: { notIn: renewed } } : {}),
       ...(params.search?.trim()
         ? {
             OR: [
@@ -310,6 +317,8 @@ export class CertificatesService {
 /**
  * "expiring" is within the organisation's reminder window; "expired" has
  * lapsed. A certificate with no expiry is always valid and never expiring.
+ * The list leaves out of "expiring" the ones already renewed, as the dashboard's
+ * count of them does: it is there to say who still has something to do.
  */
 function stateFilter(
   state: CertificateListParams["state"],
@@ -322,12 +331,7 @@ function stateFilter(
     case "expired":
       return { expiresAt: { lte: now } };
     case "expiring":
-      return {
-        expiresAt: {
-          gt: now,
-          lte: new Date(now.getTime() + reminderDays * DAY_MS),
-        },
-      };
+      return expiringCertificate(now, reminderDays);
     default:
       return {};
   }

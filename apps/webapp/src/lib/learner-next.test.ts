@@ -53,14 +53,10 @@ describe("actionOf", () => {
 });
 
 describe("renewalAdvice", () => {
-  it("says to wait for the certificate to expire, whoever has to act next", () => {
-    expect(renewalAdvice("RENEW")).toBe(
-      "Once it expires, ask your administrator to reopen the course.",
-    );
+  it("says who has to act next, and never to wait for the certificate to expire", () => {
+    expect(renewalAdvice("RENEW")).toBe("Ask your administrator to reopen the course.");
     for (const action of ["START", "RESUME"] as const) {
-      expect(renewalAdvice(action)).toBe(
-        "To get a new one, finish the course after this one expires.",
-      );
+      expect(renewalAdvice(action)).toBe("Finish it again before then to get a new one.");
     }
   });
 });
