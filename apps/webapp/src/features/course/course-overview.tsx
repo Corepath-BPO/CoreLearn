@@ -103,7 +103,7 @@ function Pill({
  *
  * Somebody not on the course is told how they get on it: a learner adds it
  * and starts in one press where the organisation lets them, and otherwise
- * reads who assigns it. DECISIONS 320.
+ * reads who assigns it. DECISIONS 318.
  */
 export function CourseOverview({
   slug,

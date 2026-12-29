@@ -205,7 +205,7 @@ line that said "Saved". The e2e tests for the three fail on the version before.
 Phase L0 of the learner redesign (COR-5). A learner who is not on a catalog course adds it and
 starts it in one press; where they cannot, the page says their administrator assigns it. "How
 you finish" is the shared sentence, in the progress card. The breadcrumb goes back to where the
-learner came from, and a phone's PDF controls no longer cover the page. DECISIONS 320.
+learner came from, and a phone's PDF controls no longer cover the page. DECISIONS 318.
 
 ### Known gaps
 

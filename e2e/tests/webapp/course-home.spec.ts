@@ -2,7 +2,7 @@ import { expect, expectNoAxeViolations, freshData, signInAs, test } from "../fix
 
 /**
  * The course page for somebody who is not on the course, and what it says
- * about finishing. DECISIONS 320.
+ * about finishing. DECISIONS 318.
  */
 
 test.beforeEach(async ({ page }) => {

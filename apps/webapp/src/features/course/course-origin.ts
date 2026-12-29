@@ -7,7 +7,7 @@ import type { Route } from "next";
  * reading browser history: it survives a refresh, and an email or a pasted
  * link simply has none. Only the places listed here are understood, and a
  * path only by its slug, so the address can never name a destination of its
- * own. DECISIONS 320.
+ * own. DECISIONS 318.
  */
 const PLACES = {
   home: { href: "/", label: "Home" },

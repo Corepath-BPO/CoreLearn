@@ -84,7 +84,7 @@ describe("joining a course from the catalog", () => {
     const enrolled = await as("LEARNER").enrollments.selfEnrol(courseId);
     expect(enrolled.course.id).toBe(courseId);
 
-    // "Add to my learning and start" opens this one. DECISIONS 320.
+    // "Add to my learning and start" opens this one. DECISIONS 318.
     const outline = await api.courses.outline(courseId);
     expect(enrolled.nextUnitId).toBe(outline.sections[0]?.units[0]?.id);
   });
