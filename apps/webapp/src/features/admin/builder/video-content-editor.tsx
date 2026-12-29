@@ -82,9 +82,14 @@ export function VideoContentEditor({
   // Bumped when the preview fills the length in, so the field shows it.
   const [lengthRead, setLengthRead] = useState(0);
 
+  // A half-typed link is not a mistake yet: the problem shows once the author
+  // leaves the field (or opens a lesson that already has a bad link), and from
+  // then on updates as they type, so fixing it clears it at once.
+  const [linkChecked, setLinkChecked] = useState(link.trim() !== "");
+
   const typed = link.trim() === "" ? null : videoSourceOf(link);
   const linkProblem =
-    link.trim() !== "" && (typed === null || typed.kind === "UPLOAD")
+    linkChecked && link.trim() !== "" && (typed === null || typed.kind === "UPLOAD")
       ? UNPLAYABLE_VIDEO_MESSAGE
       : null;
 
@@ -174,6 +179,9 @@ export function VideoContentEditor({
               placeholder="https://www.youtube.com/watch?v=…"
               aria-invalid={linkProblem !== null}
               aria-describedby={`${idPrefix}-video-link-help`}
+              onBlur={() => {
+                setLinkChecked(true);
+              }}
               onChange={(event) => {
                 setLink(event.target.value);
                 // What is typed, as it is when it is no video: Save then

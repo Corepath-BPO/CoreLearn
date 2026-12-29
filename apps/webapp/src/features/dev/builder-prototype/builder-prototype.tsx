@@ -91,6 +91,9 @@ import {
   type ProtoLesson,
 } from "./prototype-state";
 
+/** Owner's COR-2 Q2 answer A: edits to a published course go live as they save. */
+const LIVE_NOTE = "This course is live. Changes reach learners as they save.";
+
 const KIND_ICON: Record<LessonKind, PhosphorIcon> = {
   LESSON: BookOpenText,
   QUIZ: ListChecks,
@@ -397,7 +400,7 @@ function Builder({
           <CheckCircle weight="fill" aria-hidden className="text-primary-strong" />
           <span className="font-medium">{published}</span>
           <span className="text-muted-foreground">
-            Edits to a published course: the owner decides (COR-2, Q2) before this ships.
+            {LIVE_NOTE}
           </span>
           <Button
             type="button"
@@ -412,6 +415,10 @@ function Builder({
             <X weight={ICON_WEIGHT} />
           </Button>
         </div>
+      ) : course.status === "PUBLISHED" ? (
+        <p className="border-b border-border px-4 py-2 text-sm text-muted-foreground">
+          {LIVE_NOTE}
+        </p>
       ) : null}
 
       <div className="flex min-h-0 flex-1">
