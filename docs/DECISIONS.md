@@ -7740,3 +7740,27 @@ design, with Remy's research, is on COR-117.
 the next video: a page cannot enter full screen without a press. In full screen YouTube's own
 buttons inside its frame cannot be pressed, because the frame would keep the mouse to itself
 and the bars could not come back.
+
+---
+
+## 328 — A lesson's way back to the course says where the course was opened from
+
+**Context.** A course's breadcrumb goes back to where the link to it was, read from
+`?from=` (318). The player's links back to the course had nothing in the address, so the
+usual journey (a learning path, then the course, a lesson, then "Course home") ended on a
+course whose breadcrumb said My learning (COR-112, F2).
+
+**Decision.** The course page remembers the place in its own `?from=`, for each course, in
+the tab's session storage. The player's links back to the course ("Course home", "See the
+course", finishing the last lesson, the quiz's "Back to the course") put it back in the
+address. The address still decides, as in 318. Storage only lets the player write it, and
+only a place `course-origin.ts` understands is kept or read.
+
+- **A course opened without `?from=` forgets** what it was opened from before, so a link
+  in an email or a pasted address gets the fallback, not an older journey's place.
+- **One tab, not the browser.** A course opened from Notes in one tab and from a path in
+  another keeps each one's own place.
+
+**Consequence.** Resume on Home and My learning still opens the lesson without going
+through the course (322), so nothing is remembered and "Course home" falls back to My
+learning, as before. With storage switched off the breadcrumb falls back too.

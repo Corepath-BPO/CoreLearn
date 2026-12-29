@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   CaretDown,
   Check,
@@ -39,7 +39,11 @@ import {
 import { ICON_WEIGHT } from "@corelearn/ui/lib/icon";
 import { cn } from "@corelearn/ui/lib/utils";
 
-import { courseOrigin, defaultOrigin } from "@/features/course/course-origin";
+import {
+  courseOrigin,
+  defaultOrigin,
+  rememberOrigin,
+} from "@/features/course/course-origin";
 import { courseStanding } from "@/features/course/course-standing";
 import { lessonTotals, modulesOf } from "@/features/course/outline-progress";
 import { toDate } from "@/lib/dates";
@@ -123,6 +127,11 @@ export function CourseOverview({
   // and the page must not change under somebody who is on their way out of it.
   const [joining, setJoining] = useState(false);
   const outline = useCourseOutline(course.data?.id ?? "");
+
+  // So that a lesson's way back here can say where this page was opened from.
+  useEffect(() => {
+    rememberOrigin(slug, from);
+  }, [slug, from]);
   // Which modules are unfolded, once somebody has said; until then, the
   // defaults below.
   const [opened, setOpened] = useState<ReadonlySet<string> | null>(null);
