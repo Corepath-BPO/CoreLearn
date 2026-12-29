@@ -39,7 +39,7 @@ async function typeWhileSaving(
   await expect(saving).toBeVisible();
   const discard = form.getByRole("button", { name: "Discard", exact: true });
   // Nothing to go back to while a new template is being made.
-  if (save !== "Create template") await expect(discard).toBeDisabled();
+  if (save !== "Create template") await expect.soft(discard).toBeDisabled();
   await page.clock.resume();
   await expect(saving).toBeHidden();
   await expect(discard).toBeEnabled();
