@@ -76,6 +76,7 @@ import {
   type FrontDoorSignInRequest,
   type GradeSubmissionRequest,
   type GradingQueueParams,
+  type ChangeRoleRequest,
   type InviteUsersRequest,
   type LeaderboardPeriod,
   type LeaderboardScope,
@@ -658,6 +659,12 @@ export class HttpApiClient implements ApiClient {
       }),
 
     seats: () => this.#http.request(SeatsSchema, "/users/seats"),
+
+    changeRole: (userId: string, input: ChangeRoleRequest) =>
+      this.#http.request(UserSchema, `/users/${encode(userId)}/role`, {
+        method: "PATCH",
+        body: input,
+      }),
 
     deactivate: (userId: string) =>
       this.#http.request(UserSchema, `/users/${encode(userId)}/deactivate`, {

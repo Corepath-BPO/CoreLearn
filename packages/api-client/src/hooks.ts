@@ -52,6 +52,7 @@ import type {
   GradingQueueItem,
   Group,
   InvitePreview,
+  ChangeRoleRequest,
   InviteUsersRequest,
   LeaderboardPeriod,
   LeaderboardScope,
@@ -1429,6 +1430,30 @@ export function useSetUserActive(): UseMutationResult<
           [QUERY_KEY_ROOT, "gamification"],
           queryKeys.reports.dashboard(),
         ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      );
+    },
+  });
+}
+
+/**
+ * Makes somebody a learner, an instructor or an administrator. Every list of
+ * people may show or filter by it, and the dashboard's feed records it.
+ */
+export function useChangeRole(): UseMutationResult<
+  User,
+  Error,
+  { userId: string; role: ChangeRoleRequest["role"] }
+> {
+  const api = useApiClient();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ userId, role }) => api.users.changeRole(userId, { role }),
+    onSuccess: async () => {
+      await Promise.all(
+        [[QUERY_KEY_ROOT, "users"], queryKeys.reports.dashboard()].map((queryKey) =>
+          queryClient.invalidateQueries({ queryKey }),
+        ),
       );
     },
   });

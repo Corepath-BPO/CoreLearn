@@ -48,6 +48,7 @@ import type {
   GradingQueueParams,
   Group,
   InvitePreview,
+  ChangeRoleRequest,
   InviteUsersRequest,
   Leaderboard,
   LeaderboardPeriod,
@@ -380,6 +381,8 @@ export interface ApiClient {
     invite(input: InviteUsersRequest): Promise<{ invited: number }>;
     /** How many people the organisation has room for, and how many places are taken. */
     seats(): Promise<Seats>;
+    /** Learner, instructor or administrator. Never your own, nor the owner's. */
+    changeRole(userId: string, input: ChangeRoleRequest): Promise<User>;
     deactivate(userId: string): Promise<User>;
     reactivate(userId: string): Promise<User>;
     /** A fresh link for somebody who has not accepted yet; their older links stop working. */
