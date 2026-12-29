@@ -86,8 +86,8 @@ describe("a password reset", () => {
       },
       transaction: (work: (client: typeof tx) => Promise<unknown>) => work(tx),
     });
-    for (let i = 0; i < FAILURES_ALLOWED; i += 1) failures.attempt(email);
-    expect(() => failures.attempt(email)).toThrow(/reset your password/);
+    for (let i = 0; i < FAILURES_ALLOWED; i += 1) failures.attempt(email, "203.0.113.7");
+    expect(() => failures.attempt(email, "203.0.113.7")).toThrow(/reset your password/);
 
     await auth.resetPassword({
       token,
@@ -95,6 +95,6 @@ describe("a password reset", () => {
       confirmPassword: "a-perfectly-long-password",
     });
 
-    expect(() => failures.attempt(email)).not.toThrow();
+    expect(() => failures.attempt(email, "203.0.113.7")).not.toThrow();
   });
 });

@@ -1159,8 +1159,17 @@ a locked-down machine needs an escape hatch, not a shrug.
 **Decision.** Four pages exist, so the footer has four links.
 
 **Consequence.** A footer padded with 404s is the oldest tell that a site is a mock-up.
-The copyright line says what this is — "a demonstration product, not a real company" —
+The copyright line said what this was — "a demonstration product, not a real company" —
 rather than implying a company behind it.
+
+**Amended when the site was live (COR-66, F-29).** There is a company behind it now, so
+the copyright line names it: CorepathBPO. The contact addresses were at `corelearn.example`,
+a reserved domain that no mail can reach. The owner gave one address for everything,
+`support@corelearn.academy`, so `lib/site.ts` has one, not a general and a sales one. On
+`/contact`, the procurement and security card opens a message with that subject instead of
+printing the same address twice. Both are plain values, not environment settings: they are
+the same in every deployment, and there is nothing to forget to set. The marketing specs
+fail if the old line, a `.example` address or any other `mailto:` comes back.
 
 ---
 
@@ -7082,6 +7091,133 @@ One document at a time and six places stay as they are, because they are what bo
 and cannot shut it out. Two authors in one organisation importing at the same moment is
 rare, and the second is told what to do. Six organisations importing at once still fill the
 queue. The 10 a minute throttle still counts by address.
+
+---
+
+## 309 — An id that links two records is checked against the organisation first
+
+**Context.** 121 keeps each organisation's rows apart with row-level security on `tenant_id`.
+That stops anybody reading or changing another organisation's rows, but not linking to
+them. Ids are global, so a foreign key accepts another organisation's group or course, and
+the link row's own `tenant_id` is the caller's, so its policy passes. Tess's review (F-23,
+COR-18) found two places that answered 200 and wrote such a row: inviting somebody into a
+group, and a group's "Everyone in this group takes" list. Nothing leaked, because reads
+stayed apart, but the link rows were wrong.
+
+**Decision.** Every id a request sends that is written into a link row is counted first,
+inside the caller's transaction, where row-level security hides every other organisation's
+rows (`assertOwn` in `apps/api/src/tenancy/own-records.ts`). If any is missing, the request
+is refused with a 422 on that field, saying "One of those groups no longer exists." (or
+courses, paths, people), and nothing is written. That now covers an invitation's groups, a
+group's courses and paths, a course's prerequisites, and the people named by id when
+enrolling or when publishing and assigning. A path's courses, a course's instructors and a
+group's members were already checked this way. Ids that are only read from, such as the
+groups and paths chosen when enrolling, find nothing of another organisation's and add
+nobody, so they are left as they are.
+
+**Consequence.** The same answer for an id that belongs to another organisation and one that
+was never real, so it confirms nothing. A screen that is out of date, such as a group
+deleted in another tab, now gets that message instead of a save that half applies. Each
+checked list costs one count. A second barrier in the database, keys on `(tenant_id, id)`
+that each link row's foreign keys would use, is a follow-up to agree with Rowan.
+
+---
+
+## 310 — An office signs in from one address; wrong passwords are what is counted
+
+**Context.** Signing in allowed five tries a minute per client address, at an
+organisation's address and at the bare domain (COR-18 F-09). CoreLearn's customers are
+contact centres, with a floor of people behind one internet connection. Forty of them
+signing in at 8 AM got five sign-ins a minute between them, and the rest were told "Too
+many attempts". Handing off from the bare domain (10), opening an invitation (10),
+accepting one (5) and resetting a password (5) counted the same way.
+
+**Decision.** The per-address limit on those steps is a bound on load, not on guessing.
+Guessing is counted where it happens, in `SignInFailures`, before any password is
+checked:
+
+- **Per email (290, unchanged):** ten wrong passwords in fifteen minutes, then that
+  email is refused until the oldest is fifteen minutes old. A right password or a
+  completed reset clears it.
+- **Per client address (new):** 75 wrong passwords in fifteen minutes, across every
+  email, then the address is refused with "Too many wrong passwords from your network.
+  Wait N minutes, then try again." 75 in fifteen minutes is the 300 an hour that the
+  old five a minute let one connection try, so guessing a few passwords at each of many
+  accounts is no easier than before. A right password takes only its own try off this
+  count, never the earlier ones. Otherwise a guesser could sign in to an account of
+  their own between guesses and keep the count at nothing.
+- **Requests (`OFFICE_PER_MINUTE`):** 200 a minute per client address, per route, on
+  sign-in at both addresses, the handoff, reset-password, and opening and accepting an
+  invitation. Reset and invitation tokens are 256 random bits and are looked up before
+  any password is hashed, so this limit has no guessing to stop there.
+
+Both counts are kept for every email, registered or not, and are checked before the
+password. A refusal reads the same whether or not the account exists.
+
+**Checked against an office of 100.** A hundred people signing in within one minute, one
+in five mistyping first, make 120 sign-in requests and 20 wrong passwords. That is inside
+200 and inside 75. At the bare domain the same office makes 120 front-door sign-ins and
+then 100 handoffs, each on its own route. The integration test
+`office-sign-in.integration.test.ts` runs both, ten people at a time, and none is
+refused. About 160 people with the same typing habits fit in one minute. A floor of 300
+spread over five minutes fits, and its 60 typos stay under 75.
+
+**Load.** argon2id at 19 MiB and t=2 (`password.ts`). One address can make at most 200
+password checks a minute at an organisation's address. At the bare domain, which does at
+least three checks a sign-in, it is 600. Before, the figures were 5 and 15.
+
+**What stays.** Forgotten password stays at three a minute per address, at both
+addresses. Every call may send an email. People who know their password never use it,
+and somebody refused waits one minute. Signing up (`signup.controller.ts`) and the
+staff console keep their limits: neither is a step a floor of agents takes together.
+
+**Consequence.** One person or one machine inside an office can stop the whole office
+signing in for up to fifteen minutes by getting 75 passwords wrong. That is the price of
+counting guessing per connection; the alternative was a guesser getting the office's
+allowance. A try counts against the address from the moment it is checked until its
+password is found right. So 75 sign-ins arriving within one hash time (tens of
+milliseconds) from one address would see the rest refused, which a floor of people does
+not do. Both counts and the throttler are still in memory in one API process (290).
+After signing in, every other route keeps the global 300 a minute per address per route
+(`app.module.ts`). A large office's use of the app itself is not covered here and is
+left to a follow-up.
+
+---
+
+## 311 — The bar of blocks has the bottom of a lesson to itself, and Save is above it
+
+**Context.** The owner saw 304's bar in v1.10.0 and said the buttons were off (COR-65). They
+were packed to the left of a half-empty row. On a short lesson the bar floated under it, in
+the middle of the window. Save was 8px below the bar, so the two rows read as one, and a Save
+that could not be pressed was a faded green nobody could read on a dark page. With a mouse at
+768px the last blocks were cut off.
+
+**Decision.**
+
+- **The bar is docked on the window's bottom edge**, however short the lesson is, and nothing
+  else is there. A page lesson's column now fills the window. Its icons are centred and
+  evenly spaced, on soft circles rather than outlined ones.
+- **A page lesson's Save is pinned to the top right**, under the app's header, beside Discard
+  and one line that says where the draft stands or what is stopping it. Keeping both rows at the
+  bottom, further apart, was turned down: it is two bars again, and takes the same height.
+  Every other lesson and page of the builder has no bar of blocks, and keeps Save at the
+  bottom.
+- **Delete lesson is after the lesson's last part**, the other end of the page from Save. It is
+  drawn above the bar and comes after it for a keyboard, so Tab from an empty lesson still
+  goes to the blocks first (306).
+- **The names are written wherever all fourteen fit**, which is a bar of 65rem or more, as
+  well as on a touchscreen or a phone. Between, they are tooltips. The rule is the `named`
+  variant in `globals.css`. A bar too narrow for one row of icons is two rows of seven for a
+  mouse; a finger still scrolls it sideways, with the names.
+- **Whatever is brought into view stops clear of both.** `scroll-padding` on the page while
+  they are there, so Tab does not leave a field under either.
+- **A lesson's Save that cannot be pressed is grey with readable text.** Only this one: the
+  faded green is the design system's for every disabled main button, and changing it
+  everywhere is a decision for the design system.
+
+**Consequence.** Save moves for anyone used to it at the bottom of a page lesson. The outline's
+scroller is now positioned, because its screen-reader text was making the page longer than
+the window. Nothing changes in the API, the contracts or the database.
 
 ---
 

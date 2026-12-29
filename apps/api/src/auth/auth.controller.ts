@@ -29,6 +29,7 @@ import {
 import { zodBody } from "../common/zod.pipe.js";
 import { AuthService } from "./auth.service.js";
 import { Public } from "./auth.decorators.js";
+import { OFFICE_PER_MINUTE } from "./sign-in-limits.js";
 
 /**
  * The body parameters are typed as the contract, and the pipe is what makes
@@ -45,15 +46,13 @@ export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
   /**
-   * Rate limited hard, and by design the tightest limit in the API.
-   *
-   * Five attempts a minute is generous for a person who has forgotten which
-   * password they used, and useless for anybody working through a list. The
-   * limits on the others are the same concern from the other end: each one
-   * sends or consumes a credential.
+   * A whole office signs in from one address, so the per-address limit here
+   * is about load, not guessing (DECISIONS 310). Wrong passwords are what is
+   * counted tightly: ten per email and seventy-five per client address in
+   * fifteen minutes, in SignInFailures, before any password is checked.
    */
   @Public()
-  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Throttle(OFFICE_PER_MINUTE)
   @Post("login")
   @HttpCode(HttpStatus.OK)
   login(
@@ -67,10 +66,11 @@ export class AuthController {
   /**
    * The far end of signing in on the bare domain: a one-time token from there,
    * traded here, at the organisation's own address, for a session. The token
-   * is 256 random bits, so the limit is about load rather than guessing.
+   * is 256 random bits, so the limit is about load rather than guessing, and
+   * as high as signing in's: every front-door sign-in ends in one.
    */
   @Public()
-  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Throttle(OFFICE_PER_MINUTE)
   @Post("handoff")
   @HttpCode(HttpStatus.OK)
   redeemHandoff(
@@ -105,6 +105,11 @@ export class AuthController {
     return this.auth.me();
   }
 
+  /**
+   * Still three a minute from one address: every call may send an email, and
+   * somebody refused here waits a minute, not a shift — knowing your
+   * password, you never come this way (DECISIONS 310).
+   */
   @Public()
   @Throttle({ default: { limit: 3, ttl: 60_000 } })
   @Post("forgot-password")
@@ -115,8 +120,13 @@ export class AuthController {
     return this.auth.forgotPassword(body);
   }
 
+  /**
+   * The link carries 256 random bits and is looked up before the password is
+   * hashed, so a made-up one costs a database read. Office-sized, like the
+   * rest of signing in.
+   */
   @Public()
-  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Throttle(OFFICE_PER_MINUTE)
   @Post("reset-password")
   @HttpCode(HttpStatus.NO_CONTENT)
   resetPassword(
@@ -125,15 +135,20 @@ export class AuthController {
     return this.auth.resetPassword(body);
   }
 
+  /**
+   * Invitations go out to a whole intake at once, and a training room opens
+   * them together, from one address. As for a reset link, the token is not
+   * guessable and is checked before any password is hashed.
+   */
   @Public()
-  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Throttle(OFFICE_PER_MINUTE)
   @Get("invite/:token")
   invitePreview(@Param("token") token: string): Promise<InvitePreview> {
     return this.auth.invitePreview(token);
   }
 
   @Public()
-  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Throttle(OFFICE_PER_MINUTE)
   @Post("invite/accept")
   @HttpCode(HttpStatus.OK)
   acceptInvite(

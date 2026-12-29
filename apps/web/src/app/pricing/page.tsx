@@ -30,7 +30,7 @@ import { NightHero } from "@/components/site/night-hero";
 import { getPricing } from "@/lib/get-pricing";
 import { countInWords, formatDollars, peopleInWords, type Pricing } from "@/lib/pricing";
 import type { Tone } from "@/lib/tone";
-import { SALES_EMAIL, signUpUrl } from "@/lib/site";
+import { CONTACT_EMAIL, signUpUrl } from "@/lib/site";
 
 /** The prices are the ones staff set in the console; ask for them at most once a minute. */
 export const revalidate = 60;
@@ -89,7 +89,7 @@ const plansFor = ({ teamPriceCents, freeUpTo }: Pricing): Plan[] => [
     // A typographic apostrophe, to match the prose everywhere else.
     price: "Let’s talk",
     summary: "For when procurement, your identity provider or your auditor has opinions.",
-    cta: { label: "Email sales", href: `mailto:${SALES_EMAIL}` },
+    cta: { label: "Email sales", href: `mailto:${CONTACT_EMAIL}` },
     tone: "violet",
     includes: [
       "Everything in Team",
