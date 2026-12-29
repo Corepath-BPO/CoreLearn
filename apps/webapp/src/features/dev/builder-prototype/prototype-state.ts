@@ -170,9 +170,11 @@ export function publishProblems(course: ProtoCourse): CheckItem[] {
           });
         }
         if (rows.some(hasStarterText)) {
+          // The editor shows a field still holding its starter words as empty
+          // (starterField), so to the author this is a blank question.
           problems.push({
             id: `s-${lesson.id}`,
-            text: `A question in "${lessonName(lesson)}" still has the words it was added with.`,
+            text: `A question in "${lessonName(lesson)}" isn't written yet. Fill in the question and its answers.`,
             lessonId: lesson.id,
           });
         }
