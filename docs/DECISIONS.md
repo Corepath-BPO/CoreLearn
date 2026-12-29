@@ -7280,6 +7280,8 @@ on every other page too, and left it collapsed after the editor.
   lesson. It is the dialog the outline already uses (211), and it covers every link on the
   page, the outline's All courses included.
 
-**Consequence.** Two ways out still do not ask: the browser's Back button, which the App Router
-cannot hold, and a page picked in the command menu. The other screens with unsaved work are as
-they were; `useLeavingByLink` is there for them.
+**Consequence.** The bar of blocks (311) has more room, so its names show in a window from
+about 1420px wide rather than 1660px, and it is one row at 768px. Two ways out still do not
+ask: the browser's Back button, which the App Router cannot hold, and a page picked in the
+command menu. The other screens with unsaved work are as they were; `useLeavingByLink` is
+there for them.
